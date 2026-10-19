@@ -174,6 +174,11 @@ about an hour of hands-on evaluation before committing to build.
 
 ## Open items to verify before /speckit.plan
 
+Update 2026-10-19: items 1 and 3 (partly) were measured in
+`specs/001-rub-mvp/research.md` (E1–E10). New finding there: SessionStart
+can't use HTTP hooks (E3), and a hung HTTP hook endpoint adds about 2.7 s per
+turn (E6). The design therefore uses async command hooks.
+
 1. Run a nested member with `--settings '{"claudeMdExcludes":[…]}'` and
    confirm the parent CLAUDE.md is gone (2.5) and AGENTS.md behaviour holds (2.8).
 2. Check whether parent `.claude/` skills, agents and settings are discovered (2.9).
