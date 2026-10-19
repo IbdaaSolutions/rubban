@@ -22,7 +22,9 @@ SLUG = r"^[a-z0-9][a-z0-9-]{0,31}$"  # never starts with "-": names become CLI a
 RESERVED_MEMBER_NAMES = frozenset({"lead", "all", "room"})
 ROLE_MAX = 500
 _THIS_NET = ipaddress.ip_network("0.0.0.0/8")
-# Any spelling of the permission-bypass flag or mode, refused in commands Rubban runs unseen.
+# The permission-bypass flag or mode, refused in commands Rubban runs unseen: plain, quoted or
+# escaped spellings (shell quotes and backslashes are removed before matching).
+_SHELL_QUOTING = re.compile(r"[\"'\\]")
 _BYPASS = re.compile(r"dangerously[-_]skip[-_]permissions|bypass[-_]?permissions", re.IGNORECASE)
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")  # private-data: allow (overlay VPN range)
 Slug = Annotated[str, Field(pattern=SLUG)]
@@ -61,8 +63,10 @@ class StartCommand(_Strict):
     def _no_bypass(cls, v: str) -> str:
         # A side window is not shown as a session on the board, so it can never carry a
         # permission bypass (Constitution IV: "shown on the board while active"; akhiq T090
-        # cycle 4 W2). Sessions belong in members, where the board shows them.
-        if _BYPASS.search(v):
+        # cycles 4-5). Sessions belong in members, where the board shows them. This catches a
+        # mistake, not a determined user: a command assembled at run time (a variable, a
+        # settings file) is the user's own shell command and cannot be read in advance.
+        if _BYPASS.search(_SHELL_QUOTING.sub("", v)):
             raise ValueError("start_command_bypass")
         return v
 

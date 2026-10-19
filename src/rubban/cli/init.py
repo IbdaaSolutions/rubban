@@ -132,26 +132,30 @@ def ask_commands() -> list[cfg.StartCommand]:
         cmd = typer.prompt(msg("cli:init.member.command"))
         try:
             commands.append(cfg.StartCommand(name=cmd_name, command=cmd))
-        except ValueError:
-            warn("cli:init.member.bad_command_name")
+        except ValueError as exc:
+            bypass = "start_command_bypass" in str(exc)
+            warn("cli:init.member.command_bypass" if bypass else "cli:init.member.bad_command_name")
     return commands
 
 
 def run_init(
     root: Path, name: str | None, from_file: Path | None, *, show_all: bool = False
 ) -> None:
-    locs = locations(protected=[root.resolve()])
     if from_file is not None:
         try:
             ws = cfg.load_workspace(from_file)
         except cfg.ConfigError as exc:
             fail(Exit.USAGE, "cli:errors.config_invalid", code=exc.code, detail=exc.detail)
+        # The file names its own root and members: those are what Rubban must stay out of,
+        # wherever the command is run from (akhiq T090 cycle 5).
+        locs = locations(protected=ws.protected_roots())
         if workspace_file(locs, ws.name).exists():
             fail(Exit.CONFLICT, "cli:init.exists", name=ws.name)
         target = save(locs, ws)
         say("cli:init.saved", path=target)
         return
 
+    locs = locations(protected=[root.resolve()])
     root = root.resolve()
     if not root.is_dir():
         fail(Exit.PRECONDITION, "cli:errors.path_missing", path=root)

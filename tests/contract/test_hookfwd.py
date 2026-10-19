@@ -155,3 +155,48 @@ def test_an_oversize_payload_is_flagged_never_dropped(locs: paths.Locations) -> 
     assert env["event"] == "PermissionRequest" and env["truncated"] is True
     assert env["session_id"] == "s1" and env["tool_name"] == "Bash"
     assert SECRET_PROMPT not in got[0].decode()
+
+
+@pytest.mark.parametrize(
+    "key", ["reason", "error", "source", "cwd", "session_title", "notification_type", "tool_name"]
+)
+def test_an_oversize_payload_never_takes_a_field_from_inside_tool_input(
+    locs: paths.Locations, key: str
+) -> None:
+    """akhiq T090 cycle 5 B1: only top-level identifiers survive; a key of the same name inside
+    tool_input (here before the real one) is never read (Constitution VI)."""
+    big = (
+        '{"tool_input": {"' + key + '": "' + SECRET_PROMPT + '", "body": "' + "x" * (1024 * 1024)
+        + '"}, "hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Bash"}'
+    ).encode()  # fmt: skip
+    sock = locs.runtime / "ingest.sock"
+    srv, got = _listen(sock)
+    try:
+        _run_hook(None, sock, locs.spool / "demo.jsonl", raw=big)
+    finally:
+        srv.close()
+    line = got[0].decode()
+    assert SECRET_PROMPT not in line
+    env = json.loads(line)
+    assert env["event"] == "PreToolUse" and env["truncated"] is True
+
+
+@pytest.mark.parametrize("token", ["-Abc_starts_with_a_dash", "--looks-like-a-flag", "plain"])
+def test_the_real_hook_command_carries_any_secret(locs: paths.Locations, token: str) -> None:
+    """akhiq T090 cycle 6 E1: about 1 in 64 minted secrets starts with "-". The command Rubban
+    writes into the launch settings must deliver every one of them."""
+    from rubban.launch import settings
+
+    sock = locs.runtime / "ingest.sock"
+    command = settings.hook_command(
+        workspace="demo", member="api", socket=sock, spool=locs.spool / "demo.jsonl", token=token
+    )
+    srv, got = _listen(sock)
+    try:
+        subprocess.run(
+            command, shell=True, input=json.dumps(PAYLOADS["stop"]).encode(),
+            capture_output=True, timeout=10,
+        )  # fmt: skip
+    finally:
+        srv.close()
+    assert got and json.loads(got[0].decode())["token"] == token

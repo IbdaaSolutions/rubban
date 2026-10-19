@@ -62,7 +62,7 @@ Rules:
    service is unreachable the spooled event carries `"reply_missed": true`
    instead, and the room shows that a reply was missed.
    For a **PermissionRequest of the Bash tool only**, `tool_input.command` is
-   forwarded as `"pending_command"` (≤ 4,000 chars; Constitution VI v1.4.0); it
+   forwarded as `"pending_command"` (under 4,000 chars; a command cut at the limit is never offered for answering; Constitution VI v1.4.0); it
    is never spooled and is kept by the service only while that request is
    pending. No other tool input is ever forwarded.
    Each launch's hook command carries `--token <secret>` (minted per new

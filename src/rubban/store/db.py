@@ -235,6 +235,9 @@ def connect(db_path: Path) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout=10000")
     conn.execute("PRAGMA foreign_keys=ON")
+    # Deleted rows are overwritten in the database file, not just unlinked; the write-ahead log
+    # is cleared after such deletions by repo._wipe (Constitution VI; akhiq T090 cycles 5-6).
+    conn.execute("PRAGMA secure_delete=ON")
     # Switching to WAL and migrating can fail with "database is locked" without honouring the
     # busy timeout when several processes open a fresh file at once, so serialise that step.
     lock_fd = os.open(db_path.with_name(db_path.name + ".init-lock"), os.O_RDWR | os.O_CREAT, 0o600)

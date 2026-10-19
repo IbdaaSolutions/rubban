@@ -18,10 +18,13 @@ Rubban is a personal, local-first tool. It does not replace Claude Code. It star
   Rubban service.
 - **`rub status`**, **`rub attach <member>`** and **`rub down`** do what they say. Plain
   `tmux attach` also works, because these are ordinary tmux sessions.
-- **The board** has one card per session in six lanes: Working, Waiting on me, Ready to review,
-  Idle, Offline and Unknown. State comes from Claude Code hooks and liveness checks, and every
-  card says where its state came from and how old it is. A card opens the real session through
-  Claude's Remote Control link or, if you turn it on, a web terminal.
+- **The board** is a chat: a list of conversations (what needs you first, then the lead and each
+  member) and one open conversation at a time. Write to one session, or to the lead with
+  `@member` / `@all` mentions; each session's final replies are kept in its thread. A session's
+  state (Working, Waiting on me, Ready to review, Idle, Offline, Unknown) comes from Claude Code
+  hooks and liveness checks, always with where it came from and how old it is. The real session
+  opens on request: its terminal (if you turn it on) over the board, or Claude's Remote Control
+  link.
 - **Multilingual** from the start: English and Arabic (full right-to-left layout) ship today.
   All text lives in a shared catalogue under `i18n/`.
 
@@ -66,10 +69,12 @@ In short:
    writes nothing into a member without your explicit opt-in.
 3. **One member, one context.** Each session starts in its own folder, so it loads only that
    member's rules.
-4. **Your permissions stand.** Rubban never passes `--dangerously-skip-permissions` and never
-   answers a permission prompt for you.
+4. **Your permissions stand.** Rubban never passes a permission bypass and never answers a
+   permission prompt by itself. If you turn it on, the board can pass on *your* "Allow once" or
+   "Deny" for one pending command, shown exactly as Claude Code asks it.
 5. **Truthful state.** What isn't known shows as unknown, with its source and age.
 6. **Real sessions only.** Every view is the live session itself, never a re-implementation.
+   The board keeps only your messages and each session's final replies, as a record.
 7. **Documented interfaces first.**
 8. **Private by default.** The board sits on loopback, requires sign-in for everything, and has
    the terminal off.

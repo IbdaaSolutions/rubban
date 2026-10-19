@@ -733,8 +733,8 @@ sheet, close it, and be back in the same thread with the draft kept.
   whose session waits on a permission request MUST show an action card naming
   the tool and showing the command its PermissionRequest hook reported, which
   must match the session's dialog character for character before any answer;
-  a command the screen cannot show exactly (e.g. multi-line) is answered in
-  the session (Constitution VI v1.4.0, only while pending), with "Allow once",
+  a command the screen cannot show exactly (multi-line, or anything but
+  printable ASCII, e.g. Arabic text) is answered in the session (Constitution VI v1.4.0, only while pending), with "Allow once",
   "Deny" and "Terminal". When disabled, or for a command it cannot answer, the
   card still shows the command and offers the terminal, plus the Claude app
   link when the session's own Remote Control link is known.

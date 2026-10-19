@@ -44,18 +44,21 @@ own.
 Usually leave the root (1) out. The lead session already plays the "route work across
 repositories" role that the root's `CLAUDE.md` describes. If you do make the root a member, its
 session also reads nested members' `CLAUDE.md` files whenever it touches files inside them.
-That's Claude Code behaviour, and `rub init` warns about it.
+That's Claude Code behaviour (documented by Claude Code; not measured by Rubban: INFERRED), and
+`rub init` warns about it.
 
 ## Inherited instructions
 
-Claude Code also loads `CLAUDE.md` files from **parent** folders. So a session started in
-`product-app/` would also read `/path/to/product/CLAUDE.md`. For each member, `rub init` lists
+Claude Code also loads `CLAUDE.md` files from **parent** folders (MEASURED: research E1). So a
+session started in `product-app/` would also read `/path/to/product/CLAUDE.md`. For each member, `rub init` lists
 every such file with where it comes from and what it does. Two effects to watch for:
 
 - **A parent CLAUDE.md hides the member's AGENTS.md.** When any CLAUDE.md loads, a member that
   has only an `AGENTS.md` is no longer read from that file. Exclude the parent file to keep the
-  member's own rules in charge.
-- **User-level rules** (`~/.claude/CLAUDE.md`) are listed but can't be excluded reliably.
+  member's own rules in charge (MEASURED: research E2).
+- **User-level files:** `~/.claude/CLAUDE.md` is listed and can be excluded (MEASURED: research
+  E23). User-level `~/.claude/rules/*.md` are listed but not offered for exclusion, since that
+  was not measured (GUESSED).
 
 Every listed file is excluded at launch unless you tick it. Rubban excludes files through
 settings it passes when it starts the session, and never edits the member.
@@ -110,5 +113,5 @@ rub down                  # stops what Rubban started; never touches anything el
 Ask the lead something like "ask product-app and product-site what they need to change for the
 new pricing page, then summarise". The lead messages each member session with Claude Code's
 built-in cross-session messaging. Each member answers from inside its own repository, under its
-own rules and permissions. On the board you can follow each session's lane, and a card shows
-when its turn was started by a message from another session rather than by you.
+own rules and permissions. On the board each member's conversation shows its state and its
+final replies, and marks a turn started by a message from another session rather than by you.

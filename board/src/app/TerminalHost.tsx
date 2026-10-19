@@ -39,13 +39,38 @@ export function TerminalHost({ thread }: { thread: string }) {
   const name = thread === ROOM ? t("room.lead") : thread;
 
   const close = () => closeTerminal(thread);
+  const src = card ? `/term/${encodeURIComponent(card.id)}/` : null;
+  // Check the terminal answers before showing it, so a failure reads as a sentence, never as a
+  // raw error body inside the frame (akhiq T090 cycle 5).
+  const [check, setCheck] = useState<{ src: string; ok: boolean } | null>(null);
+  useEffect(() => {
+    if (!src || !card?.terminal_available) return;
+    let live = true;
+    fetch(src, { credentials: "same-origin" }).then(
+      (r) => live && setCheck({ src, ok: r.ok }),
+      () => live && setCheck({ src, ok: false }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [src, card?.terminal_available]);
+  const state = check?.src !== src ? "checking" : check.ok ? "ok" : "failed";
   const frame = useRef<HTMLIFrameElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
 
   // Keys a phone keyboard lacks, typed into the terminal as if pressed there (the terminal is
   // the user's own session: this is the user typing, not Rubban answering anything).
   const sendKey = (data: string) => {
-    const term = (frame.current?.contentWindow as (Window & { term?: { input?: (d: string, user?: boolean) => void; focus?: () => void } }) | null)?.term;
+    const term = (
+      frame.current?.contentWindow as
+        | (Window & {
+            term?: {
+              input?: (d: string, user?: boolean) => void;
+              focus?: () => void;
+            };
+          })
+        | null
+    )?.term;
     term?.input?.(data, true);
     term?.focus?.();
   };
@@ -57,7 +82,8 @@ export function TerminalHost({ thread }: { thread: string }) {
     doc?.addEventListener(
       "keydown",
       (e) => {
-        if (e.ctrlKey && (e.code === "BracketRight" || e.key === "]")) { // any keyboard layout
+        if (e.ctrlKey && (e.code === "BracketRight" || e.key === "]")) {
+          // any keyboard layout
           e.preventDefault();
           e.stopPropagation();
           closeButton.current?.focus();
@@ -77,7 +103,10 @@ export function TerminalHost({ thread }: { thread: string }) {
   useEffect(
     () => () =>
       void window.setTimeout(() => {
-        const back = opener instanceof HTMLElement && opener.isConnected ? opener : document.getElementById("open-terminal");
+        const back =
+          opener instanceof HTMLElement && opener.isConnected
+            ? opener
+            : document.getElementById("open-terminal");
         back?.focus();
       }, 0),
     [opener],
@@ -89,7 +118,11 @@ export function TerminalHost({ thread }: { thread: string }) {
     if (!wide) return;
     const onKey = (e: KeyboardEvent) => {
       // Only an Escape nothing else handled (a menu or the @ picker close first).
-      if (e.key === "Escape" && !e.defaultPrevented && !(document.activeElement instanceof HTMLIFrameElement))
+      if (
+        e.key === "Escape" &&
+        !e.defaultPrevented &&
+        !(document.activeElement instanceof HTMLIFrameElement)
+      )
         closeTerminal(thread);
     };
     document.addEventListener("keydown", onKey);
@@ -103,29 +136,58 @@ export function TerminalHost({ thread }: { thread: string }) {
           {t("terminal.frame_title", { name })}
         </h2>
         <span className="terminal-hint">{t("terminal.leave_hint")}</span>
-        <button ref={closeButton} type="button" className="button" onClick={close} autoFocus>
+        <button
+          ref={closeButton}
+          type="button"
+          className="button"
+          onClick={close}
+          autoFocus
+        >
           {t("terminal.close")}
         </button>
       </div>
-      {card?.terminal_available ? (
-        <>
-          <iframe
-            ref={frame}
-            className="terminal-frame"
-            src={`/term/${encodeURIComponent(card.id)}/`}
-            title={t("terminal.frame_title", { name })}
-            onLoad={hookFrame}
-          />
-          <div className="terminal-keys" role="toolbar" aria-label={t("terminal.keys")}>
-            {KEYS.map(([label, data]) => (
-              <button key={label} type="button" className="button button-quiet" onClick={() => sendKey(data)}>
-                {t(`terminal.key.${label}`)}
-              </button>
-            ))}
-          </div>
-        </>
+      {card?.terminal_available && state === "failed" ? (
+        <p className="terminal-unavailable" role="alert">
+          {t("terminal.unavailable")}
+        </p>
+      ) : card?.terminal_available && src ? (
+        state === "checking" ? (
+          <p className="terminal-unavailable" role="status">
+            {t("terminal.opening")}
+          </p>
+        ) : (
+          <>
+            <iframe
+              ref={frame}
+              className="terminal-frame"
+              src={src}
+              title={t("terminal.frame_title", { name })}
+              onLoad={hookFrame}
+            />
+            <div
+              className="terminal-keys"
+              role="toolbar"
+              aria-label={t("terminal.keys")}
+            >
+              {KEYS.map(([label, data]) => (
+                <button
+                  key={label}
+                  type="button"
+                  className="button button-quiet"
+                  onClick={() => sendKey(data)}
+                >
+                  {t(`terminal.key.${label}`)}
+                </button>
+              ))}
+            </div>
+          </>
+        )
       ) : (
-        <p className="terminal-unavailable">{t(`terminal.${card?.terminal_state ?? "off"}`, { defaultValue: t("terminal.off") })}</p>
+        <p className="terminal-unavailable">
+          {t(`terminal.${card?.terminal_state ?? "off"}`, {
+            defaultValue: t("terminal.off"),
+          })}
+        </p>
       )}
     </>
   );

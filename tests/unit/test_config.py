@@ -201,7 +201,9 @@ def test_listen_list_with_any_public_refused(tmp_path: Path, hosts: str) -> None
 @pytest.mark.parametrize(
     "command",
     ["claude --dangerously-skip-permissions", "claude --permission-mode bypassPermissions",
-     "claude --allow-dangerously-skip-permissions"],
+     "claude --allow-dangerously-skip-permissions",
+     "claude --permission-mode bypass''Permissions", 'claude --dangerously-""skip-permissions',
+     "claude --dangerously\\-skip-permissions"],
 )  # fmt: skip
 def test_a_side_window_can_never_bypass_permissions(command: str) -> None:
     """Constitution IV: start commands run unseen by the board (akhiq T090 cycle 4 W2)."""

@@ -53,7 +53,9 @@ def hook_command(
             str(socket),
             "--spool",
             str(spool),
-            *(["--token", token] if token else []),
+            # Attached with "=": a secret may start with "-", which argparse would otherwise
+            # read as a missing value and drop every event (akhiq T090 cycle 6 E1).
+            *([f"--token={token}"] if token else []),
         ]
     )
 

@@ -83,10 +83,13 @@ def _card(
     return Card(lane, reason, o.source if o else None, o.at if o else None, error, origin)
 
 
-def _answers(event: Obs, request: Obs) -> bool:
-    if event.kind not in ("tool_started", "tool_completed"):
-        return True  # permission_denied, or Rubban's own answer
-    return request.tool is None or event.tool is None or event.tool == request.tool
+def moves_past(kind: str, tool: str | None, request_tool: str | None) -> bool:
+    """Whether an event after a permission request means that request is no longer pending.
+    Another tool's events (parallel tools, subagents) do not; anything else does. The one rule
+    for both the lane and the request the board offers to answer (akhiq T090 cycles 4-5)."""
+    if kind not in ("tool_started", "tool_completed"):
+        return True
+    return request_tool is None or tool is None or tool == request_tool
 
 
 def derive(
@@ -150,7 +153,10 @@ def derive(
         req = requests[-1]
         # Another tool finishing (parallel tools, subagents) does not answer this request: only
         # its own tool's events, or an explicit answer, do (akhiq T090 cycle 4 E1).
-        answered = any(o.kind in RESUMED and o.at > req.at and _answers(o, req) for o in activity)
+        answered = any(
+            o.kind in RESUMED and o.at > req.at and moves_past(o.kind, o.tool, req.tool)
+            for o in activity
+        )
         if not answered:
             return _card(Lane.WAITING_ON_ME, req.kind.removeprefix("notified:"), req, origin=origin)
 

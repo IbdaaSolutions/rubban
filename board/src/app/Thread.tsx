@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type CardData, type RoomMessage } from "../api";
+import { BackLink } from "../components/BackLink";
 import { Ltr } from "../components/Ltr";
 import { Menu } from "../components/Menu";
 import { StatusBadge } from "../components/StatusBadge";
@@ -21,6 +22,8 @@ export function Thread({ thread }: { thread: string }) {
   const [confirm, setConfirm] = useState(false);
   // The result of an action outlives its card: the card goes away once the session moves on.
   const [notice, setNotice] = useState<string | null>(null);
+  // A failed clear is shown whatever else the thread shows (akhiq T090 cycle 5).
+  const [clearFailed, setClearFailed] = useState(false);
   const card = cardFor(cards, thread);
   const messages = threads[thread] ?? [];
   const [seenAt, setSeenAt] = useState(messages.length);
@@ -34,7 +37,8 @@ export function Thread({ thread }: { thread: string }) {
 
   // Looking at a finished turn is reviewing it: Ready to review becomes Idle for you (FR-042).
   useEffect(() => {
-    if (card?.lane === "ready_to_review") api.opened(card.id).catch(() => undefined);
+    if (card?.lane === "ready_to_review")
+      api.opened(card.id).catch(() => undefined);
   }, [card?.id, card?.lane]);
 
   if (!known) {
@@ -48,10 +52,21 @@ export function Thread({ thread }: { thread: string }) {
     );
   }
 
-  const age = card ? relativeAge(card.age_seconds === null ? null : card.age_seconds + elapsed(), i18n.language) : null;
+  const age = card
+    ? relativeAge(
+        card.age_seconds === null ? null : card.age_seconds + elapsed(),
+        i18n.language,
+      )
+    : null;
   // Where the state comes from, with its age (Constitution V: never a state without its source).
   const src = card?.source ? sourceKey(card.source) : null;
-  const observed = src && age ? t("card.observed", { source: t(src.key, { event: src.event ?? "" }), age }) : age;
+  const observed =
+    src && age
+      ? t("card.observed", {
+          source: t(src.key, { event: src.event ?? "" }),
+          age,
+        })
+      : age;
   const waiting = card?.lane === "waiting_on_me";
   const activity =
     card === null
@@ -63,12 +78,7 @@ export function Thread({ thread }: { thread: string }) {
   return (
     <section className="thread" aria-labelledby="thread-title">
       <header className="thread-head">
-        <a className="button button-quiet thread-back" href="#/">
-          <span className="chev" aria-hidden="true">
-            ‹
-          </span>{" "}
-          {t("thread.back")}
-        </a>
+        <BackLink className="thread-back" />
         <div className="thread-title-block">
           <h1 id="thread-title" className="thread-title">
             {thread === ROOM ? name : <Ltr value={name} />}
@@ -84,11 +94,19 @@ export function Thread({ thread }: { thread: string }) {
         </div>
         <div className="thread-actions">
           {card?.terminal_available && (
-            <button id="open-terminal" type="button" className="button" onClick={() => openTerminal(thread)}>
+            <button
+              id="open-terminal"
+              type="button"
+              className="button"
+              onClick={() => openTerminal(thread)}
+            >
               {t("thread.terminal")}
             </button>
           )}
-          <Menu label={t("thread.more")} button={<span aria-hidden="true">⋯</span>}>
+          <Menu
+            label={t("thread.more")}
+            button={<span aria-hidden="true">⋯</span>}
+          >
             {(close) =>
               confirm ? (
                 <>
@@ -98,29 +116,53 @@ export function Thread({ thread }: { thread: string }) {
                     className="menu-item menu-danger"
                     onClick={() => {
                       // A failed clear says so; the messages stay (akhiq T090 cycle 4 W10).
-                      (thread === ROOM ? api.roomClear() : api.threadClear(thread)).catch(() => setNotice(t("thread.clear_failed")));
+                      (thread === ROOM
+                        ? api.roomClear()
+                        : api.threadClear(thread)
+                      ).then(
+                        () => setClearFailed(false),
+                        () => setClearFailed(true),
+                      );
                       setConfirm(false);
                       close();
                     }}
                   >
                     {t("thread.clear")}
                   </button>
-                  <button type="button" className="menu-item" onClick={() => setConfirm(false)}>
+                  <button
+                    type="button"
+                    className="menu-item"
+                    onClick={() => setConfirm(false)}
+                  >
                     {t("action.cancel")}
                   </button>
                 </>
               ) : (
                 <>
                   {card && (
-                    <a className="menu-item" href={card.remote_control.url} target="_blank" rel="noreferrer noopener">
-                      {t(card.remote_control.kind === "session" ? "card.open_remote" : "card.open_remote_generic")}{" "}
+                    <a
+                      className="menu-item"
+                      href={card.remote_control.url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                    >
+                      {t(
+                        card.remote_control.kind === "session"
+                          ? "card.open_remote"
+                          : "card.open_remote_generic",
+                      )}{" "}
                       <span className="ext" aria-hidden="true">
                         ↗
                       </span>
                     </a>
                   )}
                   <hr className="menu-rule" />
-                  <button type="button" className="menu-item menu-danger" disabled={messages.length === 0} onClick={() => setConfirm(true)}>
+                  <button
+                    type="button"
+                    className="menu-item menu-danger"
+                    disabled={messages.length === 0}
+                    onClick={() => setConfirm(true)}
+                  >
                     {t("thread.clear")}
                   </button>
                 </>
@@ -129,21 +171,43 @@ export function Thread({ thread }: { thread: string }) {
           </Menu>
         </div>
       </header>
-      {card?.terminal_state === "missing" && <p className="thread-notice">{t("terminal.missing")}</p>}
+      {card?.terminal_state === "missing" && (
+        <p className="thread-notice">{t("terminal.missing")}</p>
+      )}
       {card && (waiting || card.error) && (
-        <ActionCard thread={thread} name={name} card={card} messages={messages} onDone={setNotice} />
+        <ActionCard
+          thread={thread}
+          name={name}
+          card={card}
+          messages={messages}
+          onDone={setNotice}
+        />
+      )}
+      {clearFailed && (
+        <p className="thread-result" role="alert">
+          {t("thread.clear_failed")}
+        </p>
       )}
       {notice && !(card && (waiting || card.error)) && (
         <p className="thread-result" role="status">
           {notice}
         </p>
       )}
-      <p className="thread-record-note">{t(thread === ROOM ? "thread.record_room" : "thread.record_agent")}</p>
+      <p className="thread-record-note">
+        {t(thread === ROOM ? "thread.record_room" : "thread.record_agent")}
+      </p>
       {messages.length === 0 ? (
-        waiting || (card !== null && !card.composer_available && card.lane !== "working") ? (
+        waiting ||
+        (card !== null &&
+          !card.composer_available &&
+          card.lane !== "working") ? (
           <div className="thread-spacer" />
         ) : (
-          <p className="thread-empty-note">{thread === ROOM ? t("room.empty") : t("thread.empty_agent", { name })}</p>
+          <p className="thread-empty-note">
+            {thread === ROOM
+              ? t("room.empty")
+              : t("thread.empty_agent", { name })}
+          </p>
         )
       ) : (
         <Messages thread={thread} messages={messages} />
@@ -158,7 +222,8 @@ export function Thread({ thread }: { thread: string }) {
 }
 
 function sourceKey(source: string): { key: string; event?: string } {
-  if (source.startsWith("hook:")) return { key: "source.hook", event: source.slice(5) };
+  if (source.startsWith("hook:"))
+    return { key: "source.hook", event: source.slice(5) };
   if (source.startsWith("board:")) return { key: "source.board" };
   return { key: `source.${source}` };
 }
@@ -183,17 +248,30 @@ function ActionCard({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const terminal = card.terminal_available && (
-    <button type="button" className="button" id="card-terminal" onClick={() => openTerminal(thread)}>
+    <button
+      type="button"
+      className="button"
+      id="card-terminal"
+      onClick={() => openTerminal(thread)}
+    >
       {t("thread.terminal")}
     </button>
   );
   const fail = (err: unknown) => {
     const code = err instanceof ApiError ? err.code : "unknown_error";
-    setResult(t(`answer.result.${code}`, { defaultValue: t(`composer.result.${code}`, { defaultValue: t("errors.unknown_error") }) }));
+    setResult(
+      t(`answer.result.${code}`, {
+        defaultValue: t(`composer.result.${code}`, {
+          defaultValue: t("errors.unknown_error"),
+        }),
+      }),
+    );
   };
 
   if (card.error) {
-    const last = [...messages].reverse().find((m) => m.author === "user" && m.mine);
+    const last = [...messages]
+      .reverse()
+      .find((m) => m.author === "user" && m.mine);
     const again = async () => {
       if (!last) return;
       setBusy(true);
@@ -209,14 +287,24 @@ function ActionCard({
       }
     };
     return (
-      <section className="action-card action-failed" aria-labelledby="action-title">
+      <section
+        className="action-card action-failed"
+        aria-labelledby="action-title"
+      >
         <h2 id="action-title" className="action-title">
-          {t(`turn_errors.${card.reason ?? ""}`, { defaultValue: t("thread.failed", { code: card.reason ?? "" }) })}
+          {t(`turn_errors.${card.reason ?? ""}`, {
+            defaultValue: t("thread.failed", { code: card.reason ?? "" }),
+          })}
         </h2>
         <p className="action-body">{t("action_card.failed_body", { name })}</p>
         <div className="action-buttons">
           {last && (
-            <button type="button" className="button button-primary" disabled={busy} onClick={() => void again()}>
+            <button
+              type="button"
+              className="button button-primary"
+              disabled={busy}
+              onClick={() => void again()}
+            >
               {t("action_card.send_again")}
             </button>
           )}
@@ -237,9 +325,17 @@ function ActionCard({
     setBusy(true);
     try {
       // The digest of the command shown here: the answer is for exactly that command.
-      const r = await api.answerPermission(card.id, card.permission.request, card.permission.digest, decision);
+      const r = await api.answerPermission(
+        card.id,
+        card.permission.request,
+        card.permission.digest,
+        decision,
+      );
       // An unconfirmed answer is never presented as done: say only what is known.
-      const done = r.outcome === "uncertain" ? t("answer.uncertain_only") : t(`answer.done_${decision}`, { name });
+      const done =
+        r.outcome === "uncertain"
+          ? t("answer.uncertain_only")
+          : t(`answer.done_${decision}`, { name });
       setResult(done);
       onDone(done);
     } catch (err) {
@@ -249,15 +345,20 @@ function ActionCard({
     }
   };
   // Only ever for a command the user can see: nothing shown, nothing to approve.
-  const canAnswer = card.can_answer && !!card.permission?.command && card.permission.digest != null && tool !== null;
+  const canAnswer =
+    card.can_answer &&
+    !!card.permission?.command &&
+    card.permission.digest != null &&
+    tool !== null;
 
   return (
-    <section className="action-card action-waiting" aria-labelledby="action-title">
+    <section
+      className="action-card action-waiting"
+      aria-labelledby="action-title"
+    >
       <h2 id="action-title" className="action-title">
         {tool ? (
-          <>
-            {t("action_card.wants", { name, tool })}
-          </>
+          <>{t("action_card.wants", { name, tool })}</>
         ) : (
           t("thread.waiting", { name })
         )}
@@ -272,17 +373,32 @@ function ActionCard({
       <div className="action-buttons">
         {canAnswer && (
           <>
-            <button type="button" className="button button-primary" disabled={busy} onClick={() => void decide("allow")}>
+            <button
+              type="button"
+              className="button button-primary"
+              disabled={busy}
+              onClick={() => void decide("allow")}
+            >
               {t("answer.allow_once")}
             </button>
-            <button type="button" className="button button-danger" disabled={busy} onClick={() => void decide("deny")}>
+            <button
+              type="button"
+              className="button button-danger"
+              disabled={busy}
+              onClick={() => void decide("deny")}
+            >
               {t("answer.deny")}
             </button>
           </>
         )}
         {terminal}
         {!canAnswer && card.remote_control.kind === "session" && (
-          <a className="button" href={card.remote_control.url} target="_blank" rel="noreferrer noopener">
+          <a
+            className="button"
+            href={card.remote_control.url}
+            target="_blank"
+            rel="noreferrer noopener"
+          >
             {t("action_card.answer_in_claude")}{" "}
             <span className="ext" aria-hidden="true">
               ↗

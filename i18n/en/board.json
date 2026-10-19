@@ -69,8 +69,8 @@
     "hook": "Claude Code ({{event}})",
     "tmux": "process check",
     "pane_text": "session screen",
-    "rubban": "Rubban",
-    "board": "answer from the board"
+    "board": "answer from the board",
+    "rubban": "Rubban"
   },
   "settings": {
     "language": "Language",
@@ -109,7 +109,9 @@
       "down": "↓",
       "ctrl_c": "Ctrl+C",
       "enter": "Enter"
-    }
+    },
+    "unavailable": "The terminal could not start on the host. Try again, or use the Claude app link or rub attach.",
+    "opening": "Opening the terminal…"
   },
   "errors": {
     "signed_out": "Your sign-in ended. Sign in again.",

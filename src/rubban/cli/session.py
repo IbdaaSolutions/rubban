@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import typer
 
@@ -174,6 +176,19 @@ def up(workspace: str | None, no_lead: bool, only: list[str] | None) -> None:
         raise typer.Exit(int(worst))
 
 
+def excluded_paths(settings_path: str | None) -> list[str]:
+    """The files a launch's settings exclude. A settings file removed or damaged since launch
+    reads as "nothing known to be excluded", never as a crash (akhiq T090 cycle 7)."""
+    data: object = {}
+    if settings_path:
+        with contextlib.suppress(OSError, ValueError), open(settings_path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    if not isinstance(data, dict):
+        return []
+    excluded = cast(dict[str, object], data).get("claudeMdExcludes")
+    return [str(p) for p in cast(list[object], excluded)] if isinstance(excluded, list) else []
+
+
 def _owner_id(conn: sqlite3.Connection) -> str | None:
     r = conn.execute("SELECT id FROM board_user WHERE is_owner = 1").fetchone()
     return r["id"] if r else None
@@ -279,11 +294,8 @@ def status(workspace: str | None, show_config: bool, as_json: bool) -> None:
                 )
         if show_config:
             say("cli:status.argv", argv=" ".join(lch.argv))
-            if lch.settings_path:
-                with open(lch.settings_path, encoding="utf-8") as fh:
-                    data = json.load(fh)
-                for p in data.get("claudeMdExcludes", []):
-                    say("cli:status.excluded", path=p)
+            for p in excluded_paths(lch.settings_path):
+                say("cli:status.excluded", path=p)
             member = ws.member(lch.member) if lch.member else None
             for p in member.inherit if member else ():
                 say("cli:status.included", path=p)

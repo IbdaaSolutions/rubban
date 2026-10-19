@@ -85,7 +85,8 @@
       "command": "Command to run",
       "bad_command_name": "Window names start with a letter: lowercase letters, digits or hyphens.",
       "never_opened": "Claude Code has never been opened in {{path}}. Its first start will ask you to trust the folder; Rubban will never answer that for you.",
-      "role_too_long": "Keep the role under {{max}} characters."
+      "role_too_long": "Keep the role under {{max}} characters.",
+      "command_bypass": "Rubban never runs a side window that skips Claude's permission prompts. Run that session as a member instead, where the board shows it."
     },
     "exists": "A workspace named {{name}} already exists.",
     "saved": "Workspace saved to {{path}}",

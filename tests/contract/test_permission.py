@@ -387,6 +387,23 @@ def test_an_event_in_the_same_millisecond_still_supersedes(locs, tmp_path, monke
     assert repo.pending_request(e.board.conn, e.launch_id) is None
 
 
+def test_another_tool_finishing_leaves_the_request_pending(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """akhiq T090 cycle 5: the same rule as the lane. A parallel Read completing does not end
+    the Bash request; the Bash command's own completion does."""
+    e, _fake, _csrf = setup(locs, tmp_path, monkeypatch)
+    req = request_id(e)
+    repo.add_observation(
+        e.board.conn, launch_id=e.launch_id, source="hook:PostToolUse", kind="tool_completed",
+        detail={"tool_name": "Read"},
+    )  # fmt: skip
+    assert repo.pending_request(e.board.conn, e.launch_id) == (req, "Bash")
+    repo.add_observation(
+        e.board.conn, launch_id=e.launch_id, source="hook:PostToolUse", kind="tool_completed",
+        detail={"tool_name": "Bash"},
+    )  # fmt: skip
+    assert repo.pending_request(e.board.conn, e.launch_id) is None
+
+
 def test_off_unless_the_owner_turns_it_on(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     assert cfg.Service().composer.answer_permissions is False
     e, fake, csrf = setup(locs, tmp_path, monkeypatch, answering=False)
@@ -440,3 +457,24 @@ def test_no_answer_is_offered_before_the_command_is_known(locs, tmp_path, monkey
     e, _fake, _csrf = setup(locs, tmp_path, monkeypatch, command=None)
     (card,) = e.client.get("/api/v1/cards").json()["cards"]
     assert card["permission"]["command"] is None and card["can_answer"] is False
+
+
+def test_no_answer_is_offered_before_the_dialog_is_seen(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """akhiq T090 cycle 5: the command is known, but its dialog has not been seen yet."""
+    e, _fake, _csrf = setup(locs, tmp_path, monkeypatch, remember=False)
+    (card,) = e.client.get("/api/v1/cards").json()["cards"]
+    assert card["permission"]["command"] == COMMAND and card["can_answer"] is False
+
+
+def test_an_earlier_request_still_open_blocks_answering_a_later_one(
+    locs, tmp_path, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    """akhiq T090 cycle 7: Bash R1, a parallel Read finishing, then Bash R2: R1 is still open
+    by the lane's rule, so which dialog is on screen is unknown and nothing is offered."""
+    e, _fake, _csrf = setup(locs, tmp_path, monkeypatch)
+    for kind, tool in (("tool_completed", "Read"), ("permission_requested", "Bash")):
+        repo.add_observation(
+            e.board.conn, launch_id=e.launch_id, source="hook:x", kind=kind,
+            detail={"tool_name": tool},
+        )  # fmt: skip
+    assert repo.pending_request(e.board.conn, e.launch_id) is None

@@ -109,10 +109,9 @@ def test_snapshot_detects_a_write_probe(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("command", [["workspace", "show"], ["user", "list"]])
 def test_state_dir_inside_member_is_refused_before_anything_is_created(
-    tmp_path: Path, locs: paths.Locations, monkeypatch: object, command: list[str]
+    tmp_path: Path, locs: paths.Locations, monkeypatch: pytest.MonkeyPatch, command: list[str]
 ) -> None:
     """Every command, host-wide ones (users) included: akhiq T090 cycle 4 B2."""
-
     root, api, _tools = make_workspace(tmp_path)
     src = tmp_path / "filled.toml"
     src.write_text(
@@ -120,12 +119,8 @@ def test_state_dir_inside_member_is_refused_before_anything_is_created(
     )
     assert runner.invoke(app, ["init", "--from", str(src)]).exit_code == 0
     before = snapshot(root)
-    mp = pytest.MonkeyPatch()
-    mp.setenv("RUBBAN_STATE_DIR", str(api / "new-state"))
-    try:
-        r = runner.invoke(app, command)
-    finally:
-        mp.undo()
+    monkeypatch.setenv("RUBBAN_STATE_DIR", str(api / "new-state"))
+    r = runner.invoke(app, command)
     assert r.exit_code == 3, r.output
     assert not (api / "new-state").exists()
     assert snapshot(root) == before
@@ -147,3 +142,18 @@ def test_a_workspace_name_is_never_a_path(tmp_path: Path, locs: paths.Locations)
     outside.write_text('schema = 1\nname = "x"\nroot = "/tmp"\nmembers = []\n')
     r = runner.invoke(app, ["workspace", "show", "-w", "../elsewhere"])
     assert r.exit_code == 2, r.output
+
+
+def test_init_from_a_file_works_from_any_folder(
+    tmp_path: Path, locs: paths.Locations, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """akhiq T090 cycle 5: the file names its own root; the folder `rub init --from` is run from
+    (here one that contains Rubban's own config folder, like a home folder) is irrelevant."""
+    root, api, _tools = make_workspace(tmp_path / "elsewhere")
+    src = tmp_path / "filled.toml"
+    src.write_text(
+        f'schema = 1\nname = "demo"\nroot = "{root}"\n\n[[members]]\nname = "api"\npath = "{api}"\n'
+    )
+    monkeypatch.chdir(locs.config.parent)
+    r = runner.invoke(app, ["init", "--from", str(src)])
+    assert r.exit_code == 0, r.output

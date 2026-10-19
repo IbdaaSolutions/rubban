@@ -92,7 +92,7 @@ def main(argv: list[str]) -> None:
     workspace, member, sock, spool, token = argv[:5]
     dialog = argv[5].removeprefix("dialog:") if len(argv) > 5 else None
     base = ["--ws", workspace, "--member", member, "--socket", sock, "--spool", spool,
-            "--token", token]  # fmt: skip
+            f"--token={token}"]  # fmt: skip
     print(f"demo {member}: canned replies, no Claude", flush=True)
     prompt = "\u276f "  # Claude Code's input box marker: text sent from the board lands after it
     if dialog:

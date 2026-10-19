@@ -69,8 +69,8 @@
     "hook": "Claude Code ({{event}})",
     "tmux": "فحص العملية",
     "pane_text": "شاشة الجلسة",
-    "rubban": "ربّان",
-    "board": "إجابة من اللوحة"
+    "board": "إجابة من اللوحة",
+    "rubban": "ربّان"
   },
   "settings": {
     "language": "اللغة",
@@ -109,7 +109,9 @@
       "down": "↓",
       "ctrl_c": "Ctrl+C",
       "enter": "Enter"
-    }
+    },
+    "unavailable": "تعذّر تشغيل الطرفية على الجهاز المضيف. حاول مرة أخرى، أو استخدم رابط تطبيق Claude أو rub attach.",
+    "opening": "جارٍ فتح الطرفية…"
   },
   "errors": {
     "signed_out": "انتهت جلسة دخولك. سجّل الدخول مجددًا.",

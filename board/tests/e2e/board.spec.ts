@@ -2,7 +2,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { hook, iso } from "./demo";
+import { HAS_TTYD, hook, iso } from "./demo";
 
 const PASSWORD = "demo-password-123"; // test-only, from tests/fixtures/board_demo.py
 
@@ -129,8 +129,8 @@ test("the room: @ picker, chips, everyone, and the lead's reply (FR-094)", async
 test("the terminal opens only on request, over the board, and closes back to the thread (FR-092)", async ({ page }) => {
   await signIn(page, "owner", "/#/t/studio");
   const open = page.getByRole("button", { name: "Terminal", exact: true });
-  const available = await open.waitFor({ timeout: 5000 }).then(() => true, () => false); // after live data
-  test.skip(!available, "ttyd is not installed here");
+  test.skip(!HAS_TTYD, "ttyd is not installed here");
+  await expect(open).toBeVisible(); // after live data
   await open.click();
   await expect(page).toHaveURL(/#\/t\/studio\/terminal$/);
   const frame = page.locator("iframe.terminal-frame");
@@ -320,8 +320,8 @@ test("Esc closes the topmost layer only: the @ picker, not the terminal drawer",
   test.skip((page.viewportSize()?.width ?? 0) < 1344, "the drawer is a wide-screen layout");
   await signIn(page, "owner", "/#/t/room");
   const open = page.getByRole("button", { name: "Terminal", exact: true });
-  const available = await open.waitFor({ timeout: 5000 }).then(() => true, () => false);
-  test.skip(!available, "ttyd is not installed here");
+  test.skip(!HAS_TTYD, "ttyd is not installed here");
+  await expect(open).toBeVisible(); // after live data
   await open.click();
   await expect(page.locator("aside.terminal-drawer")).toBeVisible();
   const box = page.getByPlaceholder(/Message the lead/);
@@ -362,8 +362,8 @@ test("message snippets read from their own start in either direction", async ({ 
 test("Ctrl+] leaves the terminal for its Close button; touch screens get the key bar", async ({ page }) => {
   await signIn(page, "owner", "/#/t/studio");
   const open = page.getByRole("button", { name: "Terminal", exact: true });
-  const available = await open.waitFor({ timeout: 5000 }).then(() => true, () => false);
-  test.skip(!available, "ttyd is not installed here");
+  test.skip(!HAS_TTYD, "ttyd is not installed here");
+  await expect(open).toBeVisible(); // after live data
   await open.click();
   const frame = page.locator("iframe.terminal-frame");
   await expect(frame).toBeVisible();
@@ -378,14 +378,50 @@ test("Ctrl+] leaves the terminal for its Close button; touch screens get the key
 });
 
 test("a clear or a setting that fails says so (akhiq T090 cycle 4)", async ({ page }) => {
-  await signIn(page, "owner", "/#/t/room");
-  await page.route("**/api/v1/room", (r) => (r.request().method() === "DELETE" ? r.fulfill({ status: 500, body: "{}" }) : r.fallback()));
+  // billing has an action card showing (its failed turn): the failure must show anyway (cycle 5).
+  await signIn(page, "owner", "/#/t/billing");
+  await page.route("**/api/v1/threads/billing", (r) => (r.request().method() === "DELETE" ? r.fulfill({ status: 500, body: "{}" }) : r.fallback()));
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("button", { name: "Clear this conversation" }).click();
   await page.getByRole("button", { name: "Clear this conversation" }).click(); // confirm
-  await expect(page.locator(".thread-result")).toHaveText("The conversation was not cleared. Try again.");
+  await expect(page.getByRole("alert").filter({ hasText: "The conversation was not cleared. Try again." })).toBeVisible();
   await page.route("**/api/v1/me", (r) => (r.request().method() === "PATCH" ? r.fulfill({ status: 500, body: "{}" }) : r.fallback()));
   await openAccount(page);
   await page.getByRole("radio", { name: "Dark" }).check();
   await expect(page.getByRole("status").filter({ hasText: "Not saved" })).toBeVisible();
+});
+
+test("offline, the header shows only Reconnecting, never last-known counts (akhiq T090 cycle 5)", async ({ page }) => {
+  // The feed is cut mid-session, with cards already on screen, and refused while reconnecting.
+  let live = true;
+  const feeds: { close: () => Promise<void> }[] = [];
+  await page.routeWebSocket("**/api/v1/live", (ws) => {
+    if (!live) return void ws.close();
+    feeds.push(ws);
+    ws.connectToServer();
+  });
+  await signIn(page);
+  await expect(page.locator(".header .pill", { hasText: /need/ })).toBeVisible(); // live: counted
+  live = false;
+  for (const ws of feeds) await ws.close();
+  await expect(page.getByText("Reconnecting…")).toBeVisible();
+  await expect(page.locator(".header .pill", { hasText: /All clear|need/ })).toHaveCount(0);
+  await expect(page).toHaveTitle("Rubban"); // the tab title drops the count too (cycle 6)
+});
+
+test("failures read as sentences: terminal and users list (akhiq T090 cycle 5)", async ({ page }) => {
+  await signIn(page, "owner", "/#/t/studio");
+  // A terminal that cannot start: a sentence, not a raw error body in a frame.
+  await page.route("**/term/**", (r) => r.fulfill({ status: 503, contentType: "application/json", body: '{"error":{"code":"terminal_unavailable","params":{}}}' }));
+  const open = page.getByRole("button", { name: "Terminal", exact: true });
+  test.skip(!HAS_TTYD, "ttyd is not installed here");
+  await expect(open).toBeVisible(); // after live data
+  await open.click();
+  await expect(page.getByRole("alert").filter({ hasText: "The terminal could not start" })).toBeVisible();
+  await expect(page.locator("iframe.terminal-frame")).toHaveCount(0);
+  await page.getByRole("button", { name: "Close terminal" }).click();
+  // A users list that cannot load says so, never an empty table.
+  await page.route("**/api/v1/users", (r) => (r.request().method() === "GET" ? r.fulfill({ status: 500, body: "{}" }) : r.fallback()));
+  await page.goto("/#/users");
+  await expect(page.getByRole("status").filter({ hasText: "Something went wrong" })).toBeVisible();
 });

@@ -22,7 +22,9 @@ Only when the TCP peer address is in `trusted_proxies`, the service honours:
 - `X-Forwarded-For` / `Forwarded: for=`: the right-most untrusted hop becomes
   the client address for throttling and audit.
 
-From any other peer these headers are ignored. Proxy requirements in the
+`Forwarded` is read only when the proxy sends no `X-Forwarded-*` header at all;
+otherwise it is ignored, because a proxy may pass a client's own `Forwarded`
+through unchanged. From any other peer these headers are ignored. Proxy requirements in the
 docs: pass `Upgrade`/`Connection` for WebSockets, and do not buffer
 `/api/v1/live` or `/term/`.
 

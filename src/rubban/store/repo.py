@@ -7,7 +7,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from rubban.service.state import Obs
+from rubban.service.state import Obs, moves_past
 from rubban.store.db import clean_detail, new_id, now
 
 
@@ -204,31 +204,41 @@ def pending_request(conn: sqlite3.Connection, launch_id: str) -> tuple[str, str 
     ).fetchone()
     if r is None:
         return None
+    request_tool = _tool(r["detail"])
     later = conn.execute(  # (received_at, id) is a total order: UUIDv7 ids break ms ties
-        "SELECT 1 FROM observation WHERE launch_id = ?"
+        "SELECT kind, detail FROM observation WHERE launch_id = ?"
         " AND (received_at > ? OR (received_at = ? AND id > ?))"
-        " AND kind IN (SELECT value FROM json_each(?)) LIMIT 1",
+        " AND kind IN (SELECT value FROM json_each(?))",
         (launch_id, r["received_at"], r["received_at"], r["id"], json.dumps(_SUPERSEDES)),
-    ).fetchone()
-    if later is not None:
+    ).fetchall()
+    if any(moves_past(e["kind"], _tool(e["detail"]), request_tool) for e in later):
         return None
     # Two requests open at once (parallel tool calls): which one the dialog on screen belongs to
     # is not known, so none is offered for answering from the board (answer in the terminal).
-    newest_end = conn.execute(
-        "SELECT received_at, id FROM observation WHERE launch_id = ?"
-        " AND kind IN (SELECT value FROM json_each(?)) ORDER BY received_at DESC, id DESC LIMIT 1",
-        (launch_id, json.dumps(_SUPERSEDES)),
-    ).fetchone()
-    since = (newest_end["received_at"], newest_end["id"]) if newest_end else ("", "")
-    open_requests = conn.execute(
-        "SELECT COUNT(*) FROM observation WHERE launch_id = ? AND kind = 'permission_requested'"
-        " AND (received_at > ? OR (received_at = ? AND id > ?))",
-        (launch_id, since[0], since[0], since[1]),
-    ).fetchone()[0]
-    if open_requests > 1:
-        return None
-    tool = json.loads(r["detail"] or "{}").get("tool_name")
-    return r["id"], tool if isinstance(tool, str) and tool else None
+    # "Open" uses the same moves_past rule as above (akhiq T090 cycle 7).
+    others = conn.execute(
+        "SELECT id, detail, received_at FROM observation WHERE launch_id = ?"
+        " AND kind = 'permission_requested' AND id != ?",
+        (launch_id, r["id"]),
+    ).fetchall()
+    for other in others:
+        after = conn.execute(
+            "SELECT kind, detail FROM observation WHERE launch_id = ?"
+            " AND (received_at > ? OR (received_at = ? AND id > ?))"
+            " AND kind IN (SELECT value FROM json_each(?))",
+            (launch_id, other["received_at"], other["received_at"], other["id"],
+             json.dumps(_SUPERSEDES)),
+        ).fetchall()  # fmt: skip
+        if not any(
+            moves_past(e["kind"], _tool(e["detail"]), _tool(other["detail"])) for e in after
+        ):
+            return None
+    return r["id"], request_tool
+
+
+def _tool(detail: str | None) -> str | None:
+    tool = json.loads(detail or "{}").get("tool_name")
+    return tool if isinstance(tool, str) and tool else None
 
 
 def answered(conn: sqlite3.Connection, request_id: str) -> bool:
@@ -279,32 +289,51 @@ def dialog_command(conn: sqlite3.Connection, request_id: str) -> str | None:
     return r["command"] if r is not None else None
 
 
+def _wipe(conn: sqlite3.Connection, cur: sqlite3.Cursor) -> None:
+    """After deleting kept text (a pending command, thread messages), also clear it out of the
+    write-ahead log, where secure_delete does not reach: "deleted" means gone from every file
+    (Constitution VI; akhiq T090 cycle 6). Only when something was deleted, and best effort: a
+    busy reader postpones it to the next deletion or to SQLite's own checkpoint."""
+    if cur.rowcount > 0 and not conn.in_transaction:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
 def forget_all_dialogs(conn: sqlite3.Connection, launch_id: str) -> None:
-    conn.execute("DELETE FROM pending_dialog WHERE launch_id = ?", (launch_id,))
+    _wipe(conn, conn.execute("DELETE FROM pending_dialog WHERE launch_id = ?", (launch_id,)))
 
 
 def forget_ended_dialogs(conn: sqlite3.Connection) -> None:
     """No command outlives its session, however the session ended (Constitution VI v1.4.0)."""
-    conn.execute(
-        "DELETE FROM pending_dialog WHERE launch_id NOT IN"
-        " (SELECT id FROM launch_record WHERE ended_at IS NULL)"
+    _wipe(
+        conn,
+        conn.execute(
+            "DELETE FROM pending_dialog WHERE launch_id NOT IN"
+            " (SELECT id FROM launch_record WHERE ended_at IS NULL)"
+        ),
     )
 
 
 def forget_dialogs(conn: sqlite3.Connection, launch_id: str, keep: str | None) -> None:
     """A request no longer pending keeps nothing: its command is never kept in history."""
-    conn.execute(
-        "DELETE FROM pending_dialog WHERE launch_id = ? AND request_id IS NOT ?", (launch_id, keep)
+    _wipe(
+        conn,
+        conn.execute(
+            "DELETE FROM pending_dialog WHERE launch_id = ? AND request_id IS NOT ?",
+            (launch_id, keep),
+        ),
     )
 
 
 def drop_unknown_threads(conn: sqlite3.Connection, workspace: str, threads: list[str]) -> None:
     """Threads of members no longer in the workspace: removed, so retention and clear always
     apply, and a new member reusing a name never inherits another session's text."""
-    conn.execute(
-        "DELETE FROM room_message WHERE workspace = ?"
-        " AND thread NOT IN (SELECT value FROM json_each(?))",
-        (workspace, json.dumps(threads)),
+    _wipe(
+        conn,
+        conn.execute(
+            "DELETE FROM room_message WHERE workspace = ?"
+            " AND thread NOT IN (SELECT value FROM json_each(?))",
+            (workspace, json.dumps(threads)),
+        ),
     )
 
 
@@ -393,11 +422,14 @@ def add_room_message(
 def prune_room(conn: sqlite3.Connection, workspace: str, thread: str = ROOM) -> None:
     """Retention per thread: the newest ROOM_KEEP_MAX messages, none older than ROOM_KEEP_DAYS."""
     cutoff = (datetime.fromisoformat(now()) - timedelta(days=ROOM_KEEP_DAYS)).isoformat()
-    conn.execute(
-        "DELETE FROM room_message WHERE workspace = ? AND thread = ? AND (created_at < ? OR id"
-        " NOT IN (SELECT id FROM room_message WHERE workspace = ? AND thread = ?"
-        " ORDER BY created_at DESC, id DESC LIMIT ?))",
-        (workspace, thread, cutoff, workspace, thread, ROOM_KEEP_MAX),
+    _wipe(
+        conn,
+        conn.execute(
+            "DELETE FROM room_message WHERE workspace = ? AND thread = ? AND (created_at < ? OR id"
+            " NOT IN (SELECT id FROM room_message WHERE workspace = ? AND thread = ?"
+            " ORDER BY created_at DESC, id DESC LIMIT ?))",
+            (workspace, thread, cutoff, workspace, thread, ROOM_KEEP_MAX),
+        ),
     )
 
 
@@ -438,4 +470,9 @@ def room_version(conn: sqlite3.Connection, workspace: str, thread: str = ROOM) -
 
 
 def clear_room(conn: sqlite3.Connection, workspace: str, thread: str = ROOM) -> None:
-    conn.execute("DELETE FROM room_message WHERE workspace = ? AND thread = ?", (workspace, thread))
+    _wipe(
+        conn,
+        conn.execute(
+            "DELETE FROM room_message WHERE workspace = ? AND thread = ?", (workspace, thread)
+        ),
+    )

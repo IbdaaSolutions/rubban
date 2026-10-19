@@ -150,7 +150,7 @@ def test_spool_never_keeps_reply_text(locs: paths.Locations) -> None:
     spool = locs.spool / "demo.jsonl"
     hookfwd.run(
         ["--ws", "demo", "--member", "lead", "--socket", str(locs.runtime / "absent.sock"),
-         "--spool", str(spool), "--token", LEAD_TOKEN],
+         "--spool", str(spool), f"--token={LEAD_TOKEN}"],
         json.dumps(payload).encode(),
     )  # fmt: skip
     text = spool.read_text()
@@ -346,7 +346,7 @@ def test_a_pending_command_is_never_spooled(locs: paths.Locations) -> None:
                "tool_input": {"command": "secret-command"}}  # fmt: skip
     hookfwd.run(
         ["--ws", "demo", "--member", "api", "--socket", str(locs.runtime / "absent.sock"),
-         "--spool", str(spool), "--token", "k"],
+         "--spool", str(spool), "--token=k"],
         json.dumps(payload).encode(),
     )  # fmt: skip
     assert "secret-command" not in spool.read_text()

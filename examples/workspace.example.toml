@@ -2,7 +2,8 @@
 #
 # `rub init` writes this file for you into Rubban's config folder
 # (<config>/workspaces/<name>.toml). To set one up by hand instead, copy this
-# file there, fill it in, and run `rub init --from <file>` to validate it.
+# file anywhere else (not into that folder), fill it in, and run
+# `rub init --from <file>`: it checks the file and saves it there for you.
 # Never commit your real copy: it contains your own paths.
 
 schema = 1

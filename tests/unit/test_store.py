@@ -110,3 +110,23 @@ def test_refuses_symlinked_database(tmp_path: Path) -> None:
     (d / "rubban.sqlite").symlink_to(target)
     with pytest.raises(paths.UnsafeLocationError):
         db.connect(d / "rubban.sqlite")
+
+
+def test_a_deleted_command_leaves_no_bytes_in_any_file(tmp_path: Path) -> None:
+    """Constitution VI (akhiq T090 cycles 5-6): "deleted" means gone from the database file AND
+    the write-ahead log, while the service keeps its connection open."""
+    from rubban.store import repo
+
+    path = tmp_path / "r.sqlite"
+    conn = db.connect(path)
+    marker = "PENDING-COMMAND-" + "q" * 64
+    conn.execute(
+        "INSERT INTO pending_dialog (request_id, launch_id, command, seen_at) VALUES (?, ?, ?, ?)",
+        ("r1", "l1", marker, "2026-10-19T00:00:00Z"),
+    )
+    repo.forget_all_dialogs(conn, "l1")
+    conn.execute("INSERT INTO pending_dialog (request_id, launch_id, command, seen_at)"
+                 " VALUES ('r2', 'l2', 'other', 'x')")  # fmt: skip
+    data = b"".join(p.read_bytes() for p in tmp_path.iterdir() if p.name.startswith("r.sqlite"))
+    conn.close()
+    assert marker.encode() not in data

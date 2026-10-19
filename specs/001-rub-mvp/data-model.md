@@ -43,7 +43,7 @@ All IDs are UUIDv7 strings. All times are UTC with millisecond precision.
 ### Service settings (`rubban.toml`)
 | Field | Default | Rule |
 |-------|---------|------|
-| `listen.host` | `127.0.0.1` | Loopback or a private address. A public address is refused at start. |
+| `listen.host` | `127.0.0.1` | Loopback or a private address, a list of them, or `"private"` (loopback plus every private address of the machine at start). Public and every-interface addresses are refused (D-22). |
 | `listen.port` | `8420` | |
 | `trusted_proxies` | `[]` | IPs or CIDRs whose forwarded headers are honoured (FR-061). |
 | `session.lifetime_hours` | `720` | Board sign-in lifetime. |
@@ -146,7 +146,7 @@ Retention per thread: newest 500, nothing older than 30 days, applied on write a
 | Field | Notes |
 |-------|-------|
 | `request_id` (PK), `launch_id`, `seen_at` | The one pending Bash permission request. |
-| `command` | From the PermissionRequest hook of a secret-verified launch (≤ 4,000 chars); never spooled. |
+| `command` | From the PermissionRequest hook of a secret-verified launch (under 4,000 chars); never spooled. |
 | `fingerprint` | sha256 of the command and the dialog's options, set when the reconciler first sees that exact dialog; answers require it again. |
 
 Deleted as soon as the request is not pending: on a newer request or its end (reconciler), a confirmed answer, a dead pane, `end_launch`, and every reconciler tick for launches that ended (so none survives a Rubban restart).

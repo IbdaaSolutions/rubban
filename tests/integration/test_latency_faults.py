@@ -67,14 +67,14 @@ def token(locs: paths.Locations, member: str) -> str:
     path = locs.state / "workspaces" / "demo" / "launch" / f"{member}.settings.json"
     command = json.loads(path.read_text())["hooks"]["Stop"][0]["hooks"][0]["command"]
     argv = shlex.split(command)
-    return argv[argv.index("--token") + 1]
+    return next(a.removeprefix("--token=") for a in argv if a.startswith("--token="))
 
 
 def hook(locs: paths.Locations, member: str, payload: dict[str, object]) -> None:
     """One event through the real forwarder code, as this session's own hook would send it."""
     hookfwd.run(
         ["--ws", "demo", "--member", member, "--socket", str(locs.ingest_socket),
-         "--spool", str(locs.spool / "demo.jsonl"), "--token", token(locs, member)],
+         "--spool", str(locs.spool / "demo.jsonl"), f"--token={token(locs, member)}"],
         json.dumps(payload).encode(),
     )  # fmt: skip
 

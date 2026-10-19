@@ -391,5 +391,5 @@ def block_reason(enabled: bool, lane: Lane) -> str | None:
     """Why the composer is unavailable for a card, or None when it can be used."""
     if not enabled:
         return "composer_disabled"
-    blocked = Composer._blocked(lane)  # pyright: ignore[reportPrivateUsage]
+    blocked = Composer._blocked(lane)  # pyright: ignore[reportPrivateUsage]  # same module
     return blocked.code if blocked else None

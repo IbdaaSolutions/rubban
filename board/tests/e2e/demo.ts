@@ -8,6 +8,17 @@ import { fileURLToPath } from "node:url";
 
 export const PORT = 8432;
 
+/** Whether the demo can serve terminals (ttyd on PATH). Terminal tests skip only on this, never
+ * because a button failed to show up: that is the regression they exist to catch. */
+export const HAS_TTYD = (() => {
+  try {
+    execFileSync("which", ["ttyd"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
 /** A value as the board puts it into a sentence: direction-isolated (Constitution XI, i18n.ts). */
 export const iso = (value: string): string => `\u2068${value}\u2069`;
 // Per port, so two test runs at once never send hook events to each other's demo service.
@@ -31,7 +42,7 @@ export function hook(member: string, payload: Record<string, unknown>): void {
   const [cmd, ...pre] = PYTHON.split(" ");
   execFileSync(
     cmd,
-    [...pre, "-m", "rubban.hookfwd", "--ws", "harbour", "--member", member, "--socket", socket, "--spool", spool, "--token", tokens[member] ?? ""],
+    [...pre, "-m", "rubban.hookfwd", "--ws", "harbour", "--member", member, "--socket", socket, "--spool", spool, `--token=${tokens[member] ?? ""}`],
     { cwd: REPO, input: JSON.stringify({ session_id: `demo-${member}`, ...payload }) },
   );
 }

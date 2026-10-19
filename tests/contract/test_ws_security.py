@@ -222,3 +222,37 @@ def test_a_failed_live_update_closes_the_feed_instead_of_going_quiet(
             while True:
                 ws.receive_json()
         assert exc.value.code == 1011
+
+
+def test_a_failed_live_connect_is_a_server_error_not_a_sign_out(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """akhiq T090 cycle 5: 4401 means "signed out" to the board; a failure on connect is 1011."""
+    from rubban.service import app as app_mod
+
+    env.login("brother")
+
+    def broken(*_a: object, **_k: object) -> list[object]:
+        raise RuntimeError("snapshot failed")
+
+    monkeypatch.setattr(app_mod, "cards_for", broken)
+    with (
+        pytest.raises(WebSocketDisconnect) as exc,
+        env.client.websocket_connect("/api/v1/live", headers={"origin": BOARD}) as ws,
+    ):
+        while True:
+            ws.receive_json()
+    assert exc.value.code == 1011
+    assert env.client.get("/api/v1/me").status_code == 200  # still signed in
+
+
+def test_a_frame_that_is_not_the_live_protocol_closes_1003(env: Env) -> None:
+    """akhiq T090 cycle 6 I3: bad JSON is the viewer's mistake, never "signed out" (4401)."""
+    env.login("brother")
+    with env.client.websocket_connect("/api/v1/live", headers={"origin": BOARD}) as ws:
+        snapshot(ws)
+        ws.send_text("this is not json")
+        with pytest.raises(WebSocketDisconnect) as exc:
+            while True:
+                ws.receive_json()
+    assert exc.value.code == 1003

@@ -629,7 +629,7 @@ layout, and the RTL-capable composer (enabled or disabled per G002).
 - [x] T097 [US3] *(file later replaced by T102–T106, US6 redesign)* Board room thread (`Room.tsx`): messages, mentions, lead
   activity, clear with confirmation, `dir="auto"` text. **Catalogue keys in
   every locale, in this task.** [V]
-- [x] T098 [US3] Demo stand-in lead (`tests/fixtures/demo_lead.py`) answering
+- [x] T098 [US3] *(demo_lead.py later renamed demo_agent.py, US6)* Demo stand-in lead (`tests/fixtures/demo_lead.py`) answering
   through the real `rub-hook` path; e2e round trip in the room test. [V]
 - [x] T099 Security hardening from the G007 Codex review: per-launch hook
   secret (`--token`, sha256 in `launch_record.hook_token_hash`, migration v4)
@@ -690,7 +690,7 @@ constitution v1.2.0; decision D-20). Built on the existing API and live feed.
   axe, Needs you, threads, terminal sheet/drawer, mentions picker, routes),
   with planted-defect proofs for the new checks.
 - [x] T110 [US6] Fresh-eyes re-review in the browser (SC-012) and fixes.
-- [x] T111 [US6] Constitution v1.3.0 (explicit-answer exception), research E27
+- [x] T111 [US6] Constitution v1.3.0 (explicit-answer exception), then v1.4.0 (pending-request exception: the hook's command, matched exactly on screen), research E27/E28
   (spike: dialog text, Esc denies), spec FR-100–FR-104, decision D-21.
 - [x] T112 [US6] Answering service: `[composer] answer_permissions` (default
   off); `POST /api/v1/cards/{id}/permission {decision, request}` with every
@@ -707,6 +707,9 @@ constitution v1.2.0; decision D-20). Built on the existing API and live feed.
   Back; CSRF refresh-and-retry; sign-in clears the password; Users page nits.
 - [x] T115 [US6] e2e for T112–T114 with planted-defect proofs; demo demo-agent
   shows a permission dialog stand-in for site.
+- [x] T116 [US6] Board on every private address (D-22): `listen.host` as one address, a
+  list, or `"private"`; one socket per address; public and every-interface addresses refused
+  (`config/models.py`, `service/runner.py`, `tests/unit/test_listen.py`, `test_config.py`).
 - [x] G009 [G] Phase 9 quality gate (US6 independent test, SC-011, SC-012,
   akhiq + Codex reviews clean). akhiq cycle 3: N1 superseded by hook-bound
   commands; N2–N4 and W-a..W-f fixed with tests and planted-defect proofs.
@@ -744,12 +747,14 @@ constitution v1.2.0; decision D-20). Built on the existing API and live feed.
   - Measured 2026-10-19 on the maintainer's Mac: SC-005 p95 0.014 s (median
     0.013 s, n=200); SC-007 0.03 s stopped / 0.53 s hung; SC-002 6 sessions
     in 0.5 s (fake claude); SC-008 all scenarios pass.
-- [ ] T089 Run the full quickstart V1–V14 with the maintainer on the real
+- [ ] T089 Run the full quickstart V1–V15 with the maintainer on the real
   host, including SC-001, SC-004 and SC-006 timings. Record the results in
   `specs/001-rub-mvp/checklists/quickstart-run.md`, redacted per
   Constitution X.
-- [ ] T090 Run `/akhiq.review` on the branch and resolve every
-  BLOCKER/ERROR finding.
+- [x] T090 Run `/akhiq.review` on the branch and resolve every
+  BLOCKER/ERROR finding. Seven full-branch cycles (2026-10-19); cycle 7 clean (0 BLOCKER,
+  0 ERROR, 19/19 checks, repeated runs without flakes). Its 4 WARNINGs were fixed after, each
+  with a planted-defect proof.
 - [ ] G008 [G] Final quality gate (full)
 
 ---

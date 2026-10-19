@@ -201,7 +201,7 @@ class Ingest:
             source=f"hook:{env['event']}",
             kind=observation_kind(env),
             received_at=_received_at(env),
-            prompt_id=env.get("prompt_id") if isinstance(env.get("prompt_id"), str) else None,  # pyright: ignore[reportArgumentType]
+            prompt_id=pid if isinstance(pid := env.get("prompt_id"), str) else None,
             origin=origin
             if isinstance(origin, str) and env.get("event") == "UserPromptSubmit"
             else None,

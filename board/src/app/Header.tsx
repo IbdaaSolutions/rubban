@@ -22,11 +22,15 @@ export function Header({ me }: { me: Me }) {
       () => setUnsaved(false),
       () => setUnsaved(true),
     );
-  const waiting = (cards ?? []).filter(needsYou);
+  // One count for the pill and the tab title. Offline, the cards are last known, not current,
+  // so nothing is counted (akhiq T090 cycles 5-6).
+  const waiting = online ? (cards ?? []).filter(needsYou) : [];
 
   useEffect(() => {
     const name = t("app.name");
-    document.title = waiting.length ? t("header.title_count", { count: waiting.length, name }) : name;
+    document.title = waiting.length
+      ? t("header.title_count", { count: waiting.length, name })
+      : name;
   }, [waiting.length, t]);
 
   const changeTheme = (next: Theme) => {
@@ -35,7 +39,12 @@ export function Header({ me }: { me: Me }) {
     void save({ theme: next });
   };
   const changeLanguage = async (code: string) => {
-    await setLanguage(code);
+    try {
+      await setLanguage(code);
+    } catch {
+      setUnsaved(true); // the language could not load: it neither applies nor is saved
+      return;
+    }
     void save({ locale: code });
   };
   const first = waiting[0];
@@ -56,7 +65,7 @@ export function Header({ me }: { me: Me }) {
             {t("header.reconnecting")}
           </span>
         )}
-        {waiting.length > 0 && first ? (
+        {!online ? null : waiting.length > 0 && first ? (
           <a
             className="pill pill-attention"
             href={`#/t/${encodeURIComponent(first.kind === "lead_session" ? ROOM : first.name)}`}
@@ -70,7 +79,9 @@ export function Header({ me }: { me: Me }) {
           label={t("account.menu")}
           button={
             <span className="avatar" aria-hidden="true">
-              {(Array.from(me.display_name || me.username)[0] ?? "").toUpperCase()}
+              {(
+                Array.from(me.display_name || me.username)[0] ?? ""
+              ).toUpperCase()}
             </span>
           }
         >
@@ -81,9 +92,19 @@ export function Header({ me }: { me: Me }) {
               </p>
               <label className="field">
                 <span>{t("settings.language")}</span>
-                <select id="lang" className="select" value={i18n.language} onChange={(e) => void changeLanguage(e.target.value)}>
+                <select
+                  id="lang"
+                  className="select"
+                  value={i18n.language}
+                  onChange={(e) => void changeLanguage(e.target.value)}
+                >
                   {locales().map((l) => (
-                    <option key={l.code} value={l.code} lang={l.code} dir={l.dir}>
+                    <option
+                      key={l.code}
+                      value={l.code}
+                      lang={l.code}
+                      dir={l.dir}
+                    >
                       {l.native_name}
                     </option>
                   ))}
@@ -93,7 +114,13 @@ export function Header({ me }: { me: Me }) {
                 <legend>{t("settings.theme")}</legend>
                 {(["system", "light", "dark"] as const).map((v) => (
                   <label key={v} className="segment">
-                    <input type="radio" name="theme" value={v} checked={theme === v} onChange={() => changeTheme(v)} />
+                    <input
+                      type="radio"
+                      name="theme"
+                      value={v}
+                      checked={theme === v}
+                      onChange={() => changeTheme(v)}
+                    />
                     <span>{t(`settings.theme_${v}`)}</span>
                   </label>
                 ))}
@@ -118,7 +145,13 @@ export function Header({ me }: { me: Me }) {
               <button
                 type="button"
                 className="menu-item"
-                onClick={() => api.logout().finally(() => window.dispatchEvent(new Event("rubban:signed-out")))}
+                onClick={() =>
+                  api
+                    .logout()
+                    .finally(() =>
+                      window.dispatchEvent(new Event("rubban:signed-out")),
+                    )
+                }
               >
                 {t("auth.sign_out")}
               </button>

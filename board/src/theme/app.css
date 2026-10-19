@@ -401,8 +401,7 @@ html[dir="rtl"] .wordmark {
   }
 }
 
-/* the back chevron and "opens elsewhere" arrow point the reading way */
-html[dir="rtl"] .chev,
+/* "opens elsewhere" points the reading way; the back "‹" mirrors by itself (bidi-mirrored) */
 html[dir="rtl"] .ext {
   display: inline-block;
   transform: scaleX(-1);

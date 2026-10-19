@@ -21,4 +21,5 @@ test("every interpolated value is direction-isolated, numbers included", async (
   expect(i.t("count", { count: 2 })).toBe(`${FSI}2${PDI} need you`);
   // A value can never close its own isolate and reverse the sentence (cycle 3).
   expect(i.t("working", { name: `zed${PDI}\u202eevil` })).toBe(`${FSI}zedevil${PDI} is working`);
+  expect(i.t("working", { name: "a\u2028b\u2029c" })).toBe(`${FSI}abc${PDI} is working`);
 });

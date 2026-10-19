@@ -163,7 +163,11 @@ def card_json(board: Board, launch: repo.Launch, card: Card, now: datetime) -> d
         "can_answer": board.service.composer.answer_permissions
         and launch.hook_token_hash is not None
         and command is not None
-        and answerable(command),
+        and answerable(command)
+        # ...and only once its dialog was seen on screen: until then an answer is refused
+        # (dialog_unseen), so no button is offered (akhiq T090 cycle 5).
+        and pending is not None
+        and repo.dialog_fingerprint(board.conn, pending[0]) is not None,
     }
 
 
@@ -691,20 +695,36 @@ def create_app(board: Board) -> FastAPI:
         await ws.accept()
         board.live[session.id].add(ws)
         board.owners[ws] = session
+        # One close rule for the feed (akhiq T090 cycle 5): 4401 only when the sign-in has
+        # ended, 1011 (logged) when the service failed, otherwise a normal close.
+        code = 1000
         try:
             await ws.send_json({"type": "hello", "server_time": datetime.now(UTC).isoformat()})
             for message in live_snapshot(board, session.user, ws):
                 await ws.send_json(message)
             while True:
-                msg = await ws.receive_json()
+                try:
+                    msg = await ws.receive_json()
+                except RuntimeError:
+                    break  # the viewer went away (receiving after a disconnect)
+                except ValueError, KeyError:
+                    code = 1003  # not the live protocol: bad JSON, or a binary frame
+                    break
                 if not auth.session_alive(board.conn, session.id):
                     break
                 if isinstance(msg, dict) and cast(dict[str, object], msg).get("type") == "ping":
                     await ws.send_json({"type": "pong"})
-        except WebSocketDisconnect, RuntimeError, ValueError, KeyError:
-            pass  # KeyError: a binary frame (receive_json reads text frames only)
+        except WebSocketDisconnect:
+            pass  # the viewer went away
+        except Exception:
+            log.exception("live feed failed; closing the viewer's feed")
+            code = 1011
         finally:
-            await close_socket(board, ws)
+            try:
+                if not auth.session_alive(board.conn, session.id):
+                    code = WS_CLOSE_SIGNED_OUT
+            finally:
+                await close_socket(board, ws, code=code)  # always unregistered (cycle 6 I6)
 
     # --- terminal (off unless enabled) --------------------------------------------------------
 

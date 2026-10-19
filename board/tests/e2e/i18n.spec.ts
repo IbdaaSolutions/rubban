@@ -128,3 +128,14 @@ test("names inside Arabic sentences are isolated, so they never reorder (Constit
   await page.goto("/#/t/app");
   await expect(page.locator("textarea.message-box")).toHaveAttribute("placeholder", new RegExp(iso("app")));
 });
+
+test("the back arrow is mirrored once, by the text itself (akhiq T090 cycle 5)", async ({ page }) => {
+  await signIn(page, "", "/#/users"); // the Users page shows its Back link at every width
+  await useLanguage(page, "ar");
+  // "‹" is bidi-mirrored: right-to-left text already turns it around, so CSS must not flip it
+  // a second time; the "opens elsewhere" arrow is not mirrored, so CSS does flip that one.
+  const arrow = page.locator(".back-link span[aria-hidden]").first();
+  await expect(arrow).toBeVisible();
+  await expect(arrow).toHaveCSS("transform", "none");
+  await expect(arrow).toHaveText("\u2039");
+});

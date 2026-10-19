@@ -170,16 +170,45 @@ def run(argv: list[str], stdin: bytes) -> None:
         _spool(line if len(line) <= SPOOL_LINE_MAX else _core(env), args.spool)
 
 
+_SALVAGED = ("hook_event_name", "session_id", "tool_name", "prompt_id")
+_TOP_PAIR = re.compile(r'"([a-z_]{1,40})"\s*:\s*"([^"\\]{1,300})"')
+
+
 def _salvage(stdin: bytes) -> dict[str, object]:
-    """From a payload too big to parse, only the event name and the short identifying fields
-    (contract: truncated and flagged, never dropped; akhiq T090 cycle 4 W1). Nothing else of
-    the payload is kept."""
-    head = stdin[:65536].decode("utf-8", "replace")
+    """From a payload too big to parse, only the event name and identifiers, read from the
+    payload's TOP level: nothing inside a nested value (e.g. ``tool_input``) is ever taken,
+    whatever its keys are called (contract: truncated and flagged, never dropped; akhiq T090
+    cycles 4 W1 and 5 B1)."""
+    head = stdin.decode("utf-8", "replace")  # all of it: identifiers may follow tool_input
+    top: list[str] = []  # the text at depth 1, with every nested value and string body cut out
+    depth, in_str, escaped, keep = 0, False, False, False
+    for ch in head:
+        if in_str:
+            if keep:
+                top.append(ch)
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str, keep = True, depth == 1
+            if keep:
+                top.append(ch)
+        elif ch in "{[":
+            depth += 1
+            if depth == 2:
+                top.append(" ")  # a nested value: nothing of it is kept
+        elif ch in "}]":
+            depth -= 1
+        elif depth == 1:
+            top.append(ch)
     out: dict[str, object] = {}
-    for key in ("hook_event_name", *_STR_FIELDS):
-        m = re.search(rf'"{key}"\s*:\s*"([^"\\]{{1,300}})"', head)
-        if m:
-            out[key] = m.group(1)
+    for key, value in _TOP_PAIR.findall("".join(top)):
+        if key in _SALVAGED and key not in out:
+            out[key] = value
     return out
 
 

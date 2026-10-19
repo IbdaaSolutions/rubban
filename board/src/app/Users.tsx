@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
+import { BackLink } from "../components/BackLink";
 import { api, ApiError } from "../api";
 
 type UserRow = { id: string; username: string; display_name: string; is_owner: boolean };
@@ -14,16 +15,19 @@ export function Users() {
   const [message, setMessage] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
 
+  const fail = useCallback(
+    (err: unknown) => {
+      const code = err instanceof ApiError ? err.code : "unknown_error";
+      const min = err instanceof ApiError ? err.params.min : undefined;
+      setMessage(t(`errors.${code}`, { count: Number(min ?? 0), defaultValue: t("errors.unknown_error") }));
+    },
+    [t],
+  );
+  // A list that could not load says so, never an empty table (akhiq T090 cycle 5).
   const load = useCallback(() => {
-    api.users().then((r) => setUsers(r.users), () => setUsers([]));
-  }, []);
+    api.users().then((r) => setUsers(r.users), fail);
+  }, [fail]);
   useEffect(load, [load]);
-
-  const fail = (err: unknown) => {
-    const code = err instanceof ApiError ? err.code : "unknown_error";
-    const min = err instanceof ApiError ? err.params.min : undefined;
-    setMessage(t(`errors.${code}`, { count: Number(min ?? 0), defaultValue: t("errors.unknown_error") }));
-  };
 
   const add = async (e: FormEvent) => {
     e.preventDefault();
@@ -40,10 +44,7 @@ export function Users() {
 
   return (
     <section className="page" aria-labelledby="users-title">
-      <a className="button button-quiet" href="#/">
-        <span aria-hidden="true">‹ </span>
-        {t("thread.back")}
-      </a>
+      <BackLink />
       <div className="panel panel-wide">
         <h1 id="users-title">{t("users.title")}</h1>
         {message && <p role="status">{message}</p>}

@@ -47,6 +47,7 @@ rub user add owner         # the first user becomes the owner; prompts for a pas
 | V12 | `rub down` | Only `rub_demo_*` tagged sessions end. An unrelated tmux session survives. | FR-016 |
 | V13 | `curl` the API with no cookie; and with `X-Forwarded-Proto: https` from an untrusted address. | 401; forwarded headers ignored. | FR-060/061 |
 | V14 | Add `i18n/xx/` with one missing key, then run the parity check. | The check fails and names the key. Fix it, and `xx` appears in the locale picker with no code change. | FR-070/072 |
+| V15 | With `[composer] enabled = true` and `answer_permissions = true`: on the board, write to api in its thread, then in the room mention `@web`. Make api ask to run a one-line Bash command (session in `--permission-mode default`); read the action card, open the terminal and compare, then press Allow once. Repeat with a multi-line command. | Messages and final replies appear in the right threads. The card shows the hook's command exactly as the dialog shows it, and Allow once runs that command once (recorded). **This run confirms research E28's layout assumptions on the real CLI**; if the dialog differs, answering refuses (`dialog_unclear`), never approves. The multi-line command offers no Allow once (answer in the terminal). The terminal opens over the board and closes back to the thread. | US6, FR-088–FR-104, research E28 |
 
 ## Automated suites
 
