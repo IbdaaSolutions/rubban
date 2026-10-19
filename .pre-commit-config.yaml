@@ -1,0 +1,26 @@
+# Run with: uvx pre-commit install   (once), then hooks run on every commit.
+# Every hook here is a gate proven to fail on known-bad input (tests/safety/test_gates_fail_on_bad_input.py).
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (secret scan, Constitution X)
+        entry: gitleaks git --staged --redact --no-banner --config .gitleaks.toml
+        language: system
+        pass_filenames: false
+      - id: private-data
+        name: private-data scan (Constitution X)
+        entry: uv run python scripts/check_private_data.py
+        language: system
+        pass_filenames: false
+      - id: i18n-parity
+        name: i18n key parity (Constitution XI)
+        entry: uv run python scripts/check_i18n_parity.py
+        language: system
+        pass_filenames: false
+        files: ^i18n/
+      - id: ruff
+        name: ruff
+        entry: uv run ruff check
+        language: system
+        types: [python]

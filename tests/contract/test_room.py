@@ -1,0 +1,352 @@
+"""The room: the lead's conversation on the board (FR-083 to FR-087; Constitution VI, the room
+exception). Only the user's room messages and the lead's final replies are ever kept."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from rubban import hookfwd, paths
+from rubban.config import models as cfg
+from rubban.launch import settings
+from rubban.service import auth
+from rubban.service import composer as comp
+from rubban.service.app import create_app
+from rubban.service.ingest import Ingest
+from rubban.store import repo
+from tests.contract.conftest import Env, make_env
+from tests.contract.test_composer import FakeTmux
+
+ARABIC = "ما الذي يتغيّر في صفحة الأسعار؟"
+LEAD_TOKEN = "lead-secret"  # test-only hook secret of the lead launch
+
+
+def room_env(
+    locs: paths.Locations, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, lead: bool = True
+) -> tuple[Env, FakeTmux, str, str | None]:
+    e = make_env(locs, tmp_path, cfg.Service.model_validate({"composer": {"enabled": True}}))
+    lead_id = None
+    if lead:
+        lead_id = repo.record_launch(
+            e.board.conn, workspace="demo", member=None, kind="lead_session",
+            tmux_session="rub_demo_lead", tmux_window="claude", argv=["claude"],
+            settings_path=None, cwd=str(tmp_path / "lead"),
+            hook_token_hash=settings.token_hash(LEAD_TOKEN),
+        )  # fmt: skip
+        repo.bind_claude_session(e.board.conn, lead_id, "lead-conv")
+        repo.add_observation(
+            e.board.conn, launch_id=lead_id, source="hook:x", kind="session_started"
+        )
+    e.client = TestClient(create_app(e.board), base_url="http://testserver")
+    fake = FakeTmux()
+    for name in ("paste", "press_enter", "capture"):
+        monkeypatch.setattr(comp.tmux, name, getattr(fake, name))
+    monkeypatch.setattr(comp, "SETTLE_SECONDS", 0)
+    return e, fake, e.login(), lead_id
+
+
+def send(e: Env, csrf: str, body: dict[str, object]):  # type: ignore[no-untyped-def]
+    return e.client.post("/api/v1/room", json=body, headers={"x-rubban-csrf": csrf})
+
+
+def test_mentions_reach_the_lead_exactly_once_and_are_kept(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, fake, csrf, _ = room_env(locs, tmp_path, monkeypatch)
+    r = send(e, csrf, {"mentions": ["api"], "text": f"  {ARABIC}  "})
+    assert r.status_code == 202, r.text
+    assert fake.events == [("paste", f"@api   {ARABIC}  "), ("enter", "rub_demo_lead")]
+    (msg,) = e.client.get("/api/v1/room").json()["messages"]
+    assert msg["author"] == "user" and msg["user"] == "owner"
+    assert msg["mentions"] == ["api"] and msg["text"] == f"  {ARABIC}  "  # exactly as typed
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"mentions": ["stranger"], "text": "hi"},
+        {"mentions": ["all", "api"], "text": "hi"},
+        {"mentions": "api", "text": "hi"},
+    ],
+)
+def test_bad_mentions_are_refused_and_nothing_is_sent(  # type: ignore[no-untyped-def]
+    locs, tmp_path, monkeypatch, body
+) -> None:
+    e, fake, csrf, _ = room_env(locs, tmp_path, monkeypatch)
+    assert send(e, csrf, body).status_code == 400
+    assert fake.events == [] and e.client.get("/api/v1/room").json()["messages"] == []
+
+
+def test_no_lead_running(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, fake, csrf, _ = room_env(locs, tmp_path, monkeypatch, lead=False)
+    r = send(e, csrf, {"mentions": [], "text": "hi"})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "no_lead"
+    assert fake.events == []
+
+
+def test_a_message_that_was_not_delivered_is_not_kept(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, _fake, csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
+    repo.add_observation(e.board.conn, launch_id=lead_id, source="hook:x", kind="prompt_submitted")
+    repo.add_observation(e.board.conn, launch_id=lead_id, source="hook:x", kind="tool_started")
+    r = send(e, csrf, {"mentions": [], "text": "hi"})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "working"
+    assert e.client.get("/api/v1/room").json()["messages"] == []
+
+
+def _envelope(
+    member: str, reply: str, session: str, token: str | None = LEAD_TOKEN, event: str = "Stop"
+) -> bytes:
+    payload = {"hook_event_name": event, "session_id": session, "last_assistant_message": reply,
+               "session_title": member, "cwd": "/anywhere"}  # fmt: skip
+    env = hookfwd.envelope(payload, "demo", member, token)
+    if event != "Stop":
+        env["reply"] = reply  # a forged field on another event
+    return json.dumps(env).encode()
+
+
+def thread(e: Env) -> list[tuple[str, str, bool]]:
+    return [
+        (m["author"], m["text"], m["missed"])
+        for m in e.client.get("/api/v1/room").json()["messages"]
+    ]
+
+
+def test_only_the_leads_own_stop_reply_is_kept(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, _fake, _csrf, _lead_id = room_env(locs, tmp_path, monkeypatch)
+    ingest = Ingest(e.board.conn)
+    repo.bind_claude_session(e.board.conn, e.launch_id, "api-conv")
+    ingest.handle(_envelope("api", "a member's reply", "api-conv", token=None))  # member: never
+    ingest.handle(_envelope("lead", "forged: no secret", "lead-conv", token=None))
+    ingest.handle(_envelope("lead", "forged: wrong secret", "lead-conv", token="guess"))
+    ingest.handle(_envelope("lead", "forged: not a Stop", "lead-conv", event="UserPromptSubmit"))
+    ingest.handle(_envelope("lead", "app needs a /prices endpoint", "lead-conv"))
+    assert thread(e) == [("lead", "app needs a /prices endpoint", False)]
+
+
+def test_a_forged_announcement_cannot_rebind_the_lead(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Name, folder and a fresh SessionStart are public facts; only the secret proves identity."""
+    e, _fake, _csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
+    ingest = Ingest(e.board.conn)
+    ingest.handle(_envelope("lead", "", "stranger", token=None, event="SessionStart"))
+    launch = repo.get_launch(e.board.conn, lead_id)
+    assert launch is not None and launch.claude_session_id == "lead-conv"
+    ingest.handle(_envelope("lead", "hijack", "stranger", token=None))
+    assert thread(e) == []
+
+
+def test_a_reply_missed_while_rubban_was_down_says_so(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, _fake, _csrf, _lead_id = room_env(locs, tmp_path, monkeypatch)
+    env = hookfwd.envelope(
+        {"hook_event_name": "Stop", "session_id": "lead-conv"}, "demo", "lead", LEAD_TOKEN
+    )
+    env["reply_missed"] = True
+    Ingest(e.board.conn).handle(json.dumps(env).encode())
+    assert thread(e) == [("lead", "", True)]
+
+
+def test_spool_never_keeps_reply_text(locs: paths.Locations) -> None:
+    payload = {"hook_event_name": "Stop", "session_id": "s", "last_assistant_message": "private"}
+    spool = locs.spool / "demo.jsonl"
+    hookfwd.run(
+        ["--ws", "demo", "--member", "lead", "--socket", str(locs.runtime / "absent.sock"),
+         "--spool", str(spool), f"--token={LEAD_TOKEN}"],
+        json.dumps(payload).encode(),
+    )  # fmt: skip
+    text = spool.read_text()
+    assert "private" not in text and json.loads(text)["reply_missed"] is True
+
+
+def test_forwarder_keeps_only_the_stop_reply() -> None:
+    payload = {"hook_event_name": "Stop", "session_id": "s", "last_assistant_message": "x" * 20}
+    assert hookfwd.envelope(payload, "demo", "lead")["reply"] == "x" * 20
+    assert hookfwd.envelope(payload, "demo", "api")["reply"] == "x" * 20  # every session
+    prompt = {"hook_event_name": "UserPromptSubmit", "session_id": "s", "prompt": "secret"}
+    assert "secret" not in json.dumps(hookfwd.envelope(prompt, "demo", "lead"))
+    long = {**payload, "last_assistant_message": "y" * (hookfwd.REPLY_MAX + 5)}
+    env = hookfwd.envelope(long, "demo", "lead")
+    assert len(str(env["reply"])) == hookfwd.REPLY_MAX and env["reply_truncated"] is True
+
+
+def test_clear_and_retention(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, _fake, csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
+    monkeypatch.setattr(repo, "ROOM_KEEP_MAX", 3)
+    for i in range(5):
+        repo.add_room_message(
+            e.board.conn, workspace="demo", launch_id=lead_id, author="lead", text=f"m{i}"
+        )
+    texts = [m["text"] for m in e.client.get("/api/v1/room").json()["messages"]]
+    assert texts == ["m2", "m3", "m4"]  # only the newest are kept
+    repo.add_room_message(
+        e.board.conn, workspace="demo", launch_id=lead_id, author="lead", text="old",
+        created_at="2000-01-01T00:00:00.000+00:00",
+    )  # fmt: skip
+    assert "old" not in [m["text"] for m in e.client.get("/api/v1/room").json()["messages"]]
+    r = e.client.delete("/api/v1/room", headers={"x-rubban-csrf": csrf})
+    assert r.status_code == 200 and e.client.get("/api/v1/room").json()["messages"] == []
+
+
+def test_live_feed_sends_the_thread_only_when_it_changes(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, _fake, csrf, _ = room_env(locs, tmp_path, monkeypatch)
+    with e.client.websocket_connect("/api/v1/live", headers={"origin": "http://testserver"}) as ws:
+        first = [ws.receive_json() for _ in range(4)]
+        assert [m["type"] for m in first] == ["hello", "workspace", "cards", "threads"]
+        assert set(first[3]["threads"]) == {"room", "api"}  # every thread on connect
+        send(e, csrf, {"mentions": ["all"], "text": "status?"})
+        update = [ws.receive_json() for _ in range(3)]
+        threads = next(m for m in update if m["type"] == "threads")["threads"]
+        assert list(threads) == ["room"]  # only the thread that changed
+        assert threads["room"][-1]["mentions"] == ["all"]
+        e.client.post(f"/api/v1/cards/{e.launch_id}/opened", headers={"x-rubban-csrf": csrf})
+        quiet = [ws.receive_json() for _ in range(2)]
+        assert [m["type"] for m in quiet] == ["workspace", "cards"]  # unchanged room: not resent
+
+
+def test_subagent_stop_text_is_never_kept(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, _fake, _csrf, _lead_id = room_env(locs, tmp_path, monkeypatch)
+    payload = {"hook_event_name": "SubagentStop", "session_id": "lead-conv",
+               "last_assistant_message": "a subagent's text"}  # fmt: skip
+    env = hookfwd.envelope(payload, "demo", "lead", LEAD_TOKEN)
+    assert "reply" not in env  # the forwarder keeps it for Stop only
+    env["reply"] = "a subagent's text"  # and ingest ignores it on any other event
+    Ingest(e.board.conn).handle(json.dumps(env).encode())
+    assert thread(e) == []
+
+
+def test_retention_is_500_messages_and_30_days(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    assert (repo.ROOM_KEEP_MAX, repo.ROOM_KEEP_DAYS) == (500, 30)
+    e, _fake, _csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
+    from datetime import UTC, datetime, timedelta
+
+    def at(days: float) -> str:
+        return (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="milliseconds")
+
+    for days, text in ((31, "expired"), (29, "kept")):
+        repo.add_room_message(
+            e.board.conn, workspace="demo", launch_id=lead_id, author="lead", text=text,
+            created_at=at(days),
+        )  # fmt: skip
+    assert [m[1] for m in thread(e)] == ["kept"]
+
+
+def test_a_removed_users_messages_are_still_theirs(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, _fake, _csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
+    repo.add_room_message(
+        e.board.conn, workspace="demo", launch_id=lead_id, author="user", user_id=e.other.id,
+        text="from brother",
+    )  # fmt: skip
+    auth.remove_user(e.board.conn, e.other.id)
+    (msg,) = e.client.get("/api/v1/room").json()["messages"]
+    assert msg["user"] == "brother" and msg["user_removed"] is True and msg["mine"] is False
+
+
+def test_member_reply_goes_to_that_members_thread_only(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Conversation exception (v1.2.0): a member's own verified Stop reply, in its own thread."""
+    e, _fake, csrf, _ = room_env(locs, tmp_path, monkeypatch)
+    e.board.conn.execute(
+        "UPDATE launch_record SET hook_token_hash = ? WHERE id = ?",
+        (settings.token_hash("api-secret"), e.launch_id),
+    )
+    repo.bind_claude_session(e.board.conn, e.launch_id, "api-conv")
+    repo.add_observation(
+        e.board.conn, launch_id=e.launch_id, source="hook:x", kind="session_started"
+    )
+    # You write to api from the board: it is delivered and kept in api's thread.
+    r = e.client.post(f"/api/v1/cards/{e.launch_id}/compose", json={"text": "add /prices"},
+                      headers={"x-rubban-csrf": csrf})  # fmt: skip
+    assert r.status_code == 202
+    ingest = Ingest(e.board.conn)
+    prompt = hookfwd.envelope(
+        {"hook_event_name": "UserPromptSubmit", "session_id": "api-conv", "prompt_id": "p9",
+         "prompt": '<cross-session-message from="uds:/x">from lead</cross-session-message>'},
+        "demo", "api", "api-secret",
+    )  # fmt: skip
+    ingest.handle(json.dumps(prompt).encode())
+    ingest.handle(_envelope("api", "forged", "api-conv", token="nope"))  # wrong secret: dropped
+    stop = hookfwd.envelope(
+        {"hook_event_name": "Stop", "session_id": "api-conv", "prompt_id": "p9",
+         "last_assistant_message": "GET /prices is done"},
+        "demo", "api", "api-secret",
+    )  # fmt: skip
+    ingest.handle(json.dumps(stop).encode())
+    api = e.client.get("/api/v1/threads/api").json()["messages"]
+    assert [(m["author"], m["text"]) for m in api] == [
+        ("user", "add /prices"),
+        ("agent", "GET /prices is done"),
+    ]
+    assert api[1]["origin"] == "message:uds:/x"  # the reply was to a message from another session
+    assert e.client.get("/api/v1/room").json()["messages"] == []  # nothing leaks into the room
+    assert e.client.get("/api/v1/threads/nope").status_code == 404
+    assert (
+        e.client.delete("/api/v1/threads/api", headers={"x-rubban-csrf": csrf}).status_code == 200
+    )
+    assert e.client.get("/api/v1/threads/api").json()["messages"] == []
+
+
+def test_a_launch_without_a_secret_never_adds_replies(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Launched before hook secrets: its state is followed, but its 'replies' are never kept."""
+    e, _fake, _csrf, _ = room_env(locs, tmp_path, monkeypatch)
+    repo.bind_claude_session(e.board.conn, e.launch_id, "api-conv")  # api has no hook secret
+    Ingest(e.board.conn).handle(_envelope("api", "unverified text", "api-conv", token=None))
+    assert e.client.get("/api/v1/threads/api").json()["messages"] == []
+
+
+def test_expiry_applies_when_reading_a_quiet_thread(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, _fake, _csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
+    e.board.conn.execute(  # written directly, so no insert-time pruning ran
+        "INSERT INTO room_message (id, workspace, thread, launch_id, author, text, created_at)"
+        " VALUES ('old', 'demo', 'room', ?, 'lead', 'expired', '2000-01-01T00:00:00.000+00:00')",
+        (lead_id,),
+    )
+    assert e.client.get("/api/v1/room").json()["messages"] == []
+
+
+def test_threads_of_removed_members_are_dropped(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, _fake, _csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
+    repo.add_room_message(
+        e.board.conn, workspace="demo", thread="gone", launch_id=lead_id, author="agent",
+        text="from a member no longer in the workspace",
+    )  # fmt: skip
+    with e.client.websocket_connect("/api/v1/live", headers={"origin": "http://testserver"}) as ws:
+        [ws.receive_json() for _ in range(4)]
+    n = e.board.conn.execute("SELECT COUNT(*) FROM room_message WHERE thread = 'gone'").fetchone()
+    assert n[0] == 0
+
+
+def test_a_reply_too_long_to_carry_is_marked_missed() -> None:
+    env = hookfwd.envelope(
+        {"hook_event_name": "Stop", "session_id": "s", "last_assistant_message": "😀" * 16_000},
+        "demo", "lead", LEAD_TOKEN,
+    )  # fmt: skip
+    core = json.loads(hookfwd._core(env))  # pyright: ignore[reportPrivateUsage]
+    assert core["reply_missed"] is True and "reply" not in core and core["token"] == LEAD_TOKEN
+
+
+def test_a_spooled_line_never_brings_reply_text(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, _fake, _csrf, _ = room_env(locs, tmp_path, monkeypatch)
+    Ingest(e.board.conn).handle(_envelope("lead", "smuggled text", "lead-conv"), spooled=True)
+    assert thread(e) == [("lead", "", True)]  # shown as missed, the text is not kept
+
+
+def test_only_a_bash_permission_request_carries_its_command() -> None:
+    def env(tool: str, event: str = "PermissionRequest") -> dict[str, object]:
+        payload = {"hook_event_name": event, "session_id": "s", "tool_name": tool,
+                   "tool_input": {"command": "ls -la", "file_path": "/etc/x"}}  # fmt: skip
+        return hookfwd.envelope(payload, "demo", "api", "k")
+
+    assert env("Bash")["pending_command"] == "ls -la"
+    assert "pending_command" not in env("Edit")  # no other tool input, ever
+    assert "pending_command" not in env("Bash", "PreToolUse")
+    assert "/etc/x" not in json.dumps(env("Bash"))
+
+
+def test_a_pending_command_is_never_spooled(locs: paths.Locations) -> None:
+    spool = locs.spool / "demo.jsonl"
+    payload = {"hook_event_name": "PermissionRequest", "session_id": "s", "tool_name": "Bash",
+               "tool_input": {"command": "secret-command"}}  # fmt: skip
+    hookfwd.run(
+        ["--ws", "demo", "--member", "api", "--socket", str(locs.runtime / "absent.sock"),
+         "--spool", str(spool), "--token=k"],
+        json.dumps(payload).encode(),
+    )  # fmt: skip
+    assert "secret-command" not in spool.read_text()

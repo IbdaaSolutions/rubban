@@ -1,0 +1,36 @@
+# Example Rubban workspace definition — placeholders only.
+#
+# `rub init` writes this file for you into Rubban's config folder
+# (<config>/workspaces/<name>.toml). To set one up by hand instead, copy this
+# file anywhere else (not into that folder), fill it in, and run
+# `rub init --from <file>`: it checks the file and saves it there for you.
+# Never commit your real copy: it contains your own paths.
+
+schema = 1
+name = "example"
+root = "/path/to/workspace-root"
+
+[lead]
+enabled = true
+# model = "opus"
+
+[[members]]
+name = "api"
+path = "/path/to/workspace-root/api"
+role = "Backend service: owns the HTTP API and database schema."
+# model = "sonnet"
+# Inherited instruction files (absolute paths) you chose to KEEP. Every other
+# excludable inherited source is excluded at launch.
+inherit = []
+detected = ["git", "claude_md"]
+
+  [[members.start_commands]]
+  name = "dev"
+  command = "source .venv/bin/activate && make run"
+
+[[members]]
+name = "web"
+path = "/path/to/workspace-root/web"
+role = "Web front end."
+inherit = ["/path/to/workspace-root/CLAUDE.md"]
+detected = ["git", "agents_md"]

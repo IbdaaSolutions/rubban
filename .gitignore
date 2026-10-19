@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Board
+board/node_modules/
+board/playwright-report/
+board/test-results/
+src/rubban/service/static/
+
+# Runtime data must never live in the repo (Constitution X)
+*.local.toml
+/config/
+/state/
+.env
+.env.*
+*.sqlite
+*.sqlite-*
+*.db
+spool/
+run/
+*.log
+
+# OS
+.DS_Store

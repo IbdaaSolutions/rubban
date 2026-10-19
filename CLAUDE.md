@@ -1,0 +1,34 @@
+# Rubban — contributor guide for Claude Code
+
+Rubban (`rub`) launches and coordinates unmodified Claude Code sessions, one per
+workspace member folder, plus a lead session and a live board.
+
+## Read first
+
+- `.specify/memory/constitution.md` — non-negotiable principles. Violations block work.
+- `docs/decisions.md` — decisions made with the maintainer (stack, config, auth, network).
+- `docs/research.md` and `specs/*/research.md` — platform facts, labelled MEASURED / INFERRED / GUESSED.
+- `.claude/skills/akhiq/SKILL.md` → **Project profile** — domains, paths and the exact
+  check commands. Gates and reviews use that table, never commands written down elsewhere.
+
+## Rules
+
+- Never `git commit` or `git push`. Stage if asked; finish with "ready to commit".
+- Never put private information in the repo (Constitution X). Runtime data lives in
+  Rubban's config/state folders, never here.
+- Every user-visible board string comes from `i18n/` and is added to every locale in the
+  same change (Constitution XI).
+- A check counts only once it has been shown to fail on known-bad input.
+- Feature work follows spec-kit: specify → clarify → plan → tasks → implement.
+
+## Quick commands
+
+```bash
+uv sync                                   # Python env (3.14+)
+uv run pytest                             # tests (host tests: -m host)
+uv run ruff check . && uv run pyright     # lint + types
+(cd board && npm install && npx tsc -b && npx eslint . && npm run build)
+uv run python scripts/check_i18n_parity.py
+uv run python scripts/check_private_data.py
+gitleaks dir . --no-banner --redact --config .gitleaks.toml
+```

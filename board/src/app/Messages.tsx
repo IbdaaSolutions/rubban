@@ -1,0 +1,104 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import type { RoomMessage } from "../api";
+import { Ltr } from "../components/Ltr";
+import { messageTime } from "../components/time";
+import { ROOM } from "./live";
+
+// A thread's record (FR-086, FR-090, FR-097): your messages at the inline end, everyone else's
+// at the start. New replies are announced politely. The view follows new messages only when
+// you are already at the bottom; otherwise a "new messages" button appears.
+const EVERYONE = "all";
+
+export function Messages({ thread, messages }: { thread: string; messages: RoomMessage[] }) {
+  const { t, i18n } = useTranslation();
+  const list = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  const [unseen, setUnseen] = useState(0);
+  const last = messages.at(-1)?.id;
+
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    if (atBottom.current) el.scrollTop = el.scrollHeight;
+    else setUnseen((n) => n + 1);
+  }, [last]);
+
+  useEffect(() => {
+    const el = list.current; // a new conversation opens at its newest message
+    if (el) el.scrollTop = el.scrollHeight;
+  }, []);
+
+  const onScroll = () => {
+    const el = list.current;
+    if (!el) return;
+    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    if (atBottom.current) setUnseen(0);
+  };
+  const jump = () => {
+    const el = list.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    setUnseen(0);
+  };
+
+  const author = (m: RoomMessage): string => {
+    if (m.author === "lead") return t("room.lead");
+    if (m.author === "agent") return thread;
+    if (m.mine) return t("room.you");
+    if (m.user_removed) return t("room.removed_user", { name: m.user ?? "" });
+    return m.user ?? t("room.someone");
+  };
+
+  return (
+    <div className="messages-wrap">
+      <div
+        className="messages"
+        ref={list}
+        onScroll={onScroll}
+        role="log"
+        aria-live="polite"
+        aria-label={t("thread.log_label", { name: thread === ROOM ? t("room.lead") : thread })}
+        tabIndex={0}
+      >
+        <ol className="messages-list">
+        {messages.map((m) => (
+          <li key={m.id} className={`message ${m.mine ? "message-mine" : `message-${m.author}`}`}>
+            <p className="message-meta">
+              <span className="message-author">{m.author === "agent" ? <Ltr value={author(m)} /> : <bdi>{author(m)}</bdi>}</span>
+              <time dateTime={m.created_at}>{messageTime(m.created_at, i18n.language)}</time>
+            </p>
+            {m.origin?.startsWith("message:") && m.author !== "user" && (
+              <p className="message-note">{t("thread.origin_message")}</p>
+            )}
+            {m.mentions.length > 0 && (
+              <p className="message-to">
+                {m.mentions.map((name) => (
+                  <span key={name} className="chip chip-static">
+                    {name === EVERYONE ? t("room.everyone") : <Ltr value={`@${name}`} />}
+                  </span>
+                ))}
+              </p>
+            )}
+            {m.missed ? (
+              <p className="message-text message-note">
+                {thread === ROOM ? t("room.missed") : t("thread.missed_agent", { name: thread })}
+              </p>
+            ) : (
+              <p className="message-text" dir="auto">
+                {m.text}
+              </p>
+            )}
+            {m.truncated && <p className="message-note">{t("room.truncated")}</p>}
+          </li>
+        ))}
+        </ol>
+      </div>
+      {unseen > 0 && (
+        <button type="button" className="button button-float" onClick={jump}>
+          {t("thread.new_messages")}
+        </button>
+      )}
+    </div>
+  );
+}

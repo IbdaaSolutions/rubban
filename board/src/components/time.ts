@@ -1,0 +1,19 @@
+// Locale-aware times from locale data (Intl), never hand-built strings (Constitution XI).
+
+/** "3 minutes ago" from an age in seconds measured by the service clock. */
+export function relativeAge(seconds: number | null, locale: string): string | null {
+  if (seconds === null) return null;
+  const s = Math.round(seconds);
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  if (s < 60) return rtf.format(-s, "second");
+  if (s < 3600) return rtf.format(-Math.round(s / 60), "minute");
+  if (s < 86400) return rtf.format(-Math.round(s / 3600), "hour");
+  return rtf.format(-Math.round(s / 86400), "day");
+}
+
+/** A message time: the clock time today, the date and time on other days (FR-097). */
+export function messageTime(iso: string, locale: string): string {
+  const at = new Date(iso);
+  const today = new Date().toDateString() === at.toDateString();
+  return new Intl.DateTimeFormat(locale, today ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" }).format(at);
+}

@@ -1,0 +1,12 @@
+{
+  "dir": "rtl",
+  "native_name": "العربية",
+  "plurals": [
+    "zero",
+    "one",
+    "two",
+    "few",
+    "many",
+    "other"
+  ]
+}

@@ -1,0 +1,41 @@
+# Example Rubban service settings — placeholders only.
+#
+# Copy to <config>/rubban.toml (see `rub --help` for where <config> is) and edit.
+# Never commit your real copy.
+
+schema = 1
+
+# Reverse proxies whose X-Forwarded-* / Forwarded headers are honoured.
+# Empty = trust none. Example: ["127.0.0.1"] when a local web server fronts Rubban.
+trusted_proxies = []
+
+# Extra origins allowed to open the live feed and terminals, besides the board's own.
+allowed_origins = []
+
+[listen]
+# Loopback by default. A private-network address or a list of them is allowed, and "private"
+# means loopback plus every private address (LAN, VPN) this machine has when the service starts.
+# Public addresses and 0.0.0.0 are refused. "private" includes untrusted private networks too
+# (café Wi-Fi, VM bridges): on a roaming laptop, list your VPN address instead.
+host = "127.0.0.1"
+port = 8420
+
+[session]
+lifetime_hours = 720
+
+[auth]
+max_failures = 5
+backoff_seconds = 30
+
+[terminal]
+# The web terminal gives full shell access to the host. Off unless you turn it on.
+enabled = false
+idle_minutes = 15
+
+[composer]
+# Type into sessions from the board (guarded: idle sessions only, never while a dialog shows).
+# Off until you decide to turn it on.
+enabled = false
+# Answer a pending permission request from the board ("Allow once" / "Deny"), only for the
+# measured Bash dialog and only after re-checking that exact dialog on screen. Off by default.
+answer_permissions = false

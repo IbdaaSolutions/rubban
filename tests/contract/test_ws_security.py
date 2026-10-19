@@ -1,0 +1,258 @@
+"""FR-067/FR-068: WebSocket origin checks, sign-out closes connections, terminal off by default."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from starlette.testclient import WebSocketTestSession
+from starlette.websockets import WebSocketDisconnect
+
+from rubban import paths
+from rubban.config import models as cfg
+from rubban.service.terminal import TerminalProxy
+from tests.contract.conftest import Env, make_env
+
+BOARD = "http://testserver"  # the test client addresses WebSockets to host "testserver"
+
+
+def snapshot(ws: WebSocketTestSession) -> dict[str, dict[str, object]]:
+    """The hello + workspace + cards + threads messages every live connection starts with."""
+    return {m["type"]: m for m in (ws.receive_json() for _ in range(4))}
+
+
+def test_live_refuses_foreign_origin(env: Env) -> None:
+    env.login()
+    with (
+        pytest.raises(WebSocketDisconnect) as exc,
+        env.client.websocket_connect("/api/v1/live", headers={"origin": "http://evil.test"}) as ws,
+    ):
+        ws.receive_json()
+    assert exc.value.code == 4403
+
+
+def test_live_refuses_without_session(env: Env) -> None:
+    with (
+        pytest.raises(WebSocketDisconnect) as exc,
+        env.client.websocket_connect("/api/v1/live", headers={"origin": BOARD}) as ws,
+    ):
+        ws.receive_json()
+    assert exc.value.code == 4401
+
+
+def test_live_sends_cards_with_source_and_age(env: Env) -> None:
+    env.login()
+    with env.client.websocket_connect("/api/v1/live", headers={"origin": BOARD}) as ws:
+        msgs = snapshot(ws)
+        assert set(msgs) == {"hello", "workspace", "cards", "threads"}
+        assert msgs["workspace"]["workspace"] == "demo"
+        (card,) = msgs["cards"]["cards"]  # type: ignore[misc]
+        assert card["name"] == "api"
+        assert {"lane", "reason", "source", "age_seconds", "remote_control"} <= set(card)
+        assert card["remote_control"]["kind"] == "generic"  # no link seen: never invented
+
+
+def test_allowed_origins_accepted(locs: paths.Locations, tmp_path: Path) -> None:
+    e = make_env(
+        locs,
+        tmp_path,
+        cfg.Service.model_validate({"allowed_origins": ["https://board.example.com"]}),
+    )
+    e.login()
+    with e.client.websocket_connect(
+        "/api/v1/live", headers={"origin": "https://board.example.com"}
+    ) as ws:
+        assert ws.receive_json()["type"] == "hello"
+
+
+def test_revoke_closes_open_connections(env: Env) -> None:
+    """The owner revokes the brother through the real endpoint; his live feed closes (4401)."""
+    from fastapi.testclient import TestClient
+
+    owner = TestClient(env.client.app, base_url="http://testserver")  # type: ignore[arg-type]
+    csrf = env.login("owner", client=owner)
+    env.login("brother")
+    with env.client.websocket_connect("/api/v1/live", headers={"origin": BOARD}) as ws:
+        snapshot(ws)
+        r = owner.post(f"/api/v1/users/{env.other.id}/revoke", headers={"x-rubban-csrf": csrf})
+        assert r.status_code == 200
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_json()
+        assert exc.value.code == 4401
+    assert env.client.get("/api/v1/me").status_code == 401
+
+
+def test_terminal_is_404_for_everyone_when_disabled(env: Env) -> None:
+    env.login()
+    r = env.client.get(f"/term/{env.launch_id}/")
+    assert r.status_code == 404
+    cards = env.client.get("/api/v1/cards").json()["cards"]
+    assert cards[0]["terminal_available"] is False
+    assert cards[0]["terminal_state"] == "off"
+
+
+def test_terminal_enabled_without_ttyd_says_missing(
+    locs: paths.Locations, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from rubban.service import terminal as term_mod
+    from rubban.service.app import create_app
+
+    monkeypatch.setattr(term_mod.shutil, "which", lambda _name: None)
+    e = make_env(locs, tmp_path, cfg.Service.model_validate({"terminal": {"enabled": True}}))
+    e.board.terminal = TerminalProxy(locs.runtime, 15)
+    client = TestClient(create_app(e.board), base_url=BOARD)
+    e.login(client=client)
+    (card,) = client.get("/api/v1/cards").json()["cards"]
+    assert card["terminal_available"] is False and card["terminal_state"] == "missing"
+
+    # Opening it anyway gets a stable code, never a bare 500 (akhiq T090 cycle 4 W5).
+    def no_ttyd(*_a: object, **_k: object) -> object:
+        raise FileNotFoundError("ttyd")
+
+    monkeypatch.setattr(term_mod.subprocess, "Popen", no_ttyd)
+    r = client.get(f"/term/{e.launch_id}/")
+    assert r.status_code == 503 and r.json()["error"]["code"] == "terminal_unavailable"
+    with (
+        pytest.raises(WebSocketDisconnect) as exc,
+        client.websocket_connect(f"/term/{e.launch_id}/ws", headers={"origin": BOARD}) as ws,
+    ):
+        ws.receive_bytes()
+    assert exc.value.code == 1011
+
+
+def test_terminal_requires_session_and_origin_when_enabled(
+    locs: paths.Locations, tmp_path: Path
+) -> None:
+    e = make_env(locs, tmp_path, cfg.Service.model_validate({"terminal": {"enabled": True}}))
+    e.board.terminal = TerminalProxy(locs.runtime, 15)
+    from fastapi.testclient import TestClient
+
+    from rubban.service.app import create_app
+
+    client = TestClient(create_app(e.board), base_url=BOARD)
+    assert client.get(f"/term/{e.launch_id}/").status_code == 401  # before any proxying
+    with (
+        pytest.raises(WebSocketDisconnect) as exc,
+        client.websocket_connect(
+            f"/term/{e.launch_id}/ws", headers={"origin": "http://evil.test"}
+        ) as ws,
+    ):
+        ws.receive_bytes()
+    assert exc.value.code == 4403
+    with (
+        pytest.raises(WebSocketDisconnect) as exc,
+        client.websocket_connect(f"/term/{e.launch_id}/ws", headers={"origin": BOARD}) as ws,
+    ):
+        ws.receive_bytes()
+    assert exc.value.code == 4401
+    assert e.board.terminal.procs == {}  # nothing was started for an unauthenticated request
+
+
+def test_expired_session_live_socket_is_closed_by_broadcast(env: Env) -> None:
+    """Any broadcast (here: the owner marks a card seen) closes sockets whose sign-in expired."""
+    from fastapi.testclient import TestClient
+
+    owner = TestClient(env.client.app, base_url="http://testserver")  # type: ignore[arg-type]
+    csrf = env.login("owner", client=owner)
+    env.login("brother")
+    with env.client.websocket_connect("/api/v1/live", headers={"origin": BOARD}) as ws:
+        snapshot(ws)
+        env.board.conn.execute(
+            "UPDATE auth_session SET expires_at = '2000-01-01T00:00:00+00:00' WHERE user_id = ?",
+            (env.other.id,),
+        )
+        owner.post(f"/api/v1/cards/{env.launch_id}/opened", headers={"x-rubban-csrf": csrf})
+        with pytest.raises(WebSocketDisconnect) as exc:
+            while True:
+                ws.receive_json()
+        assert exc.value.code == 4401
+
+
+def test_logout_closes_that_sessions_connections(env: Env) -> None:
+    csrf = env.login("brother")
+    with env.client.websocket_connect("/api/v1/live", headers={"origin": BOARD}) as ws:
+        snapshot(ws)
+        r = env.client.post("/api/v1/auth/logout", headers={"x-rubban-csrf": csrf})
+        assert r.status_code == 200
+        with pytest.raises(WebSocketDisconnect) as exc:
+            while True:
+                ws.receive_json()
+        assert exc.value.code == 4401
+
+
+def test_removing_a_user_closes_their_connections(env: Env) -> None:
+    from fastapi.testclient import TestClient
+
+    owner = TestClient(env.client.app, base_url="http://testserver")  # type: ignore[arg-type]
+    csrf = env.login("owner", client=owner)
+    env.login("brother")
+    with env.client.websocket_connect("/api/v1/live", headers={"origin": BOARD}) as ws:
+        snapshot(ws)
+        r = owner.delete(f"/api/v1/users/{env.other.id}", headers={"x-rubban-csrf": csrf})
+        assert r.status_code == 200
+        with pytest.raises(WebSocketDisconnect) as exc:
+            while True:
+                ws.receive_json()
+        assert exc.value.code == 4401
+    assert env.client.get("/api/v1/me").status_code == 401
+
+
+def test_a_failed_live_update_closes_the_feed_instead_of_going_quiet(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """akhiq T090 cycle 4 W7: a broadcast that fails never leaves the board looking live."""
+    from fastapi.testclient import TestClient
+
+    from rubban.service import app as app_mod
+
+    owner = TestClient(env.client.app, base_url="http://testserver")  # type: ignore[arg-type]
+    csrf = env.login("owner", client=owner)
+    env.login("brother")
+    with env.client.websocket_connect("/api/v1/live", headers={"origin": BOARD}) as ws:
+        snapshot(ws)
+
+        def broken(*_a: object, **_k: object) -> list[object]:
+            raise RuntimeError("snapshot failed")
+
+        monkeypatch.setattr(app_mod, "cards_for", broken)
+        owner.post(f"/api/v1/cards/{env.launch_id}/opened", headers={"x-rubban-csrf": csrf})
+        with pytest.raises(WebSocketDisconnect) as exc:
+            while True:
+                ws.receive_json()
+        assert exc.value.code == 1011
+
+
+def test_a_failed_live_connect_is_a_server_error_not_a_sign_out(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """akhiq T090 cycle 5: 4401 means "signed out" to the board; a failure on connect is 1011."""
+    from rubban.service import app as app_mod
+
+    env.login("brother")
+
+    def broken(*_a: object, **_k: object) -> list[object]:
+        raise RuntimeError("snapshot failed")
+
+    monkeypatch.setattr(app_mod, "cards_for", broken)
+    with (
+        pytest.raises(WebSocketDisconnect) as exc,
+        env.client.websocket_connect("/api/v1/live", headers={"origin": BOARD}) as ws,
+    ):
+        while True:
+            ws.receive_json()
+    assert exc.value.code == 1011
+    assert env.client.get("/api/v1/me").status_code == 200  # still signed in
+
+
+def test_a_frame_that_is_not_the_live_protocol_closes_1003(env: Env) -> None:
+    """akhiq T090 cycle 6 I3: bad JSON is the viewer's mistake, never "signed out" (4401)."""
+    env.login("brother")
+    with env.client.websocket_connect("/api/v1/live", headers={"origin": BOARD}) as ws:
+        snapshot(ws)
+        ws.send_text("this is not json")
+        with pytest.raises(WebSocketDisconnect) as exc:
+            while True:
+                ws.receive_json()
+    assert exc.value.code == 1003
