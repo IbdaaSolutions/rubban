@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from rubban.config.models import Signal
+from rubban.config.models import RESERVED_MEMBER_NAMES, Signal
 
 MAX_DEPTH = 3
 SKIP_DIRS = frozenset(
@@ -59,8 +59,8 @@ def slugify(name: str) -> str:
 
 
 def unique_names(names: list[str], taken: set[str] | None = None) -> list[str]:
-    """Make suggested names unique (``api``, ``api-2``…); never ``lead``."""
-    used = set(taken or ()) | {"lead"}
+    """Make suggested names unique (``api``, ``api-2``…); never a reserved name."""
+    used = set(taken or ()) | RESERVED_MEMBER_NAMES
     out: list[str] = []
     for n in names:
         candidate, i = n, 2

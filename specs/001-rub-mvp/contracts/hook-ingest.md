@@ -51,11 +51,27 @@ Rules:
    E21); the prompt itself is then discarded.
    **Allow-list only.** `prompt`, `last_assistant_message`, `tool_input`,
    `tool_response` and `transcript_path` contents are **dropped**, with one
-   exception (Constitution VI, the room exception): for `--member lead` only,
-   a Stop event's `last_assistant_message` is kept as `"reply"` (at most 16,000
-   characters, with `"reply_truncated": true` when shortened). Members' text
-   never leaves their sessions. A line over 60 KiB (socket) or 4 KiB (spool)
-   is reduced to its identifying core.
+   exception (Constitution VI v1.2.0, the conversation exception): a **Stop**
+   event's `last_assistant_message` (the session's final reply for the turn,
+   lead or member) is kept as `"reply"` (at most 16,000 characters, with
+   `"reply_truncated": true` when shortened). Nothing else is ever kept: no
+   prompts, tool input/output, transcripts or subagent text. A line over
+   60 KiB (socket) or 4 KiB (spool) is reduced to its identifying core, and a
+   reply that cannot be carried becomes `"reply_missed": true`. Every envelope
+   carries a fresh `"eid"`, so a replayed spool never counts an event twice. A reply is **never spooled**: when the
+   service is unreachable the spooled event carries `"reply_missed": true`
+   instead, and the room shows that a reply was missed.
+   For a **PermissionRequest of the Bash tool only**, `tool_input.command` is
+   forwarded as `"pending_command"` (≤ 4,000 chars; Constitution VI v1.4.0); it
+   is never spooled and is kept by the service only while that request is
+   pending. No other tool input is ever forwarded.
+   Each launch's hook command carries `--token <secret>` (minted per new
+   process, written only into that launch's owner-only settings file); the
+   envelope carries it as `"token"`.
+   **Threat model:** the secret stops spoofing by name, folder or session id
+   (all public). It does not stop a process of the same OS user that reads the
+   owner-only settings files or `ps` output: every member runs as the owner,
+   so the threads are as trustworthy as the members themselves.
 3. Connects to `<runtime>/ingest.sock` (owner-only runtime dir; research R12) with a 500 ms
    timeout and sends the envelope as one newline-terminated JSON line.
 4. On any failure, appends the line to `<state>/spool/<ws>.jsonl`, using
@@ -73,5 +89,11 @@ Rules:
   PostToolUse → `tool_completed`, PermissionDenied → `permission_denied`.
   Only `tool_name` is kept; inputs and outputs are dropped.
 - `member:"lead"` binds to the lead's launch record (`member` column NULL).
-- A `reply` is stored as a room message only when the envelope binds to the
-  lead's own launch (`kind = lead_session`); otherwise it is discarded.
+- A launch with a stored `hook_token_hash` accepts an event only when
+  sha256(`token`) matches (constant-time). Name, folder and session id are
+  public and never prove identity, so a forged SessionStart cannot rebind it.
+- A `reply` is stored only from a **Stop** event of the session's own
+  token-verified launch, into that session's thread (`room` for the lead, the
+  member's name otherwise), capped at 16,000 characters; a `reply_missed` Stop
+  adds a "missed" entry. A spooled line never brings reply text. Anything else
+  is discarded.

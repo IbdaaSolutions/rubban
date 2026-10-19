@@ -31,7 +31,7 @@ def test_ingest_socket_and_runtime_dir_are_owner_only(locs: paths.Locations) -> 
 
 def test_state_files_are_owner_only(locs: paths.Locations) -> None:
     db.connect(locs.database).close()
-    target = settings.write(locs, workspace="demo", member="api", excludes=[])
+    target = settings.write(locs, workspace="demo", member="api", excludes=[], token="t0k")
     assert mode(locs.database) == 0o600
     assert mode(target) == 0o600
     for d in (locs.state, locs.config, target.parent):

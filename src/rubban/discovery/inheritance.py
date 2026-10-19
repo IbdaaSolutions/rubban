@@ -57,9 +57,22 @@ class Source:
         return self.kind in EXCLUDABLE
 
 
+_READABLE_IMPORT_BYTES = 1024 * 1024
+
+
+def _readable(file: Path) -> bool:
+    """Only instruction files are ever read to follow their imports. Anything else an @import
+    names (e.g. a credentials file) is listed by path, never opened (Constitution I; akhiq T090
+    cycle 4 B3)."""
+    try:
+        return file.suffix.lower() == ".md" and file.stat().st_size <= _READABLE_IMPORT_BYTES
+    except OSError:
+        return False
+
+
 def _imports(file: Path, seen: set[Path], depth: int = 0) -> list[tuple[Path, Path]]:
     """(imported file, importing file) pairs, recursive and cycle-safe."""
-    if depth >= _MAX_IMPORT_DEPTH:
+    if depth >= _MAX_IMPORT_DEPTH or not _readable(file):
         return []
     try:
         text = file.read_text(encoding="utf-8")

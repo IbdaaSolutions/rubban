@@ -1,6 +1,6 @@
 """The Rubban service: hook ingest, liveness reconciliation and the board.
 
-Listeners: the owner-only Unix ingest socket, and the board on the configured private address
+Listeners: the owner-only Unix ingest socket, and the board on the configured private addresses
 (loopback by default), every route of which requires sign-in (Constitution VIII).
 """
 
@@ -12,6 +12,7 @@ import fcntl
 import logging
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -85,7 +86,47 @@ def wait_running(locs: paths.Locations, timeout: float = 5.0) -> int | None:
     return None
 
 
-async def serve(locs: paths.Locations, workspace: str) -> None:
+def listen_addresses(listen: cfg.Listen) -> list[str]:
+    """The addresses the board binds. "private" means loopback plus every private-network
+    address this machine has now (read from ifconfig: Rubban runs natively on macOS)."""
+    if listen.host == cfg.PRIVATE:
+        out = subprocess.run(
+            ["/sbin/ifconfig"], capture_output=True, text=True, timeout=5, check=False
+        ).stdout
+        words = (ln.split() for ln in out.splitlines())
+        found = [w[1] for w in words if len(w) > 1 and w[0] in ("inet", "inet6")]
+        private = [a for a in found if cfg.private_address(a)]
+        return list(dict.fromkeys(["127.0.0.1", "::1", *private]))
+    return [listen.host] if isinstance(listen.host, str) else list(listen.host)
+
+
+def board_sockets(listen: cfg.Listen) -> list[socket.socket]:
+    """One listening socket per address; an address that cannot be bound is skipped and logged,
+    but at least one must be (nothing is ever bound to every interface)."""
+    socks: list[socket.socket] = []
+    for host in listen_addresses(listen):
+        try:
+            family, kind, proto, _, addr = socket.getaddrinfo(
+                host, listen.port, type=socket.SOCK_STREAM
+            )[0]
+            if not cfg.private_address(str(addr[0])):
+                raise OSError(f"{addr[0]} is not a private address")
+            sock = socket.socket(family, kind, proto)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if family == socket.AF_INET6:
+                sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            sock.bind(addr)
+        except OSError as exc:
+            log.warning("board not listening on %s: %s", host, exc)
+            continue
+        socks.append(sock)
+        log.info("board listening on %s port %d", host, listen.port)
+    if not socks:
+        raise OSError(f"the board could not listen on any address (port {listen.port})")
+    return socks
+
+
+async def serve(locs: paths.Locations, workspace: str, sockets: list[socket.socket]) -> None:
     conn = db.connect(locs.database)
     service_cfg = cfg.load_service(locs.service_config)
     board = Board(conn=conn, locs=locs, service=service_cfg)
@@ -103,15 +144,13 @@ async def serve(locs: paths.Locations, workspace: str) -> None:
     web = uvicorn.Server(
         uvicorn.Config(
             create_app(board),
-            host=service_cfg.listen.host,
-            port=service_cfg.listen.port,
             log_level="warning",
             proxy_headers=False,  # forwarded headers are handled by Rubban, trusted proxies only
             ws_max_size=1024 * 1024,
         )
     )
     web.install_signal_handlers = lambda: None  # type: ignore[method-assign]
-    web_task = asyncio.create_task(web.serve())
+    web_task = asyncio.create_task(web.serve(sockets=sockets))
     last_broadcast = 0.0
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -145,6 +184,8 @@ async def serve(locs: paths.Locations, workspace: str) -> None:
         server.close()
         await server.wait_closed()
         locs.ingest_socket.unlink(missing_ok=True)
+        for sock in sockets:
+            sock.close()
         conn.close()
 
 
@@ -172,9 +213,12 @@ def run_foreground(locs: paths.Locations, workspace: str) -> None:
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise AlreadyRunningError from exc
+        # Bind first: the pidfile says "running" only once the board can be reached, so a
+        # start that cannot listen is reported as failed (akhiq T090 cycle 4 W3).
+        sockets = board_sockets(cfg.load_service(locs.service_config).listen)
         paths.write_private_file(pidfile(locs), str(os.getpid()).encode())
         try:
-            asyncio.run(serve(locs, workspace))
+            asyncio.run(serve(locs, workspace, sockets))
         finally:
             with contextlib.suppress(FileNotFoundError):
                 if pidfile(locs).read_text().strip() == str(os.getpid()):
@@ -183,8 +227,9 @@ def run_foreground(locs: paths.Locations, workspace: str) -> None:
         os.close(lock_fd)
 
 
-def start_detached(locs: paths.Locations, workspace: str) -> int:
-    """Start the service in the background (survives the CLI and the terminal)."""
+def start_detached(locs: paths.Locations, workspace: str) -> int | None:
+    """Start the service in the background (survives the CLI and the terminal). Returns its
+    PID once it is up and listening, or None if it did not come up (see service.log)."""
     log_path = locs.state / "service.log"
     paths.ensure_private_dir(log_path.parent)
     fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, paths.FILE_MODE)
@@ -201,8 +246,10 @@ def start_detached(locs: paths.Locations, workspace: str) -> int:
         os.close(fd)
     # The service writes its own pidfile once it holds the service lock; wait for that, so a
     # `rub down` right after `rub up` always finds it and a losing duplicate never overwrites it.
-    wait_running(locs)
-    return proc.pid
+    pid = wait_running(locs)
+    if pid is None and proc.poll() is None:
+        pid = wait_running(locs, timeout=10.0)  # slow start, still alive: give it longer
+    return pid
 
 
 def stop(locs: paths.Locations, timeout: float = 5.0) -> bool:

@@ -17,7 +17,7 @@ BOARD = "http://testserver"  # the test client addresses WebSockets to host "tes
 
 
 def snapshot(ws: WebSocketTestSession) -> dict[str, dict[str, object]]:
-    """The hello + workspace + cards + room messages every live connection starts with."""
+    """The hello + workspace + cards + threads messages every live connection starts with."""
     return {m["type"]: m for m in (ws.receive_json() for _ in range(4))}
 
 
@@ -44,7 +44,7 @@ def test_live_sends_cards_with_source_and_age(env: Env) -> None:
     env.login()
     with env.client.websocket_connect("/api/v1/live", headers={"origin": BOARD}) as ws:
         msgs = snapshot(ws)
-        assert set(msgs) == {"hello", "workspace", "cards", "room"}
+        assert set(msgs) == {"hello", "workspace", "cards", "threads"}
         assert msgs["workspace"]["workspace"] == "demo"
         (card,) = msgs["cards"]["cards"]  # type: ignore[misc]
         assert card["name"] == "api"
@@ -106,6 +106,20 @@ def test_terminal_enabled_without_ttyd_says_missing(
     e.login(client=client)
     (card,) = client.get("/api/v1/cards").json()["cards"]
     assert card["terminal_available"] is False and card["terminal_state"] == "missing"
+
+    # Opening it anyway gets a stable code, never a bare 500 (akhiq T090 cycle 4 W5).
+    def no_ttyd(*_a: object, **_k: object) -> object:
+        raise FileNotFoundError("ttyd")
+
+    monkeypatch.setattr(term_mod.subprocess, "Popen", no_ttyd)
+    r = client.get(f"/term/{e.launch_id}/")
+    assert r.status_code == 503 and r.json()["error"]["code"] == "terminal_unavailable"
+    with (
+        pytest.raises(WebSocketDisconnect) as exc,
+        client.websocket_connect(f"/term/{e.launch_id}/ws", headers={"origin": BOARD}) as ws,
+    ):
+        ws.receive_bytes()
+    assert exc.value.code == 1011
 
 
 def test_terminal_requires_session_and_origin_when_enabled(
@@ -183,3 +197,28 @@ def test_removing_a_user_closes_their_connections(env: Env) -> None:
                 ws.receive_json()
         assert exc.value.code == 4401
     assert env.client.get("/api/v1/me").status_code == 401
+
+
+def test_a_failed_live_update_closes_the_feed_instead_of_going_quiet(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """akhiq T090 cycle 4 W7: a broadcast that fails never leaves the board looking live."""
+    from fastapi.testclient import TestClient
+
+    from rubban.service import app as app_mod
+
+    owner = TestClient(env.client.app, base_url="http://testserver")  # type: ignore[arg-type]
+    csrf = env.login("owner", client=owner)
+    env.login("brother")
+    with env.client.websocket_connect("/api/v1/live", headers={"origin": BOARD}) as ws:
+        snapshot(ws)
+
+        def broken(*_a: object, **_k: object) -> list[object]:
+            raise RuntimeError("snapshot failed")
+
+        monkeypatch.setattr(app_mod, "cards_for", broken)
+        owner.post(f"/api/v1/cards/{env.launch_id}/opened", headers={"x-rubban-csrf": csrf})
+        with pytest.raises(WebSocketDisconnect) as exc:
+            while True:
+                ws.receive_json()
+        assert exc.value.code == 1011

@@ -35,3 +35,19 @@ export function LaneIcon({ lane }: { lane: Lane }) {
     </svg>
   );
 }
+
+// A failed turn: a red-ringed octagon with a bar, like a danger mark. One shape, never the lane's.
+export function FailedIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path
+        d="M8 3 H16 L21 8 V16 L16 21 H8 L3 16 V8 Z M12 7.5 V13 M12 16.5 V17"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

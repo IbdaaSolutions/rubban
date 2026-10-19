@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiError, setCsrf } from "../api";
@@ -9,6 +9,7 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const passwordBox = useRef<HTMLInputElement>(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -22,6 +23,8 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
       const code = err instanceof ApiError ? err.code : "unknown_error";
       const seconds = err instanceof ApiError ? err.params.seconds : undefined;
       setError(t(`errors.${code}`, { count: Number(seconds ?? 0), defaultValue: t("errors.unknown_error") }));
+      setPassword(""); // a wrong password never lingers in the box
+      passwordBox.current?.focus();
     } finally {
       setBusy(false);
     }
@@ -43,6 +46,7 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
           <label htmlFor="username">{t("auth.username")}</label>
           <input
             id="username"
+            autoFocus
             autoComplete="username"
             dir="ltr"
             value={username}
@@ -54,6 +58,7 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
           <label htmlFor="password">{t("auth.password")}</label>
           <input
             id="password"
+            ref={passwordBox}
             type="password"
             autoComplete="current-password"
             dir="ltr"

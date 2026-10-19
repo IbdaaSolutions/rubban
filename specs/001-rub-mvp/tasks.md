@@ -274,8 +274,8 @@ members or the root.
 - [x] T034 [US1] Implement `rub member add|edit|rm|rescan` in
   `src/rubban/cli/member.py`. `add` and `rescan` rerun the checklist. [V]
 - [x] T035 [P] [US1] Implement `rub workspace show [--json]` and
-  `rub workspace list` in `src/rubban/cli/workspace.py` (FR-005). [V]
-- [x] T036 [US1] Implement `rub config export` in `src/rubban/cli/config.py`:
+  `rub workspace list` (implemented in `src/rubban/cli/member.py`) (FR-005). [V]
+- [x] T036 [US1] Implement `rub config export` (in `src/rubban/cli/member.py`):
   explicit confirmation, writes only to the confirmed target, prints the
   keep-out-of-version-control reminder, and never edits ignore files. [V]
 - [x] G003 [G] Phase 3 quality gate (US1 independently testable via V1) — PASSED 2026-10-19 after two review cycles. **PARKED for the maintainer:** should `rub config export` also *record* the opt-in in workspace config (Constitution II wording), or does the explicit per-write confirmation count as the opt-in (current behaviour)?
@@ -518,13 +518,13 @@ real terminal (when enabled) and Remote Control link.
     queues actions (XII);
   - web app manifest;
   - **all its strings added to every active locale in this task**. [V]
-- [x] T072 [US4] Board lanes and cards in `board/src/app/Board.tsx`,
+- [x] T072 [US4] *(file later replaced by T102–T106, US6 redesign)* Board lanes and cards in `board/src/app/Board.tsx`,
   `board/src/app/Masthead.tsx` and `board/src/components/Card.tsx`. The six lanes come from the catalogue. A
   card shows reason, source and relative age; badges carry text and icon; the
   card says "no lead running" when absent; it shows `message_policy`
   (`accept`/`hold`/`refuse`/unknown, FR-031); and opening a card calls
   `/opened`. **Catalogue keys in every locale, in this task.** [V]
-- [x] T073 [US4] Board terminal view in `board/src/app/Terminal.tsx`: the proxied
+- [x] T073 [US4] *(file later replaced by T102–T106, US6 redesign)* Board terminal view in `board/src/app/Terminal.tsx`: the proxied
   ttyd page in a full-height, LTR-forced frame, with "terminal disabled" and
   "unavailable" states and a Remote Control link. **Catalogue keys in every
   locale, in this task.** [V]
@@ -553,13 +553,18 @@ layout, and the RTL-capable composer (enabled or disabled per G002).
 
 ### Tests
 
-- [ ] T076 [P] [US5] Playwright `board/tests/e2e/i18n.spec.ts`. In `ar`:
+- [x] T076 [P] [US5] Playwright `board/tests/e2e/i18n.spec.ts`. In `ar`:
   - no English UI text (the DOM text has no catalogue-`en`-only strings);
   - `dir=rtl`, with mirrored layout snapshots at 360 px and desktop;
   - paths, commands and names render inside isolated LTR spans;
   - adding a temporary `i18n/xx/` locale and **restarting the service
     (no rebuild)** makes it appear in the picker with no code change.
-- [ ] T077 [P] [US5] Contract tests `tests/contract/test_composer.py`:
+  - Done: mirroring is asserted geometrically (badge icon side, lane order)
+    instead of image snapshots, which would break on font rendering; the
+    "no English UI text" check lives in `board.spec.ts`. Arabic multi-line
+    composer text is read back from the real tmux pane (V10). The runtime
+    locale test starts its own service on a copied catalogue (V14).
+- [x] T077 [P] [US5] Contract tests `tests/contract/test_composer.py`:
   - returns 409 for `waiting_on_me`, `offline` and `unknown`, with a reason
     code;
   - multi-line Arabic text is delivered byte-for-byte as one bracketed paste
@@ -569,27 +574,27 @@ layout, and the RTL-capable composer (enabled or disabled per G002).
   - a `composer_entry` is recorded with user and outcome (FR-065);
   - when G002 disabled the composer: 409 `composer_disabled` and
     `composer_available=false`.
-- [ ] T078 [P] [US5] Safety test `tests/safety/test_no_language_code_checks.py`:
+- [x] T078 [P] [US5] Safety test `tests/safety/test_no_language_code_checks.py`:
   board `src/` and Python `src/` contain no comparisons against literal
   locale codes (e.g. `=== 'ar'`, `== "en"`) outside the i18n bootstrap
   defaults. Known-bad fixture included.
 
 ### Implementation
 
-- [ ] T079 [US5] Implement runtime locale discovery: the service serves
+- [x] T079 [US5] Implement runtime locale discovery: the service serves
   `GET /api/v1/locales` and `GET /i18n/<locale>/<ns>.json` (public) from
   packaged `i18n/`, and `board/src/i18n.ts` loads them at runtime. Direction
   comes from `Intl.Locale.getTextInfo()` with a `meta.dir` fallback; no
   language codes in code. [V]
-- [ ] T080 [US5] Arabic review pass (Constitution XI-b): go through every
+- [ ] T080 [US5] **DEFERRED to the maintainer** — Arabic review pass (Constitution XI-b): go through every
   `i18n/ar` entry with the maintainer. Confirm each one, or keep it in
   `_review.json` as unconfirmed. Fix any known-wrong or guessed entry. This
   is a review, not a translation pass. Strings were written in T071–T075. [V]
-- [ ] T081 [US5] Apply RTL across board components: logical properties only,
+- [x] T081 [US5] Apply RTL across board components: logical properties only,
   mirrored directional icons, a `<bdi dir="ltr">` wrapper component for
   paths, commands, names and numbers with units, and the terminal frame
   forced LTR. [V]
-- [ ] T082 [US5] Implement the composer service in
+- [x] T082 [US5] Implement the composer service in
   `src/rubban/service/composer.py`:
   - a per-session asyncio lock;
   - re-read the state and refuse per the guard;
@@ -597,14 +602,14 @@ layout, and the RTL-capable composer (enabled or disabled per G002).
   - re-check the guard, then exactly one `Enter`;
   - record the attribution;
   - honour the G002 ship decision (research R7, FR-052). [V]
-- [ ] T083 [US5] Implement the composer UI in `board/src/composer/`: a native
+- [x] T083 [US5] *(file later replaced by T102–T106, US6 redesign)* Implement the composer UI in `board/src/components/Composer.tsx`: a native
   `<textarea dir="auto">`, disabled with a catalogue reason while blocked or
   disabled, sending exactly the typed text, and announcing the result to
   screen readers. **Catalogue keys in every locale, in this task.** [V]
-- [ ] T084 [US5] Implement the per-user locale and theme preference
+- [x] T084 [US5] Implement the per-user locale and theme preference
   (`PATCH /api/v1/me`) and the picker in the board header. **Catalogue keys
   in every locale, in this task.** [V]
-- [x] T091 [US3] Board Room panel (`board/src/components/Room.tsx`, wired in
+- [x] T091 [US3] *(file later replaced by T102–T106, US6 redesign)* Board Room panel (`board/src/components/Room.tsx`, wired in
   `board/src/app/Board.tsx`): the lead's lane, open-conversation and Remote
   Control actions, member and everyone mentions, message box through the
   guarded composer; the lead leaves the lanes. **Catalogue keys in every
@@ -621,22 +626,102 @@ layout, and the RTL-capable composer (enabled or disabled per G002).
   Stop only; ingest stores it for the bound lead launch; `room_message` table
   (migration v3) with retention; `GET/POST/DELETE /api/v1/room`; live `room`
   messages. Tests: `tests/contract/test_room.py`. [V]
-- [x] T097 [US3] Board room thread (`Room.tsx`): messages, mentions, lead
+- [x] T097 [US3] *(file later replaced by T102–T106, US6 redesign)* Board room thread (`Room.tsx`): messages, mentions, lead
   activity, clear with confirmation, `dir="auto"` text. **Catalogue keys in
   every locale, in this task.** [V]
 - [x] T098 [US3] Demo stand-in lead (`tests/fixtures/demo_lead.py`) answering
   through the real `rub-hook` path; e2e round trip in the room test. [V]
-- [ ] G007 [G] Phase 7 quality gate (V10, V14 pass; parity check proven; XI-b
+- [x] T099 Security hardening from the G007 Codex review: per-launch hook
+  secret (`--token`, sha256 in `launch_record.hook_token_hash`, migration v4)
+  so names/folders never prove identity; room replies only from the verified
+  lead's Stop event, capped; replies never spooled (`reply_missed` instead);
+  composer keeps no text, refuses control characters, and presses Enter only
+  on positive evidence of the paste; room text exactly as typed; expiry on
+  read; `all` reserved; removed authors named; room readable/clearable with
+  no lead; parity checks placeholder names; tests/demo tmux runs with
+  `-f /dev/null`. [V]
+- [x] G007 [G] Phase 7 quality gate (V10, V14 pass; parity check proven; XI-b
   review file present)
+  - Passed 2026-10-19: akhiq review + Codex review (3 BLOCKER, 7 ERROR, all
+    fixed in T099). V10 (Arabic read back from the real pane) and V14 (runtime
+    locale, no rebuild) pass in e2e; parity proven (incl. plurals and
+    placeholders); `_review.json` lists every Arabic key (T080 deferred to the
+    maintainer). Room UI warnings (live-region announcements, date stamps,
+    scroll-on-new at the 200 cap, e2e guards for dir/roles) move to the board
+    redesign phase.
+
+---
+
+## Phase 9: User Story 6 — Chat-first board (P2)
+
+**Goal**: the board redesigned around conversations (spec US6, FR-088–FR-099;
+constitution v1.2.0; decision D-20). Built on the existing API and live feed.
+
+- [x] T100 [US6] Threads in the store: `room_message.thread` (migration v5;
+  `room` = the lead), per-thread retention/clear/version; member Stop replies
+  from the member's own verified launch (hookfwd keeps `reply` for every
+  member's Stop; ingest routes it to that member's thread with the turn's
+  origin); board messages to an agent recorded in its thread on delivery.
+  Tests extend `test_room.py` (member replies, cross-thread isolation, origin).
+- [x] T101 [US6] API: `GET/DELETE /api/v1/threads/{thread}`, live `thread`
+  messages per changed thread; room endpoints stay; compose records to the
+  agent thread. Contract `service-api.md` updated.
+- [x] T102 [US6] Board shell: persistent live provider, hash router
+  (FR-093), compact header with Needs-you count and account menu (FR-095),
+  document title count; theme persistence fix.
+- [x] T103 [US6] Thread list: Needs you, Lead, agents in config order with
+  badge + one-line activity + age; status filters; stable rows (FR-088,
+  FR-089, FR-096).
+- [x] T104 [US6] Thread view: header (status, Terminal, Open in Claude, mark
+  seen), message list (mine at the end, others at the start; origin marks;
+  missed/truncated notes; dates), follow-at-bottom + "new messages",
+  polite live announcements (FR-090, FR-097).
+- [x] T105 [US6] Composer: delivery states and kept drafts (FR-091); room
+  recipients with `@` picker and chips (FR-094).
+- [x] T106 [US6] Terminal host: drawer / modal `<dialog>` / phone sheet with
+  close outside the frame, focus return, Esc/Back, terminal-missing state
+  (FR-092).
+- [x] T107 [US6] Visual design pass: tokens (palette incl. error and control
+  boundary, type scale, spacing, radii, elevation, motion), phone/foldable/
+  desktop layouts, RTL, AA (FR-098, FR-099, SC-011).
+- [x] T108 [US6] Catalogue entries in every locale (en, ar; new keys listed in
+  `_review.json`).
+- [x] T109 [US6] e2e rewrite for the new board (all three widths, Arabic,
+  axe, Needs you, threads, terminal sheet/drawer, mentions picker, routes),
+  with planted-defect proofs for the new checks.
+- [x] T110 [US6] Fresh-eyes re-review in the browser (SC-012) and fixes.
+- [x] T111 [US6] Constitution v1.3.0 (explicit-answer exception), research E27
+  (spike: dialog text, Esc denies), spec FR-100–FR-104, decision D-21.
+- [x] T112 [US6] Answering service: `[composer] answer_permissions` (default
+  off); `POST /api/v1/cards/{id}/permission {decision, request}` with every
+  FR-101 guard under the session lock; `permission_answer` audit table
+  (migration v7, unique per request); card `permission` field. Contract tests
+  with a fake dialog screen for each refusal path.
+- [x] T113 [US6] Board action cards: permission (Allow once / Deny /
+  Terminal, or Claude app + Terminal when off), failed turn (Send it again),
+  blocked composer disabled with the reason as placeholder.
+- [x] T114 [US6] Fresh-eyes findings: Needs you incl. Ready to review
+  (FR-104); keyboard mention combobox; phone/tablet header and composer;
+  two panes from 40rem; RTL page-scroll leak; status word + failure glyph in
+  rows; skip link; larger instructional text; terminal theme and focus after
+  Back; CSRF refresh-and-retry; sign-in clears the password; Users page nits.
+- [x] T115 [US6] e2e for T112–T114 with planted-defect proofs; demo demo-agent
+  shows a permission dialog stand-in for site.
+- [x] G009 [G] Phase 9 quality gate (US6 independent test, SC-011, SC-012,
+  akhiq + Codex reviews clean). akhiq cycle 3: N1 superseded by hook-bound
+  commands; N2–N4 and W-a..W-f fixed with tests and planted-defect proofs.
+  Codex cycles 4–5: answering now requires the hook's single-line command
+  verbatim on screen (multi-line → answer in the session). Open: E28's layout
+  assumptions to confirm once on the real CLI (fails closed).
 
 ---
 
 ## Phase 8: Polish & cross-cutting
 
-- [ ] T085 [P] Write `README.md`: what Rubban is, install, the quickstart
+- [x] T085 [P] Write `README.md`: what Rubban is, install, the quickstart
   pointer, and a constitution summary. Generic. No licence claim until
   TODO(LICENSE) is resolved.
-- [ ] T086 [P] Write `docs/reverse-proxy.md`:
+- [x] T086 [P] Write `docs/reverse-proxy.md`:
   - the listen, `trusted_proxies` and `allowed_origins` settings;
   - exactly which forwarded headers are read;
   - WebSocket pass-through for `/api/v1/live` and `/term/`, with no
@@ -645,10 +730,10 @@ layout, and the RTL-capable composer (enabled or disabled per G002).
   - an explicit warning against public exposure.
   
   Neutral examples with placeholder hostnames.
-- [ ] T087 [P] Write `docs/example-workspace.md`: the multi-repo origin story
+- [x] T087 [P] Write `docs/example-workspace.md`: the multi-repo origin story
   as the sanctioned example (Constitution IX). The example config uses
   placeholder paths.
-- [ ] T088 Performance and fault-injection suite
+- [x] T088 Performance and fault-injection suite
   (`tests/integration/test_latency_faults.py`):
   - SC-005: p95 hook→WebSocket under 2 s over 200 scripted events;
   - SC-007: added turn time ≤ 1 s with the service killed or hung;
@@ -656,6 +741,9 @@ layout, and the RTL-capable composer (enabled or disabled per G002).
   - SC-008 fault injection: hooks disabled, pane killed, service restarted
     mid-turn (spool replay), and a "sleep" simulated by killing all panes.
     Assert zero cards show a definite state contradicting reality.
+  - Measured 2026-10-19 on the maintainer's Mac: SC-005 p95 0.014 s (median
+    0.013 s, n=200); SC-007 0.03 s stopped / 0.53 s hung; SC-002 6 sessions
+    in 0.5 s (fake claude); SC-008 all scenarios pass.
 - [ ] T089 Run the full quickstart V1–V14 with the maintainer on the real
   host, including SC-001, SC-004 and SC-006 timings. Record the results in
   `specs/001-rub-mvp/checklists/quickstart-run.md`, redacted per

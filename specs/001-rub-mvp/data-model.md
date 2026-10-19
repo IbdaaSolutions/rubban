@@ -66,6 +66,8 @@ One row per process Rubban started.
 | `settings_path` | Generated `--settings` file in the state folder. |
 | `started_at`, `ended_at` | |
 | `claude_session_id` | Bound from the first matching SessionStart (research R3). |
+| `bound_at` | When the current conversation was bound; an older replayed announcement never rebinds (v6). |
+| `hook_token_hash` | sha256 of the launch's hook secret (v4); NULL for launches from before secrets, which never rebind and never add replies. |
 
 ### observation
 Append-only evidence (Constitution V).
@@ -73,12 +75,13 @@ Append-only evidence (Constitution V).
 |-------|-------|
 | `id` | UUIDv7 |
 | `launch_id` | NULL if no launch matched. Such rows are kept, never shown. The envelope's `member:"lead"` maps to the lead's launch record, whose `member` column is NULL. |
-| `source` | `hook:<Event>`, `tmux`, `agents_json`, `pane_text` |
-| `kind` | **Activity** (from hooks): `session_started`, `prompt_submitted`, `tool_started`, `tool_completed`, `permission_requested`, `permission_denied`, `notified:<type>`, `turn_ended`, `turn_failed`, `subagent_started`, `subagent_stopped`, `session_ended`. **Liveness** (from the reconciler): `pane_alive`, `pane_dead`, `aux_exited:<code>`, `trust_dialog`, `status:<busy/idle>`. Liveness never refreshes activity age. |
+| `source` | `hook:<Event>`, `tmux`, `agents_json`, `pane_text`, `board:answer` (a confirmed answer from the board) |
+| `kind` | **Activity** (from hooks): `session_started`, `prompt_submitted`, `tool_started`, `tool_completed`, `permission_requested`, `permission_denied`, `notified:<type>`, `turn_ended`, `turn_failed`, `subagent_started`, `subagent_stopped`, `session_ended`. **Board answers** (source `board:answer`, only once the dialog left the screen): `permission_answered`, `permission_denied_by_board`. **Liveness** (from the reconciler): `pane_alive`, `pane_dead`, `aux_exited:<code>`, `trust_dialog`, `status:<busy/idle>`. Liveness never refreshes activity age. |
 | `received_at` | Rubban's clock when the forwarder read it. Spooled rows keep the original time. |
 | `prompt_id` | When present in the payload. |
 | `origin` | For `prompt_submitted`: `user`, or `message:<sender>` when the prompt starts with `<cross-session-message from="<sender>">` (research E21). Only the sender address is kept; the message text never is. `unknown` if the format changes. |
-| `detail` | Small JSON: notification_type, error class, end reason. **Never** prompt text, assistant text or file contents. |
+| `detail` | Small JSON: notification_type, tool_name, error class, end reason. **Never** prompt text, assistant text or file contents. |
+| `event_id` | The forwarder's id for the event (v6, unique): a replayed spool never counts twice. |
 
 ### card_view
 Per user, per session (FR-042 "Ready to review").
@@ -118,7 +121,35 @@ FR-065.
 |-------|-------|
 | `id`, `user_id`, `launch_id`, `sent_at` | |
 | `outcome` | `delivered`, `refused_waiting`, `refused_offline`, `refused_unknown`, `refused_disabled`, `failed` |
-| `text` | Stored as typed, because attribution is the point of the record. Local state only, never in the repo, and covered by the same owner-only permissions. |
+| `text` | Always empty since v4: the record keeps who, where, when and the outcome, never the text. Delivered text lives only in the session's thread (`room_message`). |
+| `chars` | Length of the text sent (v4). |
+
+### room_message (threads; Constitution VI v1.2.0, the conversation exception)
+| Field | Notes |
+|-------|-------|
+| `id`, `workspace`, `launch_id`, `created_at` | |
+| `thread` | `room` (the lead's) or a member name. Rows for names no longer in the workspace are dropped. |
+| `author` | `user` (a delivered board message), `lead` or `agent` (the session's final reply from its own secret-verified Stop). |
+| `user_id`, `mentions` | For user messages. |
+| `text`, `truncated`, `missed` | Exactly as typed / as reported (≤ 16,000 chars); `missed` = a reply that could not be carried. |
+| `origin` | For replies: the origin of the replied-to turn (e.g. `message:<sender>`). |
+Retention per thread: newest 500, nothing older than 30 days, applied on write and read; clear per thread.
+
+### permission_answer (Constitution IV v1.3.0, the explicit-answer exception)
+| Field | Notes |
+|-------|-------|
+| `id`, `request_id` (unique: one answer per request), `launch_id`, `user_id`, `answered_at` | |
+| `decision` | `allow` (once) or `deny`. |
+| `outcome` | `sending` (reserved before the screen checks; the row is deleted again on any refusal), then `answered` (the dialog left the screen), `uncertain` (it did not) or `failed` (tmux error: the answer stays used up). |
+
+### pending_dialog (Constitution VI v1.4.0, the pending-request exception; migration v8)
+| Field | Notes |
+|-------|-------|
+| `request_id` (PK), `launch_id`, `seen_at` | The one pending Bash permission request. |
+| `command` | From the PermissionRequest hook of a secret-verified launch (≤ 4,000 chars); never spooled. |
+| `fingerprint` | sha256 of the command and the dialog's options, set when the reconciler first sees that exact dialog; answers require it again. |
+
+Deleted as soon as the request is not pending: on a newer request or its end (reconciler), a confirmed answer, a dead pane, `end_launch`, and every reconciler tick for launches that ended (so none survives a Rubban restart).
 
 ## Card state and lane derivation (pure function in `service/state.py`)
 

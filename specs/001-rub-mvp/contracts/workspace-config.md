@@ -49,7 +49,7 @@ detected = ["git", "agents_md"]
 
 Validation:
 
-- names are slugs `[a-z0-9-]`, unique, and not `lead`; tmux names are
+- names are slugs `[a-z0-9-]`, unique, and not `lead`, `all` or `room` (reserved for the board's threads and mentions); tmux names are
   `rub_<workspace>_<member>`, unambiguous because slugs have no `_`;
 - paths are absolute;
 - `schema` is a known version;
@@ -65,7 +65,8 @@ trusted_proxies = []      # e.g. ["127.0.0.1"] when a local reverse proxy fronts
 allowed_origins = []      # extra origins allowed for live/terminal WebSockets (FR-067)
 
 [listen]
-host = "127.0.0.1"        # loopback default; a private address is allowed; public addresses refused
+host = "127.0.0.1"        # loopback default; a private address, a list of them, or "private"
+                          # (loopback + every private address at start); public / 0.0.0.0 refused
 port = 8420
 
 [session]
@@ -78,6 +79,9 @@ backoff_seconds = 30
 [terminal]
 enabled = false           # web terminal is off unless the operator turns it on (FR-068)
 idle_minutes = 15
+[composer]
+enabled = false             # typing into sessions from the board (FR-052, G002)
+answer_permissions = false  # "Allow once" / "Deny" from the board (Constitution IV exception, FR-100)
 ```
 
 Secrets (the cookie signing key) are generated into `<state>` with owner-only

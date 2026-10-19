@@ -21,6 +21,7 @@ class Action(StrEnum):
     SESSION_TYPE = "session.type"
     SESSION_TERMINAL = "session.terminal"
     ROOM_CLEAR = "room.clear"
+    SESSION_ANSWER = "session.answer"  # answer a permission request (Constitution IV exception)
     USERS_MANAGE = "users.manage"
 
 

@@ -41,8 +41,13 @@ rub init ~/path/to/workspace-root
 rub up
 ```
 
-The board listens on `127.0.0.1:8420` by default. To reach it from other devices, put it behind
-your own reverse proxy on a private network: see [docs/reverse-proxy.md](docs/reverse-proxy.md).
+The board listens on `127.0.0.1:8420` by default. To reach it from other devices on your LAN or
+VPN, set `listen.host = "private"` (loopback plus every private address of this machine), or put
+it behind your own reverse proxy: see [docs/reverse-proxy.md](docs/reverse-proxy.md).
+"Private" means a private address range, not a network you trust: on café or hotel Wi-Fi, a
+carrier's shared address range or a VM bridge, the board's sign-in page is reachable by everyone
+on that network. On a laptop that roams, list your VPN address instead (e.g.
+`host = ["127.0.0.1", "<your VPN address>"]`).
 Never expose it to the public internet.
 
 Next steps:

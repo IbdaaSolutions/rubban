@@ -8,7 +8,9 @@ policy or anything else, and it is never written into a member or the user's own
 
 from __future__ import annotations
 
+import hashlib
 import json
+import secrets
 import shlex
 import sys
 from pathlib import Path
@@ -31,8 +33,13 @@ EVENTS = (
 )
 
 
-def hook_command(*, workspace: str, member: str, socket: Path, spool: Path) -> str:
-    """The forwarder runs with this interpreter, so it is the same Rubban that launched."""
+def hook_command(
+    *, workspace: str, member: str, socket: Path, spool: Path, token: str | None = None
+) -> str:
+    """The forwarder runs with this interpreter, so it is the same Rubban that launched.
+
+    ``token`` is this launch's secret: only this session's hooks know it, so the service can
+    tell its events from anyone else's (names and folders are public; the token is not)."""
     return shlex.join(
         [
             sys.executable,
@@ -46,6 +53,7 @@ def hook_command(*, workspace: str, member: str, socket: Path, spool: Path) -> s
             str(socket),
             "--spool",
             str(spool),
+            *(["--token", token] if token else []),
         ]
     )
 
@@ -58,13 +66,25 @@ def build(*, hook: str, excludes: list[Path]) -> dict[str, object]:
     }
 
 
-def write(locs: paths.Locations, *, workspace: str, member: str, excludes: list[Path]) -> Path:
+def new_token() -> str:
+    return secrets.token_urlsafe(24)
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def write(
+    locs: paths.Locations, *, workspace: str, member: str, excludes: list[Path], token: str
+) -> Path:
+    """Owner-only settings file for one launch; ``token`` is that launch's hook secret."""
     target = locs.workspace_state(workspace) / "launch" / f"{member}.settings.json"
     hook = hook_command(
         workspace=workspace,
         member=member,
         socket=locs.ingest_socket,
         spool=locs.spool / f"{workspace}.jsonl",
+        token=token,
     )
     data = build(hook=hook, excludes=excludes)
     paths.write_private_file(target, json.dumps(data, indent=2).encode("utf-8"))

@@ -165,6 +165,7 @@
     },
     "locked": "Workspace {{name}} is active or being started or stopped. One workspace runs at a time.",
     "service_started": "Rubban service started.",
+    "service_failed": "The Rubban service did not start (for example, its board address is in use). Details: {{log}}",
     "attach_hint": "See it with: rub status   ·   open a session with: rub attach <member>",
     "lead_trust": "The lead's folder is new to Claude Code: accept the trust question once with `rub attach lead` (Rubban never answers it)."
   },

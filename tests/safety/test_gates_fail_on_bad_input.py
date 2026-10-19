@@ -89,6 +89,12 @@ def test_parity_fails_on_missing_plural_form(tmp_path: Path) -> None:
     assert "ar/board.json: plural key n forms differ (missing ['few', 'many', 'zero']" in r.stdout
 
 
+def test_parity_fails_on_misspelt_placeholder(tmp_path: Path) -> None:
+    root = _catalogue(tmp_path, {"c": "{{lane}}: {{count}}"}, {"c": "{{lne}}: {{count}}"})
+    r = _run(sys.executable, str(SCRIPTS / "check_i18n_parity.py"), str(root))
+    assert r.returncode == 1 and "placeholders differ for c" in r.stdout
+
+
 def test_parity_passes_on_real_catalogue() -> None:
     r = _run(sys.executable, str(SCRIPTS / "check_i18n_parity.py"), str(REPO / "i18n"))
     assert r.returncode == 0, r.stdout

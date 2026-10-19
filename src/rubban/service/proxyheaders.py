@@ -66,7 +66,13 @@ def resolve(
     """``headers`` keys are lower-case. Returns what the original request looked like."""
     if not _trusted(peer, trusted):
         return Origin(scheme, host, peer)
-    elements = _forwarded(headers.get("forwarded", ""))
+    # X-Forwarded-* wins when present: the documented proxies set (overwrite) those, and may
+    # pass a client's own "Forwarded" header through untouched (akhiq T090 cycle 4 E2).
+    # "Forwarded" is read only from a proxy that sends no X-Forwarded-* at all.
+    x_forwarded = any(
+        k in headers for k in ("x-forwarded-for", "x-forwarded-proto", "x-forwarded-host")
+    )
+    elements = [] if x_forwarded else _forwarded(headers.get("forwarded", ""))
     # proto/host come from the element our nearest proxy added (the right-most one).
     last = elements[-1] if elements else {}
     proto = (last.get("proto") or headers.get("x-forwarded-proto", "").split(",")[-1]).strip()

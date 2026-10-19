@@ -89,3 +89,16 @@ def test_forwarded_nodes_with_ports_are_addresses() -> None:
         headers={"x-forwarded-for": f"{CLIENT}:5555"}, trusted=TRUSTED,
     )  # fmt: skip
     assert xff.client == CLIENT
+
+
+def test_a_clients_forwarded_header_never_beats_the_proxys_x_forwarded() -> None:
+    """akhiq T090 cycle 4 E2: nginx/Caddy set X-Forwarded-* and may pass a client-sent
+    Forwarded header through; trusting it would let a client pick its own address and host."""
+    o = ph.resolve(
+        peer=PROXY, scheme="http", host="127.0.0.1:8420",
+        headers={"x-forwarded-for": CLIENT, "x-forwarded-proto": "https",
+                 "x-forwarded-host": "board.example.com",
+                 "forwarded": "for=198.51.100.77;host=evil.example;proto=http"},
+        trusted=TRUSTED,
+    )  # fmt: skip
+    assert o == ph.Origin("https", "board.example.com", CLIENT)

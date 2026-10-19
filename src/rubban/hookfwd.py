@@ -7,9 +7,10 @@ to the service's Unix socket. If the service is unreachable it appends the line 
 that the service replays with the original receive time. It always exits 0 and prints nothing:
 it can never answer a permission prompt or block anything (Constitution IV).
 
-One exception to "no conversation text" (Constitution VI, the room exception): for the **lead**
-only, the Stop event's ``last_assistant_message`` is kept as ``reply`` so the board's room can
-show the lead's answer. Members' text never leaves their sessions.
+One exception to "no conversation text" (Constitution VI v1.2.0, the conversation exception): a
+Stop event's ``last_assistant_message`` (the session's final reply for the turn) is kept as
+``reply`` so the board can show it in that session's thread. Nothing else is: no prompts, no tool
+input or output, no transcript, no subagent text.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import select
 import socket
 import sys
 import time
+import uuid
 from datetime import UTC, datetime
 from typing import NoReturn, cast
 
@@ -30,7 +32,8 @@ MAX_INPUT = 1024 * 1024
 SOCKET_TIMEOUT = 0.5
 SPOOL_LINE_MAX = 4000  # O_APPEND writes below PIPE_BUF-ish sizes stay atomic on macOS/Linux
 SEND_LINE_MAX = 60 * 1024  # below the service's line limit (ingest.MAX_LINE)
-REPLY_MAX = 16_000  # characters of a lead reply; at most 3 bytes each in UTF-8, plus JSON
+COMMAND_MAX = 4_000  # a longer command is not offered for answering from the board
+REPLY_MAX = 16_000  # characters of a reply; a longer line is cut to its core (reply_missed)
 LEAD = "lead"
 _ORIGIN = re.compile(r'^\s*<cross-session-message from="([^"]{1,200})"')
 _STR_FIELDS = ("session_id", "session_title", "cwd", "prompt_id", "notification_type",
@@ -45,20 +48,37 @@ def _origin(prompt: object) -> str | None:
     return f"message:{m.group(1)}" if m else "user"
 
 
-def envelope(payload: dict[str, object], ws: str, member: str) -> dict[str, object]:
+def envelope(
+    payload: dict[str, object], ws: str, member: str, token: str | None = None
+) -> dict[str, object]:
     env: dict[str, object] = {
         "v": 1,
         "ws": ws,
         "member": member,
         "received_at": datetime.now(UTC).isoformat(timespec="milliseconds"),
         "event": str(payload.get("hook_event_name", "")),
+        "eid": uuid.uuid4().hex,  # replaying a spool twice never counts an event twice
     }
     for key in _STR_FIELDS:
         value = payload.get(key)
         env[key] = value[:300] if isinstance(value, str) else None
     env["prompt_origin"] = _origin(payload.get("prompt"))
+    if token:
+        env["token"] = token  # this launch's secret, from its own hook command
+    tool_input = payload.get("tool_input")
+    command = (
+        cast(dict[str, object], tool_input).get("command") if isinstance(tool_input, dict) else None
+    )
+    if (
+        env["event"] == "PermissionRequest"
+        and env.get("tool_name") == "Bash"
+        and isinstance(command, str)
+    ):
+        # Constitution VI v1.4.0: the command a pending Bash request asks to run, so the board
+        # can show exactly what "Allow once" approves. Kept only while pending; never spooled.
+        env["pending_command"] = command[:COMMAND_MAX]
     reply = payload.get("last_assistant_message")
-    if member == LEAD and env["event"] == "Stop" and isinstance(reply, str):
+    if env["event"] == "Stop" and isinstance(reply, str):
         env["reply"] = reply[:REPLY_MAX]
         if len(reply) > REPLY_MAX:
             env["reply_truncated"] = True
@@ -67,8 +87,21 @@ def envelope(payload: dict[str, object], ws: str, member: str) -> dict[str, obje
 
 def _core(env: dict[str, object]) -> bytes:
     """Only the identifying fields, for when the full line is too long to carry."""
-    core = {k: env[k] for k in ("v", "ws", "member", "received_at", "event", "session_id")}
+    keep = (
+        "v",
+        "ws",
+        "member",
+        "received_at",
+        "event",
+        "eid",
+        "session_id",
+        "token",
+        "reply_missed",
+    )
+    core = {k: env[k] for k in keep if k in env}
     core["truncated"] = True
+    if "reply" in env:
+        core["reply_missed"] = True  # too long to carry: the thread says so, never silently empty
     return (json.dumps(core, ensure_ascii=False) + "\n").encode("utf-8")
 
 
@@ -106,23 +139,48 @@ def run(argv: list[str], stdin: bytes) -> None:
     ap.add_argument("--member", required=True)
     ap.add_argument("--socket", required=True)
     ap.add_argument("--spool", required=True)
+    ap.add_argument("--token")
     args, _ = ap.parse_known_args(argv)
     truncated = len(stdin) > MAX_INPUT
     payload: dict[str, object] = {}
-    if not truncated:
+    if truncated:
+        payload = _salvage(stdin)  # still say which event it was, so the board can show it
+    else:
         try:
             parsed: object = json.loads(stdin)
         except ValueError:
             parsed = None
         if isinstance(parsed, dict):
             payload = cast(dict[str, object], parsed)
-    env = envelope(payload, args.ws, args.member)
+    env = envelope(payload, args.ws, args.member, args.token)
     if truncated:
         env["truncated"] = True
     line = (json.dumps(env, ensure_ascii=False) + "\n").encode("utf-8")
     # Never cut JSON mid-way: a line too long to carry keeps only the identifying core.
     if not _send(line if len(line) <= SEND_LINE_MAX else _core(env), args.socket):
+        # A reply or a pending command never goes to disk outside the database (Constitution
+        # VI): the spooled event keeps only the fact that a reply was missed.
+        had_reply = "reply" in env
+        env = {
+            k: v for k, v in env.items() if k not in ("reply", "reply_truncated", "pending_command")
+        }
+        if had_reply:
+            env["reply_missed"] = True
+        line = (json.dumps(env, ensure_ascii=False) + "\n").encode("utf-8")
         _spool(line if len(line) <= SPOOL_LINE_MAX else _core(env), args.spool)
+
+
+def _salvage(stdin: bytes) -> dict[str, object]:
+    """From a payload too big to parse, only the event name and the short identifying fields
+    (contract: truncated and flagged, never dropped; akhiq T090 cycle 4 W1). Nothing else of
+    the payload is kept."""
+    head = stdin[:65536].decode("utf-8", "replace")
+    out: dict[str, object] = {}
+    for key in ("hook_event_name", *_STR_FIELDS):
+        m = re.search(rf'"{key}"\s*:\s*"([^"\\]{{1,300}})"', head)
+        if m:
+            out[key] = m.group(1)
+    return out
 
 
 STDIN_TIMEOUT = 5.0

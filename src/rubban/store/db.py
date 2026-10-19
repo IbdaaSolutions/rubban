@@ -18,7 +18,7 @@ from pathlib import Path
 
 from rubban import paths
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 8
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -120,6 +120,73 @@ _MIGRATIONS: dict[int, str] = {
         created_at TEXT NOT NULL
     );
     CREATE INDEX room_message_by_workspace ON room_message (workspace, created_at);
+    """,
+    4: """
+    -- sha256 of the launch's hook secret: events count for a launch only with that secret.
+    ALTER TABLE launch_record ADD COLUMN hook_token_hash TEXT;
+    -- A lead reply that could not be delivered live (service down): shown as missed, not kept.
+    ALTER TABLE room_message ADD COLUMN missed INTEGER NOT NULL DEFAULT 0;
+    -- Composer entries keep who, where, when and the outcome; never the text (the room thread
+    -- is the only place room text lives, under its retention and clear rules).
+    ALTER TABLE composer_entry ADD COLUMN chars INTEGER;
+    UPDATE composer_entry SET text = '';
+    """,
+    5: """
+    -- One thread per session (Constitution VI v1.2.0, the conversation exception): "room" is the
+    -- lead's, otherwise the member's name; authors now include member agents. origin: where the
+    -- replied-to turn came from. SQLite cannot alter a CHECK, so the table is rebuilt.
+    CREATE TABLE room_message_v5 (
+        id TEXT PRIMARY KEY,
+        workspace TEXT NOT NULL,
+        thread TEXT NOT NULL DEFAULT 'room',
+        launch_id TEXT,
+        author TEXT NOT NULL CHECK (author IN ('user', 'lead', 'agent')),
+        user_id TEXT,
+        mentions TEXT NOT NULL DEFAULT '[]',
+        text TEXT NOT NULL,
+        truncated INTEGER NOT NULL DEFAULT 0,
+        missed INTEGER NOT NULL DEFAULT 0,
+        origin TEXT,
+        created_at TEXT NOT NULL
+    );
+    INSERT INTO room_message_v5 (id, workspace, thread, launch_id, author, user_id, mentions,
+        text, truncated, missed, origin, created_at)
+        SELECT id, workspace, 'room', launch_id, author, user_id, mentions, text, truncated,
+        missed, NULL, created_at FROM room_message;
+    DROP TABLE room_message;
+    ALTER TABLE room_message_v5 RENAME TO room_message;
+    CREATE INDEX room_message_by_thread ON room_message (workspace, thread, created_at);
+    """,
+    6: """
+    -- Each forwarded hook event has an id: a spool replayed twice never counts twice.
+    ALTER TABLE observation ADD COLUMN event_id TEXT;
+    CREATE UNIQUE INDEX observation_event ON observation (event_id) WHERE event_id IS NOT NULL;
+    -- When the current conversation was bound: an older replayed announcement never rebinds.
+    ALTER TABLE launch_record ADD COLUMN bound_at TEXT;
+    """,
+    7: """
+    -- Answers to permission requests given from the board (Constitution IV, explicit-answer
+    -- exception): who, which request, which decision, what happened. One answer per request.
+    CREATE TABLE permission_answer (
+        id TEXT PRIMARY KEY,
+        request_id TEXT NOT NULL UNIQUE,
+        launch_id TEXT NOT NULL REFERENCES launch_record (id),
+        user_id TEXT NOT NULL REFERENCES board_user (id),
+        decision TEXT NOT NULL CHECK (decision IN ('allow', 'deny')),
+        outcome TEXT NOT NULL,
+        answered_at TEXT NOT NULL
+    );
+    """,
+    8: """
+    -- A pending permission request's command (from Claude Code's hook) and the fingerprint of
+    -- the dialog that showed it. An answer is sent only to that same dialog.
+    CREATE TABLE pending_dialog (
+        request_id TEXT PRIMARY KEY,
+        launch_id TEXT NOT NULL,
+        fingerprint TEXT,  -- set once the dialog showing this exact command was seen
+        command TEXT NOT NULL,  -- from the PermissionRequest hook (Bash); deleted once not pending
+        seen_at TEXT NOT NULL
+    );
     """,
 }
 

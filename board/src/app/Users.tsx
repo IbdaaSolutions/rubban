@@ -2,11 +2,11 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiError } from "../api";
-import { Ltr } from "../components/Ltr";
 
 type UserRow = { id: string; username: string; display_name: string; is_owner: boolean };
 
-export function Users({ onBack }: { onBack: () => void }) {
+// User management for the owner, in the main pane (#/users).
+export function Users() {
   const { t } = useTranslation();
   const [users, setUsers] = useState<UserRow[]>([]);
   const [username, setUsername] = useState("");
@@ -39,12 +39,13 @@ export function Users({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <main className="lanes">
-      <section className="panel panel-wide">
-        <button type="button" className="button" onClick={onBack}>
-          {t("terminal.back")}
-        </button>
-        <h1>{t("users.title")}</h1>
+    <section className="page" aria-labelledby="users-title">
+      <a className="button button-quiet" href="#/">
+        <span aria-hidden="true">‹ </span>
+        {t("thread.back")}
+      </a>
+      <div className="panel panel-wide">
+        <h1 id="users-title">{t("users.title")}</h1>
         {message && <p role="status">{message}</p>}
         <table className="table">
           <thead>
@@ -57,9 +58,10 @@ export function Users({ onBack }: { onBack: () => void }) {
             {users.map((u) => (
               <tr key={u.id}>
                 <td>
-                  <Ltr value={u.username} /> {u.is_owner && t("users.owner")}
+                  <bdi>{u.username}</bdi> {u.is_owner && <span className="chip chip-static">{t("users.owner_badge")}</span>}
                 </td>
                 <td>
+                  <div className="table-actions">
                   {!u.is_owner && (
                     <>
                       <button type="button" className="button" onClick={() => api.revokeUser(u.id).then(() => setMessage(t("users.revoked", { name: u.username })), fail)}>
@@ -70,7 +72,7 @@ export function Users({ onBack }: { onBack: () => void }) {
                           <span className="card-meta">{t("users.confirm_remove", { name: u.username })}</span>{" "}
                           <button
                             type="button"
-                            className="button button-primary"
+                            className="button button-danger"
                             onClick={() =>
                               api.removeUser(u.id).then(() => {
                                 setConfirming(null);
@@ -86,12 +88,13 @@ export function Users({ onBack }: { onBack: () => void }) {
                           </button>
                         </span>
                       ) : (
-                        <button type="button" className="button" onClick={() => setConfirming(u.id)}>
+                        <button type="button" className="button button-danger" onClick={() => setConfirming(u.id)}>
                           {t("users.remove")}
                         </button>
                       )}
                     </>
                   )}
+                </div>
                 </td>
               </tr>
             ))}
@@ -111,7 +114,7 @@ export function Users({ onBack }: { onBack: () => void }) {
             {t("users.add")}
           </button>
         </form>
-      </section>
-    </main>
+      </div>
+    </section>
   );
 }

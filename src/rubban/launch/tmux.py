@@ -57,11 +57,29 @@ def _base() -> list[str]:
     if exe is None:
         raise TmuxError("tmux_missing")
     sock = os.environ.get("RUBBAN_TMUX_SOCKET")
-    return [exe, "-L", sock] if sock else [exe]
+    # Tests and the demo set RUBBAN_TMUX_CONF=/dev/null so a private server never runs the
+    # user's tmux configuration. Real use keeps the user's own server and configuration.
+    conf = os.environ.get("RUBBAN_TMUX_CONF")
+    return [exe, *(["-L", sock] if sock else []), *(["-f", conf] if conf else [])]
+
+
+# A hung tmux must never hang the service that calls it (akhiq T090 cycle 4 W8). Text is always
+# UTF-8, whatever the locale, so any language reaches the session intact (W9).
+TIMEOUT = 10.0
+
+
+def _exec(argv: list[str], text_in: str | None = None) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(  # noqa: S603 — fixed tmux argv, no shell
+            argv, input=text_in, capture_output=True, encoding="utf-8", errors="replace",
+            timeout=TIMEOUT,
+        )  # fmt: skip
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(argv, 124, "", "tmux timed out")
 
 
 def _run(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    r = subprocess.run([*_base(), *args], capture_output=True, text=True)  # noqa: S603
+    r = _exec([*_base(), *args])
     if check and r.returncode != 0:
         raise TmuxError("tmux_failed", r.stderr.strip())
     return r
@@ -184,9 +202,7 @@ def capture(session: str, window: str = CLAUDE_WINDOW, history: int = 200) -> st
 def paste(session: str, text: str, window: str = CLAUDE_WINDOW) -> None:
     """Deliver text as one bracketed paste (research E16: a paste never answers a dialog)."""
     buf = f"rubban-{uuid.uuid4().hex}"  # unique per paste: tmux buffers are server-wide
-    r = subprocess.run(  # noqa: S603
-        [*_base(), "load-buffer", "-b", buf, "-"], input=text, text=True, capture_output=True
-    )
+    r = _exec([*_base(), "load-buffer", "-b", buf, "-"], text)
     if r.returncode != 0:
         raise TmuxError("tmux_failed", r.stderr.strip())
     try:
@@ -198,6 +214,11 @@ def paste(session: str, text: str, window: str = CLAUDE_WINDOW) -> None:
 
 def press_enter(session: str, window: str = CLAUDE_WINDOW) -> None:
     _run("send-keys", "-t", f"={session}:={window}", "Enter")
+
+
+def press_escape(session: str, window: str = CLAUDE_WINDOW) -> None:
+    """Escape denies a permission dialog (research E27). Only the guarded composer calls this."""
+    _run("send-keys", "-t", f"={session}:={window}", "Escape")
 
 
 def attach_argv(session: str) -> list[str]:

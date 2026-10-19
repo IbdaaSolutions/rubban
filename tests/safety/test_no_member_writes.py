@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from rubban import paths
@@ -106,10 +107,11 @@ def test_snapshot_detects_a_write_probe(tmp_path: Path) -> None:
     assert snapshot(root) != before
 
 
+@pytest.mark.parametrize("command", [["workspace", "show"], ["user", "list"]])
 def test_state_dir_inside_member_is_refused_before_anything_is_created(
-    tmp_path: Path, locs: paths.Locations, monkeypatch: object
+    tmp_path: Path, locs: paths.Locations, monkeypatch: object, command: list[str]
 ) -> None:
-    import pytest
+    """Every command, host-wide ones (users) included: akhiq T090 cycle 4 B2."""
 
     root, api, _tools = make_workspace(tmp_path)
     src = tmp_path / "filled.toml"
@@ -121,7 +123,7 @@ def test_state_dir_inside_member_is_refused_before_anything_is_created(
     mp = pytest.MonkeyPatch()
     mp.setenv("RUBBAN_STATE_DIR", str(api / "new-state"))
     try:
-        r = runner.invoke(app, ["workspace", "show"])
+        r = runner.invoke(app, command)
     finally:
         mp.undo()
     assert r.exit_code == 3, r.output
@@ -137,3 +139,11 @@ def test_invalid_config_reports_catalogue_error(tmp_path: Path, locs: paths.Loca
     r = runner.invoke(app, ["init", "--from", str(bad)])
     assert r.exit_code == 2
     assert "extra_forbidden" in r.output
+
+
+def test_a_workspace_name_is_never_a_path(tmp_path: Path, locs: paths.Locations) -> None:
+    """akhiq T090 cycle 4: "-w ../elsewhere" must not read a file outside the config folder."""
+    outside = locs.config / ".." / "elsewhere.toml"
+    outside.write_text('schema = 1\nname = "x"\nroot = "/tmp"\nmembers = []\n')
+    r = runner.invoke(app, ["workspace", "show", "-w", "../elsewhere"])
+    assert r.exit_code == 2, r.output

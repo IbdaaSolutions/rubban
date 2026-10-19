@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 from datetime import UTC, datetime
-from typing import Any
+from pathlib import Path
 
 import typer
 
@@ -18,6 +19,7 @@ from rubban.cli.common import (
     ready,
     say,
     warn,
+    workspace_file,
 )
 from rubban.cli.init import opened_before
 from rubban.config import models as cfg
@@ -57,7 +59,9 @@ def _excludes(member: cfg.Member) -> list[paths.Path]:
     return inh.excludes_for(inh.scan(member.path), set(member.inherit))
 
 
-def start_member(locs: paths.Locations, conn: Any, ws: cfg.Workspace, member: cfg.Member) -> str:
+def start_member(
+    locs: paths.Locations, conn: sqlite3.Connection, ws: cfg.Workspace, member: cfg.Member
+) -> str:
     """Start (or keep) one member's session and its side windows. Returns an outcome key."""
     name = tmux.session_name(ws.name, member.name)
     if not member.path.is_dir():
@@ -69,12 +73,17 @@ def start_member(locs: paths.Locations, conn: Any, ws: cfg.Workspace, member: cf
         # Our session is still there but its claude has exited: a missing piece (FR-013).
         tmux.kill_session(name, ws.name)
         existing = None
-    settings_file = settings.write(
-        locs, workspace=ws.name, member=member.name, excludes=_excludes(member)
-    )
+    settings_file = locs.workspace_state(ws.name) / "launch" / f"{member.name}.settings.json"
     argv = argv_mod.build(name=member.name, settings_file=settings_file, model=member.model)
     outcome = "running"
+    token_hash: str | None = None  # unknown for a session that was already running
     if existing is None:
+        # A new process gets a new hook secret; a running one keeps the settings it loaded.
+        token = settings.new_token()
+        token_hash = settings.token_hash(token)
+        settings.write(
+            locs, workspace=ws.name, member=member.name, excludes=_excludes(member), token=token
+        )
         # A new process: any launch still recorded for this member describes a process that is
         # gone (e.g. its tmux session was killed by hand). Close it so nothing old carries over.
         for old in repo.active_launches(conn, ws.name):
@@ -89,7 +98,7 @@ def start_member(locs: paths.Locations, conn: Any, ws: cfg.Workspace, member: cf
         repo.record_launch(
             conn, workspace=ws.name, member=member.name, kind="member_session",
             tmux_session=name, tmux_window=tmux.CLAUDE_WINDOW, argv=argv,
-            settings_path=str(settings_file), cwd=str(member.path),
+            settings_path=str(settings_file), cwd=str(member.path), hook_token_hash=token_hash,
         )  # fmt: skip
     present = {w.name for w in tmux.windows(name)}
     for cmd in member.start_commands:
@@ -102,7 +111,7 @@ def start_member(locs: paths.Locations, conn: Any, ws: cfg.Workspace, member: cf
     return outcome
 
 
-def aux_state(conn: Any, launch: repo.Launch) -> tuple[str, int | None]:
+def aux_state(conn: sqlite3.Connection, launch: repo.Launch) -> tuple[str, int | None]:
     """Side windows send no hooks: their state is running / exited (with code) / unknown."""
     live = repo.liveness(conn, launch.id)
     if live is None:
@@ -155,9 +164,9 @@ def up(workspace: str | None, no_lead: bool, only: list[str] | None) -> None:
             else:
                 say("cli:up.lead.skipped")
             conn.close()
-            if runner.running_pid(locs) is None:  # still under the lock: no race with `down`
-                runner.start_detached(locs, ws.name)
-                say("cli:up.service_started")
+            # Still under the lock: no race with `down`.
+            if runner.running_pid(locs) is None and not _start_service(locs, ws.name):
+                worst = Exit.CONFLICT if worst is Exit.OK else worst
     except lock.WorkspaceLockedError as exc:
         fail(Exit.CONFLICT, "cli:up.locked", name=exc.holder)
     say("cli:up.attach_hint", name=ws.name)
@@ -165,12 +174,14 @@ def up(workspace: str | None, no_lead: bool, only: list[str] | None) -> None:
         raise typer.Exit(int(worst))
 
 
-def _owner_id(conn: Any) -> str | None:
+def _owner_id(conn: sqlite3.Connection) -> str | None:
     r = conn.execute("SELECT id FROM board_user WHERE is_owner = 1").fetchone()
     return r["id"] if r else None
 
 
-def cards(conn: Any, workspace: str, user_id: str | None) -> list[tuple[repo.Launch, Card]]:
+def cards(
+    conn: sqlite3.Connection, workspace: str, user_id: str | None
+) -> list[tuple[repo.Launch, Card]]:
     now = datetime.now(UTC)
     out: list[tuple[repo.Launch, Card]] = []
     for launch in repo.active_launches(conn, workspace):
@@ -329,10 +340,19 @@ def serve(workspace: str | None, detach: bool) -> None:
         say("cli:serve.already_running")
         return
     if detach:
-        runner.start_detached(locs, ws.name)
-        say("cli:up.service_started")
+        if not _start_service(locs, ws.name):
+            raise typer.Exit(int(Exit.CONFLICT))
         return
     runner.run_foreground(locs, ws.name)
+
+
+def _start_service(locs: paths.Locations, workspace: str) -> bool:
+    """Start the service and say only what is true: started, or did not start."""
+    if runner.start_detached(locs, workspace) is None:
+        warn("cli:up.service_failed", log=str(locs.state / "service.log"))
+        return False
+    say("cli:up.service_started")
+    return True
 
 
 def lead_start(workspace: str | None) -> None:
@@ -345,16 +365,13 @@ def lead_start(workspace: str | None) -> None:
             conn = db.connect(locs.database)
             outcome = lead_mod.start(locs, conn, ws)
             conn.close()
-            service_started = False
-            if outcome != "clash" and runner.running_pid(locs) is None:
-                runner.start_detached(locs, ws.name)
-                service_started = True
+            say(f"cli:up.lead.{outcome}")
+            started = True
+            if outcome != "clash" and runner.running_pid(locs) is None:  # under the lock
+                started = _start_service(locs, ws.name)
     except lock.WorkspaceLockedError as exc:
         fail(Exit.CONFLICT, "cli:up.locked", name=exc.holder)
-    say(f"cli:up.lead.{outcome}")
-    if service_started:
-        say("cli:up.service_started")
-    if outcome == "clash":
+    if outcome == "clash" or not started:
         raise typer.Exit(int(Exit.CONFLICT))
 
 
@@ -375,9 +392,20 @@ def lead_stop(workspace: str | None) -> None:
 # --- board users (FR-063, FR-066) ---------------------------------------------------------------
 
 
-def _users_db() -> Any:
+def _users_db() -> sqlite3.Connection:
+    """Users are host-wide, so the state folder is checked against every workspace's root and
+    members before anything is created (Constitution II; akhiq T090 cycle 4 B2)."""
     locs = paths.resolve()
-    paths.prepare(locs)
+    roots: list[Path] = []
+    for name in cfg.list_workspaces(locs):
+        try:
+            roots += cfg.load_workspace(workspace_file(locs, name)).protected_roots()
+        except cfg.ConfigError as exc:
+            fail(Exit.PRECONDITION, "cli:errors.config_invalid", code=exc.code, detail=exc.detail)
+    try:
+        paths.prepare(locs, roots)
+    except paths.UnsafeLocationError as exc:
+        fail(Exit.PRECONDITION, f"cli:errors.location.{exc.code}", path=exc.path)
     return db.connect(locs.database)
 
 

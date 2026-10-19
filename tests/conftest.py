@@ -57,5 +57,6 @@ def tmux_socket(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
         pytest.fail("tmux is required for integration tests")
     name = f"rubban-test-{uuid.uuid4().hex[:8]}"
     monkeypatch.setenv("RUBBAN_TMUX_SOCKET", name)
+    monkeypatch.setenv("RUBBAN_TMUX_CONF", os.devnull)  # never run the user's tmux.conf
     yield name
     subprocess.run(["tmux", "-L", name, "kill-server"], capture_output=True)

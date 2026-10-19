@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import json
 import logging
 import os
@@ -20,7 +21,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from rubban import paths
+from rubban import hookfwd, paths
+from rubban.launch import settings
 from rubban.store import repo
 
 log = logging.getLogger("rubban.ingest")
@@ -91,6 +93,14 @@ class Ingest:
         )
         if launch is None:
             return None
+        if launch.hook_token_hash is not None:
+            # This launch's hooks carry its secret. Without it, the event is not from that
+            # process, whatever name, folder or session id it claims (names are public).
+            token = env.get("token")
+            if not isinstance(token, str) or not hmac.compare_digest(
+                settings.token_hash(token), launch.hook_token_hash
+            ):
+                return None
         session_id = env.get("session_id")
         title = env.get("session_title")
         if not isinstance(session_id, str):
@@ -100,8 +110,17 @@ class Ingest:
         # Binding (first time, or a new conversation after /clear or resume) needs proof that
         # this is the process Rubban launched: an event carrying Rubban's --name title, received
         # after the launch. A stale spooled event or a stranger's event never binds.
+        if launch.hook_token_hash is None and launch.claude_session_id is not None:
+            # A launch from before hook secrets (still running since an upgrade): keep its
+            # current binding, but nothing unproven may ever rebind it.
+            return None
         received = _received_at(env)
-        fresh = received is not None and datetime.fromisoformat(received) >= launch.started_at
+        newest = launch.started_at
+        if launch.bound_at:
+            newest = max(newest, datetime.fromisoformat(launch.bound_at))
+        # After the launch, and after the current binding: a replayed old announcement never
+        # takes a launch back to an older conversation.
+        fresh = received is not None and datetime.fromisoformat(received) >= newest
         announces = (
             env.get("event") in ("SessionStart", "UserPromptSubmit") and title == launch.name
         )
@@ -110,11 +129,50 @@ class Ingest:
             isinstance(cwd, str) and Path(cwd).resolve() == Path(launch.cwd).resolve()
         )
         if fresh and announces and same_folder:
-            repo.bind_claude_session(self.conn, launch.id, session_id)
+            repo.bind_claude_session(self.conn, launch.id, session_id, received)
             return launch.id
         return None
 
-    def handle(self, raw: bytes | str) -> bool:
+    def _room_reply(self, env: dict[str, object], launch_id: str) -> None:
+        """The conversation exception (Constitution VI v1.2.0): a session's final reply, and
+        nothing else, from a Stop event of that session's own launch proven by its hook secret,
+        into that session's thread (the lead's is the room)."""
+        launch = repo.get_launch(self.conn, launch_id)
+        if launch is None or launch.hook_token_hash is None:
+            return
+        if launch.kind == "lead_session":
+            thread, author = repo.ROOM, "lead"
+        elif launch.kind == "member_session" and launch.member:
+            thread, author = launch.member, "agent"
+        else:
+            return
+        reply, missed = env.get("reply"), env.get("reply_missed") is True
+        if isinstance(reply, str) and reply.strip():
+            text, truncated = reply[: hookfwd.REPLY_MAX], len(reply) > hookfwd.REPLY_MAX
+        elif missed:
+            text, truncated = "", False
+        else:
+            return
+        repo.add_room_message(
+            self.conn, workspace=launch.workspace, launch_id=launch_id, author=author, text=text,
+            thread=thread, truncated=truncated or env.get("reply_truncated") is True,
+            missed=missed and not text, origin=self._turn_origin(launch_id, env),
+            created_at=_received_at(env),
+        )  # fmt: skip
+
+    def _turn_origin(self, launch_id: str, env: dict[str, object]) -> str | None:
+        """Where the replied-to turn came from: the origin its UserPromptSubmit recorded."""
+        prompt_id = env.get("prompt_id")
+        if not isinstance(prompt_id, str):
+            return None
+        row = self.conn.execute(
+            "SELECT origin FROM observation WHERE launch_id = ? AND prompt_id = ?"
+            " AND kind = 'prompt_submitted' ORDER BY received_at DESC LIMIT 1",
+            (launch_id, prompt_id),
+        ).fetchone()
+        return row["origin"] if row is not None else None
+
+    def handle(self, raw: bytes | str, *, spooled: bool = False) -> bool:
         try:
             env = _valid(json.loads(raw))
         except ValueError:
@@ -122,6 +180,13 @@ class Ingest:
         if env is None:
             log.warning("ingest: dropped invalid envelope")
             return False
+        if spooled:
+            env.pop("pending_command", None)  # never from a file
+        if spooled and "reply" in env:
+            # The forwarder never spools reply text; if a spool line carries one anyway, it is
+            # dropped (Constitution VI: replies live only in the database), and marked missed.
+            env = {k: v for k, v in env.items() if k not in ("reply", "reply_truncated")}
+            env["reply_missed"] = True
         launch_id = self._bind(env)
         detail = {
             k: env.get(k)
@@ -129,7 +194,8 @@ class Ingest:
             if env.get(k) is not None
         }
         origin = env.get("prompt_origin")
-        repo.add_observation(
+        eid = env.get("eid")
+        recorded = repo.add_observation(
             self.conn,
             launch_id=launch_id,
             source=f"hook:{env['event']}",
@@ -140,17 +206,25 @@ class Ingest:
             if isinstance(origin, str) and env.get("event") == "UserPromptSubmit"
             else None,
             detail=detail,
+            event_id=eid if isinstance(eid, str) and eid else None,
         )
-        reply = env.get("reply")
-        # The room exception (Constitution VI): only a reply bound to the lead's own launch.
-        if launch_id and env.get("member") == "lead" and isinstance(reply, str) and reply.strip():
+        if not recorded:
+            return True  # a replay of an event already counted
+        command = env.get("pending_command")
+        if (
+            launch_id
+            and isinstance(command, str)
+            and observation_kind(env) == "permission_requested"
+        ):
             launch = repo.get_launch(self.conn, launch_id)
-            if launch is not None and launch.kind == "lead_session":
-                repo.add_room_message(
-                    self.conn, workspace=launch.workspace, launch_id=launch_id, author="lead",
-                    text=reply, truncated=env.get("reply_truncated") is True,
-                    created_at=_received_at(env),
-                )  # fmt: skip
+            if (
+                launch is not None
+                and launch.hook_token_hash is not None
+                and len(command) < hookfwd.COMMAND_MAX
+            ):
+                repo.remember_command(self.conn, launch_id, recorded, command)
+        if launch_id and env.get("event") == "Stop":
+            self._room_reply(env, launch_id)
         if launch_id:
             self.on_change(launch_id)
         return True
@@ -163,7 +237,7 @@ class Ingest:
         # Leftovers from a replay interrupted by a crash are processed first.
         for leftover in sorted(spool_dir.glob("*.replaying")):
             for line in leftover.read_bytes().splitlines():
-                if line.strip() and self.handle(line[:MAX_LINE]):
+                if line.strip() and self.handle(line[:MAX_LINE], spooled=True):
                     count += 1
             leftover.unlink(missing_ok=True)
         for f in sorted(spool_dir.glob("*.jsonl")):
@@ -173,7 +247,7 @@ class Ingest:
             except FileNotFoundError:
                 continue
             for line in moving.read_bytes().splitlines():
-                if line.strip() and self.handle(line[:MAX_LINE]):
+                if line.strip() and self.handle(line[:MAX_LINE], spooled=True):
                     count += 1
             moving.unlink(missing_ok=True)
         return count

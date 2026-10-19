@@ -154,6 +154,12 @@ def list_users(conn: sqlite3.Connection) -> list[User]:
     return [_user(r) for r in rows]
 
 
+def display_names(conn: sqlite3.Connection) -> dict[str, tuple[str, bool]]:
+    """Every user ever created, removed ones included: id -> (display name, removed)."""
+    rows = conn.execute("SELECT id, display_name, disabled_at FROM board_user").fetchall()
+    return {r["id"]: (r["display_name"], r["disabled_at"] is not None) for r in rows}
+
+
 def set_password(conn: sqlite3.Connection, user_id: str, password: str) -> None:
     conn.execute(
         "UPDATE board_user SET password_hash = ? WHERE id = ?", (hash_password(password), user_id)
@@ -166,8 +172,10 @@ def remove_user(conn: sqlite3.Connection, user_id: str) -> bool:
     cur = conn.execute(
         "UPDATE board_user SET disabled_at = ? WHERE id = ? AND is_owner = 0", (now(), user_id)
     )
+    if cur.rowcount != 1:
+        return False  # refused: nothing changes, sessions included (akhiq T090 cycle 4 W6)
     revoke_user_sessions(conn, user_id)
-    return cur.rowcount == 1
+    return True
 
 
 def update_preferences(

@@ -335,6 +335,39 @@ change.
 
 ---
 
+### User Story 6 — Chat-first board (Priority: P2)
+
+After trying the first board, the maintainer asked for a chat-first board: talk
+to the lead (the room, with mentions) and to each agent in its own chat,
+see at a glance what needs them, and open a terminal only on request, as an
+overlay that never replaces the board. Three fresh-eyes design reviews
+(two in the browser, one of the code) shaped the layout.
+
+**Why this priority**: The functions exist, but scattered panels, a terminal
+that takes over the page and buried attention items make the board hard to
+use, above all on the phone.
+
+**Independent Test**: On a phone width, open the board, see "Needs you" at the
+top, open the lead thread, mention two agents, read the lead's reply; open an
+agent's thread, send it a message, read its reply; open its terminal as a
+sheet, close it, and be back in the same thread with the draft kept.
+
+**Acceptance Scenarios**:
+
+1. **Given** sessions in several states, **When** the board opens, **Then** a
+   "Needs you" list shows every session waiting on the user or whose last turn
+   failed, above the lead and the agent list, each with its reason and age.
+2. **Given** an agent thread, **When** the user sends a message, **Then** it
+   shows once with its delivery result, and the agent's reply appears in the
+   same thread when its turn ends.
+3. **Given** a thread, **When** the user opens the terminal, **Then** it opens
+   as a drawer (wide screens) or a full-screen sheet (phones) over the board,
+   and closing it returns to the same thread with focus and draft kept.
+4. **Given** a session changes state, **When** the board updates, **Then** its
+   row stays in place and only its status badge changes.
+5. **Given** a failed last turn, **When** it is shown, **Then** it reads as a
+   failure (red treatment, the error class), never as a calm success.
+
 ### Edge Cases
 
 - **Member path problems.** A member path no longer exists, was moved or
@@ -552,7 +585,10 @@ change.
   authentication, including on private networks and in read-only views.
 - **FR-061**: Rubban MUST NOT handle TLS, VPN or public routing itself. It
   serves plain HTTP and WebSocket on a configurable listen address and port.
-  The default is loopback only.
+  The default is loopback only. The listen setting MAY name several private
+  addresses, or `private`: loopback plus every private-network address the
+  machine has when the service starts. A public or every-interface address
+  (`0.0.0.0`, `::`) is always refused (Constitution VIII).
   - Remote access is provided by the operator's own reverse proxy and private
     network in front of it, e.g. a web server on a VPN that terminates
     HTTPS.
@@ -647,6 +683,77 @@ change.
   user, and offer a "clear the room" action with confirmation. A reply longer
   than 16,000 characters is shortened and says so.
 
+- **FR-088**: The board MUST be chat-first: a list of threads (the lead's room
+  pinned first, then every member in workspace order) and one open thread. On
+  narrow screens the list and the thread are separate screens; on wider ones
+  they sit side by side. Rows never move when a state changes; lanes become
+  status badges and filters (US6).
+- **FR-089**: A "Needs you" section MUST list sessions waiting on the user and
+  sessions whose last turn failed, with reason and age, above the list. Its
+  count shows in the header and the document title. The item names the tool
+  when known and opens that session's conversation, whose action card offers
+  the answer (FR-100) and the terminal.
+- **FR-090**: Each member MUST have a thread holding the user's delivered board
+  messages to it and its final reply per turn (Stop hook, the member's own
+  secret-verified launch), under the conversation exception (Constitution VI
+  v1.2.0), with FR-087's retention and a per-thread clear. A reply to a turn
+  started by a message from another session is marked as such. (A turn typed
+  directly in the terminal cannot be told apart from a board message by the
+  hooks, so it is not marked.)
+- **FR-091**: Sending MUST show an honest result per message: sending,
+  delivered, not delivered (with the reason, draft kept), or left in the input
+  box (dialog or state change). Nothing is queued or retried automatically.
+- **FR-092**: The terminal MUST open only on an explicit action, as a drawer at
+  the inline end on wide screens, a modal on medium screens and a full-screen
+  sheet on phones, with a visible close control outside the terminal frame;
+  Esc on the host UI and Back close it; focus returns to the opener. The board
+  stays live underneath.
+- **FR-093**: Hash routes MUST address the list, a thread and an open terminal
+  (`#/`, `#/t/<thread>`, `#/t/<thread>/terminal`, `#/users`), so Back and
+  reload keep the user's place.
+- **FR-094**: The room composer MUST offer an `@` picker (typing `@` or a
+  button) for members and everyone, shown as removable recipient chips; the
+  message still goes to the lead exactly as typed, prefixed with the mentions.
+- **FR-095**: Settings (language, theme, users, sign out) MUST live in an
+  account menu; the chosen theme and language persist across reloads and
+  devices (stored per user).
+- **FR-096**: A failed last turn MUST be shown with an error treatment and its
+  error class; offline is neutral, not an error.
+- **FR-097**: New replies MUST be announced politely to screen readers; the
+  thread follows new messages only when already at the bottom, otherwise shows
+  a "new messages" control; times show the date when not today.
+- **FR-098**: The visual design MUST follow one token set (colour, type scale,
+  spacing, radii, elevation, motion) for light and dark, with at most one
+  filled button per region and AA contrast for text and control boundaries.
+- **FR-099**: All new text MUST be in every active locale's catalogue; message
+  bodies use `dir="auto"`, and names, mentions, paths and tool names are
+  isolated LTR runs in RTL.
+
+- **FR-100**: When the owner enables `[composer] answer_permissions`, a thread
+  whose session waits on a permission request MUST show an action card naming
+  the tool and showing the command its PermissionRequest hook reported, which
+  must match the session's dialog character for character before any answer;
+  a command the screen cannot show exactly (e.g. multi-line) is answered in
+  the session (Constitution VI v1.4.0, only while pending), with "Allow once",
+  "Deny" and "Terminal". When disabled, or for a command it cannot answer, the
+  card still shows the command and offers the terminal, plus the Claude app
+  link when the session's own Remote Control link is known.
+- **FR-101**: An answer MUST be delivered only under Constitution IV's
+  explicit-answer exception: the request id the user saw is still the latest
+  pending one; the visible screen shows "Do you want to proceed?", the tool's
+  name and "❯ 1. Yes" selected (E16, E27); one answer per request. Allow once is
+  Enter; Deny is Escape (E27). Anything else refuses with a reason and sends
+  nothing.
+- **FR-102**: Every answer MUST be recorded (user, session, request, decision,
+  outcome); a second answer to the same request is refused.
+- **FR-103**: A failed last turn MUST show an action card with the error and,
+  when the user's last board message to that session is known, a "Send it
+  again" action (an explicit, guarded compose).
+- **FR-104**: The Needs-you list MUST include sessions waiting on the user,
+  failed turns, finished turns the user has not yet seen (Ready to
+  review), and sessions whose state is unknown (other than just starting),
+  since an unknown state may hide a wait; the list marks which.
+
 ### Key Entities
 
 - **Workspace**: a name, a root folder, an ordered list of members and a lead
@@ -703,6 +810,12 @@ change.
 - **SC-010**: In Arabic, every screen passes a review for no untranslated UI
   text, correct mirroring, and no garbled left-to-right islands. Adding a new
   locale needs zero code changes.
+- **SC-011**: On a 360 px phone, the "Needs you" items and the lead thread are
+  reachable without scrolling past more than one screen, and the header takes
+  at most 64 px.
+- **SC-012**: A fresh-eyes design review in the browser (a reviewer with no
+  prior knowledge) rates the redesigned board free of BLOCKER/ERROR usability
+  findings.
 
 ## Assumptions
 

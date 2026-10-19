@@ -160,3 +160,56 @@ def test_trusting_every_peer_is_refused(tmp_path: Path) -> None:
     with pytest.raises(cfg.ConfigError) as exc:
         cfg.load_service(p)
     assert exc.value.code == "trusted_proxy_too_broad"
+
+
+def test_room_mention_names_are_reserved() -> None:
+    for name in ("lead", "all"):  # "all" is the room's everyone-mention
+        with pytest.raises(ValueError):
+            cfg.Member(name=name, path=Path("/x"))
+
+
+@pytest.mark.parametrize(
+    "hosts",
+    ['"private"', f'["127.0.0.1", "{_ip(10, 0, 0, 5)}"]', f'["::1", "{_ip(100, 100, 1, 1)}"]'],
+)
+def test_listen_several_private_hosts_ok(tmp_path: Path, hosts: str) -> None:
+    p = tmp_path / "r.toml"
+    p.write_text(f"[listen]\nhost = {hosts}\n", encoding="utf-8")
+    cfg.load_service(p)
+
+
+@pytest.mark.parametrize(
+    "hosts",
+    [
+        "[]",
+        '["127.0.0.1", "0.0.0.0"]',  # private-data: allow
+        '["127.0.0.1", "8.8.8.8"]',  # private-data: allow
+        '["127.0.0.1", "127.0.0.1"]',
+        '["127.0.0.1", "private"]',
+        '["127.0.0.1", "localhost"]',
+        '["private"]',
+        '["localhost"]',
+    ],
+)
+def test_listen_list_with_any_public_refused(tmp_path: Path, hosts: str) -> None:
+    p = tmp_path / "r.toml"
+    p.write_text(f"[listen]\nhost = {hosts}\n", encoding="utf-8")
+    with pytest.raises(cfg.ConfigError):
+        cfg.load_service(p)
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["claude --dangerously-skip-permissions", "claude --permission-mode bypassPermissions",
+     "claude --allow-dangerously-skip-permissions"],
+)  # fmt: skip
+def test_a_side_window_can_never_bypass_permissions(command: str) -> None:
+    """Constitution IV: start commands run unseen by the board (akhiq T090 cycle 4 W2)."""
+    with pytest.raises(ValueError, match="start_command_bypass"):
+        cfg.StartCommand(name="dev", command=command)
+    cfg.StartCommand(name="dev", command="npm run dev")
+
+
+def test_member_paths_are_normalised() -> None:
+    """akhiq T090 cycle 4: "/ws/x/../api" and "/ws/api" are one folder, so one member."""
+    assert cfg.Member(name="api", path=Path("/ws/x/../api")).path == Path("/ws/api")

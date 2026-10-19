@@ -17,20 +17,37 @@ from tests.contract.conftest import Env, make_env
 
 ARABIC = "رتّب ملفات الإعداد\nثم أخبرني بما تغيّر 4"
 PROMPT = "\u276f \n"  # Claude Code's input-box marker
+DIALOG_MARK = "Do you want to proceed?"
 
 
 class FakeTmux:
-    """Records what would reach the session, in order."""
+    """Records what would reach the session, in order. Like a real input box, a paste shows on
+    screen (unless ``echo`` is off, to model a screen that does not show it)."""
 
-    def __init__(self, screen: str = PROMPT) -> None:
+    def __init__(
+        self, screen: str = PROMPT, *, echo: bool = True, shows: str | None = None
+    ) -> None:
         self.events: list[tuple[str, str]] = []
         self.screen = screen
+        self.echo = echo
+        self.shows = shows  # what the input box shows instead of the text (e.g. a placeholder)
 
     def paste(self, session: str, text: str, window: str = "claude") -> None:
         self.events.append(("paste", text))
+        if self.shows is not None:
+            self.screen += self.shows
+        elif self.echo:
+            self.screen += text
 
     def press_enter(self, session: str, window: str = "claude") -> None:
         self.events.append(("enter", session))
+        if DIALOG_MARK in self.screen:
+            self.screen = PROMPT  # the dialog closes once answered
+
+    def press_escape(self, session: str, window: str = "claude") -> None:
+        self.events.append(("escape", session))
+        if DIALOG_MARK in self.screen:
+            self.screen = PROMPT
 
     def capture(self, session: str, window: str = "claude", history: int = 200) -> str | None:
         return self.screen
@@ -43,11 +60,13 @@ def env_with(
     *,
     enabled: bool = True,
     screen: str = PROMPT,
+    echo: bool = True,
+    shows: str | None = None,
 ) -> tuple[Env, FakeTmux, str]:
     e = make_env(locs, tmp_path, cfg.Service.model_validate({"composer": {"enabled": enabled}}))
     e.client = TestClient(create_app(e.board), base_url="http://testserver")
-    fake = FakeTmux(screen)
-    for name in ("paste", "press_enter", "capture"):
+    fake = FakeTmux(screen, echo=echo, shows=shows)
+    for name in ("paste", "press_enter", "press_escape", "capture"):
         monkeypatch.setattr(comp.tmux, name, getattr(fake, name))
     monkeypatch.setattr(comp, "SETTLE_SECONDS", 0)
     csrf = e.login()
@@ -154,3 +173,106 @@ def test_rejects_empty_or_oversized_text(locs, tmp_path, monkeypatch, bad: dict[
     )
     assert r.status_code == 400
     assert fake.events == []
+
+
+def test_unknown_state_refuses(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, fake, csrf = env_with(locs, tmp_path, monkeypatch)  # no signal yet: the lane is Unknown
+    r = compose(e, csrf)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "unknown"
+    assert fake.events == []
+
+
+@pytest.mark.parametrize(
+    "tricky",
+    ["first\x1b[201~ then keys", "ctrl-c \x03", "carriage\rreturn", "bell\x07", "c1 \x9b"],
+)
+def test_control_characters_are_refused_before_anything_is_sent(  # type: ignore[no-untyped-def]
+    locs, tmp_path, monkeypatch, tricky
+) -> None:
+    """An Escape could end the bracketed paste early and turn the rest into keystrokes (and a
+    raw Ctrl-C or CR would act on an app without bracketed paste), so such text never leaves."""
+    e, fake, csrf = env_with(locs, tmp_path, monkeypatch)
+    make_idle(e)
+    r = compose(e, csrf, tricky)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "control_characters"
+    assert fake.events == []
+
+
+def test_tabs_and_newlines_are_fine(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, fake, csrf = env_with(locs, tmp_path, monkeypatch)
+    make_idle(e)
+    assert compose(e, csrf, "a\tb\nc").status_code == 202
+    assert fake.events[0] == ("paste", "a\tb\nc")
+
+
+@pytest.mark.parametrize("screen", ["", "something unrecognised\n"])
+def test_no_enter_without_seeing_the_paste(locs, tmp_path, monkeypatch, screen) -> None:  # type: ignore[no-untyped-def]
+    """Positive evidence (research R7): an empty or unrecognised screen never gets the Enter."""
+    e, fake, csrf = env_with(locs, tmp_path, monkeypatch, screen=screen, echo=False)
+    make_idle(e)
+    r = compose(e, csrf)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "not_submitted_dialog"
+    assert ("enter", "rub_demo_api") not in fake.events
+
+
+def test_long_paste_placeholder_counts_as_seen(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, fake, csrf = env_with(locs, tmp_path, monkeypatch, shows="[Pasted text #1 +40 lines]")
+    make_idle(e)
+    assert compose(e, csrf, "line\n" * 40).status_code == 202
+    assert fake.events[-1] == ("enter", "rub_demo_api")
+
+
+@pytest.mark.parametrize(
+    "screen",
+    [
+        "Earlier: [Pasted text #1 +40 lines]\nUnrecognised UI\n",  # placeholder already there
+        f"{ARABIC}\nan earlier copy of the same text\n",  # the text was already on screen
+    ],
+)
+def test_evidence_must_be_new_and_in_the_input_box(locs, tmp_path, monkeypatch, screen) -> None:  # type: ignore[no-untyped-def]
+    """Old screen content never counts as proof that this paste landed (research R7, E16)."""
+    e, fake, csrf = env_with(locs, tmp_path, monkeypatch, screen=screen, echo=False)
+    make_idle(e)
+    r = compose(e, csrf)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "not_submitted_dialog"
+    assert ("enter", "rub_demo_api") not in fake.events
+
+
+def test_text_far_above_the_input_box_is_not_evidence(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Only the bottom of the visible screen is the input box: the paste landing elsewhere
+    (e.g. printed high above by something else) is not proof."""
+    e, fake, csrf = env_with(locs, tmp_path, monkeypatch, echo=False)
+    fake.screen = PROMPT
+    original = fake.paste
+
+    def paste_above(session: str, text: str, window: str = "claude") -> None:
+        original(session, text, window)
+        fake.screen = text + "\n" + "\n".join(f"line {i}" for i in range(20)) + "\n" + PROMPT
+
+    monkeypatch.setattr(comp.tmux, "paste", paste_above)
+    make_idle(e)
+    r = compose(e, csrf)
+    assert r.status_code == 409 and ("enter", "rub_demo_api") not in fake.events
+
+
+def test_the_record_keeps_no_text(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, _fake, csrf = env_with(locs, tmp_path, monkeypatch)
+    make_idle(e)
+    compose(e, csrf)
+    row = e.board.conn.execute("SELECT text, chars FROM composer_entry").fetchone()
+    assert row["text"] == "" and row["chars"] == len(ARABIC)
+
+
+def test_new_output_above_the_prompt_is_not_the_paste(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """The text appearing as OUTPUT (not in the input box after the prompt) is no evidence."""
+    e, fake, csrf = env_with(locs, tmp_path, monkeypatch, screen="status\n\u276f \n", echo=False)
+    original = fake.paste
+
+    def paste_as_output(session: str, text: str, window: str = "claude") -> None:
+        original(session, text, window)
+        fake.screen = f"status\nresult: {text}\n\u276f \n"
+
+    monkeypatch.setattr(comp.tmux, "paste", paste_as_output)
+    make_idle(e)
+    r = compose(e, csrf, "hello world")
+    assert r.status_code == 409 and ("enter", "rub_demo_api") not in fake.events

@@ -77,9 +77,13 @@ def test_envelope_is_allow_listed_and_silent(locs: paths.Locations, kind: str) -
     assert r.returncode == 0
     assert r.stdout == b"" and r.stderr == b""
     line = got[0].decode()
+    env = json.loads(line)
+    # The only text that ever leaves a session: its final reply on Stop (conversation exception).
+    reply = env.pop("reply", None)
+    assert reply == (SECRET_PROMPT if kind == "stop" else None)
+    line = json.dumps(env)
     assert SECRET_PROMPT not in line
     assert "transcript" not in line
-    env = json.loads(line)
     assert env["ws"] == "demo" and env["member"] == "api" and env["v"] == 1
     assert env["event"] == PAYLOADS[kind]["hook_event_name"]
     if kind == "prompt":
@@ -131,3 +135,23 @@ def test_open_stdin_never_hangs_the_hook(locs: paths.Locations) -> None:
     assert proc.wait(timeout=10) == 0
     assert time.monotonic() - start < 8
     proc.stdin.close()
+
+
+def test_an_oversize_payload_is_flagged_never_dropped(locs: paths.Locations) -> None:
+    """Contract: too big to parse is "truncated and flagged" — the event still reaches the
+    board under its own name, with nothing else of the payload (akhiq T090 cycle 4 W1)."""
+    big = json.dumps({
+        "hook_event_name": "PermissionRequest", "session_id": "s1", "tool_name": "Bash",
+        "tool_input": {"command": SECRET_PROMPT + "x" * (1024 * 1024 + 10)},
+    }).encode()  # fmt: skip
+    sock = locs.runtime / "ingest.sock"
+    srv, got = _listen(sock)
+    try:
+        r = _run_hook(None, sock, locs.spool / "demo.jsonl", raw=big)
+    finally:
+        srv.close()
+    assert r.returncode == 0
+    env = json.loads(got[0].decode())
+    assert env["event"] == "PermissionRequest" and env["truncated"] is True
+    assert env["session_id"] == "s1" and env["tool_name"] == "Bash"
+    assert SECRET_PROMPT not in got[0].decode()

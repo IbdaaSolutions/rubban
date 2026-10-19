@@ -1,4 +1,38 @@
 <!--
+## Sync Impact Report (v1.4.0, approved by the maintainer 2026-10-19)
+
+**Version Change:** 1.3.0 → 1.4.0 (MINOR: Principle VI widened for pending permission requests)
+**Modified principles:** VI — the board MAY show the command of a pending permission request
+(Bash: from Claude Code's PermissionRequest hook, checked against the dialog on screen), only
+while that request is pending; deleted as soon as it is not, never spooled, never kept in a
+thread or history. (Initially drafted as "read from the screen"; an adversarial review showed
+command text could pose as the dialog's own structure, so the hook's exact command is the
+source and the screen is checked against it.)
+Approved by the maintainer ("Show it, from the screen") after a fresh-eyes review ranked
+approving without seeing the command a BLOCKER.
+
+## Sync Impact Report (v1.3.0, approved by the maintainer 2026-10-19)
+
+**Version Change:** 1.2.0 → 1.3.0 (MINOR: Principle IV gains a narrow, guarded exception)
+**Modified principles:** IV — "the explicit-answer exception": when the owner turns it on, a
+signed-in user may answer ONE specific pending permission request from the board with "Allow
+once" or "Deny". Rubban delivers it only after re-checking that the request is still the one the
+user saw and that the bottom of the session's screen shows exactly the measured dialog (Bash,
+E27), with the fingerprint recorded when the request appeared and "Yes" selected (E16); once per
+request; recorded with who answered. Tightened after an adversarial review showed that searching
+the whole screen could be spoofed by command text and could answer a replacing dialog. Never "always allow", never a mode switch,
+never automatically. Approved by the maintainer ("Allow / Deny buttons") after two fresh-eyes
+reviews ranked answering from the board the top need (spec FR-100–FR-104, D-21).
+
+## Sync Impact Report (v1.2.0, approved by the maintainer 2026-10-19)
+
+**Version Change:** 1.1.0 → 1.2.0 (MINOR: Principle VI's room exception widened)
+**Modified principles:** VI — "the room exception" becomes "the conversation exception": the
+board may keep and show, per session (lead and members), the user's board messages and that
+session's final reply per turn from the Stop hook. Still never tool input/output, transcripts or
+another session's text; same retention and clear rules, per thread. Approved by the maintainer
+("Yes, final replies") for the chat-first board redesign (spec US6, FR-088–FR-099, D-20).
+
 ## Sync Impact Report (v1.1.0, approved by the maintainer 2026-10-19)
 
 **Version Change:** 1.0.0 → 1.1.0 (MINOR: Principle VI materially expanded)
@@ -94,6 +128,20 @@ each member's own rules, and is outside this principle.
 - Rubban MUST NOT approve, deny or answer a permission prompt on the user's
   behalf, by any route (keystrokes into a terminal, hooks returning allow,
   messages, or automation).
+- **The explicit-answer exception.** Only when the owner enables it, a
+  signed-in user MAY answer one specific pending permission request from the
+  board with "Allow once" or "Deny". Rubban MUST deliver that answer only if
+  the request is still the one the user saw, the session was launched with a
+  hook secret, and the bottom of the session's screen shows, read twice just
+  before the key, exactly the measured dialog for that tool (only dialogs
+  whose layout was measured are supported) with the same fingerprint it had
+  when the request appeared and "Yes" (allow once) as the single selected
+  option. It answers each request at most once and records who answered and
+  the outcome. It MUST NEVER choose "always allow" or any mode switch, and
+  MUST NEVER answer on its own, on a timer, or because a message, hook or
+  other session asked. Residual risk, accepted by the owner when enabling it:
+  a person pressing keys in the same terminal in the few milliseconds between
+  the last read and the key.
 - Rubban MUST NOT weaken a member's own permission rules or a
   `crossSessionInbound` choice set by the member or the user.
 
@@ -114,13 +162,23 @@ each member's own rules, and is outside this principle.
 - Opening a card MUST reach the real running session: a terminal attached to
   the actual process, or Claude's own Remote Control. Rubban MUST NOT
   re-implement a chat UI that pretends to be a session.
-- **The room exception.** The board's room MAY keep and show a thread of the
-  user's own room messages and the **lead's** final reply per turn, taken only
-  from Claude Code's documented Stop hook field. It MUST be labelled as a record
-  of the lead's replies, with the real lead session one action away. It MUST
-  NOT show or keep members' text, prompts typed elsewhere, tool input or
-  output, or transcripts. The thread lives only in Rubban's owner-only state
-  database, has a retention limit, and can be cleared from the board.
+- **The conversation exception.** For each session (the lead and every member)
+  the board MAY keep and show a thread of the user's own board messages to it
+  and that session's final reply per turn, taken only from Claude Code's
+  documented Stop hook field of that session's own, secret-verified launch. A
+  thread MUST be labelled as a record of replies, with the real session one
+  action away. Rubban MUST NOT show or keep tool input or output, transcripts,
+  or one session's text in another's thread. Threads live only in Rubban's
+  owner-only state database, have a retention limit, and can each be cleared
+  from the board.
+- **The pending-request exception.** While a permission request is pending,
+  the board MAY show what it asks for: for Bash, the command Claude Code's own
+  PermissionRequest hook reports, which must match the dialog on screen
+  exactly, character for character, before any answer (a command the screen
+  cannot show exactly, including every multi-line command, is answered in the
+  session, not from the board). No
+  other tool input is kept. It is kept only while that request
+  is pending, never spooled to disk, and deleted as soon as it is not.
 - The user MUST always be able to reach every session without Rubban
   (e.g. `tmux attach` from a terminal). Stopping Rubban's board MUST NOT stop
   the agents.
@@ -335,4 +393,4 @@ and Arabic (`ar`), but nothing in code may assume that set or its size.
 - Every plan and review MUST check compliance. Unjustified violations block
   completion.
 
-**Version**: 1.1.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-19
+**Version**: 1.4.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-19

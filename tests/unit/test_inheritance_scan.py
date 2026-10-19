@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from rubban.discovery import inheritance as inh
 
 
@@ -137,3 +139,28 @@ def test_imported_rule_keeps_its_own_excludable_entry(tmp_path: Path) -> None:
     rule = [s for s in srcs if s.path.name == "a.md"]
     assert len(rule) == 1 and rule[0].kind is inh.Kind.RULES and rule[0].excludable
     assert rule[0].path in inh.excludes_for(srcs, set())
+
+
+def test_an_imported_credentials_file_is_listed_but_never_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Constitution I (akhiq T090 cycle 4 B3): an @import naming Claude's credentials is shown
+    by path; the scan never opens it."""
+    root = tmp_path / "ws"
+    member = root / "m"
+    member.mkdir(parents=True)
+    home = _home(tmp_path)
+    creds = home / ".claude" / ".credentials.json"
+    creds.write_text("@nested.md\n")
+    (root / "CLAUDE.md").write_text(f"rules\n@{creds}\n")
+    read: list[Path] = []
+    real = Path.read_text
+
+    def spy(self: Path, *a: object, **k: object) -> str:
+        read.append(self.resolve())
+        return real(self, *a, **k)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", spy)
+    srcs = inh.scan(member, home=home)
+    assert creds.resolve() in [s.path for s in srcs if s.kind is inh.Kind.IMPORT]
+    assert creds.resolve() not in read

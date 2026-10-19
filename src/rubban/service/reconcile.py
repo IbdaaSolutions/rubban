@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from rubban.launch import tmux
+from rubban.service import composer
 from rubban.store import repo
 
 _TRUST = re.compile(r"Is this a project you created or one you trust\?|Yes, I trust this folder")
@@ -38,6 +39,7 @@ class Reconciler:
     rc_urls: dict[str, str] = field(default_factory=dict[str, str])  # runtime only, never stored
 
     def tick(self) -> None:
+        repo.forget_ended_dialogs(self.conn)  # e.g. a session that ended while Rubban was down
         for launch in self._launches():
             if launch.kind == "aux_window":
                 self._aux(launch)
@@ -71,6 +73,9 @@ class Reconciler:
             self.on_change(launch.id)
         if kind == "pane_alive":
             self._pane_text(launch)
+            composer.remember_dialog(self.conn, launch)  # bind a pending request to its dialog
+        else:
+            repo.forget_all_dialogs(self.conn, launch.id)  # a dead session keeps no command
 
     def _pane_text(self, launch: repo.Launch) -> None:
         text = tmux.capture(launch.tmux_session, launch.tmux_window)

@@ -31,7 +31,9 @@ port = 8420                           # public addresses are refused
 enabled = false                       # off by default; see "The terminal" below
 ```
 
-When the proxy runs on another machine, set `listen.host` to this machine's private address and
+When the proxy runs on another machine, set `listen.host` to this machine's private address (or
+`"private"` for all of them; note that this includes any untrusted private network the machine
+joins, so name the address on a roaming laptop) and
 `trusted_proxies` to the proxy's address or network, for example `["192.0.2.5/32"]`. `/0`
 networks are refused.
 
@@ -42,7 +44,7 @@ peer they are ignored, and Rubban uses the connection as it sees it.
 
 | Header | Used for |
 |---|---|
-| `Forwarded` (RFC 7239): `for=`, `proto=`, `host=` | Preferred when present. `proto` and `host` come from the last element (the one your proxy added). |
+| `Forwarded` (RFC 7239): `for=`, `proto=`, `host=` | Read only when the proxy sends **no** `X-Forwarded-*` header (a proxy that speaks only RFC 7239). Otherwise it is ignored, since many proxies pass a client's own `Forwarded` header through. `proto` and `host` come from the last element (the one your proxy added). |
 | `X-Forwarded-Proto` | The original scheme (`http` or `https`; anything else is ignored). It decides the session cookie's `Secure` flag and the board origin for WebSocket checks. |
 | `X-Forwarded-Host` | The host the browser addressed. Used as the board's own origin in the WebSocket `Origin` check. |
 | `X-Forwarded-For` | The client address for sign-in throttling and audit. Rubban reads the chain right to left and takes the first hop that is not a trusted proxy, because the left-most value is whatever the client sent. |

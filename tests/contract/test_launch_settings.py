@@ -12,7 +12,7 @@ from rubban.launch import settings
 
 def test_settings_file_matches_contract(locs: paths.Locations) -> None:
     excl = [Path("/w/CLAUDE.md"), Path("/w/CLAUDE.local.md")]
-    target = settings.write(locs, workspace="demo", member="api", excludes=excl)
+    target = settings.write(locs, workspace="demo", member="api", excludes=excl, token="t0k")
     data = json.loads(target.read_text())
     assert set(data) == {"claudeMdExcludes", "hooks"}  # nothing else: no permissions, no inbound
     assert data["claudeMdExcludes"] == ["/w/CLAUDE.md", "/w/CLAUDE.local.md"]
@@ -30,6 +30,8 @@ def test_settings_file_matches_contract(locs: paths.Locations) -> None:
 
 
 def test_settings_never_contain_permission_keys(locs: paths.Locations) -> None:
-    text = settings.write(locs, workspace="demo", member="api", excludes=[]).read_text()
+    text = settings.write(
+        locs, workspace="demo", member="api", excludes=[], token="t0k"
+    ).read_text()
     for forbidden in ("permissions", "crossSessionInbound", "defaultMode", "bypass", "allow"):
         assert forbidden not in text

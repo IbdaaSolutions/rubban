@@ -4,8 +4,10 @@
 Every route except sign-in, the public catalogue and static assets requires a signed-in session,
 and every authenticated route calls ``authorize`` exactly once. State-changing routes require
 the CSRF header. WebSocket upgrades check ``Origin``. Live and terminal connections are closed
-when their sign-in ends. Routes are ``async`` so they share the service's single event-loop
-thread (and its SQLite connection) with hook ingest.
+when their sign-in ends. Routes are ``async`` so they share the service's event-loop thread
+(and its SQLite connection) with hook ingest. The exception is password hashing at sign-in and
+user creation: it runs in a worker thread so a slow hash never stalls the loop, using the same
+connection, whose access SQLite serialises.
 """
 
 from __future__ import annotations
@@ -13,13 +15,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import sqlite3
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, cast
 
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -30,13 +33,24 @@ from rubban.config import models as cfg
 from rubban.launch import lock
 from rubban.service import auth, proxyheaders
 from rubban.service.authz import Action, authorize
-from rubban.service.composer import MAX_CHARS, Composer, block_reason
+from rubban.service.composer import (
+    MAX_CHARS,
+    Composer,
+    answerable,
+    block_reason,
+    command_digest,
+    text_problem,
+)
 from rubban.service.reconcile import Reconciler
 from rubban.service.state import Card, derive
 from rubban.store import repo
 
 COOKIE = "rubban_session"
 CSRF_HEADER = "x-rubban-csrf"
+if TYPE_CHECKING:
+    from rubban.service.terminal import TerminalProxy
+
+log = logging.getLogger("rubban.service")
 STATIC = Path(__file__).resolve().parent / "static"
 WS_CLOSE_SIGNED_OUT = 4401
 WS_CLOSE_FORBIDDEN = 4403
@@ -49,11 +63,13 @@ class Board:
     locs: paths.Locations
     service: cfg.Service
     reconciler: Reconciler | None = None
-    terminal: Any = None  # TerminalProxy, attached when enabled
+    terminal: TerminalProxy | None = None  # attached when enabled
     composer: Composer | None = None
     live: dict[str, set[WebSocket]] = field(default_factory=lambda: defaultdict(set))
     owners: dict[WebSocket, auth.Session] = field(default_factory=dict[WebSocket, auth.Session])
-    room_seen: dict[WebSocket, str] = field(default_factory=dict[WebSocket, str])
+    room_seen: dict[WebSocket, dict[str, str]] = field(
+        default_factory=dict[WebSocket, dict[str, str]]
+    )
 
     @property
     def trusted(self) -> list[proxyheaders.Network]:
@@ -102,6 +118,9 @@ def request_origin(board: Board, request: Request) -> proxyheaders.Origin:
 def card_json(board: Board, launch: repo.Launch, card: Card, now: datetime) -> dict[str, object]:
     rc_url = board.reconciler.rc_urls.get(launch.id) if board.reconciler else None
     blocked = block_reason(board.service.composer.enabled, card.lane)
+    waiting = card.lane.value == "waiting_on_me"
+    pending = repo.pending_request(board.conn, launch.id) if waiting else None
+    command = repo.dialog_command(board.conn, pending[0]) if pending else None
     terminal_ok = bool(board.terminal and board.terminal.available)
     # "off" by configuration, "missing" when enabled but ttyd is not installed (FR-050, FR-068).
     terminal_state = "ready" if terminal_ok else ("missing" if board.terminal else "off")
@@ -126,6 +145,25 @@ def card_json(board: Board, launch: repo.Launch, card: Card, now: datetime) -> d
         "composer_available": blocked is None,
         "composer_block_reason": blocked,
         "message_policy": "unknown",  # not observable (research E25, FR-031)
+        # What a waiting session asks permission for (FR-089), and the request the user may
+        # answer from the board when the owner allows it (FR-100).
+        "tool": pending[1] if pending else None,
+        "permission": {
+            "request": pending[0],
+            "tool": pending[1],
+            # The command Claude Code reported for this pending request (VI v1.4.0), and its
+            # digest, which an answer must carry back: it answers exactly what was shown.
+            "command": command,
+            "digest": command_digest(command) if command else None,
+        }
+        if pending
+        else None,
+        # Only a pending command the screen can show exactly is ever answered here; any other
+        # (none reported yet, multi-line, non-ASCII) is answered in the session.
+        "can_answer": board.service.composer.answer_permissions
+        and launch.hook_token_hash is not None
+        and command is not None
+        and answerable(command),
     }
 
 
@@ -143,35 +181,48 @@ def workspace_json(board: Board) -> dict[str, object]:
     }
 
 
-def room_json(board: Board, workspace: str) -> list[dict[str, object]]:
-    names = {u.id: u.display_name for u in auth.list_users(board.conn)}
-    return [
-        {
-            "id": m.id,
-            "author": m.author,
-            "user": names.get(m.user_id) if m.user_id else None,
-            "mentions": list(m.mentions),
-            "text": m.text,
-            "truncated": m.truncated,
-            "created_at": m.created_at,
-        }
-        for m in repo.room_messages(board.conn, workspace)
-    ]
+def room_json(
+    board: Board, workspace: str, viewer: auth.User, thread: str = repo.ROOM
+) -> list[dict[str, object]]:
+    """A thread as ``viewer`` sees it: authors are named, never assumed to be the viewer."""
+    names = auth.display_names(board.conn)
+    out: list[dict[str, object]] = []
+    for m in repo.room_messages(board.conn, workspace, thread):
+        name, removed = names.get(m.user_id, (None, False)) if m.user_id else (None, False)
+        out.append({
+            "id": m.id, "author": m.author, "user": name, "user_removed": removed,
+            "mine": m.user_id is not None and m.user_id == viewer.id,
+            "mentions": list(m.mentions), "text": m.text, "truncated": m.truncated,
+            "missed": m.missed, "origin": m.origin, "created_at": m.created_at,
+        })  # fmt: skip
+    return out
+
+
+def thread_names(ws: cfg.Workspace) -> list[str]:
+    """The lead's room first, then one thread per member in workspace order (FR-088)."""
+    return [repo.ROOM, *(m.name for m in ws.members)]
 
 
 def live_snapshot(board: Board, user: auth.User, ws: WebSocket) -> list[dict[str, object]]:
-    """What a live connection receives on connect and on every broadcast. The room thread is
-    included only when it changed since this connection last received it."""
+    """What a live connection receives on connect and on every broadcast. Threads are included
+    only when they changed since this connection last received them."""
     out: list[dict[str, object]] = [
         {"type": "workspace", **workspace_json(board)},
         {"type": "cards", "cards": cards_for(board, user)},
     ]
     workspace = board.workspace()
     if workspace is not None:
-        version = repo.room_version(board.conn, workspace.name)
-        if board.room_seen.get(ws) != version:
-            board.room_seen[ws] = version
-            out.append({"type": "room", "messages": room_json(board, workspace.name)})
+        seen = board.room_seen.setdefault(ws, {})
+        repo.drop_unknown_threads(board.conn, workspace.name, thread_names(workspace))
+        changed: dict[str, object] = {}
+        for name in thread_names(workspace):
+            version = repo.room_version(board.conn, workspace.name, name)
+            if seen.get(name) != version:
+                seen[name] = version
+                changed[name] = room_json(board, workspace.name, user, name)
+        if changed or not seen.get("_sent"):
+            seen["_sent"] = "1"
+            out.append({"type": "threads", "threads": changed})
     return out
 
 
@@ -202,18 +253,23 @@ async def broadcast(board: Board) -> None:
         if not auth.session_alive(board.conn, session.id):
             await close_socket(board, ws)
             continue
-        with contextlib.suppress(Exception):
+        try:
             for message in live_snapshot(board, session.user, ws):
                 await ws.send_json(message)
+        except Exception:
+            # Never a silent stale board: the viewer sees "offline" and reconnects for a fresh
+            # snapshot (akhiq T090 cycle 4 W7).
+            log.exception("live update failed; closing the viewer's feed")
+            await close_socket(board, ws, code=1011)
 
 
-async def close_socket(board: Board, ws: WebSocket) -> None:
+async def close_socket(board: Board, ws: WebSocket, code: int = WS_CLOSE_SIGNED_OUT) -> None:
     board.room_seen.pop(ws, None)
     session = board.owners.pop(ws, None)
     if session is not None:
         board.live[session.id].discard(ws)
     with contextlib.suppress(Exception):
-        await ws.close(code=WS_CLOSE_SIGNED_OUT)
+        await ws.close(code=code)
 
 
 async def close_sessions(board: Board, session_ids: set[str]) -> None:
@@ -426,17 +482,49 @@ def create_app(board: Board) -> FastAPI:
         if body is None:
             return error(400, "bad_request")
         text = body.get("text")
-        if not isinstance(text, str) or not text.strip():
+        if not isinstance(text, str):
             return error(400, "empty_text")
-        if len(text) > MAX_CHARS:
-            return error(400, "text_too_long", max=MAX_CHARS)
+        problem = text_problem(text)
+        if problem is not None:
+            return error(400, problem, max=MAX_CHARS)
         composer = board.composer or Composer(board.conn, board.service.composer.enabled)
         board.composer = composer
         result = await composer.deliver(s.user.id, launch, text)
+        if result.outcome == "delivered" and launch.member:
+            # The agent's thread holds what you sent it (FR-090); undelivered text is not kept.
+            repo.add_room_message(
+                board.conn, workspace=launch.workspace, thread=launch.member, launch_id=launch.id,
+                author="user", user_id=s.user.id, text=text,
+            )  # fmt: skip
         await broadcast(board)
         if result.outcome == "delivered":
             return JSONResponse({"outcome": "delivered"}, status_code=202)
         return error(409, result.code)
+
+    @app.post("/api/v1/cards/{card_id}/permission")
+    async def permission(card_id: str, request: Request) -> Response:
+        """Constitution IV, the explicit-answer exception (FR-100 to FR-102)."""
+        s = guard(request, Action.SESSION_ANSWER, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        launch = repo.get_launch(board.conn, card_id)
+        if launch is None or launch.ended_at is not None or launch.kind == "aux_window":
+            return error(404, "not_found")
+        body = await json_object(request)
+        req, decision = (body or {}).get("request"), (body or {}).get("decision")
+        digest = (body or {}).get("digest")
+        if not isinstance(req, str) or not isinstance(decision, str) or not isinstance(digest, str):
+            return error(400, "bad_request")
+        composer = board.composer or Composer(board.conn, board.service.composer.enabled)
+        board.composer = composer
+        result = await composer.answer(
+            s.user.id, launch, req, decision, digest,
+            enabled=board.service.composer.answer_permissions,
+        )  # fmt: skip
+        await broadcast(board)
+        if result.outcome in ("answered", "uncertain"):
+            return JSONResponse({"outcome": result.outcome}, status_code=202)
+        return error(400 if result.code == "bad_request" else 409, result.code)
 
     # --- the room: the lead's conversation (FR-083 to FR-087) --------------------------------
 
@@ -446,7 +534,7 @@ def create_app(board: Board) -> FastAPI:
         if isinstance(s, JSONResponse):
             return s
         ws = board.workspace()
-        return JSONResponse({"messages": room_json(board, ws.name) if ws else []})
+        return JSONResponse({"messages": room_json(board, ws.name, s.user) if ws else []})
 
     @app.post("/api/v1/room")
     async def room_send(request: Request) -> Response:
@@ -464,13 +552,17 @@ def create_app(board: Board) -> FastAPI:
         text, raw_mentions = body.get("text"), body.get("mentions", [])
         if not isinstance(text, str) or not text.strip():
             return error(400, "empty_text")
+        problem = text_problem(text)
+        if problem is not None:
+            return error(400, problem, max=MAX_CHARS)
         if not isinstance(raw_mentions, list):
             return error(400, "bad_request")
         allowed = {m.name for m in ws.members} | {ROOM_EVERYONE}
         mentions = tuple(dict.fromkeys(str(m) for m in cast(list[object], raw_mentions)))
         if not set(mentions) <= allowed or (ROOM_EVERYONE in mentions and len(mentions) > 1):
             return error(400, "bad_mention")
-        message = " ".join([*(f"@{m}" for m in mentions), text.strip()])
+        # The text goes exactly as typed (FR-084); mentions are prefixed, never mixed in.
+        message = "".join(f"@{m} " for m in mentions) + text
         if len(message) > MAX_CHARS:
             return error(400, "text_too_long", max=MAX_CHARS)
         composer = board.composer or Composer(board.conn, board.service.composer.enabled)
@@ -479,12 +571,34 @@ def create_app(board: Board) -> FastAPI:
         if result.outcome == "delivered":
             repo.add_room_message(
                 board.conn, workspace=ws.name, launch_id=lead.id, author="user",
-                user_id=s.user.id, mentions=mentions, text=text.strip(),
+                user_id=s.user.id, mentions=mentions, text=text,
             )  # fmt: skip
         await broadcast(board)
         if result.outcome == "delivered":
             return JSONResponse({"outcome": "delivered"}, status_code=202)
         return error(409, result.code)
+
+    @app.get("/api/v1/threads/{thread}")
+    async def thread_get(thread: str, request: Request) -> Response:
+        s = guard(request, Action.BOARD_READ)
+        if isinstance(s, JSONResponse):
+            return s
+        ws = board.workspace()
+        if ws is None or thread not in thread_names(ws):
+            return error(404, "not_found")
+        return JSONResponse({"messages": room_json(board, ws.name, s.user, thread)})
+
+    @app.delete("/api/v1/threads/{thread}")
+    async def thread_clear(thread: str, request: Request) -> Response:
+        s = guard(request, Action.ROOM_CLEAR, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        ws = board.workspace()
+        if ws is None or thread not in thread_names(ws):
+            return error(404, "not_found")
+        repo.clear_room(board.conn, ws.name, thread)
+        await broadcast(board)
+        return JSONResponse({"ok": True})
 
     @app.delete("/api/v1/room")
     async def room_clear(request: Request) -> Response:
@@ -587,8 +701,8 @@ def create_app(board: Board) -> FastAPI:
                     break
                 if isinstance(msg, dict) and cast(dict[str, object], msg).get("type") == "ping":
                     await ws.send_json({"type": "pong"})
-        except WebSocketDisconnect, RuntimeError, ValueError:
-            pass
+        except WebSocketDisconnect, RuntimeError, ValueError, KeyError:
+            pass  # KeyError: a binary frame (receive_json reads text frames only)
         finally:
             await close_socket(board, ws)
 

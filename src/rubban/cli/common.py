@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from enum import IntEnum
 from pathlib import Path
 from typing import NoReturn
@@ -62,6 +63,12 @@ def workspace_file(locs: paths.Locations, name: str) -> Path:
 
 def resolve_workspace_name(locs: paths.Locations, name: str | None) -> str:
     if name:
+        if not re.fullmatch(cfg.SLUG, name):  # never a path: "-w ../elsewhere" reads nothing
+            fail(
+                Exit.USAGE,
+                "cli:errors.choose_workspace",
+                names=", ".join(cfg.list_workspaces(locs)),
+            )
         return name
     names = cfg.list_workspaces(locs)
     if len(names) == 1:

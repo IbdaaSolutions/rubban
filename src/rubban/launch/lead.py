@@ -47,10 +47,14 @@ def start(locs: paths.Locations, conn: sqlite3.Connection, ws: cfg.Workspace) ->
         tmux.kill_session(name, ws.name)  # the lead exited: restart it rather than report "running"
         existing = None
     folder = write_folder(locs, ws)
-    settings_file = settings.write(locs, workspace=ws.name, member=LEAD, excludes=[])
+    settings_file = locs.workspace_state(ws.name) / "launch" / f"{LEAD}.settings.json"
     argv = argv_mod.build(name=LEAD, settings_file=settings_file, model=ws.lead.model)
     outcome = "running"
+    token_hash: str | None = None  # unknown for a lead that was already running
     if existing is None:
+        token = settings.new_token()  # a new process gets a new hook secret
+        token_hash = settings.token_hash(token)
+        settings.write(locs, workspace=ws.name, member=LEAD, excludes=[], token=token)
         old = repo.find_session_launch(conn, ws.name, None, "lead_session")
         if old is not None:
             repo.end_launch(conn, old.id)  # its process is gone; never carry its state over
@@ -63,7 +67,7 @@ def start(locs: paths.Locations, conn: sqlite3.Connection, ws: cfg.Workspace) ->
         repo.record_launch(
             conn, workspace=ws.name, member=None, kind="lead_session", tmux_session=name,
             tmux_window=tmux.CLAUDE_WINDOW, argv=argv, settings_path=str(settings_file),
-            cwd=str(folder),
+            cwd=str(folder), hook_token_hash=token_hash,
         )  # fmt: skip
     return outcome
 

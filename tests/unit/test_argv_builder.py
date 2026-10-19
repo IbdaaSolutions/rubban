@@ -43,3 +43,22 @@ def test_builder_signature_has_no_permission_parameter() -> None:
 
     params = set(inspect.signature(argv_mod.build).parameters)
     assert params == {"name", "settings_file", "model"}
+
+
+def test_tmux_never_hangs_and_always_speaks_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
+    """akhiq T090 cycle 4 W8/W9: every tmux call has a timeout and UTF-8 text."""
+    import subprocess
+
+    from rubban.launch import tmux
+
+    seen: list[dict[str, object]] = []
+
+    def fake(argv: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
+        seen.append(kw)
+        raise subprocess.TimeoutExpired(argv, 10)
+
+    monkeypatch.setattr(tmux.subprocess, "run", fake)
+    with pytest.raises(tmux.TmuxError):
+        tmux.paste("s", "مرحبا")
+    assert tmux.capture("s", "claude") is None  # a hung tmux reads as "could not read"
+    assert all(k["timeout"] and k["encoding"] == "utf-8" for k in seen)

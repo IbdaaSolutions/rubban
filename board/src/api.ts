@@ -29,15 +29,22 @@ export interface CardData {
   composer_available: boolean;
   composer_block_reason: string | null;
   message_policy: "accept" | "hold" | "refuse" | "unknown";
+  tool: string | null; // what a waiting session asks permission for, when known
+  permission: { request: string; tool: string | null; command: string | null; digest: string | null } | null;
+  can_answer: boolean; // the owner allows answering permission requests from the board
 }
 
 export interface RoomMessage {
   id: string;
-  author: "user" | "lead";
+  author: "user" | "lead" | "agent";
   user: string | null;
+  user_removed: boolean;
+  mine: boolean;
   mentions: string[];
   text: string;
   truncated: boolean;
+  missed: boolean;
+  origin: string | null; // for a reply: where its turn came from, e.g. "message:<sender>"
   created_at: string;
 }
 
@@ -81,7 +88,7 @@ export function setCsrf(token: string | null): void {
   csrf = token;
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers["content-type"] = "application/json";
   if (method !== "GET" && csrf) headers["x-rubban-csrf"] = csrf;
@@ -100,7 +107,17 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     error?: { code: string; params?: Record<string, unknown> };
   };
   if (!response.ok) {
-    throw new ApiError(response.status, data.error?.code ?? "unknown_error", data.error?.params ?? {});
+    const code = data.error?.code ?? "unknown_error";
+    // A page left open across a sign-in refresh holds an old CSRF token: fetch the current one
+    // once and retry. Nothing was done by the refused request, so retrying is safe.
+    if (code === "csrf" && !retried) {
+      const me = await fetch("/api/v1/me", { credentials: "same-origin" }).catch(() => null);
+      if (me?.ok) {
+        csrf = ((await me.json()) as { csrf: string }).csrf;
+        return call<T>(method, path, body, true);
+      }
+    }
+    throw new ApiError(response.status, code, data.error?.params ?? {});
   }
   return data as T;
 }
@@ -115,11 +132,15 @@ export const api = {
   workspace: () => call<WorkspaceInfo>("GET", "/api/v1/workspace"),
   cards: () => call<{ cards: CardData[] }>("GET", "/api/v1/cards"),
   opened: (id: string) => call<{ ok: boolean }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/opened`),
+  answerPermission: (id: string, request: string, digest: string, decision: "allow" | "deny") =>
+    call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/permission`, { request, digest, decision }),
   compose: (id: string, text: string) =>
     call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/compose`, { text }),
   roomSend: (mentions: string[], text: string) =>
     call<{ outcome: string }>("POST", "/api/v1/room", { mentions, text }),
   roomClear: () => call<{ ok: boolean }>("DELETE", "/api/v1/room"),
+  threadClear: (thread: string) =>
+    call<{ ok: boolean }>("DELETE", `/api/v1/threads/${encodeURIComponent(thread)}`),
   users: () =>
     call<{ users: { id: string; username: string; display_name: string; is_owner: boolean }[] }>(
       "GET",
@@ -134,7 +155,7 @@ export type LiveMessage =
   | { type: "hello"; server_time: string }
   | ({ type: "workspace" } & WorkspaceInfo)
   | { type: "cards"; cards: CardData[] }
-  | { type: "room"; messages: RoomMessage[] }
+  | { type: "threads"; threads: Record<string, RoomMessage[]> }
   | { type: "pong" };
 
 /** Live feed with reconnect. Never queues actions: while disconnected the UI says so (XII). */

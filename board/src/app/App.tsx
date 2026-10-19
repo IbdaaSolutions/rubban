@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, setCsrf, type CardData, type Me } from "../api";
-import { setLanguage, pickLocale } from "../i18n";
-import { Board } from "./Board";
+import { api, setCsrf, type Me } from "../api";
+import { Ltr } from "../components/Ltr";
+import { pickLocale, setLanguage } from "../i18n";
+import { Header } from "./Header";
+import { LiveProvider, ROOM, useLive } from "./live";
 import { Login } from "./Login";
-import { Terminal } from "./Terminal";
+import { useRoute } from "./router";
+import { TerminalHost } from "./TerminalHost";
+import { Thread } from "./Thread";
+import { ThreadList } from "./ThreadList";
 import { applyTheme } from "./theme";
 import { Users } from "./Users";
-
-type View = { name: "board" } | { name: "terminal"; card: CardData } | { name: "users" };
 
 export function App() {
   const { t } = useTranslation();
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const [view, setView] = useState<View>({ name: "board" });
 
   const loadMe = useCallback(() => {
     api.me().then(
@@ -33,7 +35,6 @@ export function App() {
     const signedOut = () => {
       setCsrf(null);
       setMe(null);
-      setView({ name: "board" });
     };
     window.addEventListener("rubban:signed-out", signedOut);
     return () => window.removeEventListener("rubban:signed-out", signedOut);
@@ -41,7 +42,59 @@ export function App() {
 
   if (me === undefined) return <p className="center">{t("board.loading")}</p>;
   if (me === null) return <Login onSignedIn={loadMe} />;
-  if (view.name === "terminal") return <Terminal card={view.card} onBack={() => setView({ name: "board" })} />;
-  if (view.name === "users") return <Users onBack={() => setView({ name: "board" })} />;
-  return <Board me={me} onTerminal={(card) => setView({ name: "terminal", card })} onUsers={() => setView({ name: "users" })} />;
+  return (
+    <LiveProvider>
+      <Shell me={me} />
+    </LiveProvider>
+  );
+}
+
+// The workspace shell (FR-088): list and thread side by side on wider screens, one at a time on
+// phones; the terminal over them on request; user management in the main pane.
+function Shell({ me }: { me: Me }) {
+  const { t } = useTranslation();
+  const route = useRoute();
+  const { cards, workspace } = useLive();
+  const thread = route.name === "thread" ? route.thread : null;
+  // On wider screens the list never stands alone: with no thread chosen, the room is shown.
+  const shown = thread ?? ROOM;
+
+  return (
+    <div className="shell" data-view={route.name === "list" ? "list" : "main"}>
+      <a
+        className="skip-link"
+        href="#message-box"
+        onClick={(e) => {
+          e.preventDefault(); // the hash is our router: move focus instead of navigating
+          document.querySelector<HTMLTextAreaElement>(".message-box")?.focus();
+        }}
+      >
+        {t("nav.skip_to_message")}
+      </a>
+      <Header me={me} />
+      <div className="workspace">
+        <ThreadList selected={route.name === "users" ? null : shown} />
+        <main className="main">
+          {cards === null ? (
+            <p className="center">{t("board.loading")}</p>
+          ) : route.name === "users" && me.is_owner ? (
+            <Users />
+          ) : workspace?.workspace === null ? (
+            <section className="thread thread-empty">
+              <h1>{t("board.no_workspace_title")}</h1>
+              <p>{t("board.no_workspace_body")}</p>
+              <p>
+                <code>
+                  <Ltr value="rub up" />
+                </code>
+              </p>
+            </section>
+          ) : (
+            <Thread key={shown} thread={shown} />
+          )}
+        </main>
+        {route.name === "thread" && route.terminal && <TerminalHost thread={route.thread} />}
+      </div>
+    </div>
+  );
 }

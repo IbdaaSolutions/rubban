@@ -19,11 +19,12 @@ def offenders(source: str) -> list[str]:
         if isinstance(node, ast.Call):
             f = node.func
             name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
-            if name == "press_enter":
-                out.append("press_enter()")
+            if name in ("press_enter", "press_escape"):
+                out.append(f"{name}()")
             args = [a.value for a in node.args if isinstance(a, ast.Constant)]
-            if "send-keys" in args and "Enter" in args:
-                out.append("send-keys Enter")
+            for key in ("Enter", "Escape"):  # Enter allows a dialog (E16), Escape denies it (E27)
+                if "send-keys" in args and key in args:
+                    out.append(f"send-keys {key}")
     return out
 
 
@@ -31,6 +32,10 @@ def test_scanner_catches_known_bad() -> None:
     assert offenders("tmux.press_enter(s)\n_run('send-keys', '-t', x, 'Enter')\n") == [
         "press_enter()",
         "send-keys Enter",
+    ]
+    assert offenders("tmux.press_escape(s)\n_run('send-keys', '-t', x, 'Escape')\n") == [
+        "press_escape()",
+        "send-keys Escape",
     ]
 
 
@@ -42,6 +47,7 @@ def test_only_the_composer_presses_enter() -> None:
             continue
         hits = offenders(f.read_text("utf-8"))
         if rel == DEFINED_IN:
-            hits = [h for h in hits if h != "send-keys Enter"]  # the primitive's own definition
+            # the primitives' own definitions
+            hits = [h for h in hits if h not in ("send-keys Enter", "send-keys Escape")]
         bad += [f"{rel}: {h}" for h in hits]
     assert bad == []

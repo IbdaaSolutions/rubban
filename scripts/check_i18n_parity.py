@@ -21,6 +21,21 @@ import sys
 from pathlib import Path
 from typing import cast
 
+PLACEHOLDER = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def _placeholders(node: object, prefix: str = "") -> dict[str, frozenset[str]]:
+    """Dotted base key (plural suffix folded) -> the ``{{name}}`` placeholders its text uses."""
+    out: dict[str, set[str]] = {}
+    if isinstance(node, dict):
+        for k, v in cast(dict[str, object], node).items():
+            for key, names in _placeholders(v, f"{prefix}.{k}" if prefix else k).items():
+                out.setdefault(key, set()).update(names)
+    elif isinstance(node, str):
+        names = set(PLACEHOLDER.findall(node)) - {"count"}  # a form may spell out its number
+        out[PLURAL.sub("", prefix)] = names
+    return {k: frozenset(v) for k, v in out.items()}
+
 
 def _keys(node: object, where: str, problems: list[str], prefix: str = "") -> set[str]:
     """Collect dotted leaf keys. Every leaf must be a non-empty string; anything else
@@ -77,6 +92,7 @@ def check(root: Path) -> list[str]:
     problems: list[str] = []
     namespaces: set[str] = set()
     tables: dict[str, dict[str, set[str]]] = {}
+    holders: dict[str, dict[str, dict[str, frozenset[str]]]] = {}
     for loc in locales:
         tables[loc.name] = {}
         if not any(f for f in loc.glob("*.json") if not f.name.startswith("_")):
@@ -115,6 +131,7 @@ def check(root: Path) -> list[str]:
             where = f"{loc.name}/{f.name}"
             keys = _keys(cast(dict[str, object], data), where, problems)
             tables[loc.name][f.stem] = _bases(keys, where, plurals, problems)
+            holders.setdefault(f.stem, {})[loc.name] = _placeholders(cast(dict[str, object], data))
             namespaces.add(f.stem)
 
     for ns in sorted(namespaces):
@@ -126,6 +143,17 @@ def check(root: Path) -> list[str]:
                 problems.append(f"{loc}: missing namespace file {ns}.json")
                 continue
             problems.extend(f"{loc}/{ns}.json: missing key {key}" for key in sorted(union - t[ns]))
+    # The same key must use the same placeholder names everywhere: a misspelt {{lne}} would
+    # show raw text in one language only.
+    for ns, by_locale in sorted(holders.items()):
+        keys: set[str] = set()
+        for table in by_locale.values():
+            keys |= set(table)
+        for key in sorted(keys):
+            seen = {loc: t[key] for loc, t in by_locale.items() if key in t}
+            if len(set(seen.values())) > 1:
+                detail = ", ".join(f"{loc}={sorted(n)}" for loc, n in sorted(seen.items()))
+                problems.append(f"{ns}.json: placeholders differ for {key}: {detail}")
     return problems
 
 

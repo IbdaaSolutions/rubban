@@ -174,3 +174,18 @@ def test_clear_starts_a_fresh_conversation() -> None:
     finished = [*START, o("prompt_submitted", 10, "A"), o("turn_ended", 11, "A"),
                 o("session_started", 30)]  # fmt: skip
     assert card(finished).lane is Lane.IDLE
+
+
+def test_another_tool_finishing_does_not_answer_a_pending_request() -> None:
+    """akhiq T090 cycle 4 E1: a parallel Read completing while Bash waits on the user is not
+    an answer; the session is still waiting."""
+    obs = [
+        *START,
+        o("prompt_submitted", 10, "p"),
+        o("tool_started", 11, "p", tool="Read"),
+        o("permission_requested", 12, "p", tool="Bash"),
+        o("tool_completed", 13, "p", tool="Read"),
+    ]
+    assert card(obs).lane == Lane.WAITING_ON_ME
+    obs.append(o("tool_completed", 14, "p", tool="Bash"))  # the allowed command ran
+    assert card(obs).lane == Lane.WORKING

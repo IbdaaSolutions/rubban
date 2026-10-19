@@ -14,44 +14,22 @@
     "sign_out": "Sign out"
   },
   "board": {
-    "offline": "Connection to Rubban lost. Reconnecting; what you see may be out of date.",
     "loading": "Loading…",
     "no_workspace_title": "No workspace is running",
-    "no_workspace_body": "Start one on the host machine, then come back here:",
-    "lanes_label": "Sessions by state",
-    "no_lead": "No lead session is running.",
-    "sounding_label": "Every session at a glance, coloured and patterned by state",
-    "sounding_segment": "{{name}}: {{lane}}",
-    "count": "{{lane}}: {{count}}",
-    "empty": {
-      "working": "Nothing is working right now.",
-      "waiting_on_me": "Nothing needs you.",
-      "ready_to_review": "Nothing new to review.",
-      "idle": "No idle sessions.",
-      "offline": "Every session is running.",
-      "unknown": "Every session is reporting."
-    },
-    "terminal_missing": "The web terminal is turned on, but ttyd isn't installed on the host, so cards offer no terminal."
+    "no_workspace_body": "Start one on the host machine, then come back here:"
   },
   "room": {
-    "title": "Room",
-    "state": "Lead: {{lane}}",
-    "open_conversation": "Open the conversation",
-    "mentions": "Mention",
     "everyone": "Everyone",
     "message_label": "Message to the lead",
     "send": "Send to the lead",
     "disabled": "Writing from the board is turned off. Talk to the lead in the Claude app, or run rub attach lead on the host.",
-    "record_note": "A record of your messages and the lead's replies, as Claude Code reports them. The session itself is one click away.",
-    "thread_label": "Conversation with the lead",
     "lead": "Lead",
     "you": "You",
     "empty": "No messages yet. Write to the lead, and mention members to bring them in.",
-    "working": "The lead is working on it…",
-    "waiting": "The lead is waiting for you in its session.",
     "truncated": "Shortened: the full reply is in the session.",
-    "clear": "Clear the room",
-    "confirm_clear": "Clear every message here? The lead's session keeps its own history."
+    "missed": "The lead replied while Rubban wasn't running. Read the reply in the lead's session.",
+    "removed_user": "{{name}} (removed)",
+    "someone": "Someone"
   },
   "lanes": {
     "working": "Working",
@@ -83,40 +61,28 @@
     "other": "ended"
   },
   "card": {
-    "kind_member": "member",
-    "origin_message": "Started by a message from another session.",
     "observed": "{{source}}, {{age}}",
-    "not_observed": "Nothing observed yet",
-    "open_terminal": "Open terminal",
     "open_remote": "Open in Claude",
-    "open_remote_generic": "Open Claude sessions",
-    "mark_seen": "Mark as seen",
-    "turn_failed": "The last turn failed ({{code}}).",
-    "message_policy": "Messages from other sessions: {{policy}}"
-  },
-  "message_policy": {
-    "accept": "accepted",
-    "hold": "held",
-    "refuse": "refused",
-    "unknown": "not known"
+    "open_remote_generic": "Open Claude sessions"
   },
   "source": {
     "hook": "Claude Code ({{event}})",
     "tmux": "process check",
     "pane_text": "session screen",
-    "rubban": "Rubban"
+    "rubban": "Rubban",
+    "board": "answer from the board"
   },
   "settings": {
     "language": "Language",
     "theme": "Theme",
-    "theme_system": "System theme",
+    "theme_system": "System",
     "theme_light": "Light",
-    "theme_dark": "Dark"
+    "theme_dark": "Dark",
+    "not_saved": "Not saved: this choice applies now but may be lost when you return."
   },
   "users": {
     "title": "Users",
     "actions": "Actions",
-    "owner": "(owner)",
     "revoke": "Sign out everywhere",
     "remove": "Remove",
     "add_title": "Add someone",
@@ -124,13 +90,26 @@
     "added": "{{name}} can now sign in.",
     "revoked": "{{name}} was signed out everywhere.",
     "confirm_remove": "Remove {{name}}? They will no longer be able to sign in.",
-    "removed": "{{name}} was removed."
+    "removed": "{{name}} was removed.",
+    "owner_badge": "Owner"
   },
   "terminal": {
     "back": "Back to the board",
     "frame_title": "Terminal of {{name}}",
     "off": "The web terminal is off. Use the Claude app link, or turn it on in Rubban's settings.",
-    "missing": "The web terminal is turned on, but ttyd isn't installed on the host. Install ttyd, or use the Claude app link."
+    "missing": "The web terminal is turned on, but ttyd isn't installed on the host. Install ttyd, or use the Claude app link.",
+    "title": "Terminal",
+    "close": "Close terminal",
+    "keys": "Terminal keys",
+    "leave_hint": "Ctrl+] leaves the terminal",
+    "key": {
+      "esc": "Esc",
+      "tab": "Tab",
+      "up": "↑",
+      "down": "↓",
+      "ctrl_c": "Ctrl+C",
+      "enter": "Enter"
+    }
   },
   "errors": {
     "signed_out": "Your sign-in ended. Sign in again.",
@@ -148,10 +127,10 @@
     "password_too_short_one": "Use at least {{count}} character.",
     "password_too_short_other": "Use at least {{count}} characters.",
     "no_lead": "No lead session is running.",
-    "bad_mention": "Mention only members of this workspace."
+    "bad_mention": "Mention only members of this workspace.",
+    "control_characters": "Control characters (such as Escape) can't be sent. Remove them and try again."
   },
   "composer": {
-    "label": "Write to this session",
     "send": "Send",
     "sent": "Sent to the session.",
     "blocked": {
@@ -172,7 +151,108 @@
       "composer_disabled": "Writing from the board is turned off.",
       "tmux_failed": "The session couldn't be reached. Nothing was sent.",
       "empty_text": "Write something first.",
-      "text_too_long": "That's too long for one message."
-    }
+      "text_too_long": "That's too long for one message.",
+      "control_characters": "Control characters (such as Escape) can't be sent. Remove them and try again."
+    },
+    "to": "To",
+    "mention": "@ Mention",
+    "remove_recipient": "Remove {{name}}",
+    "sending": "Sending…",
+    "sent_room": "Sent to the lead.",
+    "hint": "Ctrl or ⌘ + Enter to send",
+    "placeholder_room": "Message the lead — mention agents to bring them in",
+    "placeholder_agent": "Message {{name}}",
+    "label_agent": "Message to {{name}}",
+    "everyone_note_one": "The lead will pass this to the {{count}} agent.",
+    "everyone_note_other": "The lead will pass this to all {{count}} agents."
+  },
+  "account": {
+    "menu": "Account and settings"
+  },
+  "header": {
+    "all_clear": "All clear",
+    "reconnecting": "Reconnecting…",
+    "title_count": "({{count}}) {{name}}",
+    "needs_you_one": "{{count}} needs you",
+    "needs_you_other": "{{count}} need you"
+  },
+  "nav": {
+    "threads": "Conversations",
+    "needs_you": "Needs you",
+    "lead": "Lead",
+    "agents": "Agents",
+    "filter": "Show agents",
+    "not_running": "Not running",
+    "unread": "New",
+    "wants_tool": "Wants permission to use {{tool}}",
+    "failed": "Last turn failed ({{code}})",
+    "skip_to_message": "Skip to the message box"
+  },
+  "filter": {
+    "all": "All",
+    "working": "Working",
+    "idle": "Idle or ready",
+    "offline": "Offline"
+  },
+  "status": {
+    "failed": "Failed"
+  },
+  "thread": {
+    "back": "Conversations",
+    "terminal": "Terminal",
+    "more": "More actions",
+    "clear": "Clear this conversation",
+    "confirm_clear": "Clear every message here? The session keeps its own history.",
+    "unknown": "There is no such conversation in this workspace.",
+    "empty_agent": "Write to {{name}} here. Its replies appear in this conversation.",
+    "log_label": "Conversation with {{name}}",
+    "new_messages": "New messages ↓",
+    "origin_message": "Reply to a message from another session",
+    "not_running": "{{name}} isn't running. Start it with rub up on the host.",
+    "working": "{{name}} is working…",
+    "waiting": "{{name}} is waiting for you in its session. Open the terminal to answer.",
+    "failed": "The last turn failed ({{code}}).",
+    "record_room": "Your messages and the lead's replies, as Claude Code reports them. The lead passes your words to the agents you mention.",
+    "record_agent": "Your messages and this agent's replies, as Claude Code reports them. The full session is in the terminal.",
+    "missed_agent": "{{name}} replied while Rubban wasn't running. Read the reply in its terminal.",
+    "clear_failed": "The conversation was not cleared. Try again."
+  },
+  "action_card": {
+    "wants": "{{name}} wants permission to use {{tool}}",
+    "answer_elsewhere": "Answer it in the session: open the terminal, or the Claude app.",
+    "answer_in_claude": "Answer in the Claude app",
+    "failed_body": "{{name}} stopped before finishing. You can send your last message again, or look in the terminal.",
+    "send_again": "Send it again",
+    "sent_again": "Sent again."
+  },
+  "answer": {
+    "allow_once": "Allow once",
+    "deny": "Deny",
+    "done_allow": "Allowed once. {{name}} carries on.",
+    "done_deny": "Denied. {{name}} will ask what to do instead.",
+    "result": {
+      "answering_disabled": "Answering from the board is turned off.",
+      "not_waiting": "It's no longer waiting for an answer.",
+      "request_changed": "A newer request is waiting. Look again before answering.",
+      "dialog_unclear": "The session isn't showing that request right now, so nothing was sent. Answer in the terminal.",
+      "already_answered": "This request was already answered.",
+      "bad_request": "That answer isn't possible.",
+      "dialog_unseen": "Rubban hasn't seen this request's dialog on screen yet (or it's a kind it can't read). Try again in a moment, or answer in the terminal.",
+      "unverified_session": "This session was started before Rubban could verify it. Answer in the terminal."
+    },
+    "uncertain_only": "The key was sent, but the session hasn't confirmed it. Check the terminal."
+  },
+  "turn_errors": {
+    "rate_limit": "Rate limit reached: the last turn stopped. Try again in a few minutes.",
+    "overloaded": "Claude was overloaded: the last turn stopped. Try again shortly.",
+    "authentication_failed": "Claude Code is signed out: the last turn stopped. Sign in again in the terminal.",
+    "oauth_org_not_allowed": "This account's organisation can't use Claude Code: the last turn stopped.",
+    "account_on_hold": "The Claude account is on hold: the last turn stopped.",
+    "billing_error": "A billing problem stopped the last turn. Check the Claude account's billing.",
+    "invalid_request": "Claude's service refused the last turn's request.",
+    "model_not_found": "The session's model isn't available: the last turn stopped. Choose another model.",
+    "server_error": "Claude's service had an error: the last turn stopped. Try again shortly.",
+    "max_output_tokens": "The reply hit its length limit: the last turn stopped early.",
+    "cloud_credential_error": "Claude Code couldn't load its cloud credentials: the last turn stopped."
   }
 }

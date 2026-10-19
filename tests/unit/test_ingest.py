@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from rubban import paths
+from rubban.launch import settings
 from rubban.service.ingest import Ingest, observation_kind
 from rubban.store import db, repo
 
@@ -50,12 +51,37 @@ def test_binds_first_session_and_keeps_strangers_unbound(locs: paths.Locations) 
 
 
 def test_clear_rebinds_only_with_matching_title(locs: paths.Locations) -> None:
+    """A launch with a hook secret follows /clear to its new conversation."""
+    ing, lid = setup(locs)
+    ing.conn.execute(
+        "UPDATE launch_record SET hook_token_hash = ? WHERE id = ?", (settings.token_hash("k"), lid)
+    )
+    ing.handle(env("SessionStart", session_title="api", token="k"))
+    ing.handle(env("SessionStart", session_id="s2", session_title="not-api", token="k"))
+    assert repo.get_launch(ing.conn, lid).claude_session_id == "s1"  # type: ignore[union-attr]
+    ing.handle(env("SessionStart", session_id="s2", session_title="api", source="clear", token="k"))
+    assert repo.get_launch(ing.conn, lid).claude_session_id == "s2"  # type: ignore[union-attr]
+    # A replayed older announcement never takes it back to an older conversation.
+    ing.handle(env("SessionStart", session_id="s1", session_title="api", token="k",
+                   received_at="2098-01-01T12:00:00.000+00:00"))  # fmt: skip
+    assert repo.get_launch(ing.conn, lid).claude_session_id == "s2"  # type: ignore[union-attr]
+
+
+def test_a_launch_without_a_secret_never_rebinds(locs: paths.Locations) -> None:
+    """Launched before hook secrets existed: its binding stays; nothing unproven moves it."""
     ing, lid = setup(locs)
     ing.handle(env("SessionStart", session_title="api"))
-    ing.handle(env("SessionStart", session_id="s2", session_title="not-api"))
-    assert repo.get_launch(ing.conn, lid).claude_session_id == "s1"  # type: ignore[union-attr]
     ing.handle(env("SessionStart", session_id="s2", session_title="api", source="clear"))
-    assert repo.get_launch(ing.conn, lid).claude_session_id == "s2"  # type: ignore[union-attr]
+    assert repo.get_launch(ing.conn, lid).claude_session_id == "s1"  # type: ignore[union-attr]
+
+
+def test_a_replayed_event_counts_once(locs: paths.Locations) -> None:
+    ing, lid = setup(locs)
+    ing.handle(env("SessionStart", session_title="api"))
+    stop = env("Stop", eid="e-1")
+    assert ing.handle(stop) and ing.handle(stop)
+    kinds = [o.kind for o in repo.observations(ing.conn, lid)]
+    assert kinds.count("turn_ended") == 1
 
 
 def test_origin_kept_only_for_prompts(locs: paths.Locations) -> None:

@@ -8,6 +8,18 @@ import { initReactI18next } from "react-i18next";
 import { api, type LocaleInfo } from "./api";
 
 const NAMESPACES = ["common", "board"] as const;
+
+// Every value put into a catalogue sentence is direction-isolated (Constitution XI): member,
+// session and user names, tools, codes, counts, and catalogue text alike. First Strong Isolate
+// takes each value's own direction, so "web-" stays left-to-right inside Arabic and an Arabic
+// name or phrase stays right-to-left inside English. React still escapes the markup.
+// Direction controls inside a value are dropped, so no value can close its isolate early and
+// reorder the sentence around it (akhiq T090 cycle 3).
+const BIDI_CONTROLS = /[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069\u2028\u2029]/g; // and line/paragraph separators
+export function isolate(value: string): string {
+  return `\u2068${value.replace(BIDI_CONTROLS, "")}\u2069`;
+}
+export const INTERPOLATION = { escapeValue: true, escape: isolate } as const;
 let available: LocaleInfo[] = [];
 // The catalogue every key is authored in, as the service reports it: the fallback for gaps and
 // for when neither the user nor the browser picks an active locale. Never a literal here.
@@ -69,7 +81,7 @@ export async function initI18n(preferred: string | null = null): Promise<void> {
     fallbackLng: source,
     ns: [...NAMESPACES],
     defaultNS: "board",
-    interpolation: { escapeValue: false }, // React escapes
+    interpolation: INTERPOLATION,
     returnNull: false,
   });
   await setLanguage(pickLocale(preferred));

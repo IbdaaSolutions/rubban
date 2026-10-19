@@ -155,3 +155,26 @@ def test_too_old_claude_refuses(
     monkeypatch.setenv("FAKE_CLAUDE_VERSION", "2.1.200")
     code, out = invoke("up")
     assert code == 3, out
+
+
+def test_a_running_session_keeps_its_hook_secret(env: paths.Locations, tmp_path: Path) -> None:
+    """A second `rub up` must not mint a new secret for a session already running: its hooks
+    still carry the old one (the settings file it loaded)."""
+    _root, f = write_ws(tmp_path)
+    assert invoke("init", "--from", str(f))[0] == 0
+    assert invoke("up")[0] == 0
+    settings_files = sorted((env.state / "workspaces" / "demo" / "launch").glob("*.settings.json"))
+    before = {p.name: p.read_text() for p in settings_files}
+    from rubban.store import db, repo
+
+    conn = db.connect(env.database)
+
+    def secrets() -> dict[str, str | None]:
+        launches = repo.active_launches(conn, "demo")
+        return {lch.name: lch.hook_token_hash for lch in launches if lch.kind != "aux_window"}
+
+    hashes = secrets()
+    assert invoke("up")[0] == 0
+    assert {p.name: p.read_text() for p in settings_files} == before  # lead and members
+    assert secrets() == hashes and set(hashes) == {"api", "web", "lead"} and all(hashes.values())
+    conn.close()

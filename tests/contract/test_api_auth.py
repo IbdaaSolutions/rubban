@@ -101,6 +101,29 @@ def test_bad_credentials_and_unknown_user_look_the_same(env: Env) -> None:
     assert abs((t1 - t0) - (t2 - t1)) < 0.25  # both pay for one Argon2 verification
 
 
+def test_an_unknown_user_pays_for_one_verification_too(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deterministic twin of the timing check (akhiq T090 cycle 4 W4): an unknown username
+    still runs exactly one password verification, so it cannot be told apart by time."""
+    from rubban.service import auth
+
+    calls: list[str] = []
+    real = auth._hasher  # pyright: ignore[reportPrivateUsage]
+
+    class Spy:
+        def verify(self, stored: str, password: str) -> bool:
+            calls.append(stored)
+            return real.verify(stored, password)
+
+        def check_needs_rehash(self, stored: str) -> bool:
+            return real.check_needs_rehash(stored)
+
+    monkeypatch.setattr(auth, "_hasher", Spy())
+    env.client.post("/api/v1/auth/login", json={"username": "nobody", "password": "wrong"})
+    assert len(calls) == 1
+
+
 def test_throttling_returns_429_with_retry_after(locs: paths.Locations, tmp_path: Path) -> None:
     service = cfg.Service.model_validate({"auth": {"max_failures": 2, "backoff_seconds": 30}})
     e = make_env(locs, tmp_path, service)
@@ -238,3 +261,11 @@ def test_wrongly_typed_preferences_are_bad_requests(env: Env, body: dict[str, ob
     csrf = env.login("owner")
     r = env.client.patch("/api/v1/me", json=body, headers={"x-rubban-csrf": csrf})
     assert r.status_code == 400 and r.json()["error"]["code"] == "bad_request"
+
+
+def test_the_owner_cannot_be_removed_and_stays_signed_in(env: Env) -> None:
+    """A refused removal changes nothing, sessions included (akhiq T090 cycle 4 W6)."""
+    csrf = env.login("owner")
+    r = env.client.delete(f"/api/v1/users/{env.owner.id}", headers={"x-rubban-csrf": csrf})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "cannot_remove"
+    assert env.client.get("/api/v1/me").status_code == 200

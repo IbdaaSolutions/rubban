@@ -13,7 +13,10 @@ trusted_proxies = []
 allowed_origins = []
 
 [listen]
-# Loopback by default. A private-network address is allowed; public addresses are refused.
+# Loopback by default. A private-network address or a list of them is allowed, and "private"
+# means loopback plus every private address (LAN, VPN) this machine has when the service starts.
+# Public addresses and 0.0.0.0 are refused. "private" includes untrusted private networks too
+# (café Wi-Fi, VM bridges): on a roaming laptop, list your VPN address instead.
 host = "127.0.0.1"
 port = 8420
 
@@ -33,3 +36,6 @@ idle_minutes = 15
 # Type into sessions from the board (guarded: idle sessions only, never while a dialog shows).
 # Off until you decide to turn it on.
 enabled = false
+# Answer a pending permission request from the board ("Allow once" / "Deny"), only for the
+# measured Bash dialog and only after re-checking that exact dialog on screen. Off by default.
+answer_permissions = false

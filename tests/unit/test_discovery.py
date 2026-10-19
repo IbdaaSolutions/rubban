@@ -50,7 +50,7 @@ def test_git_file_counts_as_repo(tmp_path: Path) -> None:
 
 def test_names_are_slugs_unique_and_never_lead(tmp_path: Path) -> None:
     assert c.slugify("site.com") == "site-com"
-    assert c.slugify("Tawaasal_App") == "tawaasal-app"
+    assert c.slugify("Shop_App") == "shop-app"
     assert c.slugify("???") == "member"
     assert c.unique_names(["api", "api", "lead"]) == ["api", "api-2", "lead-2"]
 

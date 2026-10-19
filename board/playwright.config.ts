@@ -12,7 +12,7 @@ export default defineConfig({
   reporter: [["list"]],
   use: { baseURL: `http://127.0.0.1:${PORT}`, trace: "off" },
   webServer: {
-    command: `cd .. && ${PYTHON} tests/fixtures/board_demo.py --port ${PORT} --composer`,
+    command: `cd .. && ${PYTHON} tests/fixtures/board_demo.py --port ${PORT} --composer --terminal --answer`,
     env: { RUBBAN_E2E_INFO: E2E_INFO },
     url: `http://127.0.0.1:${PORT}/api/v1/auth/methods`,
     reuseExistingServer: false,

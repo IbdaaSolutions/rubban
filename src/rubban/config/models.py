@@ -6,6 +6,8 @@ Validation failures carry stable codes; the CLI turns codes into catalogue text.
 from __future__ import annotations
 
 import ipaddress
+import os
+import re
 import tomllib
 from pathlib import Path
 from typing import Annotated, Literal
@@ -16,9 +18,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from rubban import paths
 
 SLUG = r"^[a-z0-9][a-z0-9-]{0,31}$"  # never starts with "-": names become CLI arguments
-RESERVED_MEMBER_NAMES = frozenset({"lead"})
+# "all" is the room's everyone-mention; "room" is the lead's thread name (FR-088).
+RESERVED_MEMBER_NAMES = frozenset({"lead", "all", "room"})
 ROLE_MAX = 500
 _THIS_NET = ipaddress.ip_network("0.0.0.0/8")
+# Any spelling of the permission-bypass flag or mode, refused in commands Rubban runs unseen.
+_BYPASS = re.compile(r"dangerously[-_]skip[-_]permissions|bypass[-_]?permissions", re.IGNORECASE)
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")  # private-data: allow (overlay VPN range)
 Slug = Annotated[str, Field(pattern=SLUG)]
 Signal = Literal["git", "claude_md", "agents_md", "claude_dir", "specify"]
@@ -40,7 +45,7 @@ class _Strict(BaseModel):
 def _absolute(v: Path) -> Path:
     if not v.is_absolute():
         raise ValueError("path_not_absolute")
-    return v
+    return Path(os.path.normpath(v))  # "/ws/x/../api" is "/ws/api": one folder, one member
 
 
 WindowName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,31}$")]  # never numeric: tmux
@@ -50,6 +55,16 @@ WindowName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,31}$")]  # never n
 class StartCommand(_Strict):
     name: WindowName
     command: str = Field(min_length=1)
+
+    @field_validator("command")
+    @classmethod
+    def _no_bypass(cls, v: str) -> str:
+        # A side window is not shown as a session on the board, so it can never carry a
+        # permission bypass (Constitution IV: "shown on the board while active"; akhiq T090
+        # cycle 4 W2). Sessions belong in members, where the board shows them.
+        if _BYPASS.search(v):
+            raise ValueError("start_command_bypass")
+        return v
 
 
 class Member(_Strict):
@@ -118,24 +133,42 @@ class Workspace(_Strict):
         return [self.root, *(m.path for m in self.members)]
 
 
+PRIVATE = "private"  # listen.host: loopback and every private address of this machine
+
+
+def private_address(v: str) -> bool:
+    """Loopback or a private-network address: never a public or every-interface one."""
+    try:
+        ip = ipaddress.ip_address(v.split("%")[0])
+    except ValueError:
+        return False
+    if ip.is_unspecified or ip.is_link_local or ip.is_multicast or ip in _THIS_NET:
+        return False  # 0.0.0.0 / :: bind every interface
+    cgnat = ip.version == 4 and ip in _CGNAT
+    return ip.is_loopback or ip.is_private or cgnat  # Constitution VIII
+
+
 class Listen(_Strict):
-    host: str = "127.0.0.1"
+    # One address, a list of them, or "private": loopback plus every private-network address
+    # this machine has when the service starts (LAN, VPN). Public addresses are always refused.
+    host: str | tuple[str, ...] = "127.0.0.1"
     port: int = Field(default=8420, ge=1, le=65535)
 
     @field_validator("host")
     @classmethod
-    def _private_only(cls, v: str) -> str:
-        if v == "localhost":
-            return v
-        try:
-            ip = ipaddress.ip_address(v)
-        except ValueError as exc:
-            raise ValueError("listen_host_must_be_ip") from exc
-        if ip.is_unspecified or ip.is_link_local or ip.is_multicast or ip in _THIS_NET:
-            raise ValueError("listen_host_not_private")  # 0.0.0.0 / :: bind every interface
-        cgnat = ip.version == 4 and ip in _CGNAT
-        if not (ip.is_loopback or ip.is_private or cgnat):
-            raise ValueError("listen_host_not_private")  # Constitution VIII
+    def _private_only(cls, v: str | tuple[str, ...]) -> str | tuple[str, ...]:
+        hosts = (v,) if isinstance(v, str) else v
+        if not hosts or len(set(hosts)) != len(hosts):
+            raise ValueError("listen_host_must_be_ip")
+        for h in hosts:
+            if h in ("localhost", PRIVATE) and isinstance(v, str):
+                continue  # names only on their own, never inside a list
+            try:
+                ipaddress.ip_address(h)
+            except ValueError as exc:
+                raise ValueError("listen_host_must_be_ip") from exc
+            if not private_address(h):
+                raise ValueError("listen_host_not_private")
         return v
 
 
@@ -157,6 +190,10 @@ class ComposerCfg(_Strict):
     # Off until the maintainer decides (G002): typing into sessions from the board is guarded
     # (research E16) but the residual race is a judgement call (research R7).
     enabled: bool = False
+    # Answer one pending permission request from the board ("Allow once" / "Deny"), under
+    # Constitution IV's explicit-answer exception (FR-100 to FR-102). Off unless the owner
+    # turns it on.
+    answer_permissions: bool = False
 
 
 class Service(_Strict):

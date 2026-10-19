@@ -30,12 +30,19 @@ REQUESTS = frozenset(
         "notified:agent_needs_input",
     }
 )
-RESUMED = frozenset({"tool_started", "tool_completed", "permission_denied"})
+# Rubban's own answer from the board, observed by the dialog leaving the screen (Constitution
+# IV, explicit-answer exception): allowing resumes the turn; denying interrupts it and the
+# session waits at its input prompt (research E27).
+BOARD_ALLOWED = "permission_answered"
+BOARD_DENIED = "permission_denied_by_board"
+RESUMED = frozenset(
+    {"tool_started", "tool_completed", "permission_denied", BOARD_ALLOWED, BOARD_DENIED}
+)
 TURN_ACTIVITY = frozenset(
-    {"prompt_submitted", "tool_started", "tool_completed", "permission_denied",
+    {"prompt_submitted", "tool_started", "tool_completed", BOARD_ALLOWED, "permission_denied",
      "subagent_started", "subagent_stopped"}
 )  # fmt: skip
-TURN_END = frozenset({"turn_ended", "turn_failed"})
+TURN_END = frozenset({"turn_ended", "turn_failed", BOARD_DENIED})
 
 NO_SIGNAL_GRACE = timedelta(seconds=20)
 STALE_WORKING = timedelta(minutes=30)
@@ -50,6 +57,7 @@ class Obs:
     prompt_id: str | None = None
     origin: str | None = None
     detail: str | None = None  # e.g. notification type, end reason, error class
+    tool: str | None = None  # the tool a tool or permission event is about, when reported
 
 
 @dataclass(frozen=True)
@@ -73,6 +81,12 @@ def _card(
     lane: Lane, reason: str | None, o: Obs | None, *, error: bool = False, origin: str | None = None
 ) -> Card:
     return Card(lane, reason, o.source if o else None, o.at if o else None, error, origin)
+
+
+def _answers(event: Obs, request: Obs) -> bool:
+    if event.kind not in ("tool_started", "tool_completed"):
+        return True  # permission_denied, or Rubban's own answer
+    return request.tool is None or event.tool is None or event.tool == request.tool
 
 
 def derive(
@@ -134,7 +148,9 @@ def derive(
     requests = [o for o in activity if o.kind in REQUESTS and is_open(o)]
     if requests:
         req = requests[-1]
-        answered = any(o.kind in RESUMED and o.at > req.at for o in activity)
+        # Another tool finishing (parallel tools, subagents) does not answer this request: only
+        # its own tool's events, or an explicit answer, do (akhiq T090 cycle 4 E1).
+        answered = any(o.kind in RESUMED and o.at > req.at and _answers(o, req) for o in activity)
         if not answered:
             return _card(Lane.WAITING_ON_ME, req.kind.removeprefix("notified:"), req, origin=origin)
 

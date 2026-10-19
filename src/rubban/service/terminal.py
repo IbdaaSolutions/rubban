@@ -14,6 +14,7 @@ import contextlib
 import os
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import time
 from collections import defaultdict
@@ -36,6 +37,8 @@ if TYPE_CHECKING:
     from rubban.service.app import Board
 
 PREFIX = "/term"
+# ttyd's own colours, from the board's --terminal-* tokens (kept equal by a test, XII).
+TERMINAL_THEME = '{"background": "#0b1218", "foreground": "#d9e4ea", "cursor": "#5cc3be"}'
 SESSION_CHECK_SECONDS = 2.0
 
 
@@ -88,6 +91,8 @@ class TerminalProxy:
         argv = [
             shutil.which("ttyd") or "ttyd", "-W", "-i", sock,
             "-b", f"{PREFIX}/{launch.id}",
+            # The board's terminal colours and a readable size (client options, not the session).
+            "-t", f"theme={TERMINAL_THEME}", "-t", "fontSize=14",
             *tmux.attach_argv(launch.tmux_session),
         ]  # fmt: skip
         proc = subprocess.Popen(  # noqa: S603 — fixed argv, no shell
@@ -128,7 +133,7 @@ class TerminalProxy:
                     with contextlib.suppress(Exception):
                         await ws.close(code=4401)
 
-    async def close_dead_sessions(self, conn: Any) -> None:
+    async def close_dead_sessions(self, conn: sqlite3.Connection) -> None:
         for sockets in self.sockets.values():
             for ws in list(sockets):
                 sid = getattr(ws.state, "rubban_session", None)
@@ -170,7 +175,11 @@ class TerminalProxy:
                 await ws.close(code=4401 if found == "signed_out" else 4403)
                 return
             session, launch = found
-            t = await self._start(launch)
+            try:
+                t = await self._start(launch)
+            except OSError, tmux.TmuxError:  # ttyd or tmux missing or failing
+                await ws.close(code=1011)
+                return
             await ws.accept(subprotocol="tty")
             ws.state.rubban_session = session.id
             self.sockets[card_id].add(ws)
@@ -189,7 +198,7 @@ class TerminalProxy:
                             if not auth.session_alive(board.conn, session.id):
                                 return
                             t.last_used = time.monotonic()
-                            data: Any = (
+                            data: Any = (  # bytes or str, as the browser sent it
                                 msg.get("bytes")
                                 if msg.get("bytes") is not None
                                 else msg.get("text", "")
@@ -232,12 +241,16 @@ class TerminalProxy:
                 )
             _session, launch = found
             del _session
-            t = await self._start(launch)
-            transport = httpx.AsyncHTTPTransport(uds=t.socket)
-            async with httpx.AsyncClient(transport=transport, base_url="http://ttyd") as client:
-                r = await client.get(
-                    f"{PREFIX}/{card_id}/{rest}", params=dict(request.query_params)
-                )
+            # ttyd or tmux missing or failing: a stable code, never a bare 500 (akhiq T090 W5).
+            try:
+                t = await self._start(launch)
+                transport = httpx.AsyncHTTPTransport(uds=t.socket)
+                async with httpx.AsyncClient(transport=transport, base_url="http://ttyd") as client:
+                    r = await client.get(
+                        f"{PREFIX}/{card_id}/{rest}", params=dict(request.query_params)
+                    )
+            except OSError, tmux.TmuxError, httpx.HTTPError:
+                return error(503, "terminal_unavailable")
             return Response(
                 r.content, status_code=r.status_code, media_type=r.headers.get("content-type")
             )
