@@ -79,6 +79,23 @@ Vocabulary used throughout:
   on its own later. The board and status show "no lead running" when it is
   absent.
 
+### Session 2026-10-19 (during delivery, maintainer review of the demo board)
+
+- Q: How does the user talk to several members at once, the way a group chat
+  works? → A: The lead is the room. The board shows a Room panel for the lead
+  session above the member lanes: its state, a way to open its real
+  conversation (web terminal or Claude app), and a message box with member
+  mentions (`@name`, or everyone as `@all`). The text reaches the lead exactly
+  as typed. The lead passes it to the mentioned members through native
+  messaging and reports back in its own conversation (FR-083 to FR-085,
+  decision D-18).
+- Q: (after trying the demo room) A box that only sends is not useful; how do
+  replies show? → A: As a chat thread in the room: the user's room messages and
+  the lead's final reply per turn, taken from Claude Code's Stop hook, kept in
+  Rubban's state with a retention limit and a clear action. Constitution
+  v1.1.0 adds this as the room exception to Principle VI (FR-086, FR-087,
+  decision D-19).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 — Define a workspace (Priority: P1)
@@ -218,6 +235,10 @@ receives both replies, with no text copied by the user.
    user, and Rubban does not override the member's setting.
 5. **Given** the user writes to the lead in Arabic, **When** the lead relays
    work to members, **Then** the text reaches each session exactly as written.
+6. **Given** the lead is running and idle, **When** the user writes in the
+   board's room with `@app` and `@site` mentioned, **Then** the lead receives
+   `@app @site <text>` exactly once, passes the text to those two members, and
+   its reply with their answers appears in the room's thread.
 
 ---
 
@@ -587,8 +608,9 @@ change.
   that another has.
 - **FR-073**: Text users or agents write MUST reach sessions unaltered: no
   reshaping, reordering, transliteration or translation.
-- **FR-074**: The `rub` CLI's own messages MAY be English-only in the MVP, but
-  MUST be kept in one place.
+- **FR-074**: The `rub` CLI's own messages MUST live in the shared catalogue
+  (a `cli` namespace, every locale), never as prose in code. The MVP displays
+  them in English; selecting another CLI language is a later feature.
 
 **Board presentation**
 
@@ -598,6 +620,32 @@ change.
   a manual override.
 - **FR-082**: The board MUST meet WCAG 2.1 AA, and MUST NOT convey session
   state by colour alone.
+- **FR-083**: When the lead runs, the board MUST show a Room panel for it
+  above the member lanes: the lead's lane, a way to open its real conversation
+  (the web terminal when available, and its Remote Control link), and a message
+  box. The lead is not repeated as a lane card.
+- **FR-084**: The room's message box MUST offer one mention per member and an
+  "everyone" mention, and send `@<member> … <text>` (or `@all <text>`) to the
+  lead through the composer path with all of FR-065's guards. The text is sent
+  exactly as typed. When the composer is turned off, the room MUST say how to
+  reach the lead instead (Claude app, or `rub attach lead`).
+- **FR-085**: The lead's instructions MUST define mentions: `@<member>` passes
+  the message to that member, `@all` to every member, and no mention means it is
+  for the lead. The lead relays the text exactly as written, asks to be told
+  when each member is idle, and reports each reply attributed by name, saying
+  plainly when a member is not running, waits on permission, or does not reply.
+- **FR-086**: The room MUST show a thread of the user's delivered room messages
+  (author, time, mentions, text exactly as typed) and the lead's final reply
+  per turn, taken only from the Stop hook's `last_assistant_message` of the
+  bound lead launch, labelled as a record with the real session one action
+  away. Members' text, other prompts, tool input/output and transcripts MUST
+  NOT be kept or shown (Constitution VI, the room exception). Text is shown
+  with its own direction (`dir="auto"`), so Arabic replies read correctly.
+- **FR-087**: The thread MUST live only in Rubban's owner-only state database,
+  keep at most the newest 500 messages and nothing older than 30 days per
+  workspace, update live, show when the lead is working or waiting on the
+  user, and offer a "clear the room" action with confirmation. A reply longer
+  than 16,000 characters is shortened and says so.
 
 ### Key Entities
 
@@ -690,7 +738,9 @@ change.
 
 ## Out of Scope / Later Features
 
-- A shared room or timeline of all messages between sessions.
+- A timeline of all messages between sessions, including member-to-member
+  traffic. (The MVP room shows only the user's room messages and the lead's
+  replies, FR-086.)
 - Roles and permission sets (e.g. watch-only users), per-workspace access,
   SSO or other external sign-in, and partner access beyond trusted
   full-access users.

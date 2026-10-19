@@ -1,0 +1,73 @@
+[project]
+name = "rubban"
+version = "0.1.0.dev0"
+description = "Coordinate several Claude Code sessions, one per repo, from one lead conversation and a live board."
+readme = "README.md"
+requires-python = ">=3.14"
+# License: TODO(LICENSE) — permissive, no-warranty licence to be chosen before publishing.
+dependencies = [
+    "typer==0.27.3",
+    "fastapi==0.148.0",
+    "uvicorn==0.54.0",
+    "pydantic==2.14.1",
+    "argon2-cffi==25.1.0",
+    "tomli-w==1.2.0",
+    "platformdirs==4.13.5",
+    "httpx==0.28.1",
+    "websockets==17.2",
+]
+
+[project.scripts]
+rub = "rubban.cli:app"
+rub-hook = "rubban.hookfwd:main"
+
+[dependency-groups]
+dev = [
+    "pytest==9.1.1",
+    "pytest-asyncio==1.4.0",
+    "ruff==0.17.1",
+    "pyright==1.1.414",
+    "pytest-timeout==2.4.0",
+]
+
+[build-system]
+requires = ["hatchling==1.32.4"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rubban"]
+# The built board is gitignored; artifacts makes hatch include it anyway.
+artifacts = ["src/rubban/service/static/**"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"i18n" = "rubban/i18n"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["src", "tests", "scripts"]
+extend-exclude = [".specify", ".claude", ".agents", "board"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S101"]  # asserts are fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+"scripts/**" = ["S603", "S607"]
+"src/rubban/cli/**" = ["B008"]  # Typer declares options as argument defaults
+
+[tool.pyright]
+include = ["src", "scripts"]
+pythonVersion = "3.14"
+typeCheckingMode = "strict"
+# The interpreter comes from the active environment (uv run), wherever the venv lives.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+timeout = 120  # a hung socket test fails instead of blocking the gate
+addopts = "-m 'not host'"
+markers = [
+    "host: runs real claude/tmux on the maintainer's machine; excluded by default",
+]
+asyncio_mode = "auto"

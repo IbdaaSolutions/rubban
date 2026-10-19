@@ -1,0 +1,155 @@
+"""``rub member``, ``rub workspace`` (FR-005) and ``rub config export``."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import typer
+from pydantic import ValidationError
+
+from rubban.cli.common import (
+    JSON_OPTION,
+    WORKSPACE_OPTION,
+    Exit,
+    fail,
+    load_workspace,
+    locations,
+    save,
+    say,
+)
+from rubban.cli.init import ask_commands, ask_member, ask_role, export_config, inheritance_checklist
+from rubban.config import models as cfg
+from rubban.discovery import candidates as disc
+from rubban.discovery import inheritance as inh
+from rubban.messages import msg
+
+HELP = {"help_option_names": ["-h", "--help"]}
+
+member_app = typer.Typer(context_settings=HELP, no_args_is_help=True, help=msg("cli:help.member"))
+workspace_app = typer.Typer(
+    context_settings=HELP, no_args_is_help=True, help=msg("cli:help.workspace")
+)
+config_app = typer.Typer(context_settings=HELP, no_args_is_help=True, help=msg("cli:help.config"))
+
+
+def _validated(ws: cfg.Workspace, members: tuple[cfg.Member, ...]) -> cfg.Workspace:
+    """Rebuild through the validators (model_copy would skip them)."""
+    data = ws.model_dump(mode="json", by_alias=True)
+    data["members"] = [m.model_dump(mode="json") for m in members]
+    try:
+        return cfg.Workspace.model_validate(data)
+    except ValidationError as exc:
+        err = exc.errors()[0]
+        fail(Exit.USAGE, "cli:errors.config_invalid", code=str(err.get("msg", "")), detail="")
+
+
+def _replace_member(ws: cfg.Workspace, member: cfg.Member) -> cfg.Workspace:
+    return _validated(ws, tuple(member if m.name == member.name else m for m in ws.members))
+
+
+@member_app.command("add", help=msg("cli:help.member_add"))
+def member_add(path: Path, workspace: str | None = WORKSPACE_OPTION) -> None:
+    locs = locations()
+    ws = load_workspace(locs, workspace)
+    path = path.expanduser().resolve()
+    if not path.is_dir():
+        fail(Exit.PRECONDITION, "cli:errors.path_missing", path=path)
+    if any(m.path == path for m in ws.members):
+        fail(Exit.USAGE, "cli:member.path_taken", path=path)
+    taken = {m.name for m in ws.members}
+    suggested = disc.unique_names([disc.slugify(path.name)], taken)[0]
+    member = ask_member(path, suggested, taken)
+    save(locs, _validated(ws, (*ws.members, member)))
+    say("cli:member.added", name=member.name)
+
+
+@member_app.command("edit", help=msg("cli:help.member_edit"))
+def member_edit(name: str, workspace: str | None = WORKSPACE_OPTION) -> None:
+    locs = locations()
+    ws = load_workspace(locs, workspace)
+    m = ws.member(name)
+    if m is None:
+        fail(Exit.USAGE, "cli:errors.unknown_member", name=name)
+    role = ask_role(m.role)
+    model = typer.prompt(msg("cli:init.member.model"), default=m.model or "", show_default=False)
+    commands = m.start_commands
+    if typer.confirm(msg("cli:member.redo_commands"), default=False):
+        commands = tuple(ask_commands())
+    updated = m.model_copy(
+        update={"role": role, "model": model or None, "start_commands": commands}
+    )
+    save(locs, _replace_member(ws, updated))
+    say("cli:member.updated", name=name)
+
+
+@member_app.command("rm", help=msg("cli:help.member_rm"))
+def member_rm(name: str, workspace: str | None = WORKSPACE_OPTION) -> None:
+    locs = locations()
+    ws = load_workspace(locs, workspace)
+    if ws.member(name) is None:
+        fail(Exit.USAGE, "cli:errors.unknown_member", name=name)
+    rest = tuple(m for m in ws.members if m.name != name)
+    if not rest:
+        fail(Exit.USAGE, "cli:member.last_member")
+    save(locs, _validated(ws, rest))
+    say("cli:member.removed", name=name)
+
+
+@member_app.command("rescan", help=msg("cli:help.member_rescan"))
+def member_rescan(name: str | None = None, workspace: str | None = WORKSPACE_OPTION) -> None:
+    locs = locations()
+    ws = load_workspace(locs, workspace)
+    targets = [ws.member(name)] if name else list(ws.members)
+    if name and targets[0] is None:
+        fail(Exit.USAGE, "cli:errors.unknown_member", name=name)
+    for m in targets:
+        assert m is not None
+        inherit = inheritance_checklist(m.path)
+        ws = _replace_member(
+            ws, m.model_copy(update={"inherit": inherit, "detected": disc.signals_for(m.path)})
+        )
+    save(locs, ws)
+    say("cli:member.rescanned")
+
+
+@workspace_app.command("show", help=msg("cli:help.workspace_show"))
+def workspace_show(workspace: str | None = WORKSPACE_OPTION, as_json: bool = JSON_OPTION) -> None:
+    locs = locations()
+    ws = load_workspace(locs, workspace)
+    if as_json:
+        typer.echo(
+            json.dumps(ws.model_dump(mode="json", by_alias=True), ensure_ascii=False, indent=2)
+        )
+        return
+    say("cli:workspace.header", name=ws.name, root=ws.root)
+    lead = msg("cli:workspace.lead_on") if ws.lead.enabled else msg("cli:workspace.lead_off")
+    say("cli:workspace.lead", state=lead)
+    for m in ws.members:
+        say("cli:workspace.member", name=m.name, path=m.path, role=m.role or "-")
+        for c in m.start_commands:
+            say("cli:workspace.command", name=c.name, command=c.command)
+        sources = inh.scan(m.path)
+        kept = set(m.inherit)
+        for s in (s for s in sources if s.excludable):
+            state = "kept" if s.path in kept else "excluded"
+            say(f"cli:workspace.inherit_{state}", path=s.path)
+
+
+@workspace_app.command("list", help=msg("cli:help.workspace_list"))
+def workspace_list(as_json: bool = JSON_OPTION) -> None:
+    names = cfg.list_workspaces(locations())
+    if as_json:
+        typer.echo(json.dumps(names))
+        return
+    for n in names:
+        typer.echo(n)
+
+
+@config_app.command("export", help=msg("cli:help.config_export"))
+def config_export(
+    workspace: str | None = WORKSPACE_OPTION,
+    to: Path | None = typer.Option(None, "--to", help=msg("cli:help.option_export_to")),
+    yes: bool = typer.Option(False, "--yes", help=msg("cli:help.option_yes")),
+) -> None:
+    export_config(workspace, to, yes)

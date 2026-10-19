@@ -1,0 +1,157 @@
+"""``rub-hook``: forward one Claude Code hook event to the Rubban service.
+
+Runs as an async command hook (research R2, E6), so it can never delay a turn. Standard library
+only, to start fast. It reads the hook payload from stdin, keeps an allow-list of fields — never
+prompt text, assistant text, tool input/output or transcript contents — and sends one JSON line
+to the service's Unix socket. If the service is unreachable it appends the line to a spool file
+that the service replays with the original receive time. It always exits 0 and prints nothing:
+it can never answer a permission prompt or block anything (Constitution IV).
+
+One exception to "no conversation text" (Constitution VI, the room exception): for the **lead**
+only, the Stop event's ``last_assistant_message`` is kept as ``reply`` so the board's room can
+show the lead's answer. Members' text never leaves their sessions.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import re
+import select
+import socket
+import sys
+import time
+from datetime import UTC, datetime
+from typing import NoReturn, cast
+
+MAX_INPUT = 1024 * 1024
+SOCKET_TIMEOUT = 0.5
+SPOOL_LINE_MAX = 4000  # O_APPEND writes below PIPE_BUF-ish sizes stay atomic on macOS/Linux
+SEND_LINE_MAX = 60 * 1024  # below the service's line limit (ingest.MAX_LINE)
+REPLY_MAX = 16_000  # characters of a lead reply; at most 3 bytes each in UTF-8, plus JSON
+LEAD = "lead"
+_ORIGIN = re.compile(r'^\s*<cross-session-message from="([^"]{1,200})"')
+_STR_FIELDS = ("session_id", "session_title", "cwd", "prompt_id", "notification_type",
+               "tool_name", "source", "reason", "error")  # fmt: skip
+
+
+def _origin(prompt: object) -> str | None:
+    """``user`` or ``message:<sender>`` from the start of the prompt (research E21)."""
+    if not isinstance(prompt, str):
+        return None
+    m = _ORIGIN.match(prompt)
+    return f"message:{m.group(1)}" if m else "user"
+
+
+def envelope(payload: dict[str, object], ws: str, member: str) -> dict[str, object]:
+    env: dict[str, object] = {
+        "v": 1,
+        "ws": ws,
+        "member": member,
+        "received_at": datetime.now(UTC).isoformat(timespec="milliseconds"),
+        "event": str(payload.get("hook_event_name", "")),
+    }
+    for key in _STR_FIELDS:
+        value = payload.get(key)
+        env[key] = value[:300] if isinstance(value, str) else None
+    env["prompt_origin"] = _origin(payload.get("prompt"))
+    reply = payload.get("last_assistant_message")
+    if member == LEAD and env["event"] == "Stop" and isinstance(reply, str):
+        env["reply"] = reply[:REPLY_MAX]
+        if len(reply) > REPLY_MAX:
+            env["reply_truncated"] = True
+    return env
+
+
+def _core(env: dict[str, object]) -> bytes:
+    """Only the identifying fields, for when the full line is too long to carry."""
+    core = {k: env[k] for k in ("v", "ws", "member", "received_at", "event", "session_id")}
+    core["truncated"] = True
+    return (json.dumps(core, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _send(line: bytes, sock_path: str) -> bool:
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(SOCKET_TIMEOUT)
+    try:
+        s.connect(sock_path)
+        s.sendall(line)
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def _spool(line: bytes, spool_path: str) -> None:
+    with contextlib.suppress(OSError):
+        os.makedirs(os.path.dirname(spool_path), mode=0o700, exist_ok=True)
+        fd = os.open(spool_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            os.write(fd, line)
+        finally:
+            os.close(fd)
+
+
+class _QuietParser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:  # never print usage to the session's terminal
+        raise ValueError(message)
+
+
+def run(argv: list[str], stdin: bytes) -> None:
+    ap = _QuietParser(add_help=False)
+    ap.add_argument("--ws", required=True)
+    ap.add_argument("--member", required=True)
+    ap.add_argument("--socket", required=True)
+    ap.add_argument("--spool", required=True)
+    args, _ = ap.parse_known_args(argv)
+    truncated = len(stdin) > MAX_INPUT
+    payload: dict[str, object] = {}
+    if not truncated:
+        try:
+            parsed: object = json.loads(stdin)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict):
+            payload = cast(dict[str, object], parsed)
+    env = envelope(payload, args.ws, args.member)
+    if truncated:
+        env["truncated"] = True
+    line = (json.dumps(env, ensure_ascii=False) + "\n").encode("utf-8")
+    # Never cut JSON mid-way: a line too long to carry keeps only the identifying core.
+    if not _send(line if len(line) <= SEND_LINE_MAX else _core(env), args.socket):
+        _spool(line if len(line) <= SPOOL_LINE_MAX else _core(env), args.spool)
+
+
+STDIN_TIMEOUT = 5.0
+
+
+def _read_stdin() -> bytes:
+    """Read the payload until EOF, the size cap, or a deadline: never wait forever."""
+    fd = sys.stdin.fileno()
+    deadline = time.monotonic() + STDIN_TIMEOUT
+    chunks: list[bytes] = []
+    size = 0
+    while size <= MAX_INPUT:
+        left = deadline - time.monotonic()
+        if left <= 0 or not select.select([fd], [], [], left)[0]:
+            break
+        chunk = os.read(fd, 65536)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        size += len(chunk)
+    return b"".join(chunks)
+
+
+def main() -> None:
+    with contextlib.suppress(BaseException):
+        run(sys.argv[1:], _read_stdin())
+    # Never print, never fail: a hook's output or exit code could influence the session.
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    main()

@@ -119,41 +119,48 @@ is wired, every command reports that check as `NOT RUN — <reason>`, never as P
 
 | Domain | Paths (globs) | Owner agent | Checks |
 |--------|---------------|-------------|--------|
-| python | TBD (set by /speckit-plan) — the package (CLI, service, launch logic), its tests, `pyproject.toml`, `uv.lock` | `python-engineer` | P1–P4 |
-| board | TBD (set by /speckit-plan) — the React + Vite + TypeScript app, its tests, `package.json` | `board-engineer` | B1–B5 |
-| i18n | TBD (set by /speckit-plan) — the one shared catalogue, one folder per locale | `i18n-specialist` | R2 |
-| docs | `docs/**`, `README*`, `CHANGELOG*` (if adopted), example config | `docs-engineer` | R4 |
+| python | `src/rubban/**`, `tests/**`, `scripts/**`, `pyproject.toml`, `uv.lock` | `python-engineer` | P1–P4 |
+| board | `board/**` (except `board/node_modules/`) | `board-engineer` | B1–B5 |
+| i18n | `i18n/**` — one folder per locale; `_`-prefixed files are metadata | `i18n-specialist` | R2 |
+| docs | `docs/**`, `README*`, `CHANGELOG*` (if adopted), `examples/**` | `docs-engineer` | R4 |
 | specs | `specs/**`, `.specify/**` | lead only | — |
-| tooling | `.claude/**`, CI config (once CI exists), secret-scan config, hook config | lead only | R1 |
+| tooling | `.claude/**`, `.gitleaks.toml`, `.pre-commit-config.yaml`, `.gitignore` | lead only | R1 |
 
 Unmatched files fall to the lead. A domain with no row in `git diff` is skipped, and the report says so.
+
+### Language writer
+
+| Setting | Value | Notes |
+|---------|-------|-------|
+| `language_writer` | `claude` | Who composes non-English catalogue entries. `claude` is the `i18n-specialist` agent (opus). Set it to an external CLI such as `gemini` to delegate composition (decision D-16). |
 
 ### Checks
 
 `Tier`: **quick** runs at every `[V]`, every gate and `/akhiq.review quick`; **full** runs at `/akhiq.gate full`,
 the final phase gate and the default review. `Scope`: a domain name (runs when that domain changed) or
-**always** (runs on every gate and review, whatever changed).
+**always** (runs on every gate and review, whatever changed). All commands run from the repo root unless a
+`cd` is shown. Known-bad proofs live in `tests/safety/test_gates_fail_on_bad_input.py`, unless noted.
 
 | ID | Check | Scope | Tier | Command | Principle | Known-bad input | Status |
 |----|-------|-------|------|---------|-----------|-----------------|--------|
-| P1 | Python lint | python | quick | `uv run ruff check .` (from TBD root) | Workflow | TBD | NOT WIRED |
-| P2 | Python format | python | quick | `uv run ruff format --check .` | Workflow | TBD | NOT WIRED |
-| P3 | Python types | python | quick | TBD — pyright or mypy, chosen by /speckit-plan | Workflow | TBD | NOT WIRED |
-| P4 | Python tests | python | full | `uv run pytest` | Workflow | TBD | NOT WIRED |
-| B1 | Board types | board | quick | `npx tsc -b` (see note) | Workflow | TBD | NOT WIRED |
-| B2 | Board lint | board | quick | `npm run lint` | Workflow | TBD | NOT WIRED |
-| B3 | Board unit tests | board | full | `npm test` (Vitest) | Workflow | TBD | NOT WIRED |
-| B4 | Board build | board | full | `npm run build` | Workflow | TBD | NOT WIRED |
-| B5 | Board end-to-end | board | full | `npx playwright test` | XI, XII | TBD | NOT WIRED |
-| R1 | Secret scan (gitleaks) over branch commits **and** the working tree | always | quick | TBD — gitleaks invocation; flags checked against the installed version | X | a fake token in a fixture | NOT WIRED |
-| R2 | Locale key parity across **every** locale folder on disk | always | quick | TBD — automated test (FR-072) | XI | a key removed from one locale | NOT WIRED |
-| R3 | No user-visible string literals on the board; no hard-coded locale codes | board | quick | TBD — lint rule or test (FR-070) | XI | a literal in a component | NOT WIRED |
-| R4 | No private info: home paths, emails, hostnames, IPs, private project names | always | quick | TBD — scan of the diff; private names come from an **untracked** denylist (location TBD) | X | a fixture with a home path and email | NOT WIRED |
-| R5 | Launch arguments never contain `--dangerously-skip-permissions` or a bypass permission mode by default | python | quick | TBD — test over the launch-argument builder (FR-023) | IV | a default config that adds the flag | NOT WIRED |
-| R6 | No writes under member paths; no git write commands anywhere in Rubban's code | python | quick | TBD — tests with a temp member + static scan for git write subcommands (FR-020, FR-021) | II | a code path that writes into the member | NOT WIRED |
-| R7 | No Anthropic API / Agent SDK imports or dependencies; no credential-file or keychain access | always | quick | TBD — import + lockfile + string scan (FR-024) | I | an SDK import in a fixture | NOT WIRED |
-| R8 | Every HTTP and WebSocket endpoint requires auth; forwarded headers trusted only from configured proxies; listeners default to loopback | python | quick | TBD — route-enumeration test + proxy-header tests (FR-060, FR-061) | VIII | an unauthenticated route; a forged header from an untrusted peer | NOT WIRED |
-| R9 | Board state always carries source and age; unknown/stale/missing shown as such, never guessed | python, board | full | TBD — tests on the state model and card rendering (FR-041) | V | a card rendered without source or age | NOT WIRED |
+| P1 | Python lint | python | quick | `uv run ruff check .` | Workflow | unused import (`test_ruff_fails_on_bad_python`) | PROVEN |
+| P2 | Python format | python | quick | `uv run ruff format --check .` | Workflow | unformatted file (`test_ruff_format_fails_on_unformatted`) | PROVEN |
+| P3 | Python types | python | quick | `uv run pyright` (strict) | Workflow | `x: int = 'str'` (`test_pyright_fails_on_type_error`) | PROVEN |
+| P4 | Python tests | python | full | `uv run pytest` (host tests: `uv run pytest -m host`, maintainer machine only) | Workflow | failing probe test (`test_pytest_fails_on_failing_test`) | PROVEN |
+| B1 | Board types | board | quick | `cd board && npx tsc -b` | Workflow | type error probe (`test_tsc_b_fails_on_type_error`) | PROVEN |
+| B2 | Board lint | board | quick | `cd board && npx eslint .` | Workflow | see R3 | PROVEN |
+| B3 | Board unit tests | board | full | `cd board && npx vitest run` | Workflow | failing probe test (`test_vitest_fails_on_failing_test`) | PROVEN |
+| B4 | Board build | board | full | `cd board && npm run build` (outputs to `src/rubban/service/static/`) | Workflow | a type error (build runs `tsc -b` first) | PROVEN |
+| B5 | Board end-to-end (phone / foldable / desktop, axe AA, RTL) | board | full | `cd board && RUBBAN_PYTHON=<python> npx playwright test` (seeds `tests/fixtures/board_demo.py`) | V, XI, XII | planted low-contrast `--ink-soft` fails the axe AA tests (2026-10-19) | PROVEN |
+| R1 | Secret scan | always | quick | `gitleaks dir . --no-banner --redact --config .gitleaks.toml` and, for commits, `gitleaks git --redact --config .gitleaks.toml` | X | runtime fake AWS key (`test_gitleaks_fails_on_fake_key`) | PROVEN |
+| R2 | Locale key parity across **every** locale folder | always | quick | `uv run python scripts/check_i18n_parity.py` | XI | missing key; empty third locale | PROVEN |
+| R3 | No user-visible string literals on the board; no hard-coded locale codes | board | quick | `cd board && npx eslint .` (rule `rubban/no-ui-literals`) + `uv run pytest tests/safety/test_no_language_code_checks.py` | XI | `board/tests/lint-fixtures/literal.tsx`; a planted `i18n.language === "ar"` branch fails the locale-code test | PROVEN |
+| R4 | No private info | always | quick | `uv run python scripts/check_private_data.py` (denylist: untracked `<config>/private-denylist.txt`) | X | home path, email, IP; denylisted name | PROVEN |
+| R5 | Launch arguments never contain skip-permission / bypass flags | python | quick | `uv run pytest tests/safety/test_no_forbidden_calls.py tests/unit/test_argv_builder.py` | IV | known-bad source in `test_no_forbidden_calls.py`; every argv combination in `test_argv_builder.py` | PROVEN |
+| R6 | No writes under member paths; no git write commands in Rubban's code | python | quick | `uv run pytest tests/safety/test_no_forbidden_calls.py tests/safety/test_no_member_writes.py` | II | known-bad git argv forms in `test_no_forbidden_calls.py`; member-tree snapshot in `test_no_member_writes.py` | PROVEN (git scan + member snapshot, `test_snapshot_detects_a_write_probe`) |
+| R7 | No Anthropic API / Agent SDK; no credential-file or keychain access | always | quick | `uv run pytest tests/safety/test_no_forbidden_calls.py` | I | known-bad source in `test_no_forbidden_calls.py` | PROVEN |
+| R8 | Every HTTP/WebSocket endpoint requires auth; forwarded headers only from trusted proxies; loopback default; origin checks | python | quick | `uv run pytest tests/contract/test_api_auth.py tests/contract/test_ws_security.py tests/unit/test_proxyheaders.py tests/unit/test_authz.py` | VIII | planted: a route skipping `authorize`, forwarded headers trusted from any peer, no Origin check on the live feed — each fails the suite | PROVEN |
+| R9 | Board state always carries source and age; unknown/stale shown as such | python, board | full | `uv run pytest tests/unit/test_state_lanes.py` + B5 | V | lane table in `test_state_lanes.py` (each rule starts red); board half: a card showing age without source, or hiding the line (`hidden`), fails "six lanes…" (re-proved after review cycle 2); a board ignoring live updates fails "live: …" | PROVEN |
 
 > **`tsc -b`, not `tsc --noEmit`.** Vite's TypeScript templates use a solution-style root `tsconfig.json`
 > (`"files": []` plus references). A bare `npx tsc --noEmit` there checks nothing and exits 0 on any
@@ -264,7 +271,7 @@ the profile's Domains table.
 |-------|-------|--------|------|
 | `python-engineer` | `opus` | python | Typer CLI, FastAPI service, sqlite3 store, launch and session logic |
 | `board-engineer` | `opus` | board | React board: pages, components, state views, terminal embedding |
-| `i18n-specialist` | `sonnet` | i18n | Parity across every active locale, composed per language (XI, XI-b) |
+| `i18n-specialist` | `opus` | i18n | Parity across every active locale, composed per language (XI, XI-b) |
 | `docs-engineer` | `sonnet` | docs | Documentation updates (spawned only when needed) |
 | `quality-advocate` | `fable` | all (READ-ONLY) | Devil's advocate reviewer, constitution enforcer |
 

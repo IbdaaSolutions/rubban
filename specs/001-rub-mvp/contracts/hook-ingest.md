@@ -44,13 +44,19 @@ Rules:
    {"v":1,"ws":"<ws>","member":"<m or lead>","received_at":"<UTC ms>",
     "event":"<hook_event_name>","session_id":"…","session_title":"…|null",
     "cwd":"…","prompt_id":"…|null",
-    "notification_type":"…|null","tool_name":"…|null","source":"…|null","reason":"…|null",
+    "notification_type":"…|null","tool_name":"…|null","prompt_origin":"user|message:<sender>|unknown|null","source":"…|null","reason":"…|null",
     "error":"…|null"}
    ```
+   `prompt_origin` is derived from the first characters of `prompt` (research
+   E21); the prompt itself is then discarded.
    **Allow-list only.** `prompt`, `last_assistant_message`, `tool_input`,
-   `tool_response` and `transcript_path` contents are **dropped**. Rubban never stores
-   conversation text from hooks.
-3. Connects to `<state>/run/ingest.sock` (owner-only Unix socket) with a 500 ms
+   `tool_response` and `transcript_path` contents are **dropped**, with one
+   exception (Constitution VI, the room exception): for `--member lead` only,
+   a Stop event's `last_assistant_message` is kept as `"reply"` (at most 16,000
+   characters, with `"reply_truncated": true` when shortened). Members' text
+   never leaves their sessions. A line over 60 KiB (socket) or 4 KiB (spool)
+   is reduced to its identifying core.
+3. Connects to `<runtime>/ingest.sock` (owner-only runtime dir; research R12) with a 500 ms
    timeout and sends the envelope as one newline-terminated JSON line.
 4. On any failure, appends the line to `<state>/spool/<ws>.jsonl`, using
    O_APPEND writes under 4 KiB, which are atomic. The service replays and
@@ -67,3 +73,5 @@ Rules:
   PostToolUse → `tool_completed`, PermissionDenied → `permission_denied`.
   Only `tool_name` is kept; inputs and outputs are dropped.
 - `member:"lead"` binds to the lead's launch record (`member` column NULL).
+- A `reply` is stored as a room message only when the envelope binds to the
+  lead's own launch (`kind = lead_session`); otherwise it is discarded.

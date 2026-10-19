@@ -1,6 +1,6 @@
 # Contract — `rub` CLI
 
-All human output is English, from `src/rubban/messages.py` (FR-074). Every
+All human output comes from the shared catalogue (`i18n/<locale>/cli.json`, rendered in English in the MVP; FR-074, D-17). Every
 read command takes `--json`, and its output is language-neutral and stable
 (Constitution XI). `-w/--workspace <name>` is optional when exactly one
 workspace exists.
@@ -12,14 +12,16 @@ workspace exists.
 | 1 | Generic failure |
 | 2 | Usage error |
 | 3 | Precondition failed (missing tool, Claude Code too old, path missing) |
-| 4 | Conflict: a name clash with a non-Rubban tmux session, or another workspace already running (host-wide lock `<state>/run/active.lock`, taken atomically by `up`) |
+| 4 | Conflict: a name clash with a non-Rubban tmux session, or another workspace already running (host-wide lock `<state>/active.lock`, taken atomically by `up`) |
 | 5 | Partial: some members started or stopped and others failed (details in output) |
 
 ## Commands
 
-### `rub init [ROOT] [--name NAME]`
+### `rub init [ROOT] [--name NAME] [--all]`
 - Scans ROOT (default: cwd) to depth 3 for candidates (FR-002), and prints
-  each one with its detected signals.
+  each one with its detected signals. A folder without its own repository
+  inside another candidate repository (not the root) is that repository's
+  module; such folders are counted but listed only with `--all`.
 - Interactive pick: nothing is preselected (FR-003). For each picked member it
   asks for name (suggested, deduplicated), role, optional model and start
   commands.
@@ -80,7 +82,7 @@ JSON shape:
 {"workspace":"w","service":"running|stopped",
  "sessions":[{"name":"api","kind":"member_session","lane":"working",
    "reason":null,"source":"hook:UserPromptSubmit","observed_at":"…","age_seconds":3,
-   "tmux":"rub_w_api","windows":[{"name":"dev","state":"running|exited","exit_code":null}]}],
+   "tmux":"rub_w_api","windows":[{"name":"dev","state":"running|exited|unknown","exit_code":null}]}],
  "lead":{"state":"running|not_running","lane":"idle"}}
 ```
 `lane` ∈ `working|waiting_on_me|ready_to_review|idle|offline|unknown`.

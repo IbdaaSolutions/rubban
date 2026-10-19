@@ -1,0 +1,565 @@
+@import "./tokens.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 100%;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+
+:lang(ar) body,
+html[lang="ar"] body {
+  font-family: var(--font-ar);
+  line-height: 1.7;
+}
+
+a {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* --- shell -------------------------------------------------------------------------------- */
+
+.shell {
+  min-block-size: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.masthead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--bg);
+  border-block-end: 1px solid var(--line);
+  padding-block: var(--space-3) var(--space-2);
+  padding-inline: var(--space-4);
+}
+
+.masthead-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.wordmark {
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  margin: 0;
+}
+
+.workspace-name {
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+}
+
+.masthead-tools {
+  margin-inline-start: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.select,
+.button {
+  min-block-size: var(--touch);
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  padding-inline: var(--space-3);
+  cursor: pointer;
+}
+
+/* Links that look like buttons (e.g. "Open Claude sessions"). */
+a.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.push-end {
+  margin-inline-start: auto;
+}
+
+.full-width {
+  inline-size: 100%;
+}
+
+.section-gap {
+  margin-block-start: var(--space-5);
+}
+
+.button-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.button[disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* The sounding strip: every session as one segment, in lane order. The one bold element. */
+.sounding {
+  display: flex;
+  gap: 3px;
+  margin-block-start: var(--space-3);
+  block-size: 14px;
+}
+
+.sounding-segment {
+  flex: 1 1 0;
+  border-radius: 3px;
+  background: var(--seg);
+  min-inline-size: 10px;
+}
+
+.sounding-segment[data-lane="unknown"] {
+  background: transparent;
+  border: 2px dashed var(--seg);
+}
+
+.sounding-segment[data-lane="offline"] {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--seg) 0 4px,
+    transparent 4px 7px
+  );
+}
+
+.sounding-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin-block-start: var(--space-2);
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.banner {
+  margin: var(--space-3) var(--space-4) 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-panel);
+  border: 2px solid var(--lane-offline);
+  color: var(--ink);
+  background: var(--surface);
+}
+
+/* --- lanes -------------------------------------------------------------------------------- */
+
+.lanes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-4);
+}
+
+@media (min-width: 700px) {
+  .lanes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    align-items: start;
+    gap: var(--space-4);
+  }
+
+  /* A board-wide note, not a lane: it spans the whole row above the lanes. */
+  .lead-note {
+    grid-column: 1 / -1;
+  }
+}
+
+.lane-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0 0 var(--space-3);
+  color: var(--lane-color);
+}
+
+.lane-count {
+  color: var(--ink-soft);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.lane-empty {
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  margin: 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px dotted var(--line);
+}
+
+.lane-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* --- card --------------------------------------------------------------------------------- */
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-inline-start: var(--rule) solid var(--lane-color);
+  border-radius: var(--radius-panel);
+  padding: var(--space-3) var(--space-4);
+}
+
+.card[data-lane="waiting_on_me"] {
+  background: var(--lane-waiting-bg);
+  border-color: var(--lane-color);
+}
+
+.card[data-lane="unknown"] {
+  border-inline-start-style: dashed;
+}
+
+.card-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.card-name {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.card-kind {
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--lane-color);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.card-reason {
+  margin: var(--space-2) 0 0;
+}
+
+.card-meta {
+  margin: var(--space-1) 0 0;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-3);
+}
+
+.card-actions .button {
+  flex: 1 1 auto;
+}
+
+.lane-working { --lane-color: var(--lane-working); }
+.lane-waiting_on_me { --lane-color: var(--lane-waiting); }
+.lane-ready_to_review { --lane-color: var(--lane-ready); }
+.lane-idle { --lane-color: var(--lane-idle); }
+.lane-offline { --lane-color: var(--lane-offline); }
+.lane-unknown { --lane-color: var(--lane-unknown); }
+
+/* --- terminal ----------------------------------------------------------------------------- */
+
+.terminal-page {
+  display: flex;
+  flex-direction: column;
+  block-size: 100dvh;
+}
+
+.terminal-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-block-end: 1px solid var(--line);
+}
+
+.terminal-frame {
+  flex: 1;
+  inline-size: 100%;
+  border: 0;
+  background: var(--terminal-bg);
+  direction: ltr; /* the terminal is always left-to-right and never translated */
+}
+
+.panel-wide {
+  inline-size: min(44rem, 100%);
+  margin-inline: auto;
+}
+
+/* --- room (the lead's conversation) ------------------------------------------------------ */
+
+.room {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-inline-start: var(--rule) solid var(--lane-color, var(--accent));
+  border-radius: var(--radius-panel);
+  padding: var(--space-4);
+}
+
+.room-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.room-head h2 {
+  margin: 0;
+}
+
+.room-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.room-mentions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.room-mentions legend {
+  padding: 0;
+  margin-block-end: var(--space-1);
+}
+
+.chip {
+  min-block-size: var(--touch);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-chip);
+  border: 1px solid var(--line);
+  background: var(--surface-sunk);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.chip-static {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: auto;
+  padding-block: var(--space-1);
+  cursor: default;
+}
+
+.room-thread {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-block-size: min(28rem, 55dvh);
+  overflow-y: auto;
+  background: var(--surface-sunk);
+  border-radius: var(--radius-panel);
+}
+
+.room-message {
+  max-inline-size: min(46rem, 88%);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* Yours on the reading end side, the lead's on the start side; logical, so RTL mirrors it. */
+.room-user {
+  align-self: flex-end;
+  border-color: var(--accent);
+}
+
+.room-lead {
+  align-self: flex-start;
+}
+
+.room-meta {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.room-mentions-sent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+}
+
+.room-text {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.room-empty,
+.room-activity {
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.room-activity {
+  margin: 0;
+  min-block-size: 1.2em; /* always present for screen readers; no layout jump */
+}
+
+.chip:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* --- forms -------------------------------------------------------------------------------- */
+
+.center {
+  min-block-size: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+}
+
+.panel {
+  inline-size: min(26rem, 100%);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  padding: var(--space-5);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-block-end: var(--space-4);
+}
+
+.field input {
+  min-block-size: var(--touch);
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  padding-inline: var(--space-3);
+}
+
+.error {
+  color: var(--lane-offline);
+  margin: 0 0 var(--space-3);
+}
+
+.table {
+  inline-size: 100%;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  text-align: start;
+  padding: var(--space-2);
+  border-block-end: 1px solid var(--line);
+}
+
+/* --- composer ----------------------------------------------------------------------------- */
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-block-start: var(--space-3);
+}
+
+.composer textarea {
+  inline-size: 100%;
+  min-block-size: 4.5rem;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  padding: var(--space-2) var(--space-3);
+  resize: vertical;
+}
+
+.composer-row {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.composer-row p {
+  flex: 1;
+  margin: 0;
+}

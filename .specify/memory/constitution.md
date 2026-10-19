@@ -1,4 +1,15 @@
 <!--
+## Sync Impact Report (v1.1.0, approved by the maintainer 2026-10-19)
+
+**Version Change:** 1.0.0 → 1.1.0 (MINOR: Principle VI materially expanded)
+**Modified principles:** VI. Real Sessions Only — adds the room exception: the board
+may keep and show the user's room messages and the lead's final replies (Claude Code's
+documented Stop hook field), labelled as a record, never members' text, tool input/output or
+transcripts, with a retention limit and a clear action. Approved by the maintainer
+("Chat thread") after reviewing the demo room.
+**Templates:** none edited. **Follow-up:** spec FR-083–FR-087, contracts hook-ingest and
+service-api, decision D-19.
+
 ## Sync Impact Report (v1.0.0, approved by the maintainer 2026-10-19)
 
 **Version Change:** template → 1.0.0 (initial ratification)
@@ -103,6 +114,13 @@ each member's own rules, and is outside this principle.
 - Opening a card MUST reach the real running session: a terminal attached to
   the actual process, or Claude's own Remote Control. Rubban MUST NOT
   re-implement a chat UI that pretends to be a session.
+- **The room exception.** The board's room MAY keep and show a thread of the
+  user's own room messages and the **lead's** final reply per turn, taken only
+  from Claude Code's documented Stop hook field. It MUST be labelled as a record
+  of the lead's replies, with the real lead session one action away. It MUST
+  NOT show or keep members' text, prompts typed elsewhere, tool input or
+  output, or transcripts. The thread lives only in Rubban's owner-only state
+  database, has a retention limit, and can be cleared from the board.
 - The user MUST always be able to reach every session without Rubban
   (e.g. `tmux attach` from a terminal). Stopping Rubban's board MUST NOT stop
   the agents.
@@ -317,4 +335,4 @@ and Arabic (`ar`), but nothing in code may assume that set or its size.
 - Every plan and review MUST check compliance. Unjustified violations block
   completion.
 
-**Version**: 1.0.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-19
+**Version**: 1.1.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-19

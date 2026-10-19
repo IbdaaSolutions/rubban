@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from rubban import versioncheck as vc
+
+
+@pytest.mark.parametrize(
+    ("tool", "output", "status"),
+    [
+        ("claude", "2.1.303 (Claude Code)", vc.Status.OK),
+        ("claude", "2.1.304 (Claude Code)", vc.Status.OK),
+        ("claude", "2.1.302 (Claude Code)", vc.Status.TOO_OLD),
+        ("claude", "2.0.999 (Claude Code)", vc.Status.TOO_OLD),
+        ("tmux", "tmux 3.7c", vc.Status.OK),
+        ("tmux", "tmux 3.5a", vc.Status.TOO_OLD),
+        ("tmux", "tmux next-3.8", vc.Status.OK),
+        ("ttyd", "ttyd version 1.7.7-unknown", vc.Status.OK),
+        ("ttyd", "ttyd version 1.6.3", vc.Status.TOO_OLD),
+        ("claude", "garbage", vc.Status.UNPARSEABLE),
+        ("claude", None, vc.Status.MISSING),
+    ],
+)
+def test_evaluate(tool: str, output: str | None, status: vc.Status) -> None:
+    assert vc.evaluate(tool, output).status is status
+
+
+def test_ttyd_is_optional() -> None:
+    assert vc.evaluate("ttyd", None).optional
+    assert not vc.evaluate("claude", None).optional
+
+
+def test_auth_status_reads_only_logged_in() -> None:
+    # Account fields are placeholders; the parser must ignore them entirely.
+    payload = {
+        "loggedIn": True,
+        "authMethod": "claude.ai",
+        "email": "person@example.com",
+        "orgName": "Example Org",
+    }
+    assert vc.parse_auth_status(json.dumps(payload)) is vc.SignIn.SIGNED_IN
+    assert vc.parse_auth_status(json.dumps({"loggedIn": False})) is vc.SignIn.SIGNED_OUT
+
+
+@pytest.mark.parametrize("out", ["", "not json", "[]", '{"loggedIn": "yes"}', "{}"])
+def test_auth_status_unknown_when_unclear(out: str) -> None:
+    assert vc.parse_auth_status(out) is vc.SignIn.UNKNOWN

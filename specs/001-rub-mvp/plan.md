@@ -37,7 +37,7 @@ Phase 0 measured the key platform behaviours ([research.md](./research.md)).
 
 ## Technical Context
 
-**Language/Version**: Python ≥ 3.14 (CLI + service); TypeScript 7.0 (board).
+**Language/Version**: Python ≥ 3.14 (CLI + service); TypeScript 6.0 (board; 7.0 once typescript-eslint supports it, research R15).
 Node is needed only to build the board, not to run Rubban.
 
 **Primary Dependencies**:
@@ -102,7 +102,7 @@ fewer than 10 board users; about 10 board screens and states.
 | VIII | Private by default | Loopback default. Auth on HTTP, WebSocket and terminal. WebSocket origin checks, and connections closed on sign-out or revoke (FR-067). **Web terminal off unless `terminal.enabled`** (FR-068). ttyd only on owner-only Unix sockets. Forwarded headers only from trusted proxies. Config and state refused inside members or root (FR-062). In Phase 4 the service opens only the ingest socket; the TCP board listener starts only once auth exists. No third-party calls. | PASS |
 | IX | Generic tool | No workspace names in code or tests. Fixtures use invented names. The Tawaasal example lives in docs only. | PASS |
 | X | Public-safe repo | Runtime data outside the repo (R12). gitleaks pre-commit hook plus a private-data scan. `examples/` uses placeholders only. Licence still to choose (TODO before publishing). | PASS (licence TODO tracked) |
-| XI | Multilingual and RTL | Shared `i18n/` catalogue. Locales discovered, not listed. Parity check. Lint against JSX literals. Logical CSS. LTR isolation. The composer is native RTL-capable input. CLI messages in English, centralised. | PASS |
+| XI | Multilingual and RTL | Shared `i18n/` catalogue. Locales discovered, not listed. Parity check. Lint against JSX literals. Logical CSS. LTR isolation. The composer is native RTL-capable input. CLI messages in the `cli` catalogue namespace, shown in English in the MVP (D-17). | PASS |
 | XII | Board for every screen | Mobile-first layout. System theme plus override via tokens. axe checks in Playwright. State shown as text and icon. Installable manifest, no offline queue. | PASS |
 
 No violations, so Complexity Tracking is empty.
@@ -132,7 +132,7 @@ specs/001-rub-mvp/
 pyproject.toml                 # uv-managed; console scripts: rub, rub-hook
 src/rubban/
 ├── __init__.py
-├── messages.py                # all CLI-facing English strings (FR-074)
+├── messages.py                # catalogue loader: msg("cli:key") from i18n/ (FR-074, D-17)
 ├── paths.py                   # config/state dirs (R12), permissions
 ├── versioncheck.py            # claude/tmux/ttyd version gates (R11)
 ├── cli/                       # Typer app: init, workspace, member, config, up, down, status, attach, lead, user, serve

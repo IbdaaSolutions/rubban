@@ -37,7 +37,7 @@ All IDs are UUIDv7 strings. All times are UTC with millisecond precision.
 | `path` | Absolute path of a CLAUDE.md / CLAUDE.local.md / AGENTS.md / imported file / parent Claude config. |
 | `kind` | `claude_md`, `claude_local_md`, `agents_md`, `import`, `claude_config` |
 | `origin` | `parent:<dir>` or `user` (`~/.claude/CLAUDE.md` and friends). |
-| `excludable` | `true` only for verified types: `claude_md` and `claude_local_md` (research E1, E11). Others are listed as "inherited, cannot be excluded" until a spike verifies them. |
+| `excludable` | `true` for verified types: `claude_md`, `claude_local_md`, `agents_md` (research E1, E11, E19). `import` is not excludable on its own; it follows its parent file (E20). `claude_config` is informational only. |
 | `effect` | Optional note, e.g. `hides_member_agents_md` (research E2). |
 
 ### Service settings (`rubban.toml`)
@@ -77,6 +77,7 @@ Append-only evidence (Constitution V).
 | `kind` | **Activity** (from hooks): `session_started`, `prompt_submitted`, `tool_started`, `tool_completed`, `permission_requested`, `permission_denied`, `notified:<type>`, `turn_ended`, `turn_failed`, `subagent_started`, `subagent_stopped`, `session_ended`. **Liveness** (from the reconciler): `pane_alive`, `pane_dead`, `aux_exited:<code>`, `trust_dialog`, `status:<busy/idle>`. Liveness never refreshes activity age. |
 | `received_at` | Rubban's clock when the forwarder read it. Spooled rows keep the original time. |
 | `prompt_id` | When present in the payload. |
+| `origin` | For `prompt_submitted`: `user`, or `message:<sender>` when the prompt starts with `<cross-session-message from="<sender>">` (research E21). Only the sender address is kept; the message text never is. `unknown` if the format changes. |
 | `detail` | Small JSON: notification_type, error class, end reason. **Never** prompt text, assistant text or file contents. |
 
 ### card_view
@@ -121,56 +122,40 @@ FR-065.
 
 ## Card state and lane derivation (pure function in `service/state.py`)
 
-Input: the session's observations in `received_at` order, the launch record,
-and the viewing user's `card_view`.
+Input: the session's observations, the launch record, and the viewing user's `card_view`.
+"Activity" means hook-derived observations; liveness observations (`pane_alive`,
+`pane_dead`, `trust_dialog`) decide Offline and the trust wait, but never make activity look
+fresh.
 
-"Activity" means hook-derived observations only. Liveness observations
-(`pane_alive` etc.) decide Offline and never count as activity (this fixes
-the stale-forever case).
+1. **Offline** if the launch has `ended_at`, the latest liveness is `pane_dead`, or
+   `session_ended` was observed with no later `session_started`.
+2. **Current conversation**: only activity since the latest `session_started` counts (a
+   `/clear` or resume starts a new conversation in the same session).
+3. With no activity: **Waiting on me** (`trust_dialog`) if the trust dialog was seen;
+   **Unknown** `no_signal` once the 20 s grace period has passed; otherwise **Unknown**
+   `starting`.
+4. **Turns are matched by `prompt_id`** wherever events carry one, never by arrival time
+   (async hooks can deliver `Stop(A)` after prompt B, or `Stop(X)` before prompt X). An event
+   without a `prompt_id` belongs to the open turn if it came after the latest turn end.
+5. **Waiting on me** if an open turn has a request (`permission_requested`,
+   `notified:permission_prompt`, `notified:elicitation_dialog`, `notified:agent_needs_input`)
+   with no later `tool_started`, `tool_completed` or `permission_denied` (which mean it was
+   answered).
+6. **Working** if an open turn has activity (prompt, tool, permission_denied, subagent). It
+   becomes **Unknown** `stale` after 30 min without activity, or 120 min while a tool started
+   and has not completed (reason `tool_running` until then).
+7. If the latest turn end is `turn_failed`, the lane is **Ready to review** with an error badge.
+   After `turn_ended`, the lane is **Ready to review** for a user who has not opened the card
+   since, and **Idle** for one who has.
+8. A started conversation with no turn yet is **Idle** with reason `no_turn_yet`.
+9. Anything else is **Unknown** `conflict`.
 
-1. **Offline** if the latest liveness observation is `pane_dead`, or the
-   launch has `ended_at`, or `session_ended` was observed. Reason: end reason,
-   or "pane not running".
-2. **Waiting on me** if any of these was observed after the latest
-   `prompt_submitted`, `turn_ended` or `turn_failed`:
-   - `permission_requested`
-   - `notified:permission_prompt`, `notified:elicitation_dialog`, or
-     `notified:agent_needs_input`
-   - `trust_dialog`
-   
-   …and **no later** `tool_started`, `tool_completed` or `permission_denied`
-   arrived. Those mean the user answered the request: approved → the tool
-   runs; denied → `permission_denied`, then back to Working.
-   
-   Reason: the request type.
-3. **Working** if any activity arrived after the latest `turn_ended` or
-   `turn_failed` and rule 2 doesn't apply. It needn't be a
-   `prompt_submitted`, which covers turns started by a cross-session message
-   in case those emit no UserPromptSubmit (to be confirmed by spike T017).
-   When the latest activity is an unfinished `tool_started`, the card shows
-   "tool running since …".
-4. **Unknown** with one of these reasons:
-   - `no_signal`: the pane is alive but there has been no activity since
-     launch after the grace period (default 20 s). This is the likely
-     disabled-hooks case.
-   - `stale`: Working with no activity for longer than the staleness window
-     (default 30 min). A tool still running after `tool_started` uses a longer
-     window (default 120 min).
-   - `conflict`: contradictory signals the rules can't order.
-5. If the latest activity is `turn_failed`, the lane is **Ready to review**,
-   with an error badge (StopFailure).
-6. If the latest activity is `turn_ended`, the lane is:
-   - **Ready to review** for this user if `card_view.last_opened_at` is
-     earlier than the `turn_ended` time;
-   - **Idle** otherwise.
-7. Anything else is **Unknown** (`conflict`).
+Every card carries `{lane, reason, source, observed_at, age_seconds}` and, for prompts, the
+`origin` (`user` or `message:<sender>`). `notified:idle_prompt` never moves a card.
 
-Every card carries `{lane, reason, source, observed_at, age_seconds}`.
-`notified:idle_prompt` only refreshes age and never moves a card.
-
-**Auxiliary windows**: windows use `remain-on-exit`, so an exit is
-observed (`aux_exited:<code>`) and reported. They are never silently
-re-run.
+**Auxiliary windows** send no hooks, so they have their own state: `running` (pane alive),
+`exited` with its exit code (pane dead; `remain-on-exit` keeps it observable), or `unknown`
+(not observed yet). They are never silently re-run.
 
 ## Relationships
 

@@ -1,0 +1,245 @@
+{
+  "help": {
+    "app": "Coordinate Claude Code sessions across a multi-repo workspace.",
+    "init": "Create a workspace: Rubban finds candidate folders under ROOT, then you choose the members.",
+    "arg_root": "Workspace root folder (default: current folder).",
+    "option_name": "Workspace name (default: derived from the root folder).",
+    "option_from": "Create the workspace from a filled-in example file instead of asking.",
+    "option_workspace": "Workspace to use (needed only when more than one exists).",
+    "option_json": "Print machine-readable JSON.",
+    "member": "Add, edit, remove or rescan workspace members.",
+    "member_add": "Add a folder as a member.",
+    "member_edit": "Change a member's role or model.",
+    "member_rm": "Remove a member from the workspace (its folder is not touched).",
+    "member_rescan": "Re-detect a member's signals and redo its inherited-instructions checklist.",
+    "workspace": "Show or list workspace definitions.",
+    "workspace_show": "Show the stored workspace definition.",
+    "workspace_list": "List defined workspaces.",
+    "config": "Export the workspace definition.",
+    "config_export": "Copy the workspace definition to a file you choose (opt-in).",
+    "option_export_to": "Destination file (default: inside the workspace root).",
+    "option_yes": "Do not ask for confirmation.",
+    "up": "Start every member session, its side windows and the lead.",
+    "status": "Show each session's observed state, where it came from and how old it is.",
+    "attach": "Open a member's (or the lead's) real session in this terminal.",
+    "down": "Stop every session and window Rubban started for the workspace.",
+    "serve": "Run the Rubban service (state from hooks and liveness checks).",
+    "arg_member": "Member name, or \"lead\".",
+    "option_no_lead": "Do not start the lead this time.",
+    "option_only": "Start only this member (repeatable).",
+    "option_show_config": "Also show each session's command line and excluded instruction files.",
+    "option_keep_service": "Leave the Rubban service running.",
+    "option_detach": "Run in the background.",
+    "lead": "Start or stop the lead session on its own.",
+    "lead_start": "Start the lead session (members can already be running).",
+    "lead_stop": "Stop the lead session; members keep running.",
+    "user": "Manage who can sign in to the board.",
+    "user_add": "Add a board user (the first one becomes the owner).",
+    "user_passwd": "Change a user's password (signs them out everywhere).",
+    "user_rm": "Remove a user and sign them out.",
+    "user_revoke": "Sign a user out everywhere.",
+    "user_list": "List board users.",
+    "option_all_candidates": "Also list folders inside a candidate repository (its modules)."
+  },
+  "errors": {
+    "location": {
+      "location_inside_protected_tree": "Refusing to use {{path}}: Rubban's files must live outside the Rubban source, every member and the workspace root.",
+      "not_a_real_directory": "Refusing to use {{path}}: it is not a real folder (a link or a file).",
+      "wrong_owner": "Refusing to use {{path}}: it belongs to another user.",
+      "wrong_mode": "Refusing to use {{path}}: its permissions let other users in. Make it private (chmod 700) or choose another location.",
+      "unsafe_parent": "Refusing to use {{path}}: other users could change it.",
+      "not_a_real_file": "Refusing to use {{path}}: it is not a regular file (possibly a link)."
+    },
+    "no_workspaces": "No workspace is defined yet. Run: rub init",
+    "choose_workspace": "Several workspaces exist ({{names}}). Choose one with --workspace.",
+    "config_invalid": "The workspace definition is invalid ({{code}} at {{detail}}).",
+    "path_missing": "Folder not found: {{path}}",
+    "unknown_member": "No member named {{name}}."
+  },
+  "init": {
+    "bad_numbers": "Enter numbers between 1 and {{max}}, separated by commas, or leave empty.",
+    "inherit": {
+      "none": "No inherited instruction files found.",
+      "header": "A session in {{path}} would also load these instruction files from outside it:",
+      "item": "  {{n}}. {{kind}}: {{path}}  ({{origin}})",
+      "effect": {
+        "hides_member_agents_md": "     Note: while this file loads, the member's own AGENTS.md is not read.",
+        "fallback_only": "     Note: read only if no CLAUDE.md file is kept for this member."
+      },
+      "fixed": "  -  {{kind}}: {{path}}  ({{origin}}; {{why}})",
+      "why": {
+        "import": "comes with the file that imports it",
+        "user_rules": "user-level rules; Rubban cannot verify excluding them"
+      },
+      "ask": "Numbers of the files to KEEP (every other numbered file is excluded at launch; empty = keep none)",
+      "origin_user": "your user-level settings",
+      "origin_parent": "from {{path}}"
+    },
+    "member": {
+      "name": "Member name for {{path}}",
+      "bad_name": "Use 1–32 lowercase letters, digits or hyphens, not already taken, and not \"lead\".",
+      "role": "Role (what this member is responsible for)",
+      "model": "Model (leave empty for the default)",
+      "add_command": "Add a start command for a side window (e.g. a dev server)?",
+      "command_name": "Window name",
+      "command": "Command to run",
+      "bad_command_name": "Window names start with a letter: lowercase letters, digits or hyphens.",
+      "never_opened": "Claude Code has never been opened in {{path}}. Its first start will ask you to trust the folder; Rubban will never answer that for you.",
+      "role_too_long": "Keep the role under {{max}} characters."
+    },
+    "exists": "A workspace named {{name}} already exists.",
+    "saved": "Workspace saved to {{path}}",
+    "no_candidates": "No candidate folders found under {{root}}.",
+    "candidates_header": "Candidate folders under {{root}}:",
+    "candidate": "  {{n}}. {{path}}  [{{signals}}]",
+    "folded_one": "  ({{count}} folder inside these repositories is not listed: its session loads that folder's files itself. Use --all to list it.)",
+    "folded_other": "  ({{count}} folders inside these repositories are not listed: their sessions load those folders' files themselves. Use --all to list them.)",
+    "pick": "Numbers of the folders to make members (comma-separated)",
+    "root_lazy_loading": "The root is a member: its session will also read nested members' CLAUDE.md files when it works on files inside them (Claude Code behaviour).",
+    "add_outside": "Add a member folder from elsewhere on disk?",
+    "outside_path": "Folder path",
+    "nothing_picked": "No members chosen; nothing was saved."
+  },
+  "kinds": {
+    "claude_md": "CLAUDE.md",
+    "claude_local_md": "CLAUDE.local.md",
+    "agents_md": "AGENTS.md",
+    "import": "imported file",
+    "rules": "rules file"
+  },
+  "signals": {
+    "git": "git repository",
+    "claude_md": "CLAUDE.md",
+    "agents_md": "AGENTS.md",
+    "claude_dir": "Claude settings",
+    "specify": "spec-kit"
+  },
+  "export": {
+    "target": "This copies the workspace definition to {{path}}",
+    "confirm": "Write it there?",
+    "overwrite": "That file exists. Replace it?",
+    "cancelled": "Nothing was written.",
+    "done": "Written to {{path}}",
+    "keep_out_of_vcs": "This file contains your local paths. Keep it out of version control.",
+    "symlink": "Refusing to write through a link: {{path}}"
+  },
+  "member": {
+    "added": "Member {{name}} added.",
+    "updated": "Member {{name}} updated.",
+    "removed": "Member {{name}} removed. Its folder was not touched.",
+    "last_member": "A workspace needs at least one member.",
+    "rescanned": "Members rescanned.",
+    "path_taken": "That folder is already a member: {{path}}",
+    "redo_commands": "Replace this member's start commands?"
+  },
+  "workspace": {
+    "header": "Workspace {{name}} — root {{root}}",
+    "lead": "Lead session: {{state}}",
+    "lead_on": "started with the workspace",
+    "lead_off": "not started by default",
+    "member": "- {{name}}  {{path}}  — {{role}}",
+    "command": "    window {{name}}: {{command}}",
+    "inherit_kept": "    kept:     {{path}}",
+    "inherit_excluded": "    excluded: {{path}}"
+  },
+  "up": {
+    "tool_missing": "{{tool}} was not found. Install it and try again.",
+    "tool_too_old": "{{tool}} {{found}} is older than the {{required}} Rubban was tested with.",
+    "tool_unparseable": "Could not read the version of {{tool}}.",
+    "ttyd_unavailable": "ttyd is not available: the web terminal will be unavailable (everything else works).",
+    "signed_out": "Claude Code is not signed in. Run `claude` once and sign in yourself; Rubban never signs in for you.",
+    "sign_in_unknown": "Could not tell whether Claude Code is signed in; sessions may stop at the sign-in screen.",
+    "member": {
+      "started": "started   {{name}}  ({{path}})",
+      "running": "running   {{name}}  (left as it was)",
+      "missing_path": "skipped   {{name}}: folder not found ({{path}})",
+      "clash": "skipped   {{name}}: a tmux session with its name exists and was not started by Rubban; it was not touched",
+      "tmux_failed": "failed    {{name}}: tmux reported an error"
+    },
+    "lead": {
+      "started": "started   lead",
+      "running": "running   lead  (left as it was)",
+      "skipped": "lead not started (as configured for this run)",
+      "not_implemented": "lead not started: not available in this build yet",
+      "clash": "lead not started: a tmux session with its name exists and was not started by Rubban"
+    },
+    "locked": "Workspace {{name}} is active or being started or stopped. One workspace runs at a time.",
+    "service_started": "Rubban service started.",
+    "attach_hint": "See it with: rub status   ·   open a session with: rub attach <member>",
+    "lead_trust": "The lead's folder is new to Claude Code: accept the trust question once with `rub attach lead` (Rubban never answers it)."
+  },
+  "status": {
+    "header": "Workspace {{name}} — service {{service}}",
+    "service_running": "running",
+    "service_stopped": "stopped (state below may be out of date)",
+    "row": "{{name}}  {{lane}}  {{reason}}  [{{source}}, {{age}}]",
+    "age": "{{seconds}} s ago",
+    "age_unknown": "no signal yet",
+    "argv": "    command: {{argv}}",
+    "excluded": "    excludes {{path}}",
+    "no_lead": "no lead running",
+    "window_running": "    window {{name}}: running",
+    "window_exited": "    window {{name}}: exited (code {{code}})",
+    "window_unknown": "    window {{name}}: unknown (not observed yet)",
+    "included": "    keeps    {{path}}"
+  },
+  "lanes": {
+    "working": "Working",
+    "waiting_on_me": "Waiting on me",
+    "ready_to_review": "Ready to review",
+    "idle": "Idle",
+    "offline": "Offline",
+    "unknown": "Unknown"
+  },
+  "reasons": {
+    "starting": "starting",
+    "no_signal": "no signal from the session (its hooks may be disabled)",
+    "no_turn_yet": "waiting for its first instruction",
+    "stale": "no news for too long",
+    "tool_running": "a tool is running",
+    "conflict": "signals disagree",
+    "trust_dialog": "folder trust needed in the session",
+    "permission_prompt": "permission needed",
+    "permission_requested": "permission needed",
+    "elicitation_dialog": "a question is waiting",
+    "agent_needs_input": "input needed",
+    "pane_not_running": "not running",
+    "stopped": "stopped",
+    "session_ended": "session ended",
+    "turn_failed": "the last turn failed",
+    "clear": "cleared (/clear)",
+    "logout": "signed out",
+    "prompt_input_exit": "exited from the prompt",
+    "other": "ended"
+  },
+  "attach": {
+    "not_running": "{{name}} is not running. Start it with: rub up"
+  },
+  "down": {
+    "stopped": "stopped {{name}}",
+    "service_stopped": "Rubban service stopped.",
+    "tmux_failed": "tmux reported an error while stopping sessions; some may still be running. Check with: rub status",
+    "service_still_running": "The Rubban service did not stop in time and is still running."
+  },
+  "serve": {
+    "already_running": "The Rubban service is already running."
+  },
+  "lead": {
+    "stopped": "Lead session stopped. Members keep running.",
+    "not_running": "No lead session was running."
+  },
+  "user": {
+    "password": "Password",
+    "password_too_short": "Use at least {{min}} characters.",
+    "exists": "A user named {{name}} already exists.",
+    "added": "User {{name}} added.",
+    "added_owner": "User {{name}} added as the owner.",
+    "unknown": "No user named {{name}}.",
+    "password_changed": "Password changed for {{name}}; their sessions were signed out.",
+    "cannot_remove_owner": "The owner cannot be removed.",
+    "removed": "User {{name}} removed and signed out.",
+    "revoked": "{{name}} was signed out everywhere.",
+    "row": "{{name}}",
+    "row_owner": "{{name}}  (owner)"
+  }
+}

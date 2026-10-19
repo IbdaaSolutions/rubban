@@ -1,0 +1,78 @@
+/* Rubban design tokens. Nautical chart + buoyage: colour AND shape carry meaning (WCAG 1.4.1).
+   Every colour pair below is chosen for AA contrast on its surface. Logical properties only. */
+
+:root {
+  --font: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-ar: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, sans-serif;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2.25rem;
+  --radius-panel: 10px;
+  --radius-chip: 999px;
+  --rule: 4px;
+  --touch: 44px;
+  --terminal-bg: #000000; /* terminals stay dark in both themes */
+
+  /* light: chart paper */
+  --bg: #eef3f4;
+  --surface: #ffffff;
+  --surface-sunk: #e1eaec;
+  --ink: #13293d;
+  --ink-soft: #3f5868;
+  --line: #c4d3d8;
+  --accent: #0f6e73;
+  --accent-ink: #ffffff;
+  --focus: #1d4ed8;
+
+  --lane-working: #0f6e73;
+  --lane-waiting: #9a4a00;
+  --lane-waiting-bg: #fff1dc;
+  --lane-ready: #23692a;
+  --lane-idle: #556672;
+  --lane-offline: #a5281f;
+  --lane-unknown: #5d6266;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1a24;
+    --surface: #15242f;
+    --surface-sunk: #0b151d;
+    --ink: #e6eef2;
+    --ink-soft: #a8bec9;
+    --line: #2a3f4d;
+    --accent: #5cc3be;
+    --accent-ink: #062226;
+    --focus: #93c5fd;
+    --lane-working: #5cc3be;
+    --lane-waiting: #f2b257;
+    --lane-waiting-bg: #2b2112;
+    --lane-ready: #7fcf86;
+    --lane-idle: #9fb0ba;
+    --lane-offline: #f08a80;
+    --lane-unknown: #a9afb3;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0e1a24;
+  --surface: #15242f;
+  --surface-sunk: #0b151d;
+  --ink: #e6eef2;
+  --ink-soft: #a8bec9;
+  --line: #2a3f4d;
+  --accent: #5cc3be;
+  --accent-ink: #062226;
+  --focus: #93c5fd;
+  --lane-working: #5cc3be;
+  --lane-waiting: #f2b257;
+  --lane-waiting-bg: #2b2112;
+  --lane-ready: #7fcf86;
+  --lane-idle: #9fb0ba;
+  --lane-offline: #f08a80;
+  --lane-unknown: #a9afb3;
+}

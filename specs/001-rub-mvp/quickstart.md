@@ -25,8 +25,8 @@ data model hold the details; implementation belongs in tasks.md.
 
 ```bash
 uv tool install .          # from a checkout; board assets prebuilt into the package
-rub --version
-rub user add owner --owner # prompts for a password
+rub -h
+rub user add owner         # the first user becomes the owner; prompts for a password
 ```
 
 ## Scenarios

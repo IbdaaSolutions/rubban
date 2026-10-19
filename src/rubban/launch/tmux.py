@@ -1,0 +1,210 @@
+"""tmux driver (research R5). Rubban's sessions carry ownership tags; nothing else is touched.
+
+Session names are ``rub_<workspace>_<member>``; slugs contain no ``_`` so names are unambiguous,
+but the ``@rubban_workspace`` / ``@rubban_member`` user options are what decide ownership.
+The user's default tmux server is used so plain ``tmux attach`` works (FR-017). Tests set
+``RUBBAN_TMUX_SOCKET`` to run against a private server.
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import shutil
+import subprocess
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+
+TAG_WS = "@rubban_workspace"
+TAG_MEMBER = "@rubban_member"
+CLAUDE_WINDOW = "claude"
+_SEP = "\x1f"  # unit separator: safe delimiter for tmux format output
+
+
+class TmuxError(RuntimeError):
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = code
+
+
+def session_name(workspace: str, member: str) -> str:
+    return f"rub_{workspace}_{member}"
+
+
+@dataclass(frozen=True)
+class Window:
+    name: str
+    index: int
+    pane_pid: int | None
+    dead: bool
+    exit_status: int | None
+
+
+@dataclass(frozen=True)
+class Session:
+    name: str
+    workspace: str | None
+    member: str | None
+
+    @property
+    def owned(self) -> bool:
+        return self.workspace is not None
+
+
+def _base() -> list[str]:
+    exe = shutil.which("tmux")
+    if exe is None:
+        raise TmuxError("tmux_missing")
+    sock = os.environ.get("RUBBAN_TMUX_SOCKET")
+    return [exe, "-L", sock] if sock else [exe]
+
+
+def _run(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    r = subprocess.run([*_base(), *args], capture_output=True, text=True)  # noqa: S603
+    if check and r.returncode != 0:
+        raise TmuxError("tmux_failed", r.stderr.strip())
+    return r
+
+
+def _no_server(r: subprocess.CompletedProcess[str]) -> bool:
+    """Only "no server" means "no sessions"; permission or other errors are real failures."""
+    err = r.stderr
+    return "no server running" in err or (
+        "error connecting to" in err and "No such file or directory" in err
+    )
+
+
+def list_sessions() -> list[Session]:
+    fmt = _SEP.join(["#{session_name}", f"#{{{TAG_WS}}}", f"#{{{TAG_MEMBER}}}"])
+    r = _run("list-sessions", "-F", fmt, check=False)
+    if r.returncode != 0:
+        if _no_server(r):
+            return []  # no server running = no sessions
+        raise TmuxError("tmux_failed", r.stderr.strip())  # never mistake a failure for "none"
+    out: list[Session] = []
+    for line in r.stdout.splitlines():
+        name, ws, member = [*line.split(_SEP), "", ""][:3]
+        out.append(Session(name, ws or None, member or None))
+    return out
+
+
+def find(name: str) -> Session | None:
+    return next((s for s in list_sessions() if s.name == name), None)
+
+
+def owned_sessions(workspace: str) -> list[Session]:
+    return [s for s in list_sessions() if s.workspace == workspace]
+
+
+def create_session(
+    *, name: str, workspace: str, member: str, cwd: Path, window: str, argv: list[str]
+) -> None:
+    """Create a tagged session whose first window runs ``argv`` in ``cwd``.
+
+    Refuses if a session with that name exists and is not ours (never adopt, never kill).
+    """
+    existing = find(name)
+    if existing is not None:
+        if existing.workspace != workspace or existing.member != member:
+            raise TmuxError("name_clash", name)
+        return
+    # One tmux command sequence, so remain-on-exit is set before the process can exit:
+    # an immediate exit is then observed, never hidden (FR-011).
+    _run(
+        "new-session", "-d", "-s", name, "-n", window, "-c", str(cwd),
+        "-x", "200", "-y", "50", shlex.join(argv),
+        ";", "set-option", "-w", "-t", f"={name}:={window}", "remain-on-exit", "on",
+        # Session options reject the "=" exact-match prefix (measured); a just-created name
+        # resolves exactly anyway.
+        ";", "set-option", "-t", name, TAG_WS, workspace,
+        ";", "set-option", "-t", name, TAG_MEMBER, member,
+        ";", "set-option", "-w", "-t", f"={name}:={window}", "window-size", "latest",
+    )  # fmt: skip
+
+
+def add_window(*, session: str, window: str, cwd: Path, command: str) -> None:
+    if window in {w.name for w in windows(session)}:
+        return
+    _run(
+        "new-window", "-d", "-t", f"={session}:", "-n", window, "-c", str(cwd), command,
+        ";", "set-option", "-w", "-t", f"={session}:={window}", "remain-on-exit", "on",
+    )  # fmt: skip
+
+
+def windows(session: str) -> list[Window]:
+    fmt = _SEP.join(
+        ["#{window_name}", "#{window_index}", "#{pane_pid}", "#{pane_dead}", "#{pane_dead_status}"]
+    )
+    r = _run("list-windows", "-t", f"={session}", "-F", fmt, check=False)
+    if r.returncode != 0:
+        if _no_server(r) or "can't find session" in r.stderr:
+            return []  # the session is gone: no windows
+        raise TmuxError("tmux_failed", r.stderr.strip())
+    out: list[Window] = []
+    for line in r.stdout.splitlines():
+        name, idx, pid, dead, status = [*line.split(_SEP), "", "", "", "", ""][:5]
+        out.append(
+            Window(
+                name=name,
+                index=int(idx),
+                pane_pid=int(pid) if pid.isdigit() else None,
+                dead=dead == "1",
+                exit_status=int(status) if status.lstrip("-").isdigit() else None,
+            )
+        )
+    return out
+
+
+def kill_owned(workspace: str) -> list[str]:
+    """Kill only sessions tagged for ``workspace``. Returns the names killed."""
+    killed: list[str] = []
+    for s in owned_sessions(workspace):
+        _run("kill-session", "-t", f"={s.name}")  # raises if tmux could not kill it
+        killed.append(s.name)
+    return killed
+
+
+def kill_session(name: str, workspace: str) -> bool:
+    s = find(name)
+    if s is None or s.workspace != workspace:
+        return False
+    _run("kill-session", "-t", f"={name}")
+    return True
+
+
+def capture(session: str, window: str = CLAUDE_WINDOW, history: int = 200) -> str | None:
+    """Pane text, or None when it could not be read (callers treat None as unknown)."""
+    r = _run(
+        "capture-pane", "-p", "-J", "-S", f"-{history}", "-t", f"={session}:={window}", check=False
+    )
+    return r.stdout if r.returncode == 0 else None
+
+
+def paste(session: str, text: str, window: str = CLAUDE_WINDOW) -> None:
+    """Deliver text as one bracketed paste (research E16: a paste never answers a dialog)."""
+    buf = f"rubban-{uuid.uuid4().hex}"  # unique per paste: tmux buffers are server-wide
+    r = subprocess.run(  # noqa: S603
+        [*_base(), "load-buffer", "-b", buf, "-"], input=text, text=True, capture_output=True
+    )
+    if r.returncode != 0:
+        raise TmuxError("tmux_failed", r.stderr.strip())
+    try:
+        _run("paste-buffer", "-p", "-d", "-b", buf, "-t", f"={session}:={window}")
+    except TmuxError:
+        _run("delete-buffer", "-b", buf, check=False)  # never leave the text behind
+        raise
+
+
+def press_enter(session: str, window: str = CLAUDE_WINDOW) -> None:
+    _run("send-keys", "-t", f"={session}:={window}", "Enter")
+
+
+def attach_argv(session: str) -> list[str]:
+    return [*_base(), "attach", "-t", f"={session}"]
+
+
+def claude_dead(session: str) -> bool:
+    """True when the session's claude window is gone or its process has exited."""
+    w = next((w for w in windows(session) if w.name == CLAUDE_WINDOW), None)
+    return w is None or w.dead
