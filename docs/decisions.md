@@ -3,6 +3,15 @@
 Decisions made with the maintainer that the plan must honour. Specs stay
 technology-neutral, so the plan and tasks read this file. Newest first.
 
+## 2026-10-20
+
+| # | Decision | Why / notes |
+|---|----------|-------------|
+| D-26 | **Several projects at once, one service.** One Rubban service per host serves every running workspace (shown as "Project") on one board address, with Home and a combined "Needs you". At most one running conversation per folder across all projects. Optional **Spaces** group projects for organisation only. | Maintainer brief for 002 ("not one login and one session … full grouping via project or space"); Codex and Fable both ranked running several projects above extra hierarchy, 2026-10-20. |
+| D-25 | **Separate working copies: opt-in per member.** Claude Code creates the copy (its own worktree option) inside the member; Rubban only asks it to, after a recorded, shown per-member opt-in, and never creates, cleans, merges or deletes copies itself. Constitution v1.5.0 (Principle II clarification). | Maintainer choice ("Opt-in per member"), 2026-10-20. |
+| D-24 | **Plan documents on the board.** Plan-mode sessions write plans to a Rubban-owned plans folder per conversation; the board shows the latest, labelled, with a "Reviewed" mark. Approval stays in the session. Constitution v1.5.0 (Principle VI, the plan exception). | Maintainer choice ("Show plan docs"), 2026-10-20. |
+| D-23 | **Durable conversations; retention per project.** A conversation is a durable entity bound to a Claude Code session, resumable and forkable through Claude Code's own resume and fork; Rubban never reads transcripts. Retention becomes a per-project setting, default 365 days / 2,000 messages per conversation. *Supersedes D-19's 500 / 30-day limit.* | 002 ideation (Codex, Fable): Principle VI needs *a* limit, not that one; the maintainer asked for history across dates, 2026-10-20. |
+
 ## 2026-10-19
 
 | # | Decision | Why / notes |
