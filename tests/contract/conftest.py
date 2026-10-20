@@ -59,3 +59,14 @@ def make_env(locs: paths.Locations, tmp_path: Path, service: cfg.Service | None 
 @pytest.fixture
 def env(locs: paths.Locations, tmp_path: Path) -> Iterator[Env]:
     yield make_env(locs, tmp_path)
+
+
+@pytest.fixture
+def client(locs: paths.Locations, ws: cfg.Workspace, monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
+    conn = db.connect(locs.database)
+    auth.create_user(conn, "owner", PASSWORD)
+    board = Board(conn=conn, locs=locs, service=cfg.Service())
+    c = TestClient(create_app(board), base_url="http://testserver")
+    r = c.post("/api/v1/auth/login", json={"username": "owner", "password": PASSWORD})
+    c.headers["x-rubban-csrf"] = r.json()["csrf"]
+    yield c, board

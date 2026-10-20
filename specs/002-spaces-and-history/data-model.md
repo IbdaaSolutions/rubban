@@ -40,7 +40,7 @@ projects = ["harbour", "atlas"]
 A project appears in at most one space (validated on load); unknown project names are kept and
 shown as missing.
 
-## State (SQLite, schema v9)
+## State (SQLite, schema v9; v10 adds `launch_activation` and `launch_record.exited_at`)
 
 ### conversation (new)
 | Field | Notes |
@@ -58,6 +58,7 @@ shown as missing.
 | `claude_session_id` | Bound Claude session (R1); NULL until known. |
 | `bound_at`, `bound_source` | `launch_flag` (we passed `--session-id`) or `hook` (first verified SessionStart). |
 | `brief_revision_started` | Revision given at the conversation's **first** launch; immutable; NULL when the brief was not given. Per-launch revisions live on `launch_record.brief_revision`. "Outdated" = `brief_revision_started` ≠ current revision (a resume does not clear it: the first instructions may persist until compaction, research F4). |
+| (resume, branch) | A conversation that started with a brief (`brief_revision_started` not NULL) is given the current brief again on resume or branch even if its member is no longer ticked: it was the conversation's own choice. One that started without is given it only while the member is ticked. |
 | `created_at`, `last_activity_at` | `last_activity_at` = latest record row or lifecycle event. |
 | `pruned_at` | Set when retention removed any record row (FR-006). |
 | `resume_failed` | Last failed resume reason code, cleared by a successful launch. |
@@ -98,6 +99,14 @@ across two conversations. Auxiliary-window launches have no conversation.
 | `launch_id`, `conversation_id`, `claude_session_id` | One row per Claude session id seen on a launch. Primary key `(launch_id, claude_session_id)`. |
 | `from_at`, `to_at` | When this session id became current on the launch and when it stopped (NULL while current). |
 
+### launch_activation (v10)
+`launch_id`, `conversation_id`, `from_at`, `to_at`: one row per time a launch worked in a
+conversation, kept by triggers on `launch_conversation` (an in-session `/resume` back to a session
+opens a new row instead of overwriting the earlier one). Plan capture and clear judge ownership by
+these intervals. `launch_record.exited_at` (v10) records when the session's process was seen gone;
+`ended_at` stays NULL for a natural exit (the card shows Offline), while leftovers such as the
+launch's brief copy are swept.
+
 Routing rule: every hook event carries `session_id`; ingest finds the row for (launch, session
 id) and attributes the event, reply or plan capture to **that** conversation. An event whose
 session id is unknown on its launch is dropped (`session_mismatch`), except a verified
@@ -129,8 +138,10 @@ transaction (FR-031). Title-only conversations are searchable.
 | `conversation_id`, `sha256`, `name`, `captured_at`, `size`, `truncated` | Primary key `(conversation_id, sha256)`. |
 | file | `<state>/plans/versions/<conversation_id>/<sha256>.md` (≤ 256 KB copy). |
 
-Capture: plan conversations write to `<state>/plans/launch/<launch_id>/` (`plansDirectory`, per
-launch); on each verified Stop and on each board open, the service copies the newest file whose
+Capture: lead plan conversations write to `<lead folder>/plans/<launch_id>/` (`plansDirectory` =
+`./plans/<launch_id>`, per launch — Claude Code honours it only inside the project root, S3, so
+member plan files are not captured and `~/.claude/plans` is never read); only files written after
+the conversation took over the launch (`launch_conversation.from_at`) are taken; on each verified Stop and on each board open, the service copies the newest file whose
 hash is new into the conversation that the routing rule names. At most 20 versions per
 conversation (oldest dropped). **Retention**: a version older than the project's
 `max_age_days` is deleted on read and by the reconciler's retention sweep (every 10 minutes), so an
@@ -174,8 +185,9 @@ manifest). Primary key `(workspace, revision)`.
   running launch), permission_mode (+source, age), resumable (available/no/unknown + reason), pinned,
   archived, last_activity_at, brief_outdated}`.
 - **Project summary** (Home): `{project, space, state (running / partly / stopped), needs_you,
-  last_activity_at, running_conversations}`; `needs_you` counts running conversations in lane
-  Waiting on me or Ready to review for the viewer.
+  last_activity_at, running_conversations}`; `needs_you` uses the board header's one rule
+  (`service/summary.py` `needs_you`): Waiting on me, Ready to review, a failed turn, or Unknown
+  other than "starting" (no signal), for the viewer; items carry `kind` (lead or member).
 - **Resumable** (R6): `available` when bound + version supported + the transcript path is a
   non-empty regular file readable by the user (never opened); `no` with reason (`never_bound`,
   `expired`, `version`, `failed` after an observed failed resume); `unknown` when the check cannot

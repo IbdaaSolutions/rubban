@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from rubban import paths
 from rubban.launch import tmux
 from tests.integration.test_up_down import env, invoke, wait, write_ws  # noqa: F401 (fixture)
@@ -73,4 +75,92 @@ def test_dead_lead_is_restarted(env: paths.Locations, tmp_path: Path) -> None:  
     code, out = invoke("lead", "start")
     assert code == 0 and "started" in out, out
     assert not tmux.claude_dead("rub_demo_lead")
+    invoke("down")
+
+
+def test_lead_plan_with_members_from_the_cli(env: paths.Locations, tmp_path: Path) -> None:  # noqa: F811
+    """FR-041 (T075): `rub conv new --lead --plan --with M…` starts the lead's plan conversation
+    and one linked plan conversation per member; the lead's roster names them; a resume of the
+    lead keeps naming them."""
+    from rubban.config import models as cfg
+    from rubban.launch import conversation as conv
+    from rubban.store import db, repo
+
+    _root, f = write_ws(tmp_path)
+    assert invoke("init", "--from", str(f))[0] == 0
+    code, out = invoke("conv", "new", "--lead", "--plan", "--with", "api", "--with", "web")
+    assert code == 0, out
+    conn = db.connect(env.database)
+    lead = repo.latest_conversation(conn, "demo", None)
+    assert lead is not None
+    members = repo.plan_member_conversations(conn, lead)
+    assert sorted(str(m.member) for m in members) == ["api", "web"]
+    assert all(m.start_mode == "plan" and m.state == "running" for m in members)
+    roster = (conv.lead_dir(env, "demo") / "CLAUDE.md").read_text()
+    assert "one plan across the members" in roster
+    assert "- **api**\n- **web**" in roster
+    assert tmux.find("rub_demo_api") is not None and tmux.find("rub_demo_web") is not None
+    # Refused combinations change nothing.
+    assert invoke("conv", "new", "api", "--with", "web")[0] == 2
+    assert invoke("conv", "new", "--lead", "--with", "web")[0] == 2
+    # The lead's resume keeps the plan section; a normal lead start has none.
+    ws = cfg.load_workspace(env.workspaces / "demo.toml")
+    conv.stop(conn, ws, lead, locs=env)
+    (conv.lead_dir(env, "demo") / "CLAUDE.md").write_text("stale")
+    assert wait(lambda: tmux.claude_dead("rub_demo_lead") or tmux.find("rub_demo_lead") is None)
+    conv.resume(env, conn, ws, lead, allow_unknown=True)
+    assert "- **api**\n- **web**" in (conv.lead_dir(env, "demo") / "CLAUDE.md").read_text()
+    conv.stop(conn, ws, lead, locs=env)
+    conv.start(env, conn, ws, member=None)
+    assert "one plan across" not in (conv.lead_dir(env, "demo") / "CLAUDE.md").read_text()
+    invoke("down")
+
+
+def test_a_held_member_folder_is_reported_alone(env: paths.Locations, tmp_path: Path) -> None:  # noqa: F811
+    _root, f = write_ws(tmp_path)
+    assert invoke("init", "--from", str(f))[0] == 0
+    assert invoke("conv", "new", "web")[0] == 0  # web's folder is now held
+    code, out = invoke("conv", "new", "--lead", "--plan", "--with", "api,web")
+    assert code == 4, out  # the contract's "folder held" exit, after reporting each member
+    assert "Started plan conversation" in out and "with api" in out
+    assert "Could not start a plan conversation with web" in out
+    assert tmux.find("rub_demo_lead") is not None and tmux.find("rub_demo_api") is not None
+    invoke("down")
+
+
+def test_lead_stop_stops_its_conversation(env: paths.Locations, tmp_path: Path) -> None:  # noqa: F811
+    """akhiq review E1: `rub lead stop` ends the lead's conversation as a project stop does."""
+    from rubban.store import db, repo
+
+    _root, f = write_ws(tmp_path)
+    assert invoke("init", "--from", str(f))[0] == 0
+    assert invoke("lead", "start")[0] == 0
+    conn = db.connect(env.database)
+    lead = repo.latest_conversation(conn, "demo", None)
+    assert lead is not None and repo.is_live(conn, lead)
+    assert invoke("lead", "stop")[0] == 0
+    c = repo.get_conversation(conn, lead)
+    assert c is not None and c.state == "stopped" and not repo.is_live(conn, lead)
+    assert "stopped" in [e.kind for e in repo.lifecycle_events(conn, lead)]
+    invoke("down")
+
+
+def test_up_reports_a_refused_lead_and_exits_partial(
+    env: paths.Locations,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """akhiq review E2, E3."""
+    from rubban.launch import lock
+
+    _root, f = write_ws(tmp_path)
+    assert invoke("init", "--from", str(f))[0] == 0
+    monkeypatch.setattr(lock, "LAUNCH_WAIT", 0.2)
+    with lock.launching(env, "demo", "lead"):  # another start holds the lead right now
+        code, out = invoke("up")
+    assert code == 5, out  # PARTIAL, not 0
+    assert "lead not started: refused (launch_busy)" in out
+    with lock.launching(env, "demo", "lead"):
+        code, out = invoke("lead", "start")
+    assert code == 5 and "launch_busy" in out, out
     invoke("down")

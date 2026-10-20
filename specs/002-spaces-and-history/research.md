@@ -9,19 +9,19 @@ Fable, 2026-10-19/20) are folded in; their platform claims were re-checked where
 
 | # | Question | Answer | Label |
 |---|----------|--------|-------|
-| F1 | Can Rubban fix the Claude session id at launch? | `--session-id <uuid>` "Use a specific session ID for the conversation (must be a valid UUID)". | MEASURED (`claude --help`, 2.1.304, 2026-10-19) |
-| F2 | Resume and fork | `-r, --resume [value]` resumes "by session ID or name"; `--fork-session` "When resuming, create a new session ID instead of reusing the original (use with --resume or --continue)". | MEASURED (`claude --help`, 2.1.304) |
-| F3 | What does a resume restore? | Conversation, model, agent, permission mode (plan included); **not** `--settings`, `--mcp-config`, `--add-dir`, `--plugin-dir`, which must be passed again. | MEASURED (docs/sessions, read by Fable 2026-10-19); re-verify in spike S1 |
+| F1 | Can Rubban fix the Claude session id at launch? | `--session-id <uuid>` is honoured (a UUIDv7 works); hooks report exactly that id. | MEASURED (help + S1 host test, 2.1.304, 2026-10-20) |
+| F2 | Resume and fork | `--resume=<id>` restores the conversation (memory test passed); `--resume=<id> --fork-session --session-id=<new>` gives exactly `<new>`, `source` `fork`, origin untouched. | MEASURED (S1 host test, 2.1.304, 2026-10-20) |
+| F3 | What does a resume restore? | Conversation, model, agent, permission mode (plan included); **not** `--settings`, `--mcp-config`, `--add-dir`, `--plugin-dir`, which must be passed again. A resume runs the hooks of the freshly passed `--settings` and keeps the conversation's name (`session_title`) without `--name`. | MEASURED (docs/sessions via Fable; S1/S2 host tests, 2.1.304, 2026-10-20) |
 | F4 | Appended system prompt on resume | `--system-prompt-snapshot <on\|off>`: the appended prompt is recorded on the conversation's first request and "every later request and resume sends the record as-is, even when a later launch passes different text, until the conversation is compacted". | MEASURED (`claude --help`, 2.1.304) |
-| F5 | File variant of the appended prompt | Help text mentions `--append-system-prompt[-file]`, but no `--append-system-prompt-file` line is listed. | INFERRED (exists); spike S4 |
+| F5 | File variant of the appended prompt | `--append-system-prompt-file=<path>` is accepted and its text applies; `--add-dir=<folder>` lets the session read files there. | MEASURED (S4 host test, 2.1.304, 2026-10-20) |
 | F6 | Plan mode at launch | `--permission-mode` choices: acceptEdits, auto, bypassPermissions, manual, dontAsk, **plan**. | MEASURED (`claude --help`, 2.1.304) |
-| F7 | Where plan documents go | `~/.claude/plans/` or the `plansDirectory` setting. | MEASURED (docs/permission-modes, Fable 2026-10-19); spike S3 |
-| F8 | Current permission mode | Every hook payload carries `permission_mode`. | MEASURED (docs/hooks; research 4.7) |
-| F9 | Separate working copies | `-w, --worktree [name]` creates `<repo>/.claude/worktrees/<name>` on branch `worktree-<name>` (Claude Code's own git write); hooks report the copy as `cwd`. | MEASURED (help 2.1.304; docs/worktrees via Fable) |
+| F7 | Where plan documents go | `~/.claude/plans/` by default, or `plansDirectory`, **a path resolved relative to the project root; a path outside the project root falls back to `~/.claude/plans`** (docs/settings-reference). Via `--settings`, `"./plans/<x>"` in a Rubban-owned working folder (the lead's) works; an absolute Rubban path for a member repo is ignored. | MEASURED (docs 2026-10-20; S3 host tests, 2.1.304) |
+| F8 | Current permission mode | Every hook payload carries `permission_mode` **except SessionStart** (absent there). | MEASURED (S1/S3 runs, 2.1.304, 2026-10-20) |
+| F9 | Separate working copies | `-w, --worktree [name]` creates `<repo>/.claude/worktrees/<name>` on branch `worktree-<name>` (locked); hooks report the copy as `cwd`; `--session-id`, `--name <member>-<slug>` and `--worktree <slug> --resume <id>` work. The member repo then shows an untracked `.claude/` folder. | MEASURED (S5 host test, 2.1.304, 2026-10-20) |
 | F10 | Extra folders | `--add-dir` grants tool access, "doesn't discover most `.claude/` configuration" there, and is **not** read-only. | MEASURED (docs/cli-reference; research 2.11) |
 | F11 | Listing sessions from outside | `claude agents --json [--all] [--cwd <path>]` prints active sessions (interactive and background) as JSON; docs call it the supported way to read session state from outside. No command lists **past** sessions of a folder. | MEASURED (help 2.1.304; docs/agent-view via Fable) |
-| F12 | New conversation inside a session | `/clear` starts a new conversation: SessionStart fires again with a new `session_id` (`source` = `clear`). | MEASURED for `session_id` change (001 state machine relies on it); `source` value INFERRED, spike S1 |
-| F13 | Transcript location | `~/.claude/projects/<cwd with non-alphanumerics → '-'>/<session-id>.jsonl`; format unstable; cleaned after `cleanupPeriodDays` (default 30). | MEASURED (docs/sessions; research 5.1) |
+| F12 | New conversation inside a session | `/clear` fires `SessionEnd` (`reason` = `clear`) for the old `session_id`, then `SessionStart` (`source` = `clear`) with a new `session_id` and the same `session_title`. Resume and fork report `source` `resume` / `fork`. | MEASURED (interactive tmux run and S1, 2.1.304, 2026-10-20) |
+| F13 | Transcript location | `~/.claude/projects/<real path of cwd with non-alphanumerics → '-'>/<session-id>.jsonl` (real path: `/tmp` → `/private/tmp` on macOS); a fork gets its own file; format unstable; cleaned after `cleanupPeriodDays` (default 30) or `claude purge`. | MEASURED (docs/sessions; S6 host test, 2.1.304, 2026-10-20) |
 | F14 | Full-text search with Arabic | SQLite 3.53.4 (Python 3.14 bundle) FTS5 with `unicode61 remove_diacritics 0` matches Arabic words and English prefixes. | MEASURED (local, 2026-10-20) |
 | F15 | UUIDv7 | `uuid.uuid7()` works (D-06). | MEASURED (local, 2026-10-20) |
 
@@ -239,6 +239,17 @@ own retention; see data-model `plan_version`.)
 | S4 | `--append-system-prompt-file` accepted | `--append-system-prompt` text, 16 KB cap |
 | S5 | `--worktree <slug>` with `--session-id`, `--name`, then `--resume`; hook `cwd` | US8 ships disabled, recorded at its gate |
 | S6 | Transcript-existence check matches resumability over 5 cases (fresh, resumed, forked, deleted, `CLAUDE_CONFIG_DIR` set) | Show resumability as unknown, never "yes" |
+
+## Spike outcomes (2026-10-20, Claude Code 2.1.304; tests in `tests/host/test_spike_*.py`)
+
+| Id | Result | Consequence |
+|----|--------|-------------|
+| S1 | PASS: fixed id, resume, fork with fixed new id; name survives resume | R1 as designed; branches bind by the id Rubban passes. |
+| S2 | PASS: regenerated `--settings` hooks run on resume | Per-launch settings and secrets (R1, hook-ingest contract). |
+| S3 | **Partial**: works only inside the project root | Plan documents are captured for conversations whose working folder Rubban owns (**the lead**, including every cross-repo plan). Member plan conversations show their plans through final replies and the review mark; capturing member plan files from `~/.claude/plans` would need a further Principle VI amendment — **deferred to the maintainer**. |
+| S4 | PASS | `--append-system-prompt-file` (no 16 KB argv fallback needed). |
+| S5 | PASS (copy is locked; repo shows untracked `.claude/`) | US8 as designed; the board's first-use notice also says the repo will show `.claude/` as untracked and that Rubban never edits `.gitignore`. |
+| S6 | PASS for fresh/resumed/forked/purged; real path required | `resumable.py` resolves the real path before mangling. Empty/dir/unreadable cases are unit-tested. |
 
 ## Version gates (Constitution VII)
 

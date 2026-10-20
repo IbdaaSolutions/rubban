@@ -5,6 +5,11 @@ technology-neutral, so the plan and tasks read this file. Newest first.
 
 ## 2026-10-20
 
+User-facing description of D-23 to D-26: [README](../README.md#projects-conversations-and-history)
+and [example-workspace.md](example-workspace.md#projects-conversations-and-the-brief). Platform
+facts behind them: [specs/002-spaces-and-history/research.md](../specs/002-spaces-and-history/research.md)
+(F7 and S3 for plan documents, F9 and S5 for separate copies, F2 and R6 for resume).
+
 | # | Decision | Why / notes |
 |---|----------|-------------|
 | D-26 | **Several projects at once, one service.** One Rubban service per host serves every running workspace (shown as "Project") on one board address, with Home and a combined "Needs you". At most one running conversation per folder across all projects. Optional **Spaces** group projects for organisation only. | Maintainer brief for 002 ("not one login and one session … full grouping via project or space"); Codex and Fable both ranked running several projects above extra hierarchy, 2026-10-20. |

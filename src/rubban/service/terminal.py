@@ -93,7 +93,7 @@ class TerminalProxy:
             "-b", f"{PREFIX}/{launch.id}",
             # The board's terminal colours and a readable size (client options, not the session).
             "-t", f"theme={TERMINAL_THEME}", "-t", "fontSize=14",
-            *tmux.attach_argv(launch.tmux_session),
+            *tmux.view_argv(launch.tmux_session, launch.tmux_window or tmux.CLAUDE_WINDOW),
         ]  # fmt: skip
         proc = subprocess.Popen(  # noqa: S603 — fixed argv, no shell
             argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL

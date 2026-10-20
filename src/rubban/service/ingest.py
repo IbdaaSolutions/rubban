@@ -1,10 +1,12 @@
 """Hook envelopes -> observations (contracts/hook-ingest.md; research R2, R3).
 
 Listens on the owner-only Unix socket in the runtime dir. Envelopes are validated, mapped to an
-observation kind, and bound to the launch Rubban started (by workspace + member, and the
-``--name`` title Claude Code reports). Events that match no launch are kept but never shown.
-On start, spooled envelopes written while the service was down are replayed with their
-original receive time.
+observation kind, and bound to the launch Rubban started. A v1 envelope (001) binds by workspace
++ member and the ``--name`` title Claude Code reports; a v2 envelope (002) names its launch and
+is routed to a conversation by the Claude session that sent it, so one launch can carry two
+conversations after ``/clear`` without mixing their records (002 research R2). Events that match
+no launch are kept but never shown. On start, spooled envelopes written while the service was
+down are replayed with their original receive time.
 """
 
 from __future__ import annotations
@@ -17,13 +19,17 @@ import logging
 import os
 import sqlite3
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from typing import cast
 
 from rubban import hookfwd, paths
+from rubban.config import models as cfg
 from rubban.launch import settings
-from rubban.store import repo
+from rubban.launch.argv import copy_folder
+from rubban.service import plans
+from rubban.store import db, repo
 
 log = logging.getLogger("rubban.ingest")
 
@@ -55,9 +61,9 @@ def _valid(raw: object) -> dict[str, object] | None:
     if not isinstance(raw, dict):
         return None
     env = cast(dict[str, object], raw)
-    if env.get("v") != 1:
+    if env.get("v") not in (1, 2):
         return None
-    for key in ("ws", "member", "event"):
+    for key in ("ws", "member", "event", *(("launch",) if env.get("v") == 2 else ())):
         value = env.get(key)
         if not isinstance(value, str) or not value:
             return None
@@ -76,10 +82,194 @@ def _ignore(_launch_id: str) -> None:
     return None
 
 
+def _default_history(_workspace: str) -> cfg.History | None:
+    return cfg.History()
+
+
+def _works_in(env: dict[str, object], c: repo.Conversation) -> bool:
+    """The reporting session's folder (when the hook says) is the conversation's own: its copy
+    for a copy conversation (research F9), else its folder."""
+    cwd = env.get("cwd")
+    if not isinstance(cwd, str) or not c.folder:
+        return True  # nothing reported to compare
+    folder = Path(c.folder)
+    where = copy_folder(folder, c.worktree) if c.worktree else folder
+    return repo.canonical_folder(cwd) == repo.canonical_folder(str(where))
+
+
+def _capture(
+    conn: sqlite3.Connection,
+    locs: paths.Locations,
+    launch_id: str,
+    conversation_id: str,
+    max_age_days: int | None,
+) -> bool:
+    try:
+        return plans.capture(conn, locs, launch_id, conversation_id, max_age_days) is not None
+    except OSError, paths.UnsafeLocationError:
+        log.warning("ingest: a plan document could not be captured")
+        return False
+
+
 class Ingest:
-    def __init__(self, conn: sqlite3.Connection, on_change: Callable[[str], None] | None = None):
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        on_change: Callable[[str], None] | None = None,
+        history: Callable[[str], cfg.History | None] | None = None,
+        locs: paths.Locations | None = None,
+    ):
         self.conn = conn
+        self.locs = locs  # where lead plan documents are captured from and to (FR-045)
+        self.captures = ThreadPoolExecutor(max_workers=1, thread_name_prefix="rubban-plans")
         self.on_change: Callable[[str], None] = on_change or _ignore
+        # Each project's retention (FR-006), looked up when a reply is stored; None (config not
+        # readable) means nothing is pruned rather than a default that could delete too much.
+        self.history: Callable[[str], cfg.History | None] = history or _default_history
+
+    def _route(self, env: dict[str, object]) -> tuple[str | None, str | None, str | None]:
+        """A v2 envelope -> (launch id, conversation id, refusal reason).
+
+        The launch must be the one named, proven by its own hook secret, for the same workspace
+        and member. The conversation is the one the reporting Claude session belongs to on that
+        launch; a new session id on a SessionStart is a ``/clear`` (research F12): the running
+        conversation stops and a new one, linked to it, takes the launch and the folder claim.
+        """
+        launch = repo.get_launch(self.conn, str(env["launch"]))
+        token = env.get("token")
+        if (
+            launch is None
+            or launch.hook_token_hash is None
+            or not isinstance(token, str)
+            or not hmac.compare_digest(settings.token_hash(token), launch.hook_token_hash)
+            or launch.workspace != env["ws"]
+            or launch.name != env["member"]
+        ):
+            return None, None, "launch_mismatch"
+        conversation, refusal = self._route_session(launch, env)
+        return (launch.id if conversation is not None else None), conversation, refusal
+
+    def _route_session(
+        self, launch: repo.Launch, env: dict[str, object]
+    ) -> tuple[str | None, str | None]:
+        """(conversation, refusal) for a verified launch's event, by its Claude session: a new
+        session id on a SessionStart (``/clear``, ``/resume``) switches conversations."""
+        session_id = env.get("session_id")
+        if not isinstance(session_id, str) or not session_id:
+            return None, "session_mismatch"
+        known = repo.session_conversation(self.conn, launch.id, session_id)
+        current = repo.current_session(self.conn, launch.id)
+        if known is not None:
+            if (
+                env.get("event") == "SessionStart"
+                and env.get("source") == "resume"
+                and current is not None
+                and current[0] != known
+                and self._newer_than_current(launch.id, env)
+            ):
+                self._switch(launch, current[0], known, session_id, env, reopen=True)
+            return known, None
+        if env.get("event") != "SessionStart":
+            return None, "session_mismatch"
+        placeholder = repo.bind_launch_session(self.conn, launch.id, session_id)
+        if placeholder is not None:  # a launch whose session id Rubban could not choose
+            repo.bind_conversation(self.conn, placeholder, session_id, "hook")
+            repo.bind_claude_session(self.conn, launch.id, session_id, _received_at(env))
+            return placeholder, None
+        if current is None:
+            return None, "session_mismatch"
+        old = repo.get_conversation(self.conn, current[0])
+        if old is None:
+            return None, "session_mismatch"
+        # `/resume` typed in the session can switch to a Claude session another conversation
+        # already owns: it continues that conversation, only if it belongs to this same project,
+        # member, folder and copy (or none), the session really works there, and it is not
+        # running elsewhere (never crossing a boundary, Codex G010-1).
+        owner = repo.conversation_by_session(self.conn, session_id)
+        if owner is not None and (
+            repo.is_live(self.conn, owner.id)
+            or (owner.workspace, owner.member, owner.folder, owner.worktree)
+            != (old.workspace, old.member, old.folder, old.worktree)
+            or not _works_in(env, owner)
+        ):
+            return None, "session_mismatch"
+        received = _received_at(env)
+        if not self._newer_than_current(launch.id, env) and received is not None:
+            # A late announcement of an older switch (Codex review G002): its session is
+            # recorded so its own events route, but a newer current session stays current.
+            with repo.transaction(self.conn):
+                target = owner.id if owner is not None else repo.create_conversation(
+                    self.conn, workspace=launch.workspace, member=launch.member,
+                    folder=old.folder, origin="related", origin_id=old.id,
+                    start_mode=old.start_mode, worktree=old.worktree, state="stopped",
+                    claude_session_id=session_id, bound_source="hook",
+                )  # fmt: skip
+                repo.add_past_launch_session(self.conn, launch.id, target, session_id, received)
+            return target, None
+        if owner is not None:
+            self._switch(launch, old.id, owner.id, session_id, env, reopen=False)
+            repo.bind_claude_session(self.conn, launch.id, session_id, _received_at(env))
+            return owner.id, None
+        with repo.transaction(self.conn):
+            new = repo.create_conversation(
+                self.conn, workspace=launch.workspace, member=launch.member, folder=old.folder,
+                origin="after_clear" if env.get("source") == "clear" else "related",
+                origin_id=old.id, start_mode=old.start_mode, worktree=old.worktree,
+                claude_session_id=session_id, bound_source="hook",
+            )  # fmt: skip
+            repo.open_launch_session(self.conn, launch.id, new, session_id, _received_at(env))
+            repo.move_claim(self.conn, launch.id, new)
+            repo.mark_stopped(self.conn, old.id)
+            repo.add_lifecycle_event(self.conn, old.id, "ended", "hook:SessionStart")
+            repo.add_lifecycle_event(self.conn, new, "started", "hook:SessionStart")
+        repo.bind_claude_session(self.conn, launch.id, session_id, _received_at(env))
+        return new, None
+
+    def _newer_than_current(self, launch_id: str, env: dict[str, object]) -> bool:
+        """A replayed or late event never switches a launch back to an earlier session."""
+        since = repo.current_session_since(self.conn, launch_id)
+        received = _received_at(env)
+        return since is None or (received is not None and received >= since)
+
+    def _switch(
+        self,
+        launch: repo.Launch,
+        old: str,
+        new: str,
+        session_id: str,
+        env: dict[str, object],
+        *,
+        reopen: bool,
+    ) -> None:
+        """The launch now works in conversation ``new`` (an in-session ``/resume``). Rows carry
+        the event's own time, so a later replay can be told apart from a newer switch."""
+        at = _received_at(env)
+        with repo.transaction(self.conn):
+            if reopen:
+                repo.reopen_launch_session(self.conn, launch.id, session_id, at)
+            else:
+                repo.open_launch_session(self.conn, launch.id, new, session_id, at)
+            c = repo.get_conversation(self.conn, new)
+            if c is not None and c.state == "archived":  # the user resumed it explicitly
+                repo.unarchive_conversation(self.conn, new)
+                repo.add_lifecycle_event(self.conn, new, "unarchived", "hook:SessionStart")
+            repo.mark_running(self.conn, new)
+            repo.move_claim(self.conn, launch.id, new)
+            repo.mark_stopped(self.conn, old)
+            repo.add_lifecycle_event(self.conn, old, "ended", "hook:SessionStart")
+            repo.add_lifecycle_event(self.conn, new, "resumed", "hook:SessionStart")
+
+    def _v1_conversation(self, launch_id: str | None, env: dict[str, object]) -> str | None:
+        """A v1 envelope comes from a launch started before 002 that kept running through the
+        upgrade (the migration linked it to a conversation). Once ``_bind`` has verified it, it
+        follows the same conversation lifecycle as v2: its session's conversation, and a new
+        session at ``/clear`` or ``/resume`` switching to an after_clear (or the owning)
+        conversation with the claim (Codex final-6). Unlinked launches keep the 001 path."""
+        launch = repo.get_launch(self.conn, launch_id) if launch_id else None
+        if launch is None or repo.current_session(self.conn, launch.id) is None:
+            return None
+        conversation, _refusal = self._route_session(launch, env)
+        return conversation
 
     def _bind(self, env: dict[str, object]) -> str | None:
         ws = str(env["ws"])
@@ -107,6 +297,10 @@ class Ingest:
             return None
         if launch.claude_session_id == session_id:
             return launch.id
+        if launch.hook_token_hash is not None and repo.session_conversation(
+            self.conn, launch.id, session_id
+        ):
+            return launch.id  # a session this launch had before (a late event after /clear)
         # Binding (first time, or a new conversation after /clear or resume) needs proof that
         # this is the process Rubban launched: an event carrying Rubban's --name title, received
         # after the launch. A stale spooled event or a stranger's event never binds.
@@ -133,6 +327,60 @@ class Ingest:
             return launch.id
         return None
 
+    def _conversation_reply(
+        self, env: dict[str, object], launch_id: str, conversation_id: str
+    ) -> None:
+        """The conversation exception (Constitution VI) for a v2 launch: the final reply goes to
+        the conversation of the Claude session that produced it, never another one (FR-003)."""
+        launch = repo.get_launch(self.conn, launch_id)
+        if launch is None or launch.kind not in ("lead_session", "member_session"):
+            return
+        reply, missed = env.get("reply"), env.get("reply_missed") is True
+        if isinstance(reply, str) and reply.strip():
+            text, truncated = reply[: hookfwd.REPLY_MAX], len(reply) > hookfwd.REPLY_MAX
+        elif missed:
+            text, truncated = "", False
+        else:
+            return
+        limits = self.history(launch.workspace)
+        repo.add_conversation_message(
+            self.conn, conversation_id=conversation_id, launch_id=launch_id,
+            author="lead" if launch.kind == "lead_session" else "agent", text=text,
+            truncated=truncated or env.get("reply_truncated") is True, missed=missed and not text,
+            origin=self._turn_origin(launch_id, env), created_at=_received_at(env),
+            max_age_days=limits.max_age_days if limits else None,
+            max_messages=limits.max_messages if limits else None,
+        )  # fmt: skip
+
+    def _capture_plan(self, launch_id: str, conversation_id: str) -> None:
+        """A verified Stop: the plan this turn wrote, into the conversation its own session
+        belongs to (the plan exception, Constitution VI). In the service it runs on one worker
+        thread with its own connection, so reading a file never holds up hooks or the board;
+        outside an event loop (tests, tools) it runs here. A failure never drops the event."""
+        locs = self.locs
+        if locs is None:
+            return
+        launch = repo.get_launch(self.conn, launch_id)
+        if launch is None or launch.kind != "lead_session":
+            return  # only the lead's folder has plans (S3)
+        limits = self.history(launch.workspace)
+        age = limits.max_age_days if limits else None
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            _capture(self.conn, locs, launch_id, conversation_id, age)
+            return
+
+        def work() -> None:
+            conn = db.connect(locs.database)
+            try:
+                if _capture(conn, locs, launch_id, conversation_id, age):
+                    loop.call_soon_threadsafe(self.on_change, launch_id)
+            finally:
+                conn.close()
+
+        self.captures.submit(work)
+
     def _room_reply(self, env: dict[str, object], launch_id: str) -> None:
         """The conversation exception (Constitution VI v1.2.0): a session's final reply, and
         nothing else, from a Stop event of that session's own launch proven by its hook secret,
@@ -153,11 +401,13 @@ class Ingest:
             text, truncated = "", False
         else:
             return
+        limits = self.history(launch.workspace)
         repo.add_room_message(
             self.conn, workspace=launch.workspace, launch_id=launch_id, author=author, text=text,
             thread=thread, truncated=truncated or env.get("reply_truncated") is True,
             missed=missed and not text, origin=self._turn_origin(launch_id, env),
-            created_at=_received_at(env),
+            created_at=_received_at(env), max_age_days=limits.max_age_days if limits else None,
+            max_messages=limits.max_messages if limits else None,
         )  # fmt: skip
 
     def _turn_origin(self, launch_id: str, env: dict[str, object]) -> str | None:
@@ -187,12 +437,21 @@ class Ingest:
             # dropped (Constitution VI: replies live only in the database), and marked missed.
             env = {k: v for k, v in env.items() if k not in ("reply", "reply_truncated")}
             env["reply_missed"] = True
-        launch_id = self._bind(env)
+        conversation_id: str | None = None
+        refusal: str | None = None
+        if env["v"] == 2:
+            launch_id, conversation_id, refusal = self._route(env)
+        else:
+            launch_id = self._bind(env)
+            conversation_id = self._v1_conversation(launch_id, env)
         detail = {
             k: env.get(k)
             for k in ("notification_type", "tool_name", "reason", "error", "source")
             if env.get(k) is not None
         }
+        if refusal:
+            detail["refused"] = refusal
+        session_id = env.get("session_id")
         origin = env.get("prompt_origin")
         eid = env.get("eid")
         recorded = repo.add_observation(
@@ -207,6 +466,7 @@ class Ingest:
             else None,
             detail=detail,
             event_id=eid if isinstance(eid, str) and eid else None,
+            claude_session_id=session_id if launch_id and isinstance(session_id, str) else None,
         )
         if not recorded:
             return True  # a replay of an event already counted
@@ -223,8 +483,15 @@ class Ingest:
                 and len(command) < hookfwd.COMMAND_MAX
             ):
                 repo.remember_command(self.conn, launch_id, recorded, command)
+        mode = env.get("permission_mode")
+        if launch_id and isinstance(mode, str) and mode:
+            repo.set_permission_mode(self.conn, launch_id, mode, _received_at(env))
         if launch_id and env.get("event") == "Stop":
-            self._room_reply(env, launch_id)
+            if conversation_id is not None:
+                self._conversation_reply(env, launch_id, conversation_id)
+                self._capture_plan(launch_id, conversation_id)
+            else:
+                self._room_reply(env, launch_id)
         if launch_id:
             self.on_change(launch_id)
         return True

@@ -269,3 +269,29 @@ def test_the_owner_cannot_be_removed_and_stays_signed_in(env: Env) -> None:
     r = env.client.delete(f"/api/v1/users/{env.owner.id}", headers={"x-rubban-csrf": csrf})
     assert r.status_code == 400 and r.json()["error"]["code"] == "cannot_remove"
     assert env.client.get("/api/v1/me").status_code == 200
+
+
+def test_a_patch_authorises_every_change_it_asks_for(  # akhiq review W6
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rubban.store import repo
+
+    calls: list[str] = []
+    real = authz.authorize
+
+    def spy(user: auth.User, action: authz.Action, target: str | None = None) -> bool:
+        calls.append(action.value)
+        return real(user, action, target)
+
+    import rubban.service.app as app_mod
+
+    monkeypatch.setattr(app_mod, "authorize", spy)
+    cid = repo.create_conversation(env.board.conn, workspace="demo", member="api",
+                                   folder="/w", state="stopped")  # fmt: skip
+    url = f"/api/v1/conversations/{cid}"
+    assert env.client.patch(url, content=b"x" * 1024).status_code == 401  # nothing read first
+    csrf = env.login("owner")
+    r = env.client.patch(url, json={"title": "t", "archived": True},
+                         headers={"x-rubban-csrf": csrf})  # fmt: skip
+    assert r.status_code == 200, r.text
+    assert calls == ["conversation.rename", "conversation.archive"]

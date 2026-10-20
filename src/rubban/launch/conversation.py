@@ -1,0 +1,702 @@
+"""Start, resume, branch and stop conversations: one module for the CLI and the board (002 R5).
+
+A conversation is Rubban's durable line of work with one member or the lead; each launch is one
+real ``claude`` process working in it (research R1). Every entry point goes through ``_launch``:
+
+* one policy check for board-originated launches (``board.start_conversations``, R18);
+* one capability check against the installed Claude Code (FR-083);
+* the launch record, the conversation link and the folder claim land in one transaction, so two
+  starts in the same folder can never both win (FR-012, SC-006), and only then is tmux touched;
+* a lifecycle event records who did what and how it ended (FR-017).
+
+Rubban chooses the Claude session id of every new conversation (``--session-id``), resumes with
+``--resume`` and branches with ``--resume … --fork-session --session-id`` (measured S1). It never
+answers a prompt, never passes a mode other than plan, never writes into a member (II, IV).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+import uuid
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from rubban import paths, versioncheck
+from rubban.config import brief
+from rubban.config import models as cfg
+from rubban.discovery import inheritance as inh
+from rubban.launch import argv as argv_mod
+from rubban.launch import lead as lead_mod
+from rubban.launch import lock, settings, tmux
+from rubban.store import repo
+
+LEAD = argv_mod.LEAD_NAME
+log = logging.getLogger("rubban.launch")
+
+
+class LaunchRefusedError(RuntimeError):
+    """A start that was refused before anything ran; ``code`` is a stable catalogue suffix."""
+
+    def __init__(self, code: str, **params: object) -> None:
+        super().__init__(code)
+        self.code = code
+        self.params = params
+
+
+@dataclass(frozen=True)
+class Started:
+    conversation_id: str
+    launch_id: str
+    outcome: str  # "started", or "running" when the conversation was already running
+
+
+def _claude_version() -> tuple[int, ...] | None:
+    return versioncheck.check_tool("claude").found
+
+
+# Overridable in tests; the real check runs `claude --version`.
+claude_version: Callable[[], tuple[int, ...] | None] = _claude_version
+
+
+def _require(*capabilities: str) -> None:
+    found = claude_version()
+    for cap in capabilities:
+        if not versioncheck.supports(cap, found):
+            raise LaunchRefusedError("unsupported", capability=cap)
+
+
+lead_dir = lead_mod.lead_dir
+
+
+def _folder(locs: paths.Locations, ws: cfg.Workspace, member: str | None) -> Path:
+    if member is None:
+        return lead_dir(locs, ws.name)
+    m = ws.member(member)
+    if m is None:
+        raise LaunchRefusedError("unknown_member", member=member)
+    return m.path
+
+
+def _excludes(member: cfg.Member) -> list[Path]:
+    return inh.excludes_for(inh.scan(member.path), set(member.inherit))
+
+
+def _real(folder: Path) -> str:
+    return repo.canonical_folder(str(folder))  # the spelling folder claims use (G010-2)
+
+
+def _new_session_id() -> str:
+    return str(uuid.uuid7())
+
+
+def _launch(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    *,
+    member: str | None,
+    **kw: object,
+) -> Started:
+    """One launch at a time per member session (CLI and service alike)."""
+    try:
+        with lock.launching(locs, ws.name, member or LEAD):
+            return _launch_locked(locs, conn, ws, member=member, **kw)  # pyright: ignore[reportArgumentType]
+    except lock.WorkspaceLockedError as exc:
+        raise LaunchRefusedError("launch_busy") from exc
+
+
+def _launch_locked(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    *,
+    conversation: str | Callable[[], str],
+    member: str | None,
+    mode: str,
+    origin: str,
+    user_id: str | None,
+    launch_mode: str,
+    session_args: dict[str, object],
+    event: str,
+    folder: Path | None = None,
+    model: str | None = None,
+    side_windows: bool = True,
+    plan_members: Sequence[str] = (),
+    brief_given: brief.Given | None = None,
+    worktree: str | None = None,
+) -> Started:
+    """``folder`` (resume, branch) is the conversation's recorded folder, never re-derived from
+    today's config (FR-014). ``conversation`` is an existing id, or a factory that creates the
+    conversation inside the same transaction as the launch, so a refused start leaves nothing
+    behind. ``mode`` is the conversation's start mode: plan mode is passed only to a new launch
+    (a resume restores it, research F3), and a lead in plan mode writes its plans inside its own
+    folder (S3). ``worktree`` (a member's opt-in only) runs it in Claude Code's own copy: the
+    session starts in the member's folder with ``--worktree``, in window ``wt-<slug>``, and the
+    folder claim is on the copy, so the member's own folder stays free (FR-073)."""
+    name = member or LEAD
+    try:
+        argv_mod.claude_executable()  # before anything is recorded
+    except argv_mod.ClaudeMissingError as exc:
+        raise LaunchRefusedError("claude_missing") from exc
+    # Everything that can refuse is decided before anything is recorded, so a refusal never
+    # leaves a launch, a claim or "running" behind (Codex final-1): e.g. resuming the
+    # conversation of a member since removed from the project.
+    member_cfg = _member(ws, member) if member is not None else None
+    if member is None:
+        # The lead's folder must exist; its roster and brief are written only once this launch
+        # holds the folder, so a refused second lead never rewrites a running lead's files
+        # (Codex final-2).
+        paths.ensure_private_dir(lead_mod.lead_dir(locs, ws.name))
+    folder = folder or _folder(locs, ws, member)
+    if not folder.is_dir():
+        raise LaunchRefusedError("missing_path", member=name)
+    session = tmux.session_name(ws.name, name)
+    existing = tmux.find(session)
+    if existing is not None and not existing.owned:
+        raise LaunchRefusedError("name_clash", session=session)
+    window = tmux.CLAUDE_WINDOW if worktree is None else copy_window(worktree)
+    claim = _real(folder) if worktree is None else str(copy_folder(Path(_real(folder)), worktree))
+    if existing is not None and window in {w.name for w in tmux.windows(session)}:
+        if not tmux.claude_dead(session, window):
+            holder = repo.folder_holder(conn, claim) or (
+                running_in_window(conn, ws, member) if worktree is None else None
+            )  # a session from before claims existed still names its conversation
+            raise LaunchRefusedError("folder_held", conversation=holder, folder=claim)
+        tmux.kill_window(session, window, ws.name)  # its claude exited: make room for this one
+    for old in repo.active_launches(conn, ws.name):
+        # A launch still recorded for this window describes a process that is gone: close it,
+        # so nothing old carries over (001 behaviour) and its folder is free.
+        if old.tmux_session == session and old.tmux_window == window and old.kind != "aux_window":
+            current = repo.current_session(conn, old.id)
+            repo.end_launch(conn, old.id)
+            if current is not None and repo.mark_stopped(conn, current[0]):
+                repo.add_lifecycle_event(conn, current[0], "ended", "tmux")
+    token = settings.new_token()
+    # Plan documents only where Rubban owns the folder: the lead's (research F7, S3).
+    plans = member is None and mode == "plan"
+    lid = conversation_id = ""
+    try:
+        with repo.transaction(conn):
+            conversation_id = conversation if isinstance(conversation, str) else conversation()
+            lid = repo.record_launch(
+                conn, workspace=ws.name, member=member,
+                kind="lead_session" if member is None else "member_session",
+                tmux_session=session, tmux_window=window, argv=[], settings_path=None,
+                cwd=str(folder), hook_token_hash=settings.token_hash(token),
+                launch_mode=launch_mode, board_origin=origin == "board",
+                brief_revision=brief_given.revision if brief_given else None,
+            )  # fmt: skip
+            sid = session_args.get("session_id") or session_args.get("resume")
+            repo.link_launch(conn, lid, conversation_id, sid if isinstance(sid, str) else None)
+            repo.claim_folder(conn, folder=claim, conversation_id=conversation_id,
+                              launch_id=lid)  # fmt: skip
+            repo.mark_running(conn, conversation_id)
+    except repo.FolderHeld as exc:
+        raise LaunchRefusedError("folder_held", conversation=exc.holder, folder=exc.folder) from exc
+    try:
+        excludes = [] if member_cfg is None else _excludes(member_cfg)
+        settings_file = settings.write(
+            locs, workspace=ws.name, member=name, excludes=excludes, token=token, launch=lid,
+            plans_directory=settings.plans_directory(lid) if plans else None,
+        )  # fmt: skip
+        # This launch's own copy of the brief, written from the verified bytes (Codex G008-5).
+        delivered = brief.deliver(locs, ws.name, lid, brief_given) if brief_given else None
+        if member is None:
+            lead_mod.write_folder(locs, ws, plan_members, delivered)
+        model = model or (ws.lead.model if member_cfg is None else member_cfg.model)
+        argv = argv_mod.build(
+            name=name if worktree is None else f"{name}-{worktree}",  # its messaging address
+            settings_file=settings_file, model=model, worktree=worktree,
+            plan=mode == "plan" and launch_mode == "new",
+            # The brief (FR-051): a member gets the instructions appended to its system prompt
+            # (S4); the lead imports them from its own folder. Both may read the documents.
+            brief_file=delivered.instructions if delivered and member is not None else None,
+            brief_docs=delivered.docs if delivered else None,
+            **session_args,  # pyright: ignore[reportArgumentType]
+        )  # fmt: skip
+        conn.execute(
+            "UPDATE launch_record SET argv = ?, settings_path = ? WHERE id = ?",
+            (json.dumps(argv), str(settings_file), lid),
+        )
+        created = tmux.find(session) is None
+        if created:
+            tmux.create_session(
+                name=session, workspace=ws.name, member=name, cwd=folder, window=window, argv=argv
+            )
+        else:
+            tmux.add_window_argv(session=session, window=window, cwd=folder, argv=argv)
+    except (
+        tmux.TmuxError, OSError, argv_mod.ClaudeMissingError, brief.BriefError,
+        paths.UnsafeLocationError,
+    ) as exc:  # fmt: skip
+        # Nothing runs: the claim and the conversation's "running" are undone at once.
+        coded = isinstance(exc, tmux.TmuxError | brief.BriefError)
+        code = exc.code if coded else type(exc).__name__
+        repo.end_launch(conn, lid)
+        repo.mark_stopped(conn, conversation_id)
+        repo.add_lifecycle_event(conn, conversation_id, "start_refused", origin, user_id=user_id,
+                                 detail={"code": code})  # fmt: skip
+        if launch_mode == "resume":  # shown as failed; Resume is not offered again (FR-013)
+            repo.set_resume_failed(conn, conversation_id, "launch_failed")
+            repo.add_lifecycle_event(
+                conn, conversation_id, "resume_failed", origin, user_id=user_id,
+                detail={"reason": "launch_failed"},
+            )  # fmt: skip
+        if isinstance(exc, brief.BriefError | paths.UnsafeLocationError):
+            # The brief could not be delivered: refused, never started without it.
+            raise LaunchRefusedError("brief_invalid", reason="delivery") from exc
+        raise LaunchRefusedError("tmux_failed") from exc
+    lock.mark_running(locs, ws.name)
+    if created and member_cfg is not None and side_windows:
+        # Side windows are not the conversation: a failure here never undoes the running
+        # claude or its claim (Codex review G002-5); the window simply shows as missing.
+        try:
+            _side_windows(conn, ws, member_cfg, session)
+        except tmux.TmuxError:
+            log.warning("side windows of %s could not all start", session)
+    repo.add_lifecycle_event(
+        conn, conversation_id, event, origin, user_id=user_id, detail={"mode": mode}
+    )
+    return Started(conversation_id, lid, "started")
+
+
+copy_folder = argv_mod.copy_folder
+
+
+def copy_window(slug: str) -> str:
+    return f"{cfg.COPY_WINDOW_PREFIX}{slug}"
+
+
+def _copy_allowed(ws: cfg.Workspace, member: str | None, slug: str) -> None:
+    """A copy only for a member whose opt-in is on, with a plain slug (US8, FR-070)."""
+    if member is None or not _member(ws, member).worktrees:
+        raise LaunchRefusedError("worktrees_not_enabled", member=member or LEAD)
+    if not cfg.SLUG_RE.fullmatch(slug):
+        raise LaunchRefusedError("bad_worktree", worktree=slug)
+    _require("worktree")
+
+
+def _member(ws: cfg.Workspace, name: str) -> cfg.Member:
+    m = ws.member(name)
+    if m is None:
+        raise LaunchRefusedError("unknown_member", member=name)
+    return m
+
+
+def _side_windows(
+    conn: sqlite3.Connection, ws: cfg.Workspace, member: cfg.Member, session: str
+) -> None:
+    present = {w.name for w in tmux.windows(session)}
+    for cmd in member.start_commands:
+        if cmd.name not in present:
+            tmux.add_window(session=session, window=cmd.name, cwd=member.path, command=cmd.command)
+            repo.record_launch(
+                conn, workspace=ws.name, member=member.name, kind="aux_window",
+                tmux_session=session, tmux_window=cmd.name, argv=[cmd.command], settings_path=None,
+            )  # fmt: skip
+
+
+def _brief(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    member: str | None,
+    preset_brief: bool = False,
+) -> brief.Given | None:
+    """The brief this launch is given (FR-051): always for the lead; for a member when it is
+    ticked, or for the launch a preset with ``brief = true`` starts (Codex G006-5). Unticked:
+    nothing at all."""
+    if member is not None and not (_member(ws, member).brief or preset_brief):
+        return None
+    try:
+        return brief.for_launch(locs, conn, ws.name)
+    except brief.BriefError as exc:
+        raise LaunchRefusedError("brief_invalid", reason=exc.code) from exc
+
+
+def _resumed_brief(
+    locs: paths.Locations, conn: sqlite3.Connection, ws: cfg.Workspace, c: repo.Conversation
+) -> brief.Given | None:
+    """A resume or branch gets the current brief when the member is ticked today, or when the
+    conversation itself started with a brief (a preset, or a tick since removed): that was the
+    conversation's own choice, so it survives (maintainer decision W4). A member no longer in
+    the project gets none. The conversation keeps the revision it started with (FR-052); each
+    launch records the one it was given."""
+    if c.member is not None and ws.member(c.member) is None:
+        return None
+    return _brief(locs, conn, ws, c.member, c.brief_revision_started is not None)
+
+
+def _policy(ws: cfg.Workspace, origin: str) -> None:
+    if origin == "board" and not ws.board.start_conversations:
+        raise LaunchRefusedError("board_start_disabled")  # FR-018, one check for every entry
+
+
+def start(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    *,
+    member: str | None,
+    mode: str = "normal",
+    origin: str = "cli",
+    user_id: str | None = None,
+    related_to: str | None = None,
+    preset: str | None = None,
+    plan_of: str | None = None,
+    plan_members: Sequence[str] = (),
+    under_lock: bool = False,
+    worktree: str | None = None,
+) -> Started:
+    """A new conversation with ``member`` (None: the lead). A ``preset`` (FR-019) supplies the
+    mode, model and whether side windows start; it can never carry a permission setting.
+    ``plan_of`` links a member plan conversation to its lead plan conversation (origin
+    ``plan_member``); ``plan_members`` names them in a lead plan conversation's roster.
+    ``under_lock``: the caller already holds this member's launch lock."""
+    _policy(ws, origin)
+    chosen = next((p for p in ws.presets if p.name == preset), None) if preset else None
+    if preset and chosen is None:
+        raise LaunchRefusedError("unknown_preset", preset=preset)
+    if chosen is not None:
+        mode = chosen.mode
+    if mode == "plan":
+        _require("plan_mode")
+    if worktree is not None:
+        _copy_allowed(ws, member, worktree)
+    folder = _folder(locs, ws, member)
+    given = _brief(locs, conn, ws, member, chosen.brief if chosen else False)
+    # Rubban chooses the session id when the CLI can take it; an older CLI (still enough for
+    # `rub up`) is bound from the first verified SessionStart instead (001 behaviour, R1).
+    sid = _new_session_id() if versioncheck.supports("session_id_flag", claude_version()) else None
+
+    def create() -> str:
+        return repo.create_conversation(
+            conn, workspace=ws.name, member=member, folder=_real(folder),
+            origin="plan_member" if plan_of else "related" if related_to else "new",
+            origin_id=plan_of or related_to, start_mode=mode, worktree=worktree,
+            state="stopped", claude_session_id=sid, bound_source="launch_flag" if sid else None,
+            brief_revision_started=given.revision if given else None,
+        )  # fmt: skip
+
+    launch = _launch_locked if under_lock else _launch
+    return launch(
+        locs, conn, ws, conversation=create, member=member, mode=mode, origin=origin,
+        user_id=user_id, launch_mode="new", session_args={"session_id": sid} if sid else {},
+        event="started", model=chosen.model if chosen else None,
+        side_windows=chosen.side_windows if chosen else True, plan_members=plan_members,
+        brief_given=given, worktree=worktree,
+    )  # fmt: skip
+
+
+@dataclass(frozen=True)
+class MemberOutcome:
+    member: str
+    outcome: str  # "started" | "start_failed" | "stop_failed"
+    conversation: str | None = None
+    code: str | None = None
+    params: Mapping[str, object] = field(default_factory=dict[str, object])
+
+
+def start_lead_plan(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    members: Sequence[str],
+    *,
+    origin: str = "cli",
+    user_id: str | None = None,
+) -> tuple[Started, list[MemberOutcome]]:
+    """A lead plan conversation and, for each named member, a plan conversation linked to it
+    (FR-041). Every name is checked before anything starts; then each member reports its own
+    outcome, so one held folder never stops the others."""
+    names = list(dict.fromkeys(members))
+    for name in names:
+        _member(ws, name)
+    lead = start(
+        locs, conn, ws, member=None, mode="plan", origin=origin, user_id=user_id,
+        plan_members=names,
+    )  # fmt: skip
+    results: list[MemberOutcome] = []
+    for name in names:
+        try:
+            s = start(locs, conn, ws, member=name, mode="plan", origin=origin, user_id=user_id,
+                      plan_of=lead.conversation_id)  # fmt: skip
+        except LaunchRefusedError as exc:
+            results.append(MemberOutcome(name, "start_failed", code=exc.code, params=exc.params))
+        else:
+            results.append(MemberOutcome(name, "started", conversation=s.conversation_id))
+    return lead, results
+
+
+def holding(conn: sqlite3.Connection, ws: cfg.Workspace, member: str) -> repo.Conversation | None:
+    """The conversation holding a member's own folder now, if any (R4)."""
+    m = _member(ws, member)
+    cid = repo.folder_holder(conn, _real(m.path)) or running_in_window(conn, ws, member)
+    return repo.get_conversation(conn, cid) if cid else None
+
+
+def implement(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    conversation_id: str,
+    holders: Mapping[str, str | None],
+    *,
+    origin: str = "cli",
+    user_id: str | None = None,
+) -> list[MemberOutcome]:
+    """From a reviewed plan to normal conversations (FR-044, research R19). ``holders`` maps
+    each chosen member to the conversation the user saw holding its folder (None: free), so
+    only what the user confirmed is ever stopped: a holder that changed is refused
+    (``holder_changed``), before anything stops and again under each member's launch lock, which
+    is held from the check through the stop to the start. A stopped plan conversation keeps its
+    record, plans and reviews; it is never switched to normal mode (IV, F3). Each member
+    reports its own outcome; nothing is retried."""
+    plan = repo.get_conversation(conn, conversation_id)
+    if plan is None or plan.workspace != ws.name:
+        raise LaunchRefusedError("not_found")
+    _policy(ws, origin)  # before anything is stopped
+    for name in holders:
+        _member(ws, name)
+    for name, expected in holders.items():
+        if _holder_id(conn, ws, name) != expected:
+            raise LaunchRefusedError("holder_changed", member=name)
+    return [
+        _implement_one(locs, conn, ws, plan.id, name, expected, origin, user_id)
+        for name, expected in holders.items()
+    ]
+
+
+def _holder_id(conn: sqlite3.Connection, ws: cfg.Workspace, member: str) -> str | None:
+    held = holding(conn, ws, member)
+    return held.id if held is not None else None
+
+
+def _implement_one(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    plan_id: str,
+    name: str,
+    expected: str | None,
+    origin: str,
+    user_id: str | None,
+) -> MemberOutcome:
+    held = repo.get_conversation(conn, expected) if expected else None
+    stopping = held is not None and held.start_mode == "plan"
+    try:
+        with lock.launching(locs, ws.name, name):
+            if _holder_id(conn, ws, name) != expected:
+                return MemberOutcome(name, "start_failed", code="holder_changed")
+            if held is not None and stopping:
+                try:
+                    _stop(conn, ws, held.id, origin, user_id)
+                except tmux.TmuxError as exc:
+                    return MemberOutcome(name, "stop_failed", code=exc.code)
+            try:
+                s = start(locs, conn, ws, member=name, origin=origin, user_id=user_id,
+                          under_lock=True)  # fmt: skip
+            except LaunchRefusedError as exc:
+                return MemberOutcome(name, "start_failed", code=exc.code, params=exc.params)
+    except lock.WorkspaceLockedError:
+        return MemberOutcome(name, "stop_failed" if stopping else "start_failed",
+                             code="launch_busy")  # fmt: skip
+    repo.add_lifecycle_event(
+        conn, plan_id, "implementation_started", origin, user_id=user_id,
+        detail={"conversation": s.conversation_id},
+    )  # fmt: skip
+    return MemberOutcome(name, "started", conversation=s.conversation_id)
+
+
+def resume(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    conversation_id: str,
+    *,
+    origin: str = "cli",
+    user_id: str | None = None,
+    allow_unknown: bool = False,
+) -> Started:
+    _policy(ws, origin)
+    c = repo.get_conversation(conn, conversation_id)
+    if c is None or c.workspace != ws.name:  # never another project's conversation
+        raise LaunchRefusedError("not_found")
+    if repo.is_live(conn, conversation_id):
+        raise LaunchRefusedError("running")
+    if c.state == "archived":
+        raise LaunchRefusedError("archived")
+    _check_resumable(c, allow_unknown)
+    if c.start_mode == "plan":
+        _require("plan_mode")
+    if c.worktree is not None:  # never --worktree once the opt-in is off (Constitution II)
+        _copy_allowed(ws, c.member, c.worktree)
+    plan_members = [p.member for p in repo.plan_member_conversations(conn, c.id) if p.member]
+    started = _launch(
+        locs, conn, ws, conversation=conversation_id, member=c.member, mode=c.start_mode,
+        origin=origin, user_id=user_id, launch_mode="resume",
+        session_args={"resume": c.claude_session_id}, event="resumed", folder=_recorded(c),
+        plan_members=plan_members if c.member is None else (),
+        brief_given=_resumed_brief(locs, conn, ws, c), worktree=c.worktree,
+    )  # fmt: skip
+    repo.set_resume_failed(conn, conversation_id, None)
+    return started
+
+
+def branch(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    conversation_id: str,
+    *,
+    origin: str = "cli",
+    user_id: str | None = None,
+    allow_unknown: bool = False,
+) -> Started:
+    _policy(ws, origin)
+    c = repo.get_conversation(conn, conversation_id)
+    if c is None or c.workspace != ws.name:  # never another project's conversation
+        raise LaunchRefusedError("not_found")
+    _check_resumable(c, allow_unknown)  # a fork needs the stored conversation too
+    _require("fork_session")
+    if c.worktree is not None:  # a fork of a copy conversation runs in that same copy (S5)
+        _copy_allowed(ws, c.member, c.worktree)
+    sid = _new_session_id()
+    origin_sid = c.claude_session_id
+    given = _resumed_brief(locs, conn, ws, c)
+
+    def create() -> str:
+        # The title is a suffix on the origin's (catalogue text is not stored); renaming works.
+        return repo.create_conversation(
+            conn, workspace=ws.name, member=c.member, folder=c.folder, origin="branch",
+            origin_id=c.id, start_mode=c.start_mode, title=c.title,
+            title_source=c.title_source, state="stopped", claude_session_id=sid,
+            bound_source="launch_flag", brief_revision_started=given.revision if given else None,
+            worktree=c.worktree,
+        )  # fmt: skip
+
+    started = _launch(
+        locs, conn, ws, conversation=create, member=c.member, mode=c.start_mode, origin=origin,
+        user_id=user_id, launch_mode="branch",
+        session_args={"resume": origin_sid, "fork": True, "session_id": sid},
+        event="branched", folder=_recorded(c), brief_given=given, worktree=c.worktree,
+    )  # fmt: skip
+    return started
+
+
+def stop(
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    conversation_id: str,
+    *,
+    origin: str = "cli",
+    user_id: str | None = None,
+    locs: paths.Locations | None = None,
+) -> bool:
+    """End the conversation's running session (its window only; side windows stay).
+
+    With ``locs`` the lookup and the kill happen under the session's launch lock, so a stop
+    never kills a conversation that replaced this one in the same window (Codex G004-1)."""
+    if locs is None:
+        return _stop(conn, ws, conversation_id, origin, user_id)
+    c = repo.get_conversation(conn, conversation_id)
+    name = (c.member if c is not None else None) or LEAD
+    try:
+        with lock.launching(locs, ws.name, name):
+            return _stop(conn, ws, conversation_id, origin, user_id)
+    except lock.WorkspaceLockedError as exc:
+        raise LaunchRefusedError("launch_busy") from exc
+
+
+def _stop(
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    conversation_id: str,
+    origin: str,
+    user_id: str | None,
+) -> bool:
+    current = _live_launch(conn, conversation_id)
+    if current is None:
+        return False
+    tmux.kill_window(current.tmux_session, current.tmux_window, ws.name)
+    repo.end_launch(conn, current.id)
+    repo.mark_stopped(conn, conversation_id)
+    repo.add_lifecycle_event(conn, conversation_id, "stopped", origin, user_id=user_id)
+    return True
+
+
+def _recorded(c: repo.Conversation) -> Path | None:
+    return Path(c.folder) if c.folder else None
+
+
+def _check_resumable(c: repo.Conversation, allow_unknown: bool) -> None:
+    """The same rule the board shows (R6): refuse with the reason; "unknown" only when the
+    user explicitly chose to try anyway."""
+    from rubban.launch import resumable  # isolated: it reads Claude Code's documented layout
+
+    r = resumable.check(c, claude_version())
+    if r.value == "no":
+        raise LaunchRefusedError("not_resumable", reason=r.reason)
+    if r.value == "unknown" and not allow_unknown:
+        raise LaunchRefusedError("not_resumable", reason="unknown")
+
+
+def related(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    conversation_id: str,
+    *,
+    origin: str = "cli",
+    user_id: str | None = None,
+    mode: str = "normal",
+) -> Started:
+    """A new conversation with the same member, linked to one that cannot be resumed
+    (FR-013a). Nothing is carried over but the link: the mode is the one asked for (normal by
+    default, as from the CLI), and it starts in the member's own folder, even for a
+    conversation that ran in a separate copy (maintainer decisions W2, W8)."""
+    c = repo.get_conversation(conn, conversation_id)
+    if c is None or c.workspace != ws.name:
+        raise LaunchRefusedError("not_found")
+    return start(
+        locs, conn, ws, member=c.member, mode=mode, origin=origin, user_id=user_id,
+        related_to=c.id,
+    )  # fmt: skip
+
+
+def live_launch(conn: sqlite3.Connection, conversation_id: str) -> repo.Launch | None:
+    """The launch a conversation is running in now, if any."""
+    return _live_launch(conn, conversation_id)
+
+
+def _live_launch(conn: sqlite3.Connection, conversation_id: str) -> repo.Launch | None:
+    for lid in reversed(repo.conversation_launches(conn, conversation_id)):
+        launch = repo.get_launch(conn, lid)
+        current = repo.current_session(conn, lid) if launch is not None else None
+        if (
+            launch is not None
+            and launch.ended_at is None
+            and current is not None
+            and current[0] == conversation_id
+        ):
+            return launch
+    return None
+
+
+def running_in_window(
+    conn: sqlite3.Connection, ws: cfg.Workspace, member: str | None
+) -> str | None:
+    """The conversation running in a member's (or the lead's) own-folder window, if any."""
+    session = tmux.session_name(ws.name, member or LEAD)
+    found = tmux.find(session)
+    if found is None or not found.owned or tmux.claude_dead(session):
+        return None
+    for launch in repo.active_launches(conn, ws.name):
+        if launch.member == member and launch.tmux_window == tmux.CLAUDE_WINDOW:
+            current = repo.current_session(conn, launch.id)
+            if current is not None and launch.kind != "aux_window":
+                return current[0]
+    return None

@@ -13,14 +13,13 @@ def test_acquire_release_cycle(locs: paths.Locations) -> None:
     lock.acquire(locs, "demo")
     assert lock.holder(locs) == "demo"
     lock.acquire(locs, "demo")  # idempotent for the same workspace
-    with pytest.raises(lock.WorkspaceLockedError) as exc:
-        lock.acquire(locs, "other")
-    assert exc.value.holder == "demo"
-    lock.release(locs, "other")  # releasing someone else's lock does nothing
-    assert lock.holder(locs) == "demo"
+    lock.acquire(locs, "other")  # several projects may run at once (D-26)
+    assert lock.running(locs) == ["demo", "other"]
+    lock.release(locs, "other")
+    assert lock.running(locs) == ["demo"]
+    lock.release(locs, "nobody")  # releasing a project that is not running does nothing
     lock.release(locs, "demo")
-    assert lock.holder(locs) is None
-    lock.acquire(locs, "other")
+    assert lock.holder(locs) is None and lock.running(locs) == []
 
 
 def _race(state: str, runtime: str, config: str, name: str, q: mp.Queue[str]) -> None:
@@ -29,28 +28,38 @@ def _race(state: str, runtime: str, config: str, name: str, q: mp.Queue[str]) ->
         config=paths.Path(config), state=paths.Path(state), runtime=paths.Path(runtime)
     )
     try:
-        lock.acquire(loc, name)
+        with lock.hold(loc, name):
+            import time
+
+            time.sleep(0.5)
         q.put(f"won:{name}")
     except lock.WorkspaceLockedError:
         q.put(f"lost:{name}")
 
 
-def test_concurrent_acquire_one_winner(locs: paths.Locations) -> None:
+def _racers(locs: paths.Locations, names: list[str]) -> list[str]:
     ctx = mp.get_context("spawn")
     q: mp.Queue[str] = ctx.Queue()
     procs = [
-        ctx.Process(
-            target=_race,
-            args=(str(locs.state), str(locs.runtime), str(locs.config), f"ws{i}", q),
-        )
-        for i in range(4)
+        ctx.Process(target=_race, args=(str(locs.state), str(locs.runtime), str(locs.config), n, q))
+        for n in names
     ]
     for p in procs:
         p.start()
     for p in procs:
         p.join(10)
-    results = [q.get(timeout=5) for _ in procs]
+    return [q.get(timeout=5) for _ in procs]
+
+
+def test_same_project_concurrent_holds_one_winner(locs: paths.Locations) -> None:
+    results = _racers(locs, ["demo"] * 4)
     assert sum(r.startswith("won:") for r in results) == 1, results
+
+
+def test_different_projects_never_block_each_other(locs: paths.Locations) -> None:
+    results = _racers(locs, [f"ws{i}" for i in range(4)])
+    assert all(r.startswith("won:") for r in results), results
+    assert sorted(lock.running(locs)) == ["ws0", "ws1", "ws2", "ws3"]
 
 
 def _hold_then_signal(state: str, name: str, q: mp.Queue[str], hold_s: float) -> None:
@@ -75,3 +84,9 @@ def test_same_workspace_concurrent_start_is_refused(locs: paths.Locations) -> No
     with pytest.raises(lock.WorkspaceLockedError), lock.hold(locs, "demo"):
         pass
     first.join(10)
+
+
+def test_a_001_active_workspace_is_adopted_after_upgrade(locs: paths.Locations) -> None:
+    paths.write_private_file(locs.state / "active.lock", b"demo")
+    assert lock.running(locs) == ["demo"]
+    assert not (locs.state / "active.lock").exists()

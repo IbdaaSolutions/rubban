@@ -66,8 +66,9 @@ typeCheckingMode = "strict"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 timeout = 120  # a hung socket test fails instead of blocking the gate
-addopts = "-m 'not host'"
+addopts = "-m 'not host and not perf'"
 markers = [
     "host: runs real claude/tmux on the maintainer's machine; excluded by default",
+    "perf: scale and timing tests (SC-004); excluded by default, run with -m perf",
 ]
 asyncio_mode = "auto"

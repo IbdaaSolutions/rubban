@@ -2,15 +2,19 @@
 """A stand-in for the ``claude`` CLI in integration tests. No network, no model.
 
 It accepts the flags Rubban passes (``--name``, ``--settings``, ``--remote-control``,
-``--model``), prints a Remote Control banner in the measured format (research E17), and runs
-the hook commands from ``--settings`` with payloads shaped like the real ones (research E4),
-following a script:
+``--model``, and for 002 ``--session-id``, ``--resume``, ``--fork-session``,
+``--permission-mode``, ``--append-system-prompt-file``, ``--add-dir``, ``--worktree``), prints a
+Remote Control banner in the measured format (research E17), and runs the hook commands from
+``--settings`` with payloads shaped like the real ones (research E4), following a script:
 
   FAKE_CLAUDE_SCRIPT="start,prompt,tool,stop"   comma-separated steps, "sleep:0.2" allowed
   FAKE_CLAUDE_INPUT_LOG=/path                    raw bytes typed into the session are appended
+  FAKE_CLAUDE_ARGV_LOG=/path                     each launch appends its argv as one JSON line
 
 Steps: start, prompt, message, tool_start, tool_end, permission, permission_denied, notify:<type>,
-stop, fail, end, crash, exit. After the script the process idles, echoing input to the log.
+stop, fail, end, crash, exit, clear (a new conversation in the same session: SessionStart with a
+new ``session_id`` and ``source`` "clear"), plan (writes a plan file into the ``plansDirectory``
+from ``--settings``). After the script the process idles, echoing input to the log.
 It also answers ``--version`` and ``auth status --json`` like the real CLI.
 """
 
@@ -18,13 +22,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 import uuid
 from pathlib import Path
 
-VERSION = os.environ.get("FAKE_CLAUDE_VERSION", "2.1.303")
+VERSION = os.environ.get("FAKE_CLAUDE_VERSION", "2.1.304")
+PROMPT = "\u276f "  # Claude Code's input box marker: text sent from the board lands after it
 
 
 def _settings(argv: list[str]) -> dict[str, object]:
@@ -51,9 +57,37 @@ class Session:
         self.argv = argv
         self.name = _flag(argv, "--name")
         self.settings = _settings(argv)
-        self.session_id = str(uuid.uuid4())
+        resume = _flag(argv, "--resume")
+        fixed = _flag(argv, "--session-id")
+        if resume and "--fork-session" not in argv:
+            self.session_id = resume
+        else:
+            self.session_id = fixed or str(uuid.uuid4())
+        self.source = "resume" if resume else "startup"
+        self.mode = _flag(argv, "--permission-mode") or "default"
         self.cwd = os.getcwd()
+        worktree = _flag(argv, "--worktree")
+        if worktree:  # Claude Code's own copy inside the repo (research F9)
+            copy = Path(self.cwd) / ".claude" / "worktrees" / worktree
+            copy.mkdir(parents=True, exist_ok=True)
+            os.chdir(copy)
+            self.cwd = str(copy)
         self.prompt_id: str | None = None
+        self.plans = 0
+        self._keep_transcript()
+
+    def _keep_transcript(self) -> None:
+        """Like Claude Code, keep the conversation at its documented place (research F13), so
+        Rubban's resumability check finds it. Only under an explicit CLAUDE_CONFIG_DIR: the
+        stand-in never writes into the user's own ~/.claude."""
+        home = os.environ.get("CLAUDE_CONFIG_DIR")
+        if not home or os.environ.get("FAKE_CLAUDE_NO_TRANSCRIPT"):  # a test controls it
+            return
+        mangled = re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(self.cwd))
+        path = Path(home) / "projects" / mangled / f"{self.session_id}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "stand-in", "name": self.name}) + "\n")
 
     def base(self, event: str) -> dict[str, object]:
         return {
@@ -61,7 +95,7 @@ class Session:
             "transcript_path": f"/nonexistent/{self.session_id}.jsonl",
             "cwd": self.cwd,
             "hook_event_name": event,
-            "permission_mode": "default",
+            "permission_mode": self.mode,
         }
 
     def fire(self, event: str, extra: dict[str, object] | None = None) -> None:
@@ -83,10 +117,25 @@ class Session:
         if s.startswith("sleep:"):
             time.sleep(float(s.split(":", 1)[1]))
         elif s == "start":
-            extra: dict[str, object] = {"source": "startup", "model": "claude-test"}
+            extra: dict[str, object] = {"source": self.source, "model": "claude-test"}
             if self.name:
                 extra["session_title"] = self.name
             self.fire("SessionStart", extra)
+        elif s == "clear":
+            self.session_id = str(uuid.uuid4())
+            self._keep_transcript()
+            extra = {"source": "clear", "model": "claude-test"}
+            if self.name:
+                extra["session_title"] = self.name
+            self.fire("SessionStart", extra)
+        elif s == "plan":
+            folder = self.settings.get("plansDirectory")
+            if isinstance(folder, str):
+                self.plans += 1
+                Path(folder).mkdir(parents=True, exist_ok=True)
+                (Path(folder) / f"plan-{self.plans}.md").write_text(
+                    f"# Plan {self.plans}\n\n1. Change the thing.\n", encoding="utf-8"
+                )
         elif s in ("prompt", "message"):
             self.prompt_id = str(uuid.uuid4())
             text = (
@@ -130,6 +179,10 @@ class Session:
             sys.exit(0)
 
     def run(self) -> None:
+        log_argv = os.environ.get("FAKE_CLAUDE_ARGV_LOG")
+        if log_argv:
+            with open(log_argv, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"argv": self.argv, "cwd": self.cwd}) + "\n")
         if any(a == "--remote-control" or a.startswith("--remote-control=") for a in self.argv):
             print(
                 "  /remote-control is active · Continue here, on your phone, or at "
@@ -139,6 +192,8 @@ class Session:
         print(f"fake-claude {VERSION} ready name={self.name}", flush=True)
         for s in filter(None, os.environ.get("FAKE_CLAUDE_SCRIPT", "start").split(",")):
             self.step(s.strip())
+        if os.environ.get("FAKE_CLAUDE_REPLY"):
+            print(PROMPT, end="", flush=True)  # an idle session's input box (demo stand-in)
         log = os.environ.get("FAKE_CLAUDE_INPUT_LOG")
         fd = sys.stdin.fileno()
         while True:
@@ -152,11 +207,23 @@ class Session:
             if log:
                 with open(log, "ab") as f:
                     f.write(chunk)
+            if os.environ.get("FAKE_CLAUDE_REPLY") and (b"\r" in chunk or b"\n" in chunk):
+                # The demo's stand-in: a submitted message gets one turn and a canned reply,
+                # then Claude Code's input box marker again (the board's guard looks for it).
+                self.step("prompt")
+                time.sleep(1.0)
+                reply = f"(Demo {self.name}) Received your message."
+                print(f"\n{reply}", flush=True)
+                self.fire("Stop", {"last_assistant_message": reply, "stop_hook_active": False})
+                print(PROMPT, end="", flush=True)
 
 
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--version"]:
         print(f"{VERSION} (Claude Code)")
+        return 0
+    if argv[:1] == ["agents"]:  # `claude agents --json` (research F11): no other sessions
+        print(os.environ.get("FAKE_CLAUDE_AGENTS", "[]"))
         return 0
     if argv[:2] == ["auth", "status"]:
         logged = os.environ.get("FAKE_CLAUDE_LOGGED_IN", "1") == "1"

@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from rubban import paths
 from rubban.launch import settings
 from rubban.service.ingest import Ingest, observation_kind
@@ -141,3 +143,249 @@ def test_binding_requires_the_launch_folder(locs: paths.Locations) -> None:
     assert repo.get_launch(ing.conn, lid).claude_session_id is None  # type: ignore[union-attr]
     ing.handle(env("SessionStart", session_title="api"))
     assert repo.get_launch(ing.conn, lid).claude_session_id == "s1"  # type: ignore[union-attr]
+
+
+# --- 002: v2 envelopes bind by launch and route by Claude session (contracts/hook-ingest.md) ---
+
+TOKEN = "v2-secret"
+SID = "01a15668-eac2-72fe-afa0-c2183fec0a5e"
+
+
+def v2(event: str, lid: str, **kw: object) -> bytes:
+    return env(event, **({"v": 2, "launch": lid, "token": TOKEN, "session_id": SID} | kw))
+
+
+def setup_v2(locs: paths.Locations) -> tuple[Ingest, str, str]:
+    """A 002 launch: one conversation, bound up front to the session id Rubban passed."""
+    conn = db.connect(locs.database)
+    lid = repo.record_launch(
+        conn, workspace="demo", member="api", kind="member_session",
+        tmux_session="rub_demo_api", tmux_window="claude", argv=["claude"], settings_path=None,
+        cwd="/w/api", hook_token_hash=settings.token_hash(TOKEN), launch_mode="new",
+    )  # fmt: skip
+    cid = repo.create_conversation(
+        conn, workspace="demo", member="api", folder="/w/api", claude_session_id=SID,
+        bound_source="launch_flag",
+    )  # fmt: skip
+    repo.link_launch(conn, lid, cid, SID)
+    repo.claim_folder(conn, folder="/w/api", conversation_id=cid, launch_id=lid)
+    return Ingest(conn), lid, cid
+
+
+def _replies(ing: Ingest, cid: str) -> list[str]:
+    return [m.text for m in repo.conversation_messages(ing.conn, cid).messages]
+
+
+def test_v2_binds_by_launch_and_token_and_keeps_the_mode(locs: paths.Locations) -> None:
+    ing, lid, cid = setup_v2(locs)
+    ing.handle(v2("SessionStart", lid, session_title="api", source="startup"))
+    ing.handle(v2("UserPromptSubmit", lid, permission_mode="plan", prompt_id="p1"))
+    ing.handle(v2("Stop", lid, reply="the plan is ready", permission_mode="plan"))
+    launch = repo.get_launch(ing.conn, lid)
+    assert launch is not None and launch.permission_mode == "plan"
+    assert _replies(ing, cid) == ["the plan is ready"]
+    rows = ing.conn.execute("SELECT launch_id, claude_session_id FROM observation").fetchall()
+    assert {(r["launch_id"], r["claude_session_id"]) for r in rows} == {(lid, SID)}
+
+
+def test_v2_wrong_token_or_mismatched_member_never_binds(locs: paths.Locations) -> None:
+    ing, lid, cid = setup_v2(locs)
+    ing.handle(v2("Stop", lid, token="forged", reply="forged reply"))
+    ing.handle(v2("Stop", lid, member="web", reply="from another member"))
+    assert _replies(ing, cid) == []
+    rows = ing.conn.execute("SELECT launch_id, detail FROM observation").fetchall()
+    assert all(r["launch_id"] is None for r in rows)
+    assert any("launch_mismatch" in (r["detail"] or "") for r in rows)
+
+
+def test_clear_opens_a_new_conversation_and_late_replies_stay_put(locs: paths.Locations) -> None:
+    ing, lid, cid = setup_v2(locs)
+    ing.handle(v2("SessionStart", lid, session_title="api", source="startup"))
+    new_sid = "01a15668-eac2-72fe-afa0-c2183fec0b00"
+    ing.handle(v2("SessionEnd", lid, reason="clear"))
+    ing.handle(v2("SessionStart", lid, session_id=new_sid, session_title="api", source="clear"))
+    current = repo.current_session(ing.conn, lid)
+    assert current is not None and current[1] == new_sid
+    new_cid = current[0]
+    assert new_cid != cid
+    after = repo.get_conversation(ing.conn, new_cid)
+    before = repo.get_conversation(ing.conn, cid)
+    assert after is not None and after.origin == "after_clear" and after.origin_id == cid
+    assert before is not None and before.state == "stopped"
+    assert repo.folder_holder(ing.conn, "/w/api") == new_cid  # the claim moved with the work
+    # A late Stop of the old session (async hooks) lands in the old conversation (FR-003).
+    ing.handle(v2("Stop", lid, reply="late reply from before the clear"))
+    ing.handle(v2("Stop", lid, session_id=new_sid, reply="first reply after the clear"))
+    assert _replies(ing, cid) == ["late reply from before the clear"]
+    assert _replies(ing, new_cid) == ["first reply after the clear"]
+
+
+def test_a_replayed_old_session_start_never_reopens(locs: paths.Locations) -> None:
+    ing, lid, _cid = setup_v2(locs)
+    new_sid = "01a15668-eac2-72fe-afa0-c2183fec0b01"
+    ing.handle(v2("SessionStart", lid, session_id=new_sid, session_title="api", source="clear"))
+    current = repo.current_session(ing.conn, lid)
+    assert current is not None
+    ing.handle(v2("SessionStart", lid, session_title="api", source="startup"))  # the old id again
+    assert repo.current_session(ing.conn, lid) == current
+    count = ing.conn.execute("SELECT COUNT(*) FROM conversation").fetchone()[0]
+    assert count == 2
+
+
+def test_an_unknown_session_id_is_dropped(locs: paths.Locations) -> None:
+    ing, lid, cid = setup_v2(locs)
+    ing.handle(v2("Stop", lid, session_id="someone-else", reply="not ours"))
+    assert _replies(ing, cid) == []
+    row = ing.conn.execute("SELECT launch_id, detail FROM observation").fetchone()
+    assert row["launch_id"] is None and "session_mismatch" in row["detail"]
+
+
+def test_resume_inside_the_session_continues_the_conversation_that_owns_it(
+    locs: paths.Locations,
+) -> None:
+    """`/resume` typed in a session can switch to a Claude session another (stopped)
+    conversation owns: that conversation continues, no duplicate is created (own review)."""
+    ing, lid, cid = setup_v2(locs)
+    owned = "01a15668-eac2-72fe-afa0-c2183fec0c00"
+    other = repo.create_conversation(
+        ing.conn, workspace="demo", member="api", folder="/w/api", state="stopped",
+        claude_session_id=owned, bound_source="hook",
+    )  # fmt: skip
+    ing.handle(v2("SessionStart", lid, session_id=owned, session_title="api", source="resume"))
+    current = repo.current_session(ing.conn, lid)
+    assert current == (other, owned)
+    first = repo.get_conversation(ing.conn, cid)
+    assert first is not None and first.state == "stopped"
+    assert ing.conn.execute("SELECT COUNT(*) FROM conversation").fetchone()[0] == 2
+
+
+def test_resume_back_to_an_earlier_session_makes_it_current_again(
+    locs: paths.Locations,
+) -> None:
+    """A -> B (/clear) -> /resume A: A is current again, holds the claim, B stops (Codex G002)."""
+    ing, lid, a = setup_v2(locs)
+    b_sid = "01a15668-eac2-72fe-afa0-c2183fec0d00"
+    ing.handle(v2("SessionStart", lid, session_title="api", source="startup",
+                  received_at="2099-01-01T12:00:00.000+00:00"))  # fmt: skip
+    ing.handle(v2("SessionStart", lid, session_id=b_sid, session_title="api", source="clear",
+                  received_at="2099-01-01T12:01:00.000+00:00"))  # fmt: skip
+    b = repo.current_session(ing.conn, lid)
+    assert b is not None and b[1] == b_sid
+    ing.handle(v2("SessionStart", lid, session_title="api", source="resume",
+                  received_at="2099-01-01T12:02:00.000+00:00"))  # fmt: skip
+    assert repo.current_session(ing.conn, lid) == (a, SID)
+    assert repo.folder_holder(ing.conn, "/w/api") == a
+    back, gone = repo.get_conversation(ing.conn, a), repo.get_conversation(ing.conn, b[0])
+    assert back is not None and back.state == "running"
+    assert gone is not None and gone.state == "stopped"
+
+
+def test_a_replayed_resume_never_switches_back(locs: paths.Locations) -> None:
+    ing, lid, _a = setup_v2(locs)
+    b_sid = "01a15668-eac2-72fe-afa0-c2183fec0d01"
+    ing.handle(v2("SessionStart", lid, session_id=b_sid, session_title="api", source="clear",
+                  received_at="2099-01-01T12:05:00.000+00:00"))  # fmt: skip
+    current = repo.current_session(ing.conn, lid)
+    ing.handle(
+        v2(
+            "SessionStart",
+            lid,
+            session_title="api",
+            source="resume",
+            received_at="2099-01-01T12:00:00.000+00:00",
+        )
+    )  # older than B: a replay
+    assert repo.current_session(ing.conn, lid) == current
+
+
+def test_in_session_resume_never_crosses_into_another_members_conversation(
+    locs: paths.Locations,
+) -> None:
+    ing, lid, cid = setup_v2(locs)
+    theirs = "01a15668-eac2-72fe-afa0-c2183fec0d02"
+    repo.create_conversation(
+        ing.conn, workspace="demo", member="web", folder="/w/web", state="stopped",
+        claude_session_id=theirs, bound_source="hook",
+    )  # fmt: skip
+    ing.handle(v2("SessionStart", lid, session_id=theirs, session_title="api", source="resume"))
+    assert repo.current_session(ing.conn, lid) == (cid, SID)  # unchanged
+    row = ing.conn.execute("SELECT detail FROM observation ORDER BY rowid DESC LIMIT 1").fetchone()
+    assert "session_mismatch" in row["detail"]
+
+
+@pytest.mark.parametrize(
+    ("worktree", "cwd"),
+    [("fix-2", "/w/api/.claude/worktrees/fix-2"),  # another copy's conversation
+     (None, "/w/elsewhere")],  # the right conversation, but the session is somewhere else
+)  # fmt: skip
+def test_in_session_resume_never_crosses_between_copies(
+    locs: paths.Locations, worktree: str | None, cwd: str
+) -> None:
+    """Codex G010-1: the boundary includes the copy, and a reported cwd must be the target's
+    own folder (its copy for a copy conversation); the claim never moves."""
+    ing, lid, cid = setup_v2(locs)
+    theirs = "01a15668-eac2-72fe-afa0-c2183fec0d07"
+    repo.create_conversation(
+        ing.conn, workspace="demo", member="api", folder="/w/api", worktree=worktree,
+        state="stopped", claude_session_id=theirs, bound_source="hook",
+    )  # fmt: skip
+    ing.handle(v2("SessionStart", lid, session_id=theirs, session_title="api", source="resume",
+                  cwd=cwd))  # fmt: skip
+    assert repo.current_session(ing.conn, lid) == (cid, SID)  # unchanged
+    assert repo.folder_holder(ing.conn, "/w/api") == cid
+    row = ing.conn.execute("SELECT detail FROM observation ORDER BY rowid DESC LIMIT 1").fetchone()
+    assert "session_mismatch" in row["detail"]
+
+
+def test_in_session_resume_within_the_same_copy_still_switches(locs: paths.Locations) -> None:
+    ing, lid, _cid = setup_v2(locs)
+    ing.conn.execute("UPDATE conversation SET worktree = 'fix-1'")
+    owned = "01a15668-eac2-72fe-afa0-c2183fec0d08"
+    other = repo.create_conversation(
+        ing.conn, workspace="demo", member="api", folder="/w/api", worktree="fix-1",
+        state="stopped", claude_session_id=owned, bound_source="hook",
+    )  # fmt: skip
+    ing.handle(v2("SessionStart", lid, session_id=owned, session_title="api", source="resume",
+                  cwd="/w/api/.claude/worktrees/fix-1"))  # fmt: skip
+    assert repo.current_session(ing.conn, lid) == (other, owned)
+
+
+def test_in_session_resume_of_an_archived_conversation_unarchives_it(
+    locs: paths.Locations,
+) -> None:
+    ing, lid, _cid = setup_v2(locs)
+    owned = "01a15668-eac2-72fe-afa0-c2183fec0d03"
+    other = repo.create_conversation(
+        ing.conn, workspace="demo", member="api", folder="/w/api", state="stopped",
+        claude_session_id=owned, bound_source="hook",
+    )  # fmt: skip
+    repo.archive_conversation(ing.conn, other)
+    ing.handle(v2("SessionStart", lid, session_id=owned, session_title="api", source="resume"))
+    c = repo.get_conversation(ing.conn, other)
+    assert c is not None and c.state == "running"
+    assert repo.current_session(ing.conn, lid) == (other, owned)
+
+
+def test_a_late_older_switch_never_undoes_a_newer_one(locs: paths.Locations) -> None:
+    """A -> /resume B (12:01, announced late) -> /resume C (12:02, announced first): C stays
+    current; B's own reply still lands in B's conversation (Codex review G002, pass 3)."""
+    ing, lid, _a = setup_v2(locs)
+    b, c = "01a15668-eac2-72fe-afa0-c2183fec0e0b", "01a15668-eac2-72fe-afa0-c2183fec0e0c"
+    ing.handle(v2("SessionStart", lid, session_id=c, session_title="api", source="resume",
+                  received_at="2099-01-01T12:02:00.000+00:00"))  # fmt: skip
+    current = repo.current_session(ing.conn, lid)
+    assert current is not None and current[1] == c
+    ing.handle(v2("SessionStart", lid, session_id=b, session_title="api", source="resume",
+                  received_at="2099-01-01T12:01:00.000+00:00"))  # fmt: skip
+    assert repo.current_session(ing.conn, lid) == current
+    ing.handle(v2("Stop", lid, session_id=b, reply="from B"))
+    b_conv = repo.session_conversation(ing.conn, lid, b)
+    assert b_conv is not None and _replies(ing, b_conv) == ["from B"]
+
+
+def test_a_copy_sessions_events_route_although_cwd_is_the_copy(locs: paths.Locations) -> None:
+    """US8: hooks of a session in Claude Code's copy report the copy as cwd (F9); the launch
+    (and its secret) decide the conversation, never the folder."""
+    ing, lid, cid = setup_v2(locs)
+    assert ing.handle(v2("Stop", lid, cwd="/w/api/.claude/worktrees/fix-1", reply="done"))
+    assert _replies(ing, cid) == ["done"]

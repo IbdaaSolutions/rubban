@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const PORT = 8432;
+// RUBBAN_E2E_PORT lets a run sit beside a demo already serving on the default port.
+export const PORT = Number(process.env.RUBBAN_E2E_PORT ?? 8432);
 
 /** Whether the demo can serve terminals (ttyd on PATH). Terminal tests skip only on this, never
  * because a button failed to show up: that is the regression they exist to catch. */

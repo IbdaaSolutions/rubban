@@ -11,14 +11,15 @@ import { visible } from "../components/visible";
 import { Composer } from "./Composer";
 import { cardFor, ROOM, useLive } from "./live";
 import { Messages } from "./Messages";
-import { openTerminal } from "./router";
+import { NewConversation } from "./NewConversation";
+import { historyHref, openTerminal, projectHref } from "./router";
 
 // One conversation (FR-088 to FR-092, FR-100, FR-103): the lead's room or one agent. The header
 // says what the session is doing; an action card says what it needs from you and lets you act;
 // the terminal opens over the board, never instead of it.
 export function Thread({ thread }: { thread: string }) {
   const { t, i18n } = useTranslation();
-  const { cards, workspace, threads, elapsed } = useLive();
+  const { cards, workspace, threads, elapsed, threadMeta, project } = useLive();
   const [confirm, setConfirm] = useState(false);
   // The result of an action outlives its card: the card goes away once the session moves on.
   const [notice, setNotice] = useState<string | null>(null);
@@ -45,7 +46,7 @@ export function Thread({ thread }: { thread: string }) {
     return (
       <section className="thread thread-empty">
         <p>{t("thread.unknown")}</p>
-        <a className="button" href="#/">
+        <a className="button" href={projectHref(project)}>
           {t("thread.back")}
         </a>
       </section>
@@ -78,7 +79,7 @@ export function Thread({ thread }: { thread: string }) {
   return (
     <section className="thread" aria-labelledby="thread-title">
       <header className="thread-head">
-        <BackLink className="thread-back" />
+        <BackLink className="thread-back" href={projectHref(project)} />
         <div className="thread-title-block">
           <h1 id="thread-title" className="thread-title">
             {thread === ROOM ? name : <Ltr value={name} />}
@@ -93,12 +94,16 @@ export function Thread({ thread }: { thread: string }) {
           </p>
         </div>
         <div className="thread-actions">
+          <a className="button button-quiet" href={historyHref(project, thread)}>
+            {t("history.open")}
+          </a>
+          <NewConversation thread={thread} />
           {card?.terminal_available && (
             <button
               id="open-terminal"
               type="button"
               className="button"
-              onClick={() => openTerminal(thread)}
+              onClick={() => openTerminal(project, thread)}
             >
               {t("thread.terminal")}
             </button>
@@ -116,9 +121,11 @@ export function Thread({ thread }: { thread: string }) {
                     className="menu-item menu-danger"
                     onClick={() => {
                       // A failed clear says so; the messages stay (akhiq T090 cycle 4 W10).
-                      (thread === ROOM
-                        ? api.roomClear()
-                        : api.threadClear(thread)
+                      (!project
+                        ? Promise.reject(new Error("no project"))
+                        : thread === ROOM
+                          ? api.roomClear(project)
+                          : api.threadClear(project, thread)
                       ).then(
                         () => setClearFailed(false),
                         () => setClearFailed(true),
@@ -173,6 +180,10 @@ export function Thread({ thread }: { thread: string }) {
       </header>
       {card?.terminal_state === "missing" && (
         <p className="thread-notice">{t("terminal.missing")}</p>
+      )}
+      {/* Retention shortened this conversation's record (FR-006): said here as in its record. */}
+      {threadMeta[thread]?.pruned && (
+        <p className="thread-notice">{t("conversation.pruned")}</p>
       )}
       {card && (waiting || card.error) && (
         <ActionCard
@@ -245,6 +256,7 @@ function ActionCard({
   onDone: (notice: string) => void;
 }) {
   const { t } = useTranslation();
+  const { project } = useLive();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const terminal = card.terminal_available && (
@@ -252,7 +264,7 @@ function ActionCard({
       type="button"
       className="button"
       id="card-terminal"
-      onClick={() => openTerminal(thread)}
+      onClick={() => openTerminal(project, thread)}
     >
       {t("thread.terminal")}
     </button>
@@ -276,7 +288,10 @@ function ActionCard({
       if (!last) return;
       setBusy(true);
       try {
-        if (thread === ROOM) await api.roomSend(last.mentions, last.text);
+        if (thread === ROOM) {
+          if (!project) throw new ApiError(0, "unknown_error");
+          await api.roomSend(project, last.mentions, last.text);
+        }
         else await api.compose(card.id, last.text);
         setResult(t("action_card.sent_again"));
         onDone(t("action_card.sent_again"));

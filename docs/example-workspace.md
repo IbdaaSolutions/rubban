@@ -101,6 +101,60 @@ inherit = []
 detected = ["git", "claude_md", "agents_md", "claude_dir", "specify"]
 ```
 
+## Projects, conversations and the brief
+
+The same file can carry the 002 settings (all keys are in
+[examples/workspace.example.toml](../examples/workspace.example.toml)):
+
+```toml
+[history]
+max_age_days = 365      # how long the board keeps each conversation's record
+max_messages = 2000     # per conversation
+
+[board]
+start_conversations = true   # false: start, resume and branch only from the CLI
+
+[[presets]]               # a saved start; shown in full before use, never a permission setting
+name = "review"
+mode = "plan"
+brief = true
+
+[[members]]
+name = "product-app"
+# ...
+brief = true              # this member's new conversations get the project brief
+worktrees = false         # true: conversations may run in separate copies Claude Code creates
+                          # under product-app/.claude/worktrees/ (you must opt in per member)
+```
+
+With `product` running, a second workspace (say `side-project`) can run beside it under the same
+service; each shows on Home. If you want to group them, put them in a space
+([examples/spaces.example.toml](../examples/spaces.example.toml)):
+
+```bash
+rub space add client-work --title "Client work"
+rub space move product client-work
+rub project list
+```
+
+A typical day, with placeholder ids:
+
+```bash
+rub conv new product-app                      # a new conversation
+rub conv new --lead --plan --with product-app --with product-site   # plan across two members
+rub conv list --member product-app            # history, newest first
+rub conv resume 0199ab12                      # a unique id prefix of 8+ characters is enough
+rub conv search "pricing page"                # titles and Rubban's records only
+rub brief edit                                # opens $EDITOR; each save is a new revision
+rub member set product-app --brief on
+```
+
+Plan documents appear on the board for the lead's plans only (Claude Code resolves
+`plansDirectory` inside the project root, and a member's root is not Rubban's; MEASURED, 2.1.304,
+2026-10-20). `product-app`'s own plan conversation shows its plan through final replies. Turning
+`worktrees` on for a member is your opt-in: Claude Code creates the copy, the repository then
+shows an untracked `.claude/` folder, and Rubban never deletes the copy.
+
 ## Running it
 
 ```bash

@@ -30,6 +30,12 @@ def test_argv_shape_and_no_bypass(fake_claude_bin: Path, name: str, model: str |
 def test_values_are_attached_so_names_cannot_become_flags(fake_claude_bin: Path) -> None:
     argv = argv_mod.build(name="api", settings_file=Path("/x/s.json"))
     assert all(a.startswith("--") and "=" in a for a in argv[1:])
+    full = argv_mod.build(
+        name="api", settings_file=Path("/x/s.json"), resume="o", fork=True, session_id="n",
+        plan=True, brief_file=Path("/b.md"), brief_docs=Path("/d"), worktree="w",
+    )  # fmt: skip
+    assert all(a.startswith("--") and ("=" in a or a == "--fork-session") for a in full[1:])
+    assert "--resume=o" in full and "--session-id=n" in full and "--worktree=w" in full
 
 
 def test_missing_claude(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -42,7 +48,11 @@ def test_builder_signature_has_no_permission_parameter() -> None:
     import inspect
 
     params = set(inspect.signature(argv_mod.build).parameters)
-    assert params == {"name", "settings_file", "model"}
+    # "plan" is the one mode it can express (tests/safety/test_launch_modes.py).
+    assert params == {
+        "name", "settings_file", "model", "session_id", "resume", "fork", "plan",
+        "brief_file", "brief_docs", "worktree",
+    }  # fmt: skip
 
 
 def test_tmux_never_hangs_and_always_speaks_utf8(monkeypatch: pytest.MonkeyPatch) -> None:

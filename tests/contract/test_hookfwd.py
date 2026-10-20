@@ -200,3 +200,56 @@ def test_the_real_hook_command_carries_any_secret(locs: paths.Locations, token: 
     finally:
         srv.close()
     assert got and json.loads(got[0].decode())["token"] == token
+
+
+# --- 002: envelope v2 (contracts/hook-ingest.md "Envelope (v2)") ---
+
+LAUNCH_ID = "01a15668-eac2-72fe-afa0-c2183fec0a5e"
+
+
+@pytest.mark.parametrize("kind", list(PAYLOADS))
+def test_v2_envelope_carries_launch_and_mode_and_still_drops_text(
+    locs: paths.Locations, kind: str
+) -> None:
+    from rubban.launch import settings
+
+    sock = locs.runtime / "ingest.sock"
+    command = settings.hook_command(
+        workspace="demo", member="api", socket=sock, spool=locs.spool / "demo.jsonl",
+        token="t0k", launch=LAUNCH_ID,
+    )  # fmt: skip
+    payload = PAYLOADS[kind] | {"permission_mode": "plan"}
+    srv, got = _listen(sock)
+    try:
+        r = subprocess.run(
+            command, shell=True, input=json.dumps(payload).encode(), capture_output=True, timeout=10
+        )
+    finally:
+        srv.close()
+    assert r.returncode == 0 and r.stdout == b"" and r.stderr == b""
+    env = json.loads(got[0].decode())
+    assert env["v"] == 2 and env["launch"] == LAUNCH_ID and env["permission_mode"] == "plan"
+    env.pop("reply", None)
+    line = json.dumps(env)
+    assert SECRET_PROMPT not in line
+    assert "transcript" not in line
+
+
+def test_without_launch_the_envelope_stays_v1(locs: paths.Locations) -> None:
+    sock = locs.runtime / "ingest.sock"
+    srv, got = _listen(sock)
+    try:
+        _run_hook(PAYLOADS["prompt"] | {"permission_mode": "default"}, sock, locs.spool / "d.jsonl")
+    finally:
+        srv.close()
+    env = json.loads(got[0].decode())
+    assert env["v"] == 1 and "launch" not in env
+
+
+def test_the_launch_id_survives_an_oversize_line(locs: paths.Locations) -> None:
+    """A line too long to carry keeps its identifying core, which must include the launch."""
+    from rubban import hookfwd
+
+    env = hookfwd.envelope({"hook_event_name": "Stop"}, "demo", "api", "t", launch=LAUNCH_ID)
+    core = json.loads(hookfwd._core(env))  # pyright: ignore[reportPrivateUsage]
+    assert core["launch"] == LAUNCH_ID and core["v"] == 2

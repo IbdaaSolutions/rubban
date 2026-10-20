@@ -48,6 +48,151 @@ export interface RoomMessage {
   created_at: string;
 }
 
+// A durable conversation (002 data-model, contracts/service-api.md "Conversations"). `running` is
+// whether a live launch is bound to it now; `state` is what Rubban recorded.
+export interface ConversationItem {
+  id: string;
+  project: string;
+  member: string | null; // null: the lead
+  former_member: boolean;
+  title: string; // may be "": the board shows its own wording for an untitled conversation
+  title_source: string | null;
+  state: "running" | "stopped" | "archived";
+  start_mode: "normal" | "plan";
+  origin: string | null;
+  origin_id: string | null;
+  worktree: string | null;
+  copy_path?: string | null; // where its own copy is (US8): kept after stop or archive
+  created_at: string;
+  last_activity_at: string;
+  pinned: boolean;
+  pruned: boolean;
+  pruned_at?: string | null; // the last time retention removed rows from it; null: never
+  running: boolean; // only once its session was seen (pane alive or SessionStart)
+  starting: boolean; // recorded and launched, its session not seen yet
+  resume_failed: string | null;
+  // Where the state came from and when (Constitution V, FR-081): "board", "cli", "tmux" or
+  // "hook:<event>"; both null when no lifecycle event was observed.
+  state_source: string | null;
+  state_at: string | null;
+  // Whether Claude Code can probably bring it back (null while running). "available" is a
+  // candidate signal from the files Claude Code keeps, never a promise.
+  resumable: { value: "available" | "no" | "unknown"; reason: string | null } | null;
+  // The permission mode the session itself last reported (FR-040, research F8): null value when
+  // none was seen. Absent from a service that does not report it, which reads the same: unknown.
+  permission_mode?: PermissionMode | null;
+  // The brief revision this conversation started with, recorded once (FR-052; null: none given),
+  // and whether the project's brief has moved on since. Never which instructions are in effect.
+  brief_revision_started?: number | null;
+  brief_outdated?: boolean;
+  brief_revision_current?: number | null;
+}
+
+/** A project's brief (US6, FR-050): kept in Rubban's own config, never in a member. */
+export interface Brief {
+  revision: number | null; // null: never saved
+  instructions: string;
+  docs: { name: string; size: number }[];
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+export interface PermissionMode {
+  value: string | null; // Claude Code's own name for it: "plan", "default", "acceptEdits", …
+  source: string | null; // "hook:<Event>" (or "hook") that reported it
+  at: string | null;
+}
+
+export type StartMode = "normal" | "plan";
+
+/** Who marked a plan reviewed, and when (FR-042). */
+export interface PlanReview {
+  id?: string;
+  target_kind: "reply" | "plan_file";
+  target_ref: string; // a reply's id, or "<file name>@<sha256>" of a plan document
+  user: string | null;
+  at: string;
+}
+
+/** The latest plan document of a lead plan conversation (FR-045): a copy Rubban keeps, labelled. */
+export interface PlanDocument {
+  name: string;
+  sha256: string;
+  created_at: string;
+  text: string;
+  truncated: boolean;
+  reviewed: { user: string | null; at: string } | null;
+}
+
+/** Step 1 of "Start implementation": which conversation holds each chosen member's folder. */
+export interface ImplementHolder {
+  member: string;
+  holding: { conversation: string; start_mode: StartMode } | null;
+}
+
+export interface ImplementResult {
+  member: string;
+  outcome: "started" | "stop_failed" | "start_failed";
+  conversation?: string;
+  code?: string;
+  params?: { conversation?: string; project?: string }; // folder_held names the holder
+}
+
+// Search (FR-030, FR-031): titles and Rubban's records only. Highlights count code points.
+export interface SearchHit {
+  kind: "message" | "title";
+  conversation: string;
+  title: string;
+  project: string;
+  member: string | null;
+  author: "user" | "lead" | "agent" | null;
+  created_at: string;
+  excerpt: { text: string; highlights: [number, number][] };
+}
+
+export interface SearchQuery {
+  q: string;
+  project?: string;
+  space?: string;
+  member?: string;
+  lead?: boolean;
+  since?: string;
+  until?: string;
+  author?: "me" | "agent";
+  cursor?: string | null;
+}
+
+// A conversation's observed lifecycle (FR-036): kinds, sources and times, never content.
+export interface TimelineEvent {
+  at: string;
+  kind: string;
+  source: string;
+  detail: Record<string, unknown>;
+}
+
+// Saved start settings (FR-019). There is deliberately no permission field.
+export interface Preset {
+  name: string;
+  mode: StartMode;
+  model: string | null;
+  brief: boolean;
+  side_windows: boolean;
+}
+
+export interface ProjectDetail extends WorkspaceInfo {
+  // worktree_root: where Claude Code puts this member's copies, as the service reports it (US8).
+  members: { name: string; role: string; path: string; brief: boolean; worktrees: boolean; worktree_root?: string }[];
+  history: { max_age_days: number; max_messages: number };
+  board: { start_conversations: boolean };
+}
+
+export interface ConversationRecord {
+  conversation: ConversationItem;
+  record: { messages: RoomMessage[]; before: string | null };
+  plan?: PlanDocument | null;
+  reviews?: PlanReview[];
+}
+
 export interface Me {
   username: string;
   display_name: string;
@@ -61,6 +206,29 @@ export interface LocaleInfo {
   code: string;
   dir: "ltr" | "rtl";
   native_name: string;
+}
+
+// One project on Home (002 US3, data-model "Project summary"): observed, never assumed.
+export interface ProjectSummary {
+  project: string;
+  state: "running" | "partly" | "stopped";
+  configured: boolean;
+  needs_you: number;
+  // Counted by the header's rule (waiting, ready to review, failed turn, unknown not starting).
+  // error is read when present: a failed turn says so, as on the card.
+  needs_you_items: { name: string; lane: Lane; card: string; kind: CardData["kind"]; reason: string | null; error?: boolean }[];
+  running_sessions: number;
+  expected_sessions: number;
+  last_activity_at: string | null;
+  space?: string | null; // the space it is in (a name); null or absent: in none
+}
+
+/** A group of projects (US7, FR-060): organisation only, nothing is shared between them. */
+export interface Space {
+  name: string;
+  title: string;
+  projects: string[];
+  missing: string[]; // named in the space but not a project now: kept, shown as such
 }
 
 export interface WorkspaceInfo {
@@ -105,9 +273,11 @@ async function call<T>(method: string, path: string, body?: unknown, retried = f
   }
   const data = (await response.json().catch(() => ({}))) as {
     error?: { code: string; params?: Record<string, unknown> };
-  };
+    notice?: string;
+  } & Record<string, unknown>;
   if (!response.ok) {
-    const code = data.error?.code ?? "unknown_error";
+    // A notice (e.g. worktrees_write_inside_member) is a question to confirm, carried as a code.
+    const code = data.error?.code ?? data.notice ?? "unknown_error";
     // A page left open across a sign-in refresh holds an old CSRF token: fetch the current one
     // once and retry. Nothing was done by the refused request, so retrying is safe.
     if (code === "csrf" && !retried) {
@@ -117,8 +287,29 @@ async function call<T>(method: string, path: string, body?: unknown, retried = f
         return call<T>(method, path, body, true);
       }
     }
-    throw new ApiError(response.status, code, data.error?.params ?? {});
+    // A notice's own fields (e.g. the copy's path) travel as its params.
+    const rest = Object.fromEntries(Object.entries(data).filter(([k]) => k !== "error" && k !== "notice"));
+    throw new ApiError(response.status, code, data.error?.params ?? (data.notice ? rest : {}));
   }
+  return data as T;
+}
+
+/** A reference document's raw bytes (PUT, never multipart): same session, CSRF and error codes
+ * as every other call. */
+async function putFile<T>(path: string, file: File): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: "PUT",
+      headers: { "content-type": "application/octet-stream", ...(csrf ? { "x-rubban-csrf": csrf } : {}) },
+      credentials: "same-origin",
+      body: file,
+    });
+  } catch {
+    throw new ApiError(0, "network");
+  }
+  const data = (await response.json().catch(() => ({}))) as { error?: { code: string; params?: Record<string, unknown> } };
+  if (!response.ok) throw new ApiError(response.status, data.error?.code ?? "unknown_error", data.error?.params ?? {});
   return data as T;
 }
 
@@ -136,11 +327,145 @@ export const api = {
     call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/permission`, { request, digest, decision }),
   compose: (id: string, text: string) =>
     call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/compose`, { text }),
-  roomSend: (mentions: string[], text: string) =>
-    call<{ outcome: string }>("POST", "/api/v1/room", { mentions, text }),
-  roomClear: () => call<{ ok: boolean }>("DELETE", "/api/v1/room"),
-  threadClear: (thread: string) =>
-    call<{ ok: boolean }>("DELETE", `/api/v1/threads/${encodeURIComponent(thread)}`),
+  // Project-bound: always say which project, never rely on the service's default.
+  roomSend: (project: string, mentions: string[], text: string) =>
+    call<{ outcome: string }>("POST", `/api/v1/room?project=${encodeURIComponent(project)}`, { mentions, text }),
+  roomClear: (project: string) => call<{ ok: boolean }>("DELETE", `/api/v1/room?project=${encodeURIComponent(project)}`),
+  threadClear: (project: string, thread: string) =>
+    call<{ ok: boolean }>(
+      "DELETE",
+      `/api/v1/threads/${encodeURIComponent(thread)}?project=${encodeURIComponent(project)}`,
+    ),
+  projects: () => call<{ projects: ProjectSummary[] }>("GET", "/api/v1/projects"),
+  // Start answers per member (and the lead) with an outcome key; a refusal inside is not an error
+  // status, so the board must read it. detail (when sent) names a holder for folder_held.
+  projectAction: (project: string, action: "start" | "stop") =>
+    call<{
+      summary: ProjectSummary;
+      members?: Record<string, string>;
+      lead?: string | null;
+      detail?: Record<string, { conversation?: string; project?: string }>;
+      // Stop only: conversations in separate copies it ended. Their copies stay (FR-072).
+      copies?: { conversation: string; member: string; worktree: string; copy_path: string }[];
+    }>("POST", `/api/v1/projects/${encodeURIComponent(project)}/${action}`),
+  conversations: (project: string, q: { member?: string; lead?: boolean; cursor?: string | null; archived?: boolean }) => {
+    const params = new URLSearchParams();
+    if (q.lead) params.set("lead", "1");
+    else if (q.member) params.set("member", q.member);
+    if (q.archived) params.set("archived", "1");
+    if (q.cursor) params.set("cursor", q.cursor);
+    return call<{ items: ConversationItem[]; next_cursor: string | null }>(
+      "GET",
+      `/api/v1/projects/${encodeURIComponent(project)}/conversations?${params.toString()}`,
+    );
+  },
+  conversation: (id: string, before?: string | null) =>
+    call<ConversationRecord>(
+      "GET",
+      `/api/v1/conversations/${encodeURIComponent(id)}${before ? `?before=${encodeURIComponent(before)}` : ""}`,
+    ),
+  // With a preset the mode is the preset's (FR-019): only one of the two is sent.
+  // `with` (FR-041): members who each start their own plan conversation, for a lead plan only.
+  startConversation: (
+    project: string,
+    who: { member: string } | { lead: true },
+    start: { mode: StartMode; with?: string[] } | { preset: string },
+    // In its own copy (US8), for an opted-in member only. A copy not made yet is first refused
+    // with the notice worktree_created_inside_member (params.path); confirm starts it anyway.
+    copy: { worktree: string; confirm: boolean } | null = null,
+  ) =>
+    call<{ conversation: ConversationItem; warning: string | null; members?: ImplementResult[] }>(
+      "POST",
+      `/api/v1/projects/${encodeURIComponent(project)}/conversations`,
+      { ...who, ...start, ...(copy ? { worktree: copy.worktree, ...(copy.confirm ? { confirm: true } : {}) } : {}) },
+    ),
+  renameConversation: (id: string, title: string) =>
+    call<{ conversation: ConversationItem }>("PATCH", `/api/v1/conversations/${encodeURIComponent(id)}`, { title }),
+  archiveConversation: (id: string, archived: boolean) =>
+    call<{ conversation: ConversationItem }>("PATCH", `/api/v1/conversations/${encodeURIComponent(id)}`, { archived }),
+  pinConversation: (id: string, pinned: boolean) =>
+    call<{ conversation: ConversationItem }>(pinned ? "PUT" : "DELETE", `/api/v1/conversations/${encodeURIComponent(id)}/pin`),
+  clearRecord: (id: string) =>
+    call<{ removed: number; conversation: ConversationItem }>("DELETE", `/api/v1/conversations/${encodeURIComponent(id)}/record`),
+  // FR-042: marks one exact reply or plan document version; 409 stale_target when it changed.
+  review: (id: string, target: { target_kind: PlanReview["target_kind"]; target_ref: string }) =>
+    call<{ review?: PlanReview }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/reviews`, target),
+  // FR-044, R19: without confirm it only lists who holds each folder; with confirm it stops those
+  // and starts normal conversations, answering with the plan text as a draft that is never sent.
+  implementCheck: (id: string, members: string[]) =>
+    call<{ members: ImplementHolder[] }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/implement`, { members }),
+  // holders: what step 1 showed holding each member's folder, so nothing the user did not see is
+  // stopped (409 holder_changed when it changed since).
+  implement: (id: string, members: string[], holders: Record<string, string | null>) =>
+    call<{ results: ImplementResult[]; draft: string }>(
+      "POST",
+      `/api/v1/conversations/${encodeURIComponent(id)}/implement`,
+      { members, confirm: true, holders },
+    ),
+  timeline: (id: string) => call<{ events: TimelineEvent[] }>("GET", `/api/v1/conversations/${encodeURIComponent(id)}/timeline`),
+  search: (query: SearchQuery) => {
+    const params = new URLSearchParams({ q: query.q });
+    for (const k of ["project", "space", "member", "since", "until", "author", "cursor"] as const) {
+      const v = query[k];
+      if (v) params.set(k, v);
+    }
+    if (query.lead) params.set("lead", "1");
+    return call<{ hits: SearchHit[]; next_cursor: string | null; scope: string }>("GET", `/api/v1/search?${params.toString()}`);
+  },
+  project: (project: string) => call<ProjectDetail>("GET", `/api/v1/projects/${encodeURIComponent(project)}`),
+  presets: (project: string) =>
+    call<{ presets: Preset[] }>("GET", `/api/v1/projects/${encodeURIComponent(project)}/presets`),
+  savePreset: (project: string, preset: Preset, existing: string | null) =>
+    existing === null
+      ? call<{ presets: Preset[] }>("POST", `/api/v1/projects/${encodeURIComponent(project)}/presets`, preset)
+      : call<{ presets: Preset[] }>(
+          "PUT",
+          `/api/v1/projects/${encodeURIComponent(project)}/presets/${encodeURIComponent(existing)}`,
+          preset,
+        ),
+  deletePreset: (project: string, name: string) =>
+    call<{ presets: Preset[] }>("DELETE", `/api/v1/projects/${encodeURIComponent(project)}/presets/${encodeURIComponent(name)}`),
+  projectSettings: (
+    project: string,
+    change: { history?: { max_age_days: number; max_messages: number }; start_conversations?: boolean },
+  ) =>
+    call<{ history: ProjectDetail["history"]; board: ProjectDetail["board"] }>(
+      "PATCH",
+      `/api/v1/projects/${encodeURIComponent(project)}/settings`,
+      change,
+    ),
+  brief: (project: string) => call<Brief>("GET", `/api/v1/projects/${encodeURIComponent(project)}/brief`),
+  // base_revision: the revision the editor showed; 409 stale_revision when someone saved since.
+  saveBrief: (project: string, instructions: string, base_revision: number | null) =>
+    call<Brief>("PUT", `/api/v1/projects/${encodeURIComponent(project)}/brief`, { instructions, base_revision }),
+  // Named by the file's own name; a document of that name is replaced.
+  addBriefDoc: (project: string, file: File) =>
+    putFile<Brief>(`/api/v1/projects/${encodeURIComponent(project)}/brief/docs/${encodeURIComponent(file.name)}`, file),
+  removeBriefDoc: (project: string, name: string) =>
+    call<Brief>("DELETE", `/api/v1/projects/${encodeURIComponent(project)}/brief/docs/${encodeURIComponent(name)}`),
+  memberSettings: (project: string, member: string, change: { brief?: boolean; worktrees?: boolean; confirm?: boolean }) =>
+    call<{ name: string; brief: boolean; worktrees: boolean }>(
+      "PATCH",
+      `/api/v1/projects/${encodeURIComponent(project)}/members/${encodeURIComponent(member)}`,
+      change,
+    ),
+  // confirmUnknown: the user chose to try although Rubban cannot tell whether Claude Code still
+  // has the conversation (FR-013); without it the service refuses an unknown one.
+  conversationAction: (id: string, action: "resume" | "branch" | "related" | "stop", confirmUnknown = false) =>
+    call<{ conversation: ConversationItem }>(
+      "POST",
+      `/api/v1/conversations/${encodeURIComponent(id)}/${action}`,
+      confirmUnknown ? { confirm_unknown: true } : undefined,
+    ),
+  spaces: () => call<{ spaces: Space[]; unassigned: string[] }>("GET", "/api/v1/spaces"),
+  createSpace: (name: string, title: string) => call<{ space: Space }>("POST", "/api/v1/spaces", { name, title }),
+  updateSpace: (name: string, change: { title?: string; position?: number }) =>
+    call<unknown>("PATCH", `/api/v1/spaces/${encodeURIComponent(name)}`, change),
+  // Its projects become unassigned, never deleted (FR-060).
+  deleteSpace: (name: string) => call<unknown>("DELETE", `/api/v1/spaces/${encodeURIComponent(name)}`),
+  // The space's whole list, in order; a project listed here leaves any other space.
+  setSpaceProjects: (name: string, projects: string[]) =>
+    call<unknown>("PUT", `/api/v1/spaces/${encodeURIComponent(name)}/projects`, { projects }),
   users: () =>
     call<{ users: { id: string; username: string; display_name: string; is_owner: boolean }[] }>(
       "GET",
@@ -151,15 +476,34 @@ export const api = {
   revokeUser: (id: string) => call<{ ok: boolean }>("POST", `/api/v1/users/${encodeURIComponent(id)}/revoke`),
 };
 
+/** Which conversation a live thread shows, and whether retention shortened it (FR-006). */
+export interface ThreadMeta {
+  conversation: string | null;
+  pruned: boolean;
+}
+
 export type LiveMessage =
   | { type: "hello"; server_time: string }
-  | ({ type: "workspace" } & WorkspaceInfo)
-  | { type: "cards"; cards: CardData[] }
-  | { type: "threads"; threads: Record<string, RoomMessage[]> }
+  | { type: "summary"; projects: ProjectSummary[]; spaces_revision?: string | null }
+  | ({ type: "workspace"; project?: string | null } & WorkspaceInfo)
+  | { type: "cards"; project?: string | null; cards: CardData[] }
+  | { type: "threads"; project?: string | null; threads: Record<string, RoomMessage[]>; meta?: Record<string, ThreadMeta> }
+  | { type: "conversation"; project: string; conversation: ConversationItem }
   | { type: "pong" };
 
-/** Live feed with reconnect. Never queues actions: while disconnected the UI says so (XII). */
-export function connectLive(onMessage: (m: LiveMessage) => void, onState: (online: boolean) => void): () => void {
+export interface LiveConnection {
+  stop: () => void;
+  /** Send now if connected; nothing is queued (XII). Callers re-send what matters on reconnect. */
+  send: (message: Record<string, unknown>) => void;
+}
+
+/** Live feed with reconnect. Never queues actions: while disconnected the UI says so (XII).
+ *  onOpen runs on every (re)connect, so the viewer can say again which project it views. */
+export function connectLive(
+  onMessage: (m: LiveMessage) => void,
+  onState: (online: boolean) => void,
+  onOpen: (send: (message: Record<string, unknown>) => void) => void = () => undefined,
+): LiveConnection {
   let socket: WebSocket | null = null;
   let stopped = false;
   let retry = 1000;
@@ -177,6 +521,7 @@ export function connectLive(onMessage: (m: LiveMessage) => void, onState: (onlin
     socket.onopen = () => {
       retry = 1000;
       onState(true);
+      onOpen(send);
     };
     socket.onmessage = (e) => onMessage(JSON.parse(String(e.data)) as LiveMessage);
     socket.onclose = (e) => {
@@ -199,10 +544,16 @@ export function connectLive(onMessage: (m: LiveMessage) => void, onState: (onlin
       });
     };
   };
+  const send = (message: Record<string, unknown>) => {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  };
   open();
-  return () => {
-    stopped = true;
-    if (timer !== undefined) window.clearTimeout(timer);
-    socket?.close();
+  return {
+    send,
+    stop: () => {
+      stopped = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      socket?.close();
+    },
   };
 }

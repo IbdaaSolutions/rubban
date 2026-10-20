@@ -12,7 +12,7 @@ import { iso, paneText, PYTHON } from "./demo";
 const PASSWORD = "demo-password-123"; // test-only, from tests/fixtures/board_demo.py
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 
-async function signIn(page: Page, base = "", path = "/") {
+async function signIn(page: Page, base = "", path = "/#/p/harbour") {
   await page.goto(`${base}${path}`);
   await page.getByLabel("Username").fill("owner");
   await page.getByLabel("Password").fill(PASSWORD);
@@ -55,7 +55,7 @@ test("Arabic mirrors the layout; English does not", async ({ page }) => {
   await expect(page.locator("a.thread-row bdi[dir='ltr']").first()).toBeVisible();
   // Your own messages sit at the reading end: the left edge in Arabic.
   if (listFirst) {
-    await page.goto("/#/t/room");
+    await page.goto("/#/p/harbour/t/room");
     const log = await box("[role=log]");
     const mine = await box(".message-mine");
     expect(mine.x - log.x).toBeLessThan(log.x + log.width - (mine.x + mine.width));
@@ -65,12 +65,12 @@ test("Arabic mirrors the layout; English does not", async ({ page }) => {
 });
 
 test("Arabic typed in a conversation reaches the session unchanged (V10)", async ({ page }, info) => {
-  await signIn(page, "", "/#/t/studio");
+  await signIn(page, "", "/#/p/harbour/t/studio");
   await useLanguage(page, "ar");
   // While a session waits on a permission answer, nothing can be sent to it.
-  await page.goto("/#/t/site");
+  await page.goto("/#/p/harbour/t/site");
   await expect(page.getByRole("button", { name: "أرسل", exact: true })).toBeDisabled();
-  await page.goto("/#/t/studio");
+  await page.goto("/#/p/harbour/t/studio");
   const tag = `${info.project.name}-${Date.now()}`;
   // Each line carries this run's tag: the pane keeps earlier runs' text, which must not count.
   const lines = [`رتّب ملفات الإعداد ${tag}-1`, `ثم أخبرني بما تغيّر ${tag}-2`];
@@ -119,13 +119,13 @@ test("a locale folder added at runtime appears after a restart, with no rebuild 
 });
 
 test("names inside Arabic sentences are isolated, so they never reorder (Constitution XI)", async ({ page }) => {
-  await signIn(page, "", "/#/t/site");
+  await signIn(page, "", "/#/p/harbour/t/site");
   await useLanguage(page, "ar");
   // The action card's one sentence: session and tool names each in their own isolate.
   const title = page.locator("#action-title");
   await expect(title).toContainText(iso("site"));
   await expect(title).toContainText(iso("Bash"));
-  await page.goto("/#/t/app");
+  await page.goto("/#/p/harbour/t/app");
   await expect(page.locator("textarea.message-box")).toHaveAttribute("placeholder", new RegExp(iso("app")));
 });
 
@@ -134,7 +134,7 @@ test("the back arrow is mirrored once, by the text itself (akhiq T090 cycle 5)",
   await useLanguage(page, "ar");
   // "‹" is bidi-mirrored: right-to-left text already turns it around, so CSS must not flip it
   // a second time; the "opens elsewhere" arrow is not mirrored, so CSS does flip that one.
-  const arrow = page.locator(".back-link span[aria-hidden]").first();
+  const arrow = page.locator("main .back-link span[aria-hidden]").first();
   await expect(arrow).toBeVisible();
   await expect(arrow).toHaveCSS("transform", "none");
   await expect(arrow).toHaveText("\u2039");

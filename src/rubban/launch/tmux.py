@@ -12,7 +12,9 @@ import os
 import shlex
 import shutil
 import subprocess
+import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -150,6 +152,41 @@ def add_window(*, session: str, window: str, cwd: Path, command: str) -> None:
     )  # fmt: skip
 
 
+def add_window_argv(*, session: str, window: str, cwd: Path, argv: list[str]) -> None:
+    """A conversation's window in an existing member session (002 research R3)."""
+    _run(
+        "new-window", "-d", "-t", f"={session}:", "-n", window, "-c", str(cwd), shlex.join(argv),
+        ";", "set-option", "-w", "-t", f"={session}:={window}", "remain-on-exit", "on",
+        ";", "set-option", "-w", "-t", f"={session}:={window}", "window-size", "latest",
+    )  # fmt: skip
+
+
+def kill_window(session: str, window: str, workspace: str) -> bool:
+    """End one window of a session Rubban started for ``workspace`` (never anyone else's)."""
+    s = find(session)
+    if s is None or s.workspace != workspace:
+        return False
+    names = {w.name for w in windows(session)}
+    if window not in names:
+        return False
+    if names == {window}:
+        _run("kill-session", "-t", f"={session}")  # the last window: end the session itself
+        _wait_gone(lambda: find(session) is not None)
+    else:
+        _run("kill-window", "-t", f"={session}:={window}")
+        _wait_gone(lambda: window in {w.name for w in windows(session)})
+    return True
+
+
+def _wait_gone(still_there: Callable[[], bool], timeout: float = 3.0) -> None:
+    """tmux replies before it has removed a killed session or window (measured: a new-session
+    right after can still fail with "duplicate session"). Wait until it is really gone, so a
+    start that follows never mistakes the old one for its own."""
+    end = time.monotonic() + timeout
+    while still_there() and time.monotonic() < end:
+        time.sleep(0.02)
+
+
 def windows(session: str) -> list[Window]:
     fmt = _SEP.join(
         ["#{window_name}", "#{window_index}", "#{pane_pid}", "#{pane_dead}", "#{pane_dead_status}"]
@@ -188,6 +225,7 @@ def kill_session(name: str, workspace: str) -> bool:
     if s is None or s.workspace != workspace:
         return False
     _run("kill-session", "-t", f"={name}")
+    _wait_gone(lambda: find(name) is not None)
     return True
 
 
@@ -225,7 +263,21 @@ def attach_argv(session: str) -> list[str]:
     return [*_base(), "attach", "-t", f"={session}"]
 
 
-def claude_dead(session: str) -> bool:
-    """True when the session's claude window is gone or its process has exited."""
-    w = next((w for w in windows(session) if w.name == CLAUDE_WINDOW), None)
+def view_argv(session: str, window: str = CLAUDE_WINDOW) -> list[str]:
+    """Open one viewer on one window of ``session`` (002 research R3).
+
+    Each viewer gets its own short-lived session grouped with ``session``: it shares the windows
+    but has its own current window, so two viewers never switch each other, and tmux removes it
+    when the viewer leaves (``destroy-unattached``). The grouped session carries no Rubban tags,
+    so it is never mistaken for one Rubban started."""
+    return [
+        *_base(), "new-session", "-t", f"={session}",
+        ";", "set-option", "destroy-unattached", "on",
+        ";", "select-window", "-t", f":={window}",
+    ]  # fmt: skip
+
+
+def claude_dead(session: str, window: str = CLAUDE_WINDOW) -> bool:
+    """True when the session's claude window (or ``window``) is gone or its process exited."""
+    w = next((w for w in windows(session) if w.name == window), None)
     return w is None or w.dead

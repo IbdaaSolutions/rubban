@@ -15,6 +15,8 @@ from rubban.cli.common import (
     fail,
     load_workspace,
     locations,
+    ready,
+    resolve_workspace_name,
     save,
     say,
 )
@@ -22,6 +24,8 @@ from rubban.cli.init import ask_commands, ask_member, ask_role, export_config, i
 from rubban.config import models as cfg
 from rubban.discovery import candidates as disc
 from rubban.discovery import inheritance as inh
+from rubban.launch import argv as argv_mod
+from rubban.launch import lock
 from rubban.messages import msg
 
 HELP = {"help_option_names": ["-h", "--help"]}
@@ -94,6 +98,48 @@ def member_rm(name: str, workspace: str | None = WORKSPACE_OPTION) -> None:
         fail(Exit.USAGE, "cli:member.last_member")
     save(locs, _validated(ws, rest))
     say("cli:member.removed", name=name)
+
+
+_ON_OFF = {"on": True, "off": False}
+
+
+@member_app.command("set", help=msg("cli:help.member_set"))
+def member_set(
+    name: str = typer.Argument(..., help=msg("cli:help.arg_member")),
+    workspace: str | None = WORKSPACE_OPTION,
+    brief: str | None = typer.Option(None, "--brief", help=msg("cli:help.option_member_brief")),
+    worktrees: str | None = typer.Option(
+        None, "--worktrees", help=msg("cli:help.option_member_worktrees")
+    ),
+) -> None:
+    """One member's per-member choices, each an explicit on/off flag: read-change-save under the
+    project's config lock, as the board's member settings do. Giving ``--worktrees on`` is the
+    recorded opt-in of Constitution II v1.5.0; what it allows is printed with it."""
+    changes = {"brief": brief, "worktrees": worktrees}
+    wanted = {k: v for k, v in changes.items() if v is not None}
+    if not wanted:
+        fail(Exit.USAGE, "cli:member.set_nothing")
+    for value in wanted.values():
+        if value not in _ON_OFF:
+            fail(Exit.USAGE, "cli:project.bad_on_off", value=value)
+    locs = locations()
+    locs = ready(locs, load_workspace(locs, workspace))
+    ws_name = resolve_workspace_name(locs, workspace)
+    with lock.config(locs, ws_name):
+        ws = load_workspace(locs, ws_name)
+        m = ws.member(name)
+        if m is None:
+            fail(Exit.USAGE, "cli:errors.unknown_member", name=name)
+        updated = m.model_copy(update={k: _ON_OFF[v] for k, v in wanted.items()})
+        save(locs, _replace_member(ws, updated))
+    if "brief" in wanted:
+        say("cli:member.brief_on" if updated.brief else "cli:member.brief_off", name=name)
+    if "worktrees" in wanted:
+        if updated.worktrees:
+            say("cli:member.worktrees_on", name=name,
+                path=str(updated.path / argv_mod.WORKTREES))  # fmt: skip
+        else:
+            say("cli:member.worktrees_off", name=name)
 
 
 @member_app.command("rescan", help=msg("cli:help.member_rescan"))

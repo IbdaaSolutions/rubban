@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { RoomMessage } from "../api";
@@ -11,7 +11,16 @@ import { ROOM } from "./live";
 // you are already at the bottom; otherwise a "new messages" button appears.
 const EVERYONE = "all";
 
-export function Messages({ thread, messages }: { thread: string; messages: RoomMessage[] }) {
+export function Messages({
+  thread,
+  messages,
+  annotate,
+}: {
+  thread: string;
+  messages: RoomMessage[];
+  /** Extra marks under a message (a plan conversation's Plan label and Reviewed mark). */
+  annotate?: (m: RoomMessage) => ReactNode;
+}) {
   const { t, i18n } = useTranslation();
   const list = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -90,6 +99,7 @@ export function Messages({ thread, messages }: { thread: string; messages: RoomM
               </p>
             )}
             {m.truncated && <p className="message-note">{t("room.truncated")}</p>}
+            {annotate?.(m)}
           </li>
         ))}
         </ol>

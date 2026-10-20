@@ -62,21 +62,25 @@ def lanes() -> dict[str, tuple[str, str | None]]:
     return {s["name"]: (s["lane"], s["reason"]) for s in json.loads(out)["sessions"]}
 
 
-def token(locs: paths.Locations, member: str) -> str:
-    """The launch's hook secret, from the settings file Rubban wrote for it."""
-    path = locs.state / "workspaces" / "demo" / "launch" / f"{member}.settings.json"
-    command = json.loads(path.read_text())["hooks"]["Stop"][0]["hooks"][0]["command"]
-    argv = shlex.split(command)
-    return next(a.removeprefix("--token=") for a in argv if a.startswith("--token="))
+def hook_args(locs: paths.Locations, member: str, ws: str = "demo") -> list[str]:
+    """The forwarder arguments of the member's running launch, from the settings file Rubban
+    wrote for it (secret and launch id included)."""
+    from rubban.store import db, repo
 
-
-def hook(locs: paths.Locations, member: str, payload: dict[str, object]) -> None:
-    """One event through the real forwarder code, as this session's own hook would send it."""
-    hookfwd.run(
-        ["--ws", "demo", "--member", member, "--socket", str(locs.ingest_socket),
-         "--spool", str(locs.spool / "demo.jsonl"), f"--token={token(locs, member)}"],
-        json.dumps(payload).encode(),
+    conn = db.connect(locs.database)
+    launch = next(
+        lch for lch in reversed(repo.active_launches(conn, ws))
+        if lch.name == member and lch.kind != "aux_window"
     )  # fmt: skip
+    conn.close()
+    command = json.loads(Path(str(launch.settings_path)).read_text())["hooks"]["Stop"][0]["hooks"]
+    argv = shlex.split(command[0]["command"])
+    return argv[argv.index("rubban.hookfwd") + 1 :]
+
+
+def hook(locs: paths.Locations, member: str, payload: dict[str, object], ws: str = "demo") -> None:
+    """One event through the real forwarder code, as this session's own hook would send it."""
+    hookfwd.run(hook_args(locs, member, ws), json.dumps(payload).encode())
 
 
 def adopt(locs: paths.Locations, root: Path, member: str, session: str) -> None:
@@ -147,6 +151,59 @@ def test_sc005_p95_hook_to_board_under_two_seconds(env: paths.Locations, tmp_pat
     assert p95 < 2.0
 
 
+def test_sc005_needs_you_reaches_home_from_another_project(
+    env: paths.Locations, tmp_path: Path
+) -> None:
+    """002 US3 / FR-023: a wait in a project nobody is viewing reaches the live summary within
+    the same p95 < 2 s (T056)."""
+    up(env, tmp_path, ["api"])  # "demo": the board's default view
+    other = tmp_path / "other-root"
+    (other / "svc" / ".git").mkdir(parents=True)
+    f = tmp_path / "other.toml"
+    f.write_text(f'schema = 1\nname = "other"\nroot = "{other}"\n\n[lead]\nenabled = false\n\n'
+                 f'[[members]]\nname = "svc"\npath = "{other / "svc"}"\n')  # fmt: skip
+    assert invoke("init", "--from", str(f))[0] == 0
+    assert invoke("up", "-w", "other")[0] == 0
+
+    def other_hook(payload: dict[str, object]) -> None:
+        hook(env, "svc", payload, ws="other")
+
+    session = repo_session(env, "other", "svc")
+    other_hook({"hook_event_name": "UserPromptSubmit", "session_id": session,
+                "session_title": "svc", "prompt_id": "p1", "prompt": "go"})  # fmt: skip
+    samples: list[float] = []
+    with board_socket(env) as ws:
+        for i in range(40):
+            event, wanted = ("PermissionRequest", 1) if i % 2 == 0 else ("PreToolUse", 0)
+            t0 = time.monotonic()
+            other_hook({"hook_event_name": event, "session_id": session, "prompt_id": "p1",
+                        "tool_name": "Bash"})  # fmt: skip
+            while True:
+                msg = json.loads(ws.recv(timeout=10))
+                if msg["type"] != "summary":
+                    continue
+                o = next(p for p in msg["projects"] if p["project"] == "other")
+                if o["needs_you"] == wanted:
+                    break
+            samples.append(time.monotonic() - t0)
+    p95 = statistics.quantiles(samples, n=20)[-1]
+    print(f"SC-005 cross-project: n={len(samples)} p95={p95:.3f}s")
+    assert p95 < 2.0
+    invoke("down", "-w", "other")
+
+
+def repo_session(locs: paths.Locations, ws: str, member: str) -> str:
+    """The Claude session id Rubban chose for the member's running conversation."""
+    from rubban.store import db, repo
+
+    conn = db.connect(locs.database)
+    launch = next(lch for lch in repo.active_launches(conn, ws) if lch.name == member)
+    current = repo.current_session(conn, launch.id)
+    conn.close()
+    assert current is not None and current[1]
+    return current[1]
+
+
 def _timed_hook(sock: Path, spool: Path, payload: dict[str, object], member: str) -> float:
     t0 = time.monotonic()
     r = subprocess.run(
@@ -179,7 +236,9 @@ def test_sc007_hook_cost_with_service_stopped_or_hung(locs: paths.Locations) -> 
 
 def test_sc007_hooks_never_block_the_turn(env: paths.Locations, tmp_path: Path) -> None:
     up(env, tmp_path, ["api"])
-    settings = json.loads((env.state / "workspaces/demo/launch/api.settings.json").read_text())
+    files = list((env.state / "workspaces/demo/launch").glob("*.settings.json"))
+    assert len(files) == 1  # one launch, one settings file (per launch since 002)
+    settings = json.loads(files[0].read_text())
     entries = [h for groups in settings["hooks"].values() for g in groups for h in g["hooks"]]
     assert entries and all(h["async"] is True for h in entries)  # Claude Code never waits
 

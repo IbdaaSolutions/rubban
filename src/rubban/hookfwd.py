@@ -49,10 +49,14 @@ def _origin(prompt: object) -> str | None:
 
 
 def envelope(
-    payload: dict[str, object], ws: str, member: str, token: str | None = None
+    payload: dict[str, object],
+    ws: str,
+    member: str,
+    token: str | None = None,
+    launch: str | None = None,
 ) -> dict[str, object]:
     env: dict[str, object] = {
-        "v": 1,
+        "v": 2 if launch else 1,
         "ws": ws,
         "member": member,
         "received_at": datetime.now(UTC).isoformat(timespec="milliseconds"),
@@ -65,6 +69,12 @@ def envelope(
     env["prompt_origin"] = _origin(payload.get("prompt"))
     if token:
         env["token"] = token  # this launch's secret, from its own hook command
+    if launch:
+        # v2 (002): the launch this hook belongs to, so the service binds by launch, not by
+        # (workspace, member), and the session's own permission mode (absent on SessionStart).
+        env["launch"] = launch
+        mode = payload.get("permission_mode")
+        env["permission_mode"] = mode[:40] if isinstance(mode, str) else None
     tool_input = payload.get("tool_input")
     command = (
         cast(dict[str, object], tool_input).get("command") if isinstance(tool_input, dict) else None
@@ -96,6 +106,7 @@ def _core(env: dict[str, object]) -> bytes:
         "eid",
         "session_id",
         "token",
+        "launch",
         "reply_missed",
     )
     core = {k: env[k] for k in keep if k in env}
@@ -140,6 +151,7 @@ def run(argv: list[str], stdin: bytes) -> None:
     ap.add_argument("--socket", required=True)
     ap.add_argument("--spool", required=True)
     ap.add_argument("--token")
+    ap.add_argument("--launch")
     args, _ = ap.parse_known_args(argv)
     truncated = len(stdin) > MAX_INPUT
     payload: dict[str, object] = {}
@@ -152,7 +164,7 @@ def run(argv: list[str], stdin: bytes) -> None:
             parsed = None
         if isinstance(parsed, dict):
             payload = cast(dict[str, object], parsed)
-    env = envelope(payload, args.ws, args.member, args.token)
+    env = envelope(payload, args.ws, args.member, args.token, args.launch)
     if truncated:
         env["truncated"] = True
     line = (json.dumps(env, ensure_ascii=False) + "\n").encode("utf-8")

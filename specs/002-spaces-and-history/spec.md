@@ -266,10 +266,13 @@ final reply (the plan) is in the lead's record and can be marked reviewed.
 5. **Given** a reviewed plan, **When** the user chooses "Start implementation", **Then** the board
    offers to start normal conversations for the plan's members, with the plan reply attached as
    the first message the user sends, which they can edit before sending.
-6. **Given** a plan conversation writes its plan document, **When** the user opens that
+6. **Given** a lead plan conversation writes its plan document, **When** the user opens that
    conversation, **Then** the latest plan document is shown labelled as a plan, with its time,
    the real session one action away, and the same "Reviewed" mark as a plan reply; earlier
-   versions of the document are kept within the conversation's retention.
+   versions of the document are kept within the conversation's retention. (A member plan
+   conversation's document stays in Claude Code's own plans folder, because Claude Code only
+   accepts a plans folder inside the member's repo; its plan is reviewed through its final reply.
+   Measured 2026-10-20, research S3.)
 
 ---
 
@@ -507,8 +510,8 @@ folder has no running conversation conflict.
   member's plan conversation still holds its folder, the board MUST list it and, after one
   confirmation, stop it (keeping its record, plans and reviews) before starting the normal one,
   reporting each member's outcome separately.
-- **FR-045**: A plan conversation's plan documents MUST be written to a Rubban-owned plans folder
-  (never a member folder), kept as versions of that conversation, and the board MUST show the
+- **FR-045**: A lead plan conversation's plan documents MUST be written to a Rubban-owned plans
+  folder (never a member folder), kept as versions of that conversation, and the board MUST show the
   latest one labelled as a plan, with its time and the "Reviewed" mark of FR-042. Plan versions
   expire by the project's age limit even when no new message arrives, are capped in number, and
   are removed by the conversation's clear action (Constitution VI, the plan exception). Rubban MUST

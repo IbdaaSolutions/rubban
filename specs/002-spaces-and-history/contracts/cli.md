@@ -38,18 +38,24 @@ Owner settings (FR-006, FR-018); validates the ranges of contracts/workspace-con
 Conversations newest activity first: id (short + full in JSON), title, member, state, start mode,
 resumable (`available|no|unknown` + reason), last activity.
 
-### `rub conv new [-w WS] (MEMBER | --lead [--with M…] | --related CONV) [--plan] [--worktree SLUG] [--preset NAME]`
-Starts a new conversation (FR-010, FR-011). `--worktree` only for members with `worktrees = true`
-(else exit 2 `worktrees_not_enabled`); first use prints where Claude Code will create the copy
+### `rub conv new [-w WS] (MEMBER | --lead [--with M] | --related CONV) [--plan] [--worktree SLUG] [--preset NAME]`
+Starts a new conversation (FR-010, FR-011). `--worktree SLUG` only with MEMBER, only for members
+with `worktrees = true` (else exit 2 `worktrees_not_enabled`; a bad slug exits 2 `bad_worktree`);
+while the copy does not exist yet it prints where Claude Code will create it
 and asks to confirm (`--yes` skips the prompt in scripts). Exit 4 when the folder is held.
+`--with` needs `--lead --plan` (else exit 2 `with_needs_lead_plan`); it repeats (`--with api --with
+web`) or takes a comma list (`--with api,web`). Each member's outcome is printed; the exit code is
+the first failure's.
 
 ### `rub conv resume CONV [--yes]`
 Resumes (FR-013, FR-014). Exit 3 `not_resumable` with the reason (`never_bound`, `expired`,
 `version`, `failed`); `unknown` refuses unless `--yes`. `available` is a candidate signal: a
 failed launch prints the observed cause and marks the conversation `failed`.
 
-### `rub conv branch CONV [--worktree SLUG]`
-Branch through Claude Code's fork (FR-015). Without `--worktree` the origin's folder must be free.
+### `rub conv branch CONV`
+Branch through Claude Code's fork (FR-015), where the origin ran: its folder, or its copy (which
+must be free, and the member's opt-in still on). `stop` and `archive` of a copy conversation print
+where the copy stays: it is the user's to keep or remove.
 
 ### `rub conv stop CONV [--yes]` · `rub conv rename CONV TITLE` · `rub conv archive|unarchive CONV` · `rub conv clear CONV [--yes]`
 FR-016, FR-033–FR-035. `archive` on a running conversation exits 4 `running` (stop first).
@@ -61,20 +67,56 @@ conversation running in the member's own folder).
 ### `rub conv search QUERY [-w WS] [--member M] [--since DATE] [--until DATE] [--author me|agent] [--json]`
 FR-030. Prints the scope note (titles and Rubban's records only) on stderr in human mode.
 
-### `rub brief show|edit|add-doc PATH|rm-doc NAME [-w WS]`
-FR-050. `edit` opens `$EDITOR` on the config copy; saving creates a new revision. `add-doc` copies
-a file into the brief's docs (the source path is never stored). `rub member set M --brief on|off`
-ticks it per member (FR-051), `--worktrees on|off` sets the US8 opt-in (prints what it allows).
+### `rub brief show [--json] | edit [--from FILE|-] | add-doc PATH [--name NAME] | rm-doc NAME [-w WS]`
+FR-050. `edit` opens `$VISUAL` or `$EDITOR` on a private working copy in Rubban's state (`--from`
+takes the text from a file or standard input instead); saving creates a new revision, refused
+with exit 4 if the brief was saved meanwhile (`stale_revision`); unchanged text makes no revision.
+`add-doc` copies a file's bytes into the brief's docs (the source path is never stored).
+`rub member set M --brief on|off` ticks it per member (FR-051); `--worktrees on|off` joins the same
+command for the US8 opt-in (prints what it allows). `rub status --show-config` prints
+`brief: on|off (this session got revision N|-)` per member session; with `--json`, each session
+gains `brief` and `brief_revision`.
 
-### `rub space list|add NAME [--title T]|rename NAME TITLE|rm NAME|move PROJECT (SPACE|--none)`
-FR-060. `rm` never deletes projects.
+### `rub space list [--json]|add NAME [--title T]|rename NAME TITLE|rm NAME|move PROJECT (SPACE|--none)`
+FR-060. `rm` never deletes projects. `list --json` prints the `GET /api/v1/spaces` body. Exit 4 for
+`space_exists`, 2 for an unknown space or project, 3 when `spaces.toml` cannot be used.
+`rub project list` adds each project's space and lists projects grouped by space order.
 
 ## JSON shapes (new)
 
+`rub conv list --json` prints `{"project": "<name>", "conversations": [<conversation>, …]}`, each
+`<conversation>` being:
+
 ```json
-{"conversation":{"id":"…","project":"harbour","member":"app|null","title":"…","state":"running|stopped|archived",
+{"id":"…","short_id":"…","project":"harbour","member":"app|null","title":"…",
+ "state":"running|stopped|archived","running":true,
  "start_mode":"normal|plan","origin":"new|branch|after_clear|plan_member|migrated","origin_id":"…|null",
  "folder":"…","worktree":"slug|null","resumable":{"value":"available|no|unknown","reason":"…|null"},
- "permission_mode":{"value":"plan|default|…|null","source":"hook:<Event>|null","age_seconds":12},
- "brief_revision_started":3,"brief_outdated":false,"created_at":"…","last_activity_at":"…"}}
+ "permission_mode":{"value":"plan|default|…|null","source":"hook|null","age_seconds":12},
+ "brief_revision_started":3,"brief_outdated":false,
+ "state_source":"…|null","state_at":"…|null","created_at":"…","last_activity_at":"…"}
 ```
+
+`running` is true only while a live launch backs the conversation; a stored `state` of `running`
+with no live launch is shown as "not live" in human output, never as running.
+
+`rub conv search --json`:
+`{"scope":"records_and_titles","hits":[{"kind","conversation","short_id","title","project","member","author","created_at","excerpt":{"text","highlights":[[start,end],…]}}]}`.
+
+`rub brief show --json`: `{"project","revision","instructions","docs":[{"name","size"}],"updated_at"}`.
+
+`rub project list --json`: `{"projects":[…]}`; `rub status --all --json` adds a leading
+`"service":"running|stopped"`. With `--show-config --json`, each session carries `brief`,
+`brief_revision` and `worktrees`.
+
+## Behaviours the commands add beyond the lines above
+
+- Every `conv` subcommand takes `-w/--workspace` (default: the single configured project); a
+  conversation is named by its full id or a unique prefix of at least 8 characters.
+- `conv stop` on a conversation that is not running prints that and exits 0.
+- `conv clear` also removes the conversation's plan documents and review marks, and prints that
+  Claude Code's own history is untouched.
+- `conv new --worktree` and `conv resume --yes` as above; `conv search` needs a query of at least
+  2 characters, and `--author me` needs an owner account (exit 3 otherwise).
+- `brief add-doc` refuses a file over the size cap, `brief edit` needs `$VISUAL`/`$EDITOR` unless
+  `--from` is given (exit 3 without either).

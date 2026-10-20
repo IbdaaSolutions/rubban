@@ -128,6 +128,14 @@ is wired, every command reports that check as `NOT RUN — <reason>`, never as P
 
 Unmatched files fall to the lead. A domain with no row in `git diff` is skipped, and the report says so.
 
+Files added by 002 (spaces and history), all inside the globs above. Listed so reviews find them:
+
+| Domain | 002 paths |
+|--------|-----------|
+| python | `src/rubban/config/{brief,spaces}.py`, `src/rubban/service/{plans,live,summary}.py`, `src/rubban/cli/{brief,space,member,conversation,project}.py`, `src/rubban/launch/{conversation,project,resumable,agents_probe}.py`, `src/rubban/launch/lead_{plan,brief}_template.md`, `src/rubban/store/search.py`, `tests/unit/test_{plans,brief,spaces}.py`, `tests/integration/test_scale.py` (`perf`) |
+| board | `board/src/app/{Home,Search,Spaces,spaceList,BriefEditor,PlanPanel,NewConversation,CommandPalette,Conversation,ConversationActions,ConversationList,DateGroups,Organise,ProjectSettings,ProjectSwitcher,Timeline}.tsx`/`.ts`, `board/src/app/refresh.ts`, `board/src/components/ConversationState.tsx`, `board/tests/e2e/{history,home,organise,plan}.spec.ts` (and the later phase specs), `board/tests/unit/*.test.ts(x)` |
+| docs | `examples/spaces.example.toml` |
+
 ### Language writer
 
 | Setting | Value | Notes |
@@ -147,6 +155,7 @@ the final phase gate and the default review. `Scope`: a domain name (runs when t
 | P2 | Python format | python | quick | `uv run ruff format --check .` | Workflow | unformatted file (`test_ruff_format_fails_on_unformatted`) | PROVEN |
 | P3 | Python types | python | quick | `uv run pyright` (strict) | Workflow | `x: int = 'str'` (`test_pyright_fails_on_type_error`) | PROVEN |
 | P4 | Python tests | python | full | `uv run pytest` (host tests: `uv run pytest -m host`, maintainer machine only) | Workflow | failing probe test (`test_pytest_fails_on_failing_test`) | PROVEN |
+| P5 | Scale and timing (SC-004): list, Home and search under 1 s at 20 projects / 5,000 conversations / 50,000 messages | python | full | `uv run pytest -m perf tests/integration/test_scale.py` (deselected from P4 by default) | V, Workflow | a perf-marked probe over its time budget fails, and is deselected without `-m perf` (`test_perf_check_fails_on_a_slow_probe`); the command collects the scale tests (`test_perf_check_selects_the_scale_tests`) | PROVEN |
 | B1 | Board types | board | quick | `cd board && npx tsc -b` | Workflow | type error probe (`test_tsc_b_fails_on_type_error`) | PROVEN |
 | B2 | Board lint | board | quick | `cd board && npx eslint .` | Workflow | see R3 | PROVEN |
 | B3 | Board unit tests | board | full | `cd board && npx vitest run` | Workflow | failing probe test (`test_vitest_fails_on_failing_test`) | PROVEN |
@@ -156,8 +165,8 @@ the final phase gate and the default review. `Scope`: a domain name (runs when t
 | R2 | Locale key parity across **every** locale folder | always | quick | `uv run python scripts/check_i18n_parity.py` | XI | missing key; empty third locale | PROVEN |
 | R3 | No user-visible string literals on the board; no hard-coded locale codes | board | quick | `cd board && npx eslint .` (rule `rubban/no-ui-literals`) + `uv run pytest tests/safety/test_no_language_code_checks.py` | XI | `board/tests/lint-fixtures/literal.tsx`; a planted `i18n.language === "ar"` branch fails the locale-code test | PROVEN |
 | R4 | No private info | always | quick | `uv run python scripts/check_private_data.py` (denylist: untracked `<config>/private-denylist.txt`) | X | home path, email, IP; denylisted name | PROVEN |
-| R5 | Launch arguments never contain skip-permission / bypass flags | python | quick | `uv run pytest tests/safety/test_no_forbidden_calls.py tests/unit/test_argv_builder.py` | IV | known-bad source in `test_no_forbidden_calls.py`; every argv combination in `test_argv_builder.py` | PROVEN |
-| R6 | No writes under member paths; no git write commands in Rubban's code | python | quick | `uv run pytest tests/safety/test_no_forbidden_calls.py tests/safety/test_no_member_writes.py` | II | known-bad git argv forms in `test_no_forbidden_calls.py`; member-tree snapshot in `test_no_member_writes.py` | PROVEN (git scan + member snapshot, `test_snapshot_detects_a_write_probe`) |
+| R5 | Launch arguments never contain skip-permission / bypass flags; the only mode is the exact `--permission-mode=plan` | python | quick | `uv run pytest tests/safety/test_no_forbidden_calls.py tests/unit/test_argv_builder.py tests/safety/test_launch_modes.py` | IV | known-bad source in `test_no_forbidden_calls.py` (incl. other mode spellings); every argv combination in `test_argv_builder.py` and `test_launch_modes.py`; a planted `--permission-mode=auto` fails 24 cases of `test_launch_modes.py` (2026-10-20). Covers 002: no key ever answers ExitPlanMode or switches mode (`key_sends`, a planted `BTab` fails), settings carry no permission key, and nothing removes or moves a separate copy (`copy_removals`, a planted `rmtree` of a copy fails) | PROVEN |
+| R6 | No writes under member paths; no git write commands in Rubban's code | python | quick | `uv run pytest tests/safety/test_no_forbidden_calls.py tests/safety/test_no_member_writes.py` | II | known-bad git argv forms in `test_no_forbidden_calls.py`; member-tree snapshot in `test_no_member_writes.py` | PROVEN (git scan + member snapshot, `test_snapshot_detects_a_write_probe`). Covers 002: brief edit, snapshots and launches write nothing under a member or root (a planted write fails); with the copy opt-in the only change allowed is Claude Code's `.claude/worktrees/<slug>`, which stays after stop and archive; without it nothing starts (Constitution II v1.5.0) |
 | R7 | No Anthropic API / Agent SDK; no credential-file or keychain access | always | quick | `uv run pytest tests/safety/test_no_forbidden_calls.py` | I | known-bad source in `test_no_forbidden_calls.py` | PROVEN |
 | R8 | Every HTTP/WebSocket endpoint requires auth; forwarded headers only from trusted proxies; loopback default; origin checks | python | quick | `uv run pytest tests/contract/test_api_auth.py tests/contract/test_ws_security.py tests/unit/test_proxyheaders.py tests/unit/test_authz.py` | VIII | planted: a route skipping `authorize`, forwarded headers trusted from any peer, no Origin check on the live feed — each fails the suite | PROVEN |
 | R9 | Board state always carries source and age; unknown/stale shown as such | python, board | full | `uv run pytest tests/unit/test_state_lanes.py` + B5 | V | lane table in `test_state_lanes.py` (each rule starts red); board half: a card showing age without source, or hiding the line (`hidden`), fails "six lanes…" (re-proved after review cycle 2); a board ignoring live updates fails "live: …" | PROVEN |
@@ -208,7 +217,10 @@ Which principles to check for which changed files. `/akhiq.review` Phase 2 and `
 | Catalogue files | XI, XI-b | parity across all locale folders; reuse first; one concept one term; named interpolation; no copied English |
 | CLI output strings | XI | kept in one place; machine-readable output language-neutral |
 | Defaults, tests, fixtures | IX, X | no workspace-specific names or paths; placeholders only |
-| Docs, examples, specs | VII, X | MEASURED / INFERRED / GUESSED labels on platform claims; placeholders; no public-exposure setups |
+| Brief, spaces and plans (`config/brief.py`, `config/spaces.py`, `service/plans.py`) | II, VI, X | everything in Rubban's config/state, reached through `paths.dir_at` (no link followed below Rubban's folders); snapshots and launch copies under `<state>/briefs`, plan versions under `<state>/plans` with retention and clear (VI plan exception, lead folder only); nothing written in a member; sizes capped before reading or saving |
+| Separate copies (`--worktree`, `copy_folder`, `wt-` windows) | II (v1.5.0), III, IV | only with the member's recorded opt-in, shown before first start; Rubban never runs git, never creates, cleans, merges or deletes a copy; claim on the copy path; resume and branch re-check the opt-in |
+| CLI command modules (`cli/{brief,space,member,conversation,project}.py`) | XI, II | every string from the `cli` catalogue in every locale; `--json` language-neutral; config changes under `lock.config` with a fresh read |
+| Docs, examples, specs (incl. `examples/spaces.example.toml`) | VII, X | MEASURED / INFERRED / GUESSED labels on platform claims; placeholders; no public-exposure setups |
 | Any file, any commit message | X | no secrets, home paths, emails, hostnames, IPs, private project names |
 | Dependency manifests and lockfiles | I, X, Platform | no Claude API/SDK packages; licence-compatible; versions verified, not from memory |
 

@@ -11,8 +11,13 @@ import json
 import re
 from pathlib import Path
 
+from rubban.cli.conversation import REFUSALS
+from rubban.config.brief import ERRORS as BRIEF_ERRORS
 from rubban.config.models import Signal
+from rubban.config.spaces import ERRORS as SPACE_ERRORS
 from rubban.discovery.inheritance import Effect, Kind
+from rubban.launch.lead import LEAD_OUTCOMES
+from rubban.launch.project import MEMBER_OUTCOMES
 from rubban.paths import LOCATION_CODES
 
 REPO = Path(__file__).resolve().parents[2]
@@ -27,8 +32,14 @@ DYNAMIC = {
     "cli:init.inherit.why.": ["import", "user_rules"],
     "cli:workspace.inherit_": ["kept", "excluded"],
     "cli:status.window_": ["running", "exited", "unknown"],
-    "cli:up.member.": ["started", "running", "missing_path", "clash", "tmux_failed"],
-    "cli:up.lead.": ["started", "running", "skipped", "clash"],
+    # Derived from the code's own outcome lists (akhiq review E5): a removed key fails.
+    "cli:up.member.": list(MEMBER_OUTCOMES),
+    "cli:conv.refused.": [c for c in REFUSALS if c != "not_resumable"],
+    "cli:brief.error.": list(BRIEF_ERRORS),
+    "cli:space.error.": list(SPACE_ERRORS),
+    "cli:status.": ["on", "off"],
+    "cli:member.brief_": ["on", "off"],
+    "cli:up.lead.": [*LEAD_OUTCOMES, "folder_held_by"],
     "cli:up.tool_": ["missing", "too_old", "unparseable"],
     "cli:lanes.": ["working", "waiting_on_me", "ready_to_review", "idle", "offline", "unknown"],
     "cli:status.service_": ["running", "stopped"],

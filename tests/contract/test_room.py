@@ -170,11 +170,11 @@ def test_forwarder_keeps_only_the_stop_reply() -> None:
 
 def test_clear_and_retention(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     e, _fake, csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
-    monkeypatch.setattr(repo, "ROOM_KEEP_MAX", 3)
-    for i in range(5):
+    for i in range(5):  # a writer that knows the project's limits prunes with them (FR-006)
         repo.add_room_message(
-            e.board.conn, workspace="demo", launch_id=lead_id, author="lead", text=f"m{i}"
-        )
+            e.board.conn, workspace="demo", launch_id=lead_id, author="lead", text=f"m{i}",
+            max_age_days=365, max_messages=3,
+        )  # fmt: skip
     texts = [m["text"] for m in e.client.get("/api/v1/room").json()["messages"]]
     assert texts == ["m2", "m3", "m4"]  # only the newest are kept
     repo.add_room_message(
@@ -189,17 +189,17 @@ def test_clear_and_retention(locs, tmp_path, monkeypatch) -> None:  # type: igno
 def test_live_feed_sends_the_thread_only_when_it_changes(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     e, _fake, csrf, _ = room_env(locs, tmp_path, monkeypatch)
     with e.client.websocket_connect("/api/v1/live", headers={"origin": "http://testserver"}) as ws:
-        first = [ws.receive_json() for _ in range(4)]
-        assert [m["type"] for m in first] == ["hello", "workspace", "cards", "threads"]
-        assert set(first[3]["threads"]) == {"room", "api"}  # every thread on connect
+        first = [ws.receive_json() for _ in range(5)]
+        assert [m["type"] for m in first] == ["hello", "summary", "workspace", "cards", "threads"]
+        assert set(first[4]["threads"]) == {"room", "api"}  # every thread on connect
         send(e, csrf, {"mentions": ["all"], "text": "status?"})
-        update = [ws.receive_json() for _ in range(3)]
+        update = [ws.receive_json() for _ in range(4)]
         threads = next(m for m in update if m["type"] == "threads")["threads"]
         assert list(threads) == ["room"]  # only the thread that changed
         assert threads["room"][-1]["mentions"] == ["all"]
         e.client.post(f"/api/v1/cards/{e.launch_id}/opened", headers={"x-rubban-csrf": csrf})
-        quiet = [ws.receive_json() for _ in range(2)]
-        assert [m["type"] for m in quiet] == ["workspace", "cards"]  # unchanged room: not resent
+        quiet = [ws.receive_json() for _ in range(3)]
+        assert [m["type"] for m in quiet] == ["summary", "workspace", "cards"]  # room: not resent
 
 
 def test_subagent_stop_text_is_never_kept(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -213,15 +213,15 @@ def test_subagent_stop_text_is_never_kept(locs, tmp_path, monkeypatch) -> None: 
     assert thread(e) == []
 
 
-def test_retention_is_500_messages_and_30_days(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    assert (repo.ROOM_KEEP_MAX, repo.ROOM_KEEP_DAYS) == (500, 30)
+def test_default_retention_is_2000_messages_and_365_days(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    assert (repo.ROOM_KEEP_MAX, repo.ROOM_KEEP_DAYS) == (2000, 365)  # D-23
     e, _fake, _csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
     from datetime import UTC, datetime, timedelta
 
     def at(days: float) -> str:
         return (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="milliseconds")
 
-    for days, text in ((31, "expired"), (29, "kept")):
+    for days, text in ((366, "expired"), (364, "kept")):
         repo.add_room_message(
             e.board.conn, workspace="demo", launch_id=lead_id, author="lead", text=text,
             created_at=at(days),
@@ -293,24 +293,14 @@ def test_a_launch_without_a_secret_never_adds_replies(locs, tmp_path, monkeypatc
 
 def test_expiry_applies_when_reading_a_quiet_thread(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     e, _fake, _csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
+    cid = repo.thread_conversation(e.board.conn, "demo", "room", lead_id)
     e.board.conn.execute(  # written directly, so no insert-time pruning ran
-        "INSERT INTO room_message (id, workspace, thread, launch_id, author, text, created_at)"
-        " VALUES ('old', 'demo', 'room', ?, 'lead', 'expired', '2000-01-01T00:00:00.000+00:00')",
-        (lead_id,),
+        "INSERT INTO room_message (id, workspace, thread, launch_id, author, text, created_at,"
+        " conversation_id) VALUES ('old', 'demo', 'room', ?, 'lead', 'expired',"
+        " '2000-01-01T00:00:00.000+00:00', ?)",
+        (lead_id, cid),
     )
     assert e.client.get("/api/v1/room").json()["messages"] == []
-
-
-def test_threads_of_removed_members_are_dropped(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    e, _fake, _csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
-    repo.add_room_message(
-        e.board.conn, workspace="demo", thread="gone", launch_id=lead_id, author="agent",
-        text="from a member no longer in the workspace",
-    )  # fmt: skip
-    with e.client.websocket_connect("/api/v1/live", headers={"origin": "http://testserver"}) as ws:
-        [ws.receive_json() for _ in range(4)]
-    n = e.board.conn.execute("SELECT COUNT(*) FROM room_message WHERE thread = 'gone'").fetchone()
-    assert n[0] == 0
 
 
 def test_a_reply_too_long_to_carry_is_marked_missed() -> None:
@@ -350,3 +340,22 @@ def test_a_pending_command_is_never_spooled(locs: paths.Locations) -> None:
         json.dumps(payload).encode(),
     )  # fmt: skip
     assert "secret-command" not in spool.read_text()
+
+
+def test_an_unreadable_project_config_never_prunes(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Codex review G002: a broken config must not fall back to limits that delete records."""
+    e, _fake, _csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
+    cid = repo.thread_conversation(e.board.conn, "demo", "room", lead_id)
+    e.board.conn.execute(
+        "INSERT INTO room_message (id, workspace, thread, launch_id, author, text, created_at,"
+        " conversation_id) VALUES ('ancient', 'demo', 'room', ?, 'lead', 'kept',"
+        " '2000-01-01T00:00:00.000+00:00', ?)",
+        (lead_id, cid),
+    )
+    (locs.workspaces / "demo.toml").write_text("this is [not valid toml")
+    from rubban.service.live import history
+
+    assert history(e.board, "demo") == {"max_age_days": None, "max_messages": None}
+    repo.room_version(e.board.conn, "demo", "room", **history(e.board, "demo"))
+    n = e.board.conn.execute("SELECT COUNT(*) FROM room_message WHERE id = 'ancient'").fetchone()
+    assert n[0] == 1

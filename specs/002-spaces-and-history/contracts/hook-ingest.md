@@ -13,8 +13,10 @@ claude --name=<member | member-<slug> | lead> --remote-control=<same>
        resume:  --resume=<claude_session_id>
        branch:  --resume=<origin claude_session_id> --fork-session --session-id=<uuidv7>   (S1)
        plan:    --permission-mode=plan
-       brief:   --append-system-prompt-file=<state>/briefs/<ws>/<rev>/instructions.md      (S4)
-                [--add-dir=<state>/briefs/<ws>/<rev>/docs]
+       brief:   --append-system-prompt-file=<state>/briefs/<ws>/launch/<launch_id>/instructions.md  (S4, members)
+                [--add-dir=<state>/briefs/<ws>/launch/<launch_id>/docs]                        (members and lead)
+                each launch gets its own copy, written from the verified revision (removed once it ended)
+                the lead instead imports a copy from its own folder: CLAUDE.md `@brief.md`
        copy:    --worktree=<slug>                                                         (S5, opt-in)
 ```
 Never a bypass flag or a permission mode other than `plan` (Constitution IV; the safety test
@@ -23,7 +25,8 @@ a fresh secret, F3).
 
 ## Launch settings additions
 
-- Plan conversations: `"plansDirectory": "<state>/plans/launch/<launch_id>"` (S3); files are
+- Lead plan conversations: `"plansDirectory": "./plans/<launch_id>"`, inside the lead's Rubban-owned
+  folder (S3: honoured only inside the project root; member plan conversations get none); files are
   captured into the conversation's `plan_version` rows (data-model).
 - The hook command gains `--launch <launch_id>`.
 

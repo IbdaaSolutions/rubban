@@ -8,7 +8,7 @@ own permission settings.
 
 {{members}}
 
-## How to work with members
+{{brief}}{{plan}}## How to work with members
 
 - Use `ListAgents` to see which member sessions are running. Each member answers to its name
   above (that is its `--name`).

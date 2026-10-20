@@ -352,3 +352,35 @@ def test_private_data_import_syntax_is_not_an_email(tmp_path: Path) -> None:
     assert r.returncode != 1, r.stdout
     r = _scan(tmp_path, "contact " + "someone" + "@" + "corp-mail.io\n")
     assert r.returncode == 1, r.stdout
+
+
+# --- P5: scale and timing (SC-004), the `perf` marker ----------------------------------------
+
+_SLOW_PROBE = (
+    "import time\nimport pytest\n\npytestmark = pytest.mark.perf\n\n\n"
+    "def test_probe_answers_in_time():\n    start = time.monotonic()\n    time.sleep(0.2)\n"
+    "    assert time.monotonic() - start < 0.05\n"
+)
+
+
+def _perf(*args: str) -> subprocess.CompletedProcess[str]:
+    """pytest with the repo's own configuration (its markers and the default deselection)."""
+    return _run(sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-c",
+                str(REPO / "pyproject.toml"), "--rootdir", str(REPO), *args, cwd=REPO)  # fmt: skip
+
+
+def test_perf_check_fails_on_a_slow_probe(tmp_path: Path) -> None:
+    """P5's command (`-m perf`) runs perf-marked tests and fails when one is over its budget."""
+    probe = tmp_path / "test_slow_probe.py"
+    probe.write_text(_SLOW_PROBE, encoding="utf-8")
+    r = _perf("-m", "perf", str(probe))
+    assert r.returncode == 1 and "1 failed" in r.stdout, r.stdout
+    # Without `-m perf` the default options deselect it: P4 alone would never run P5's tests.
+    r = _perf(str(probe))
+    assert r.returncode == 5 and "1 deselected" in r.stdout, r.stdout
+
+
+def test_perf_check_selects_the_scale_tests() -> None:
+    """P5 never scans nothing: its command collects the scale tests."""
+    r = _perf("-m", "perf", "--collect-only", str(REPO / "tests" / "integration" / "test_scale.py"))
+    assert r.returncode == 0 and "test_scale.py::" in r.stdout, r.stdout

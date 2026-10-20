@@ -32,13 +32,13 @@ function useWide(): boolean {
 
 export function TerminalHost({ thread }: { thread: string }) {
   const { t } = useTranslation();
-  const { cards } = useLive();
+  const { cards, project } = useLive();
   const wide = useWide();
   const dialog = useRef<HTMLDialogElement>(null);
   const card = cardFor(cards, thread);
   const name = thread === ROOM ? t("room.lead") : thread;
 
-  const close = () => closeTerminal(thread);
+  const close = () => closeTerminal(project, thread);
   const src = card ? `/term/${encodeURIComponent(card.id)}/` : null;
   // Check the terminal answers before showing it, so a failure reads as a sentence, never as a
   // raw error body inside the frame (akhiq T090 cycle 5).
@@ -123,11 +123,11 @@ export function TerminalHost({ thread }: { thread: string }) {
         !e.defaultPrevented &&
         !(document.activeElement instanceof HTMLIFrameElement)
       )
-        closeTerminal(thread);
+        closeTerminal(project, thread);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [wide, thread]);
+  }, [wide, thread, project]);
 
   const body = (
     <>
