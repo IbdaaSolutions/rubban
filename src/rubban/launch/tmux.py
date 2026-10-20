@@ -140,6 +140,9 @@ def create_session(
         ";", "set-option", "-t", name, TAG_WS, workspace,
         ";", "set-option", "-t", name, TAG_MEMBER, member,
         ";", "set-option", "-w", "-t", f"={name}:={window}", "window-size", "latest",
+        # Claude Code's tmux advice (docs: terminal-config): its notifications and progress bar
+        # reach whoever attaches. This window only: the user's tmux settings stay as they are.
+        ";", "set-option", "-w", "-t", f"={name}:={window}", "allow-passthrough", "on",
     )  # fmt: skip
 
 
@@ -158,6 +161,7 @@ def add_window_argv(*, session: str, window: str, cwd: Path, argv: list[str]) ->
         "new-window", "-d", "-t", f"={session}:", "-n", window, "-c", str(cwd), shlex.join(argv),
         ";", "set-option", "-w", "-t", f"={session}:={window}", "remain-on-exit", "on",
         ";", "set-option", "-w", "-t", f"={session}:={window}", "window-size", "latest",
+        ";", "set-option", "-w", "-t", f"={session}:={window}", "allow-passthrough", "on",
     )  # fmt: skip
 
 
@@ -237,6 +241,20 @@ def capture(session: str, window: str = CLAUDE_WINDOW, history: int = 200) -> st
     return r.stdout if r.returncode == 0 else None
 
 
+def history_complete(session: str, window: str = CLAUDE_WINDOW) -> bool | None:
+    """Whether tmux still holds the pane's very first line (it has dropped nothing from its
+    scrollback), or None when that could not be read."""
+    r = _run(
+        "display-message", "-p", "-t", f"={session}:={window}",
+        "#{history_size} #{history_limit}", check=False,
+    )  # fmt: skip
+    try:
+        size, limit = (int(v) for v in r.stdout.split())
+    except ValueError:
+        return None
+    return r.returncode == 0 and size < limit
+
+
 def paste(session: str, text: str, window: str = CLAUDE_WINDOW) -> None:
     """Deliver text as one bracketed paste (research E16: a paste never answers a dialog)."""
     buf = f"rubban-{uuid.uuid4().hex}"  # unique per paste: tmux buffers are server-wide
@@ -257,6 +275,13 @@ def press_enter(session: str, window: str = CLAUDE_WINDOW) -> None:
 def press_escape(session: str, window: str = CLAUDE_WINDOW) -> None:
     """Escape denies a permission dialog (research E27). Only the guarded composer calls this."""
     _run("send-keys", "-t", f"={session}:={window}", "Escape")
+
+
+def press_up(session: str, window: str = CLAUDE_WINDOW) -> None:
+    """Moves the cursor up in a picker. Only the composer's Remote Control "Turn off" calls this,
+    and only in Claude Code's Remote Control panel, verified on screen first
+    (tests/safety/test_launch_modes.py)."""
+    _run("send-keys", "-t", f"={session}:={window}", "Up")
 
 
 def attach_argv(session: str) -> list[str]:

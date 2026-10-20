@@ -50,7 +50,9 @@ def test_live_sends_cards_with_source_and_age(env: Env) -> None:
         (card,) = msgs["cards"]["cards"]  # type: ignore[misc]
         assert card["name"] == "api"
         assert {"lane", "reason", "source", "age_seconds", "remote_control"} <= set(card)
-        assert card["remote_control"]["kind"] == "generic"  # no link seen: never invented
+        # Started without Remote Control (the default, D-27): no link at all, not even the
+        # Claude app's list, since the app cannot reach this session.
+        assert card["remote_control"] is None
 
 
 def test_allowed_origins_accepted(locs: paths.Locations, tmp_path: Path) -> None:

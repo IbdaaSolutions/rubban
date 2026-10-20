@@ -38,7 +38,7 @@ from rubban.config import spaces as spaces_mod
 from rubban.launch import agents_probe, conversation, lock, tmux
 from rubban.launch import argv as argv_mod
 from rubban.launch import project as project_mod
-from rubban.service import auth, plans, proxyheaders
+from rubban.service import auth, plans, proxyheaders, reconcile
 from rubban.service.authz import Action, authorize
 from rubban.service.composer import (
     MAX_CHARS,
@@ -161,6 +161,25 @@ async def json_object(request: Request) -> dict[str, object] | None:
     except ValueError:
         return None
     return cast(dict[str, object], body) if isinstance(body, dict) else None
+
+
+def launch_remote_control(body: dict[str, object]) -> bool | str | JSONResponse | None:
+    """A launch's one-off Remote Control choice (D-27): ``remote_control`` (true, false or left
+    out to follow the settings) and ``remote_control_name``, which titles the session and turns
+    it on. A refusal is returned as the response to send."""
+    on, name = body.get("remote_control"), body.get("remote_control_name")
+    if (on is not None and not isinstance(on, bool)) or (
+        name is not None and not isinstance(name, str)
+    ):
+        return error(400, "bad_request")
+    if name is None:
+        return on
+    if on is False:
+        return error(400, "rc_name_without_remote_control")
+    problem = argv_mod.remote_control_name_problem(name)
+    if problem is not None:
+        return error(400, problem, max=argv_mod.REMOTE_CONTROL_NAME_MAX)
+    return name.strip()
 
 
 class BodyTooLargeError(ValueError):
@@ -432,6 +451,80 @@ def create_app(board: Board) -> FastAPI:
             return JSONResponse({"outcome": "delivered"}, status_code=202)
         return error(409, result.code)
 
+    @app.post("/api/v1/cards/{card_id}/interrupt")
+    async def interrupt(card_id: str, request: Request) -> Response:
+        """Stop the session's current turn (one Escape), never while it asks for permission."""
+        s = guard(request, Action.SESSION_TYPE, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        launch = repo.get_launch(board.conn, card_id)
+        if launch is None or launch.ended_at is not None or launch.kind == "aux_window":
+            return error(404, "not_found")
+        composer = board.composer or Composer(board.conn, board.service.composer.enabled)
+        board.composer = composer
+        result = await composer.interrupt(launch)
+        log.info("interrupt: user %s, launch %s: %s", s.user.id, launch.id, result.code)
+        await broadcast(board)
+        if result.outcome in ("interrupted", "uncertain"):  # one Escape was sent
+            return JSONResponse({"outcome": result.code}, status_code=202)
+        return error(409, result.code)
+
+    @app.post("/api/v1/cards/{card_id}/remote-control")
+    async def remote_control_on(card_id: str, request: Request) -> Response:
+        """Turn Remote Control on in a running session (D-27, per conversation): its documented
+        in-session command, ``/remote-control <name>``, under the composer's guards. ``name``
+        titles the session on claude.ai and in the Claude app; left out, the session's name."""
+        return await remote_control_switch(card_id, request, turn_on=True)
+
+    @app.post("/api/v1/cards/{card_id}/remote-control/off")
+    async def remote_control_off(card_id: str, request: Request) -> Response:
+        """Disconnect Remote Control: its status panel's first choice, verified on screen."""
+        return await remote_control_switch(card_id, request, turn_on=False)
+
+    async def remote_control_switch(card_id: str, request: Request, *, turn_on: bool) -> Response:
+        s = guard(request, Action.SESSION_TYPE, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        launch = repo.get_launch(board.conn, card_id)
+        if launch is None or launch.ended_at is not None or launch.kind == "aux_window":
+            return error(404, "not_found")
+        name = launch.name
+        if turn_on:
+            body = await json_object(request) if await request.body() else {}
+            given = (body or {}).get("name")
+            if body is None or (given is not None and not isinstance(given, str)):
+                return error(400, "bad_request")
+            if isinstance(given, str):
+                problem = argv_mod.remote_control_name_problem(given)
+                if problem is not None:
+                    return error(400, problem, max=argv_mod.REMOTE_CONTROL_NAME_MAX)
+                name = given.strip()
+        composer = board.composer or Composer(board.conn, board.service.composer.enabled)
+        board.composer = composer
+        reconciler = board.reconciler
+
+        async def state() -> str:
+            """What the pane says now, read under the session's lock (akhiq review E1): a second
+            click never acts on what was true before the first one."""
+            if reconciler is not None:
+                return (await reconciler.rescan(launch)).state
+            return (await asyncio.to_thread(reconcile.read_remote_control, launch)).state
+
+        if turn_on:
+            result = await composer.remote_control_on(launch, state=state, name=name)
+        else:
+            result = await composer.remote_control_off(launch, state=state)
+        log.info(
+            "remote control %s: user %s, launch %s: %s",
+            "on" if turn_on else "off", s.user.id, launch.id, result.code,
+        )  # fmt: skip
+        if reconciler is not None and result.outcome not in ("refused",):
+            await reconciler.rescan(launch)  # the card says what the pane says now
+        await broadcast(board)
+        if result.outcome in ("requested", "confirm", "disconnected", "uncertain"):
+            return JSONResponse({"outcome": result.code}, status_code=202)
+        return error(409, result.code)
+
     @app.post("/api/v1/cards/{card_id}/permission")
     async def permission(card_id: str, request: Request) -> Response:
         """Constitution IV, the explicit-answer exception (FR-100 to FR-102)."""
@@ -639,6 +732,10 @@ def create_app(board: Board) -> FastAPI:
         members = [
             {"name": m.name, "role": m.role, "path": str(m.path), "brief": m.brief,
              "worktrees": m.worktrees,
+             # Remote Control (D-27): the member's own choice (None: the project's), and what
+             # its next session gets.
+             "remote_control": m.remote_control,
+             "remote_control_effective": ws.remote_control_for(m.name)[0],
              # Where Claude Code makes this member's copies, for the notice before a first
              # start (FR-071); the same path the start route's notice names.
              "worktree_root": str(m.path.resolve() / argv_mod.WORKTREES)}
@@ -647,6 +744,8 @@ def create_app(board: Board) -> FastAPI:
         return JSONResponse(workspace_json(board, ws) | {
             "members": members, "summary": project_summary(board, s.user, project),
             "history": ws.history.model_dump(), "board": ws.board.model_dump(),
+            "remote_control": ws.remote_control,
+            "lead_remote_control_effective": ws.remote_control_for(None)[0],
         })  # fmt: skip
 
     async def project_action(request: Request, project: str, *, start: bool) -> Response:
@@ -733,10 +832,10 @@ def create_app(board: Board) -> FastAPI:
         if isinstance(s, JSONResponse):
             return s
         body = await json_object(request)
-        if body is None or not ({"history", "start_conversations"} & body.keys()):
+        if body is None or not ({"history", "start_conversations", "remote_control"} & body.keys()):
             return error(400, "bad_request")
         history = body.get("history")
-        if not strict_bools(body, "start_conversations") or (
+        if not strict_bools(body, "start_conversations", "remote_control") or (
             "history" in body and not isinstance(history, dict)
         ):
             return error(400, "bad_request")
@@ -748,13 +847,16 @@ def create_app(board: Board) -> FastAPI:
                 data["history"] = current | history
             if "start_conversations" in body:
                 data["board"] = {"start_conversations": body["start_conversations"]}
+            if "remote_control" in body:  # new sessions only; running ones keep theirs (D-27)
+                data["remote_control"] = body["remote_control"]
             return None
 
         new = await asyncio.to_thread(mutate_config, project, change)
         if isinstance(new, JSONResponse):
             return new
         await broadcast(board)
-        return JSONResponse({"history": new.history.model_dump(), "board": new.board.model_dump()})
+        return JSONResponse({"history": new.history.model_dump(), "board": new.board.model_dump(),
+                             "remote_control": new.remote_control})  # fmt: skip
 
     @app.get("/api/v1/projects/{project}/presets")
     async def presets_list(project: str, request: Request) -> Response:
@@ -817,9 +919,13 @@ def create_app(board: Board) -> FastAPI:
         body = await json_object(request)
         if body is None or not strict_bools(body, "brief", "worktrees", "confirm"):
             return error(400, "bad_request")
+        if "remote_control" in body and not (
+            body["remote_control"] is None or isinstance(body["remote_control"], bool)
+        ):
+            return error(400, "bad_request")  # true, false, or null: follow the project (D-27)
         if body.get("worktrees") is True and body.get("confirm") is not True:
             return JSONResponse({"notice": "worktrees_write_inside_member"}, status_code=409)
-        wanted = {k: v for k, v in body.items() if k in ("brief", "worktrees")}
+        wanted = {k: v for k, v in body.items() if k in ("brief", "worktrees", "remote_control")}
 
         def change(data: dict[str, object]) -> JSONResponse | None:
             for m in cast(list[dict[str, object]], data["members"]):
@@ -832,8 +938,11 @@ def create_app(board: Board) -> FastAPI:
             return new
         changed = new.member(member)
         assert changed is not None
-        return JSONResponse({"name": member, "brief": changed.brief,
-                             "worktrees": changed.worktrees})  # fmt: skip
+        return JSONResponse({
+            "name": member, "brief": changed.brief, "worktrees": changed.worktrees,
+            "remote_control": changed.remote_control,
+            "remote_control_effective": new.remote_control_for(member)[0],
+        })  # fmt: skip
 
     # --- the project brief (002 US6: FR-050, FR-051) ---------------------------------------
 
@@ -1151,8 +1260,10 @@ def create_app(board: Board) -> FastAPI:
         params = dict(raw)
         if code == "folder_held" and isinstance(params.get("conversation"), str):
             holder = repo.get_conversation(board.conn, str(params["conversation"]))
+            # Its title too, so the board can say which conversation holds the folder.
             params = {"conversation": params["conversation"],
-                      "project": holder.workspace if holder else None}  # fmt: skip
+                      "project": holder.workspace if holder else None,
+                      "title": holder.title if holder else None}  # fmt: skip
         params.pop("folder", None)  # a path is not needed to explain the refusal
         return params
 
@@ -1208,6 +1319,11 @@ def create_app(board: Board) -> FastAPI:
         preset = body.get("preset")
         if preset is not None and (not isinstance(preset, str) or "mode" in body or named):
             return error(400, "bad_request")  # a preset brings its own mode (W3)
+        remote = launch_remote_control(body)  # this launch only; None follows the settings
+        if isinstance(remote, JSONResponse):
+            return remote
+        if remote is not None and named:
+            return error(400, "bad_request")
         if not ws.board.start_conversations:
             return error(403, "board_start_disabled")  # before any probe (FR-018)
         warning = None
@@ -1243,6 +1359,7 @@ def create_app(board: Board) -> FastAPI:
                 started = await launch_action(
                     conversation.start, ws, member=None if lead else member, mode=mode,
                     user_id=s.user.id, preset=preset, worktree=worktree,
+                    remote_control=remote,
                 )  # fmt: skip
         except conversation.LaunchRefusedError as exc:
             return refused(exc)
@@ -1299,6 +1416,11 @@ def create_app(board: Board) -> FastAPI:
             # conversation Claude Code keeps under another folder (research F9, S5).
             return error(400, "bad_request")
         extra: dict[str, object] = {}
+        remote = launch_remote_control(body or {})  # a one-off choice for this launch (D-27)
+        if isinstance(remote, JSONResponse):
+            return remote
+        if remote is not None:
+            extra["remote_control"] = remote
         if (
             fn in (conversation.resume, conversation.branch)
             and body
@@ -1486,6 +1608,42 @@ def create_app(board: Board) -> FastAPI:
         if live is None:
             return error(409, "not_running")
         return await compose(live.id, request)
+
+    @app.post("/api/v1/conversations/{conversation_id}/interrupt")
+    async def conversation_interrupt(conversation_id: str, request: Request) -> Response:
+        """Interrupt, addressed by conversation: it goes to that conversation's live launch."""
+        s = guard(request, Action.SESSION_TYPE, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        if repo.get_conversation(board.conn, conversation_id) is None:
+            return error(404, "not_found")
+        live = conversation.live_launch(board.conn, conversation_id)
+        if live is None:
+            return error(409, "not_running")
+        return await interrupt(live.id, request)
+
+    @app.post("/api/v1/conversations/{conversation_id}/remote-control")
+    async def conversation_remote_control(conversation_id: str, request: Request) -> Response:
+        """Turn Remote Control on, addressed by conversation: its live launch."""
+        return await conversation_remote_control_switch(conversation_id, request, turn_on=True)
+
+    @app.post("/api/v1/conversations/{conversation_id}/remote-control/off")
+    async def conversation_remote_control_off(conversation_id: str, request: Request) -> Response:
+        """Turn Remote Control off, addressed by conversation: its live launch."""
+        return await conversation_remote_control_switch(conversation_id, request, turn_on=False)
+
+    async def conversation_remote_control_switch(
+        conversation_id: str, request: Request, *, turn_on: bool
+    ) -> Response:
+        s = guard(request, Action.SESSION_TYPE, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        if repo.get_conversation(board.conn, conversation_id) is None:
+            return error(404, "not_found")
+        live = conversation.live_launch(board.conn, conversation_id)
+        if live is None:
+            return error(409, "not_running")
+        return await remote_control_switch(live.id, request, turn_on=turn_on)
 
     @app.get("/api/v1/threads/{thread}")
     async def thread_get(thread: str, request: Request) -> Response:

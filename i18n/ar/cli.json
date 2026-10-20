@@ -102,7 +102,12 @@
     "arg_project": "اسم المشروع.",
     "option_worktree": "شغّلها في نسخة Claude Code المنفصلة المسمّاة SLUG داخل مجلد العضو (للأعضاء الذين فعّلوا النسخ المنفصلة فقط).",
     "option_worktree_yes": "لا تسأل قبل أن ينشئ Claude Code نسخة جديدة.",
-    "option_member_worktrees": "on: يجوز أن تعمل المحادثات في نسخ Claude Code المنفصلة التي ينشئها داخل مجلد هذا العضو؛ off: لا يجوز."
+    "option_member_worktrees": "on: يجوز أن تعمل المحادثات في نسخ Claude Code المنفصلة التي ينشئها داخل مجلد هذا العضو؛ off: لا يجوز.",
+    "option_remote_control_launch": "ابدأ هذه المحادثة وميزة Remote Control في Claude Code مفعّلة (أو معطّلة) أيًّا كانت الإعدادات. لهذا التشغيل وحده.",
+    "option_remote_control_name": "ابدأ هذه المحادثة وRemote Control مفعّلة، بالاسم NAME الذي يظهر في claude.ai وفي تطبيق Claude. لهذا التشغيل وحده.",
+    "option_member_remote_control": "on أو off: ميزة Remote Control لجلسات هذا العضو الجديدة؛ project: اتبع إعداد المشروع.",
+    "option_project_remote_control": "on: تبدأ جلسات المشروع الجديدة وميزة Remote Control في Claude Code مفعّلة، فيمكن فتحها من claude.ai ومن تطبيق Claude؛ off: لا تُفعَّل (وهو الأصل).",
+    "option_lead_remote_control": "on أو off: ميزة Remote Control لجلسات القائدة الجديدة؛ project: اتبع إعداد المشروع."
   },
   "errors": {
     "location": {
@@ -136,7 +141,9 @@
       },
       "ask": "أرقام الملفات التي تريد الإبقاء عليها (كل ملف مرقّم آخر يُستبعد عند التشغيل؛ الفراغ يعني عدم الإبقاء على أي منها)",
       "origin_user": "من إعداداتك على مستوى المستخدم",
-      "origin_parent": "من {{path}}"
+      "origin_parent": "من {{path}}",
+      "tick": "حدّد الملفات التي تريد الإبقاء عليها (كل ملف آخر في هذه القائمة يُستبعد عند التشغيل):",
+      "tick_item": "{{kind}}: {{path}}  ({{origin}})"
     },
     "member": {
       "name": "اسم العضو للمجلد {{path}}",
@@ -166,7 +173,10 @@
     "root_lazy_loading": "المجلد الجذر نفسه عضو: ستقرأ جلسته أيضًا ملفات CLAUDE.md الخاصة بالأعضاء المتداخلين حين تعمل على ملفات بداخلهم (هكذا يعمل Claude Code).",
     "add_outside": "هل تريد إضافة مجلد عضو من مكان آخر على القرص؟",
     "outside_path": "مسار المجلد",
-    "nothing_picked": "لم تختر أي عضو، فلم يُحفظ شيء."
+    "nothing_picked": "لم تختر أي عضو، فلم يُحفظ شيء.",
+    "pick_tick": "حدّد المجلدات التي تريدها أعضاءً:",
+    "candidate_tick": "{{path}}  [{{signals}}]",
+    "tick_hint": "↑/↓ للتنقّل · مفتاح المسافة للتحديد · a للكل أو لا شيء · Enter للإنهاء"
   },
   "kinds": {
     "claude_md": "CLAUDE.md",
@@ -199,7 +209,7 @@
     "rescanned": "أُعيد فحص الأعضاء.",
     "path_taken": "هذا المجلد عضو بالفعل: {{path}}",
     "redo_commands": "هل تريد استبدال أوامر التشغيل لهذا العضو؟",
-    "set_nothing": "لا شيء لتغييره: حدّد --brief on|off أو --worktrees on|off.",
+    "set_nothing": "لا شيء لتغييره: حدّد --brief on|off أو --worktrees on|off أو --remote-control on|off|project.",
     "brief_on": "{{name}}: تحصل المحادثات الجديدة على موجز المشروع.",
     "brief_off": "{{name}}: لا تحصل المحادثات الجديدة على شيء من موجز المشروع.",
     "worktrees_on": "{{name}}: يجوز الآن أن تعمل المحادثات في نسخ منفصلة. ينشئ Claude Code كل نسخة تحت {{path}} داخل مجلد العضو، على فرع خاص بها؛ ولا يحذفها ربّان ولا ينظّفها ولا يدمجها أبدًا.",
@@ -249,6 +259,7 @@
     },
     "locked": "يجري الآن تشغيل مساحة العمل {{name}} أو إيقافها بأمر آخر. أعد المحاولة بعد انتهائه.",
     "service_started": "بدأت خدمة ربّان.",
+    "service_running": "خدمة ربّان تعمل من قبل (تُركت كما هي).",
     "service_failed": "لم تبدأ خدمة ربّان (قد يكون عنوان لوحتها مستخدمًا). التفاصيل في: {{log}}",
     "attach_hint": "للمتابعة: rub status   ·   لفتح جلسة: rub attach <member>",
     "lead_trust": "مجلد الجلسة القائدة جديد على Claude Code: أجب عن سؤال الثقة مرة واحدة عبر `rub attach lead` (ربّان لا يجيب عنه أبدًا)."
@@ -270,8 +281,20 @@
     "all_or_workspace": "استخدم --all أو --workspace، لا كليهما.",
     "on": "مفعّل",
     "off": "معطّل",
+    "rc_on": "مفعّلة",
+    "rc_on_named": "مفعّلة، باسم {{name}}",
+    "rc_off": "معطّلة",
+    "rc_unknown": "غير معروفة (لم تعد تظهر في شاشة الجلسة؛ تحقّق منها في الجلسة)",
+    "rc_started_on": "مفعّلة عند بدء الجلسة",
+    "rc_started_on_named": "مفعّلة عند بدء الجلسة، باسم {{name}}",
+    "rc_started_off": "معطّلة عند بدء الجلسة",
     "brief": "    الموجز: {{state}} (حصلت هذه الجلسة على المراجعة {{revision}})",
-    "worktrees": "    النسخ المنفصلة: {{state}}"
+    "worktrees": "    النسخ المنفصلة: {{state}}",
+    "remote_control": {
+      "member": "    ميزة Remote Control: {{state}} (في التشغيل التالي: {{next}}، بإعداد العضو الخاص)",
+      "lead": "    ميزة Remote Control: {{state}} (في التشغيل التالي: {{next}}، بإعداد القائدة الخاص)",
+      "project": "    ميزة Remote Control: {{state}} (في التشغيل التالي: {{next}}، بحسب إعداد المشروع)"
+    }
   },
   "lanes": {
     "working": "قيد العمل",
@@ -430,7 +453,12 @@
     "worktree_where": "سينشئ Claude Code النسخة في {{path}} داخل مجلد {{member}}. لا يحذفها ربّان ولا ينظّفها ولا يدمجها أبدًا؛ لك أن تُبقيها أو تزيلها.",
     "worktree_confirm": "أتبدأ المحادثة هناك؟",
     "worktree_cancelled": "لم يبدأ شيء.",
-    "copy_is_yours": "تبقى نسختها في {{path}}: لك أن تُبقيها أو تزيلها. لا يحذفها ربّان ولا ينظّفها ولا يدمجها أبدًا."
+    "copy_is_yours": "تبقى نسختها في {{path}}: لك أن تُبقيها أو تزيلها. لا يحذفها ربّان ولا ينظّفها ولا يدمجها أبدًا.",
+    "remote_control_with": "لا يُستعمل ‎--remote-control‎ ولا ‎--no-remote-control‎ ولا ‎--remote-control-name‎ مع ‎--with‎: يتبع كل عضو إعداده الخاص.",
+    "rc_name_without_remote_control": "الخيار ‎--remote-control-name‎ يفعّل Remote Control، فلا يُستعمل مع ‎--no-remote-control‎.",
+    "rc_name_empty": "اسم Remote Control فارغ.",
+    "rc_name_too_long": "اسم Remote Control أطول من {{max}} حرفًا.",
+    "rc_name_invalid": "اسم Remote Control يجب أن يكون سطرًا واحدًا من نص ظاهر، بلا فواصل أسطر ولا مسافات جدولة ولا محارف تحكّم، ولا يبدأ بالشرطة «-»."
   },
   "project": {
     "service": "خدمة ربّان: {{service}}",
@@ -442,13 +470,16 @@
       "partly": "يعمل جزئيًا",
       "stopped": "متوقف"
     },
-    "set_nothing": "لا شيء لتغييره: حدّد --max-age-days أو --max-messages أو --board-start.",
+    "set_nothing": "لا شيء لتغييره: حدّد --max-age-days أو --max-messages أو --board-start أو --remote-control أو --lead-remote-control.",
     "bad_on_off": "استخدم on أو off، لا {{value}}.",
     "out_of_range": "قيمة خارج المدى: تُحفظ السجلّات من 1 إلى 3650 يومًا ومن 50 إلى 20000 رسالة. لم يتغيّر شيء.",
     "history": "{{name}}: مدة حفظ سجلّ كل محادثة بالأيام: {{days}}، والحد الأقصى لعدد رسائله: {{messages}}.",
     "board_start_on": "يحق للوحة بدء المحادثات واستئنافها وتفريعها.",
     "board_start_off": "لا تبدأ المحادثات ولا تُستأنف ولا تُفرَّع إلا من سطر الأوامر.",
-    "no_space": "-"
+    "no_space": "-",
+    "bad_on_off_project": "استخدم on أو off أو project، لا {{value}}.",
+    "remote_control_on": "تبدأ الجلسات الجديدة وميزة Remote Control مفعّلة، ما لم يكن للعضو أو للقائدة إعداد خاص.",
+    "remote_control_off": "تبدأ الجلسات الجديدة دون ميزة Remote Control، ما لم يكن للعضو أو للقائدة إعداد خاص."
   },
   "brief": {
     "none": "لا موجز لـ {{name}} بعد. اكتبه بالأمر: rub brief edit",
@@ -495,5 +526,14 @@
       "spaces_invalid": "لا يمكن استخدام الملف spaces.toml في مجلد إعدادات ربّان (غير صالح، أو ليس ملفًّا عاديًّا). أصلحه أو احذفه.",
       "spaces_too_large": "سيتجاوز الملف spaces.toml حجم 256 كيلوبايت، فلم يُحفظ شيء. احذف مساحة أو اختصر العناوين أولًا."
     }
+  },
+  "remote_control": {
+    "on_member": "{{name}}: تبدأ الجلسات الجديدة وميزة Remote Control مفعّلة (بإعداد العضو الخاص).",
+    "off_member": "{{name}}: تبدأ الجلسات الجديدة دون ميزة Remote Control (بإعداد العضو الخاص).",
+    "on_lead": "{{name}}: تبدأ الجلسات الجديدة وميزة Remote Control مفعّلة (بإعداد القائدة الخاص).",
+    "off_lead": "{{name}}: تبدأ الجلسات الجديدة دون ميزة Remote Control (بإعداد القائدة الخاص).",
+    "on_project": "{{name}}: تبدأ الجلسات الجديدة وميزة Remote Control مفعّلة، كسائر جلسات المشروع.",
+    "off_project": "{{name}}: تبدأ الجلسات الجديدة دون ميزة Remote Control، كسائر جلسات المشروع.",
+    "new_sessions_only": "تحتفظ الجلسات العاملة بما بدأت به، ويسري التغيير عليها من تشغيلها التالي."
   }
 }

@@ -97,6 +97,9 @@ class Member(_Strict):
     # Claude Code's own separate working copies inside this folder (US8, Constitution II v1.5.0).
     brief: bool = False
     worktrees: bool = False
+    # Claude Code's own Remote Control for this member's sessions (D-27): None follows the
+    # project's ``remote_control``; True or False overrides it.
+    remote_control: bool | None = None
 
     _abs_path = field_validator("path")(_absolute)
 
@@ -123,6 +126,7 @@ class Member(_Strict):
 class Lead(_Strict):
     enabled: bool = True
     model: str | None = None
+    remote_control: bool | None = None  # None: the project's ``remote_control`` (D-27)
 
 
 class History(_Strict):
@@ -152,6 +156,10 @@ class Workspace(_Strict):
     name: Slug
     root: Path
     lead: Lead = Lead()
+    # Launch every session with Claude Code's Remote Control (D-27). Off by default: a session
+    # reachable from claude.ai and the Claude app is the owner's choice, per project, per member
+    # (``Member.remote_control``, ``Lead.remote_control``) or per launch.
+    remote_control: bool = False
     history: History = History()
     board: BoardCfg = BoardCfg()
     presets: tuple[Preset, ...] = ()
@@ -177,6 +185,16 @@ class Workspace(_Strict):
 
     def member(self, name: str) -> Member | None:
         return next((m for m in self.members if m.name == name), None)
+
+    def remote_control_for(self, member: str | None) -> tuple[bool, str]:
+        """Whether a new session of ``member`` (None: the lead) gets Remote Control, and which
+        setting decided it: ``"member"``, ``"lead"`` or ``"project"`` (D-27). A one-off launch
+        choice overrides both and is the caller's."""
+        m = self.member(member) if member is not None else None
+        own = self.lead.remote_control if member is None else (m.remote_control if m else None)
+        if own is not None:
+            return own, "lead" if member is None else "member"
+        return self.remote_control, "project"
 
     def protected_roots(self) -> list[Path]:
         return [self.root, *(m.path for m in self.members)]
@@ -308,6 +326,8 @@ def dump_workspace(ws: Workspace) -> str:
         for flag in ("bypass_permissions", "brief", "worktrees"):
             if not m.get(flag):
                 m.pop(flag, None)
+    if not data.get("remote_control"):
+        data.pop("remote_control", None)
     for section, default in (("history", History()), ("board", BoardCfg())):
         if data.get(section) == default.model_dump(mode="json"):
             data.pop(section)

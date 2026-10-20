@@ -155,6 +155,9 @@ Plan documents appear on the board for the lead's plans only (Claude Code resolv
 `worktrees` on for a member is your opt-in: Claude Code creates the copy, the repository then
 shows an untracked `.claude/` folder, and Rubban never deletes the copy.
 
+Remote Control is off by default and is chosen per project, member and conversation. To turn it on
+for a project: `rub project set --remote-control on` (new launches only).
+
 ## Running it
 
 ```bash

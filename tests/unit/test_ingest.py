@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -94,9 +95,113 @@ def test_origin_kept_only_for_prompts(locs: paths.Locations) -> None:
     obs = repo.observations(ing.conn, lid)
     assert [(o.kind, o.origin) for o in obs] == [
         ("session_started", None),
-        ("prompt_submitted", "message:uds:/tmp/x.sock"),
+        ("prompt_submitted", "message:"),  # a sender Rubban cannot name; its socket is not kept
         ("turn_ended", None),
     ]
+
+
+def test_a_message_names_its_sender_when_rubban_runs_it(locs: paths.Locations) -> None:
+    """The `from` of a cross-session message is the sender's socket, named after its process id
+    (research E21): the pane Rubban started it in names it, the lead or a member."""
+    ing, lid = setup(locs)
+    lead = repo.record_launch(
+        ing.conn, workspace="demo", member=None, kind="lead_session", tmux_session="rub_demo_lead",
+        tmux_window="claude", argv=["claude"], settings_path=None, cwd="/w/lead",
+    )  # fmt: skip
+    repo.record_launch(
+        ing.conn, workspace="demo", member="web", kind="member_session",
+        tmux_session="rub_demo_web", tmux_window="claude", argv=["claude"], settings_path=None,
+        cwd="/w/web",
+    )  # fmt: skip
+    pids = {lead: 4101, lid: 4102}
+    ing.pane_pid = lambda launch: pids.get(launch.id, 4103)
+    ing.handle(env("SessionStart", session_title="api"))
+    for pid, prompt in ((4101, "p1"), (4103, "p2"), (9999, "p3")):
+        origin = f"message:uds:/tmp/cc-socks/{pid}.sock"
+        asyncio.run(ing.receive(env("UserPromptSubmit", prompt_id=prompt, prompt_origin=origin)))
+    # A `from` that only names a session proves nothing: whoever wrote it is unknown (W3).
+    ing.handle(env("UserPromptSubmit", prompt_id="p4", prompt_origin="message:web"))
+    ing.handle(env("UserPromptSubmit", prompt_id="p5", prompt_origin="message:lead"))
+    got = [o.origin for o in repo.observations(ing.conn, lid) if o.kind == "prompt_submitted"]
+    assert got == ["message:lead", "message:web", "message:", "message:", "message:"]
+
+
+def test_a_senders_pane_is_asked_of_tmux_once(locs: paths.Locations) -> None:
+    """A pane's process id is fixed for its launch's life: one tmux question per sender, not one
+    per message on the event loop (akhiq review E4)."""
+    ing, _lid = setup(locs)
+    lead = repo.record_launch(
+        ing.conn, workspace="demo", member=None, kind="lead_session", tmux_session="rub_demo_lead",
+        tmux_window="claude", argv=["claude"], settings_path=None, cwd="/w/lead",
+    )  # fmt: skip
+    asked: list[str] = []
+
+    def pane_pid(launch: repo.Launch) -> int | None:
+        asked.append(launch.id)
+        return 4101 if launch.id == lead else None
+
+    ing.pane_pid = pane_pid
+    ing.handle(env("SessionStart", session_title="api"))
+    for prompt in ("p1", "p2", "p3"):
+        origin = "message:uds:/tmp/cc-socks/4101.sock"
+        asyncio.run(ing.receive(env("UserPromptSubmit", prompt_id=prompt, prompt_origin=origin)))
+    assert asked == [lead]
+
+
+def test_a_pane_without_an_id_is_asked_once_per_window_never_from_handle(
+    locs: paths.Locations,
+) -> None:
+    """A sender whose pane id tmux cannot give (None) is asked again only after a short window,
+    and only off the event loop before ``handle``; ``handle`` itself never asks tmux (review
+    round 2, item 3)."""
+    ing, _lid = setup(locs)
+    web = repo.record_launch(
+        ing.conn, workspace="demo", member="web", kind="member_session",
+        tmux_session="rub_demo_web", tmux_window="claude", argv=["claude"], settings_path=None,
+        cwd="/w/web",
+    )  # fmt: skip
+    asked: list[str] = []
+
+    def pane_pid(launch: repo.Launch) -> int | None:
+        asked.append(launch.id)
+        return None
+
+    ing.pane_pid = pane_pid
+    t = [100.0]
+    ing.clock = lambda: t[0]
+    ing.handle(env("SessionStart", session_title="api"))
+
+    def line(prompt: str) -> bytes:
+        return env("UserPromptSubmit", prompt_id=prompt,
+                   prompt_origin="message:uds:/tmp/cc-socks/4101.sock")  # fmt: skip
+
+    for prompt in ("p1", "p2"):
+        ing.handle(line(prompt))
+    assert asked == []  # handle() consults only what was fetched before it
+    for prompt in ("p3", "p4", "p5"):
+        asyncio.run(ing.receive(line(prompt)))
+    assert asked == [web]
+    t[0] += ing.PID_RETRY_SECONDS
+    asyncio.run(ing.receive(line("p6")))
+    assert asked == [web, web]
+    got = [o.origin for o in repo.observations(ing.conn, _lid) if o.kind == "prompt_submitted"]
+    assert got == ["message:"] * 6
+
+
+def test_a_copy_sends_as_its_member(locs: paths.Locations) -> None:
+    """A member's separate copy runs in its own window: its messages are its member's (W4)."""
+    ing, lid = setup(locs)
+    copy = repo.record_launch(
+        ing.conn, workspace="demo", member="web", kind="member_session",
+        tmux_session="rub_demo_web", tmux_window="wt-fix", argv=["claude"], settings_path=None,
+        cwd="/w/web",
+    )  # fmt: skip
+    ing.pane_pid = lambda launch: 4300 if launch.id == copy else None
+    ing.handle(env("SessionStart", session_title="api"))
+    origin = "message:uds:/tmp/cc-socks/4300.sock"
+    asyncio.run(ing.receive(env("UserPromptSubmit", prompt_id="p1", prompt_origin=origin)))
+    got = [o.origin for o in repo.observations(ing.conn, lid) if o.kind == "prompt_submitted"]
+    assert got == ["message:web"]
 
 
 def test_invalid_envelopes_dropped(locs: paths.Locations) -> None:

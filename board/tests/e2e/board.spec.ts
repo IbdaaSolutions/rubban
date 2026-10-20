@@ -62,6 +62,78 @@ test("agents keep workspace order and show state as shape + word (FR-088)", asyn
   await expect(app.locator(".status")).toContainText("Working"); // the word, for screen readers too
 });
 
+// Maintainer report (2026-10-20): a working agent could be neither followed nor stopped from the
+// board. Its header now offers Interrupt (one Esc, never while it asks) and its own Claude app link,
+// read from the session's startup banner (research E17; the demo agent prints a made-up one).
+test("a working agent: Interrupt and its own Open in Claude app link in the header", async ({ page }) => {
+  await signIn(page, "owner", "/#/p/harbour/t/app");
+  const head = page.locator(".thread-head");
+  await expect(head.getByRole("button", { name: "Interrupt" })).toBeEnabled();
+  const open = head.getByRole("link", { name: /Open in Claude app/ });
+  await expect(open).toHaveAttribute("href", "https://claude.ai/code/session_demoapp00000");
+  await expect(open).toHaveAttribute("target", "_blank");
+  // Every header action stays on screen at every width: the row wraps instead of running off.
+  const width = page.viewportSize()?.width ?? 0;
+  for (const action of await head.locator(".thread-actions > *").all()) {
+    const box = await action.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= width).toBe(true);
+  }
+  // Waiting on you: Interrupt stays, switched off, and says why.
+  await page.goto("/#/p/harbour/t/site");
+  await expect(head.getByRole("button", { name: "Interrupt" })).toBeDisabled();
+  await expect(page.getByText(/Esc would answer its question/)).toBeVisible();
+});
+
+// D-27: Remote Control is the owner's opt-in. The demo turns it on for the project and off for
+// docs, whose session was started without it: no link at all, not even the Claude app's list.
+test("a session started without Remote Control offers no Claude app link", async ({ page }) => {
+  await signIn(page, "owner", "/#/p/harbour/t/docs");
+  const head = page.locator(".thread-head");
+  await expect(head.getByRole("heading", { name: "docs" })).toBeVisible();
+  await expect(head.getByRole("link", { name: /Open in Claude app/ })).toHaveCount(0);
+  // Per conversation: it can be turned on in the running session, with what that does said. Its
+  // state is unknown until the service has read docs' pane (first reads are spread across ticks),
+  // so the menu is opened again until it says off.
+  await expect(async () => {
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "More" }).click();
+    await expect(page.getByRole("button", { name: "Turn on Remote Control" })).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(page.getByRole("link", { name: /Open Claude sessions/ })).toHaveCount(0);
+  await expect(page.locator("#rc-on-why")).toBeVisible();
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map((v) => [v.id, v.nodes[0]?.target]))).toEqual([]);
+  // docs' session gives no signal, so it is not known to be idle: offered, but off, saying why
+  // (the naming dialog itself: tests/unit/live-refresh.test.tsx).
+  await expect(page.getByRole("button", { name: "Turn on Remote Control" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  // The new-conversation choice starts from what docs' next session would get: off.
+  await page.getByRole("button", { name: "New conversation", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("checkbox", { name: /Reachable from the Claude app/ })).not.toBeChecked();
+  await expect(dialog.getByLabel("Name on claude.ai and in the Claude app")).toHaveCount(0);
+  // Ticked, it may be named for this launch: one line of visible text, said if not.
+  await dialog.getByRole("checkbox", { name: /Reachable from the Claude app/ }).check();
+  const rcName = dialog.getByLabel("Name on claude.ai and in the Claude app");
+  await expect(rcName).toHaveAttribute("placeholder", "docs");
+  await rcName.fill("x".repeat(81));
+  await expect(dialog.getByRole("status")).toHaveText(`Use ${iso("80")} characters or fewer.`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  const named = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect(named.violations, JSON.stringify(named.violations.map((v) => [v.id, v.nodes[0]?.target]))).toEqual([]);
+  await page.keyboard.press("Escape"); // looked at, never started here
+  await page.goto("/#/p/harbour/t/infra");
+  // Started with it: on, so it can be turned off; the header says so, with where that was read
+  // and how long ago (Constitution V, R9).
+  await expect(page.locator(".thread-head .thread-rc")).toBeVisible();
+  await expect(page.locator(".thread-head .thread-rc-age")).toHaveText(/^\u2068session screen\u2069, \u2068(now|\d+ seconds? ago)\u2069$/);
+  await page.getByRole("button", { name: "More" }).click();
+  await expect(page.getByRole("button", { name: "Turn off Remote Control" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "New conversation", exact: true }).click();
+  await expect(page.getByRole("dialog").getByRole("checkbox", { name: /Reachable from the Claude app/ })).toBeChecked();
+});
+
 test("live: a session's state follows its hooks without its row moving", async ({ page }) => {
   await signIn(page);
   const site = agentRow(page, "site");
@@ -138,7 +210,7 @@ test("the terminal opens only on request, over the board, and closes back to the
   const wide = (page.viewportSize()?.width ?? 0) >= 1344;
   if (wide) {
     await expect(page.locator("aside.terminal-drawer")).toBeVisible();
-    await expect(page.getByRole("log", { name: `Conversation with ${iso("studio")}` }).or(page.getByText(new RegExp(`Write to ${iso("studio")} here`)))).toBeVisible(); // still beside it
+    await expect(page.getByRole("log", { name: `Conversation with ${iso("studio")}` }).or(page.getByText("No messages yet."))).toBeVisible(); // still beside it
   } else {
     await expect(page.locator("dialog.terminal-sheet[open]")).toBeVisible();
   }
@@ -228,6 +300,32 @@ test("no horizontal scroll at this width", async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
+test("a long Remote Control name shrinks in the header, never widening the page", async ({ page }) => {
+  const long = "Harbour release review for the billing and site migration, with the whole team!!";
+  expect(long).toHaveLength(80);
+  await page.routeWebSocket("**/api/v1/live", (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => {
+      if (typeof m !== "string") return ws.send(m);
+      const data = JSON.parse(m) as { type?: string; cards?: Record<string, unknown>[] };
+      if (data.type === "cards")
+        for (const c of data.cards ?? [])
+          if (c.name === "app")
+            Object.assign(c, { remote_control: c.remote_control ?? { url: "https://claude.ai/code", kind: "generic" }, remote_control_name: long });
+      ws.send(JSON.stringify(data));
+    });
+  });
+  await signIn(page, "owner", "/#/p/harbour/t/app");
+  const rc = page.locator(".thread-head .thread-rc");
+  await expect(rc).toBeVisible();
+  await expect(rc.locator(".visually-hidden")).toHaveText(`Remote Control on. Its name on claude.ai and in the Claude app: ${iso(long)}`);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  const box = await rc.boundingBox();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+});
+
 test("Arabic: right-to-left, no English UI text, names stay left-to-right", async ({ page }) => {
   await signIn(page);
   await openAccount(page);
@@ -308,7 +406,25 @@ test("a session waiting on you: the action card names the tool and offers the an
   await expect(card.getByRole("button", { name: "Allow once" })).toBeVisible();
   await expect(card.getByRole("button", { name: "Deny" })).toBeVisible();
   await expect(page.getByLabel(`Message to ${iso("site")}`)).toBeDisabled(); // answer first; the box says why
-  await expect(page.getByText(new RegExp(`Write to ${iso("site")} here`))).toHaveCount(0); // no contradicting invitation
+  await expect(page.getByText("No messages yet.")).toBeVisible(); // empty is said, never a blank pane
+  await expect(page.getByText("Write below to start.")).toHaveCount(0); // no contradicting invitation
+});
+
+// Maintainer report (2026-10-20): an empty conversation was a blank pane. It says it is empty and
+// how to start, with the box in view, at every width. (The demo enables writing from the board, so
+// the turned-off notice is proved in the unit tests.)
+test("an empty conversation says so and how to start, the box in view", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page, "owner", "/#/p/atlas/t/backend"); // idle, and nothing ever written to it
+  await expect(page.getByRole("heading", { level: 1, name: "backend" })).toBeVisible();
+  await expect(page.getByText("No messages yet.")).toBeInViewport();
+  await expect(page.getByText("Write below to start.")).toBeInViewport();
+  await expect(page.getByPlaceholder(`Message ${iso("backend")}`)).toBeInViewport();
+  await expect(page.locator(".thread-record-note")).toContainText("as Claude Code reports them"); // kept
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map((v) => [v.id, v.nodes[0]?.target]))).toEqual([]);
 });
 
 test("every thread is labelled as a record, phones included (Constitution VI)", async ({ page }) => {

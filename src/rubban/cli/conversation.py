@@ -32,6 +32,7 @@ from rubban.cli.common import (
 )
 from rubban.cli.project import owner_id
 from rubban.config import models as cfg
+from rubban.launch import argv as argv_mod
 from rubban.launch import conversation as conv
 from rubban.launch import lock, resumable, tmux
 from rubban.messages import msg
@@ -338,6 +339,30 @@ def conv_list(
 # --- new / resume / branch / stop / attach -----------------------------------------------------
 
 
+# A one-off choice for this launch (D-27); left out, the member's or the project's setting decides.
+REMOTE_CONTROL_OPTION: bool | None = typer.Option(
+    None, "--remote-control/--no-remote-control", help=msg("cli:help.option_remote_control_launch")
+)
+# Its Remote Control session title (docs: remote-control): implies --remote-control.
+REMOTE_CONTROL_NAME_OPTION: str | None = typer.Option(
+    None, "--remote-control-name", metavar="NAME",
+    help=msg("cli:help.option_remote_control_name"),
+)  # fmt: skip
+
+
+def _remote_control(on: bool | None, name: str | None) -> bool | str | None:
+    """The launch's one-off choice: off, on (titled with the session's name), on with a title,
+    or None to follow the settings."""
+    if name is None:
+        return on
+    if on is False:
+        fail(Exit.USAGE, "cli:conv.rc_name_without_remote_control")
+    problem = argv_mod.remote_control_name_problem(name)
+    if problem is not None:
+        fail(Exit.USAGE, f"cli:conv.{problem}", max=argv_mod.REMOTE_CONTROL_NAME_MAX)
+    return name.strip()
+
+
 @conv_app.command("new", help=msg("cli:help.conv_new"))
 def conv_new(
     member: str | None = typer.Argument(None, help=msg("cli:help.arg_conv_member")),
@@ -353,6 +378,8 @@ def conv_new(
         None, "--worktree", metavar="SLUG", help=msg("cli:help.option_worktree")
     ),
     yes: bool = typer.Option(False, "--yes", help=msg("cli:help.option_worktree_yes")),
+    remote_control: bool | None = REMOTE_CONTROL_OPTION,
+    remote_control_name: str | None = REMOTE_CONTROL_NAME_OPTION,
 ) -> None:
     if sum((member is not None, lead, related is not None)) != 1:
         fail(Exit.USAGE, "cli:conv.choose_target")
@@ -360,6 +387,9 @@ def conv_new(
         fail(Exit.USAGE, "cli:conv.worktree_needs_member")
     if with_members and not (lead and plan):
         fail(Exit.USAGE, "cli:conv.with_needs_lead_plan")
+    if with_members and (remote_control is not None or remote_control_name is not None):
+        fail(Exit.USAGE, "cli:conv.remote_control_with")
+    rc = _remote_control(remote_control, remote_control_name)
     if with_members:  # repeated (--with api --with web) or comma-separated (--with api,web)
         _new_lead_plan(workspace, [m for item in with_members for m in item.split(",") if m])
         return
@@ -378,7 +408,7 @@ def conv_new(
         locs, conn, ws,
         lambda: conv.start(
             locs, conn, ws, member=target, mode="plan" if plan else "normal", origin="cli",
-            related_to=related_id, preset=preset, worktree=worktree,
+            related_to=related_id, preset=preset, worktree=worktree, remote_control=rc,
         ),
     )  # fmt: skip
     short = shorts.get(started.conversation_id, started.conversation_id)
@@ -445,7 +475,10 @@ def conv_resume(
     ref: str = typer.Argument(..., metavar="CONV", help=msg("cli:help.arg_conv")),
     workspace: str | None = WORKSPACE_OPTION,
     yes: bool = typer.Option(False, "--yes", help=msg("cli:help.option_resume_yes")),
+    remote_control: bool | None = REMOTE_CONTROL_OPTION,
+    remote_control_name: str | None = REMOTE_CONTROL_NAME_OPTION,
 ) -> None:
+    rc = _remote_control(remote_control, remote_control_name)
     locs, conn, names = _open()
     c, shorts = _find(conn, ref, _scope(locs, workspace, names))
     short = shorts.get(c.id, c.id)
@@ -461,7 +494,9 @@ def conv_resume(
         locs,
         conn,
         ws,
-        lambda: conv.resume(locs, conn, ws, c.id, origin="cli", allow_unknown=yes),
+        lambda: conv.resume(
+            locs, conn, ws, c.id, origin="cli", allow_unknown=yes, remote_control=rc
+        ),
     )
     say("cli:conv.resumed", id=shorts.get(started.conversation_id, short), who=_who(c.member))
     say("cli:conv.attach_hint", id=short)
@@ -472,13 +507,17 @@ def conv_resume(
 def conv_branch(
     ref: str = typer.Argument(..., metavar="CONV", help=msg("cli:help.arg_conv")),
     workspace: str | None = WORKSPACE_OPTION,
+    remote_control: bool | None = REMOTE_CONTROL_OPTION,
+    remote_control_name: str | None = REMOTE_CONTROL_NAME_OPTION,
 ) -> None:
+    rc = _remote_control(remote_control, remote_control_name)
     locs, conn, names = _open()
     c, shorts = _find(conn, ref, _scope(locs, workspace, names))
     ws = load_workspace(locs, c.workspace)
     started, shorts = _launch(
-        locs, conn, ws, lambda: conv.branch(locs, conn, ws, c.id, origin="cli")
-    )
+        locs, conn, ws,
+        lambda: conv.branch(locs, conn, ws, c.id, origin="cli", remote_control=rc),
+    )  # fmt: skip
     short = shorts.get(started.conversation_id, started.conversation_id)
     say("cli:conv.branched", id=short, origin=shorts.get(c.id, c.id), who=_who(c.member))
     say("cli:conv.attach_hint", id=short)

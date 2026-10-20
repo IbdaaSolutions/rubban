@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { api, ApiError, type ConversationItem } from "../api";
 import { CopyIsYours, shownState } from "../components/ConversationState";
 import { threadOf } from "./ConversationList";
+import { launchChoice, nameUsable, RemoteControlName } from "./RemoteControl";
 import { threadHref } from "./router";
 
 // Resume, branch, start a related conversation, stop (002 US2, FR-010 to FR-016). Every action
@@ -31,12 +32,43 @@ export function refusalText(t: T, err: unknown): string {
   }
   if (err.code === "unsupported")
     return t("errors.unsupported", { capability: String(err.params.capability ?? "") });
+  const holder = holderName(err);
+  if (holder) return t("errors.folder_held_by", { title: holder });
   return t(`errors.${err.code}`, { defaultValue: t("errors.unknown_error") });
 }
 
-/** Where to go once the service has answered: the live thread only when it says running. */
+/** The conversation holding a folder, as a refusal names it: its title, else a short id (the CLI's
+ * shortest form), else nothing. Data from the service, never invented. */
+const SHORT_ID = 8;
+function holderName(err: ApiError): string | null {
+  if (err.code !== "folder_held") return null;
+  const { title, conversation } = err.params;
+  if (typeof title === "string" && title.trim()) return title;
+  return typeof conversation === "string" && conversation ? conversation.slice(0, SHORT_ID) : null;
+}
+
+/** A held folder's refusal with its holder to open or stop: the only way on while it is shown. */
+export function isHeld(err: unknown): boolean {
+  return err instanceof ApiError && err.code === "folder_held" && typeof err.params.conversation === "string";
+}
+
+/** Conversations this board just started or resumed and is sending to their record while
+ * starting. The record view that opens next takes the id at once (Conversation), and follows the
+ * session to its live thread only from there: after Back, or once the start is seen to fail, it
+ * is forgotten, so a later visit to that record stays on it. */
+export const followWhenRunning = new Set<string>();
+
+/** Where a conversation the service answered with is shown: the live thread only when it says
+ * running. Pure: for links that may never be followed. */
+export function whereShown(c: ConversationItem): string {
+  if (c.running) return threadHref(c.project, threadOf(c));
+  return `#/c/${encodeURIComponent(c.id)}`;
+}
+
+/** Going there now: a conversation still starting is followed from its record (see above). */
 export function destination(c: ConversationItem): string {
-  return c.running ? threadHref(c.project, threadOf(c)) : `#/c/${encodeURIComponent(c.id)}`;
+  if (!c.running && c.starting) followWhenRunning.add(c.id);
+  return whereShown(c);
 }
 
 /** Ask before doing something that ends a session. Focus goes to the question's first button. */
@@ -73,14 +105,20 @@ export function Confirm({
 }
 
 /** A refused action, said plainly; a held folder offers its way out. */
-export function Refusal({ error, retry }: { error: unknown; retry: () => Promise<void> }) {
+export function Refusal({
+  error,
+  retry,
+  onCancel,
+}: {
+  error: unknown;
+  retry: () => Promise<void>;
+  /** In a dialog whose own buttons give way to this notice: its one way to back out. */
+  onCancel?: () => void;
+}) {
   const { t } = useTranslation();
   const [confirming, setConfirming] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const holder =
-    error instanceof ApiError && error.code === "folder_held" && typeof error.params.conversation === "string"
-      ? error.params.conversation
-      : null;
+  const holder = error instanceof ApiError && isHeld(error) ? String(error.params.conversation) : null;
   const stopHolderAndRetry = async () => {
     if (!holder) return;
     setConfirming(false);
@@ -115,6 +153,11 @@ export function Refusal({ error, retry }: { error: unknown; retry: () => Promise
             <button type="button" className="button" onClick={() => setConfirming(true)}>
               {t("conversation.stop_holder")}
             </button>
+            {onCancel && (
+              <button type="button" className="button" onClick={onCancel}>
+                {t("action.cancel")}
+              </button>
+            )}
           </div>
         ))}
     </div>
@@ -139,6 +182,28 @@ export function useLaunch() {
   return { busy, error, run, clear: () => setError(null) };
 }
 
+/** What the next launch of this conversation's member (or the lead) gets for Remote Control by
+ * the settings (D-27), or null while unknown: then no choice is offered and the settings decide. */
+function useRemoteDefault(project: string, member: string | null, wanted: boolean): boolean | null {
+  const [given, setGiven] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    api.project(project).then(
+      (r) => {
+        const own = (Array.isArray(r.members) ? r.members : []).find((m) => m.name === member);
+        const value = member === null ? r.lead_remote_control_effective : own?.remote_control_effective;
+        if (live) setGiven(typeof value === "boolean" ? value : null);
+      },
+      () => live && setGiven(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [project, member, wanted]);
+  return given;
+}
+
 /** The actions a conversation offers, by its observed state (never assumed). */
 export function ConversationActions({
   conversation,
@@ -159,14 +224,25 @@ export function ConversationActions({
   const [confirmUnknown, setConfirmUnknown] = useState(false);
   // Resume keeps this conversation; branch and related answer with the new one. Either way the
   // board goes where the answer points: its record while starting, the live thread once running.
-  const act = (action: "resume" | "branch" | "related", anyway = false) =>
+  // Resuming, branching or a related conversation is a new launch: Remote Control may be chosen
+  // for it alone, starting from what the settings give (D-27).
+  const launching = stopped || state === "archived";
+  const remoteDefault = useRemoteDefault(conversation.project, conversation.member, launching);
+  const [remote, setRemote] = useState<boolean | null>(null);
+  const [rcName, setRcName] = useState(""); // its title on claude.ai and in the app; empty: its name
+  const session = conversation.member ?? "lead";
+  // The name counts only while the choice is on (and shown): unticked, a name left behind is not sent.
+  const remoteOn = launching && remoteDefault !== null && (remote ?? remoteDefault);
+  const act = (action: "resume" | "branch" | "related", anyway = false) => {
+    if (remoteOn && !nameUsable(rcName)) return; // the field says why
     void run(
-      () => api.conversationAction(conversation.id, action, anyway),
+      () => api.conversationAction(conversation.id, action, anyway, launchChoice(remote, remoteDefault, rcName)),
       (res) => {
         if (res.conversation.id === conversation.id) onChanged(res.conversation);
         window.location.hash = destination(res.conversation);
       },
     );
+  };
   const resumable = stopped || state === "archived" ? resumableText(t, r) : null;
 
   return (
@@ -195,33 +271,56 @@ export function ConversationActions({
           <CopyIsYours conversation={conversation} />
         </Confirm>
       ) : (
-        <div className="action-buttons">
-          {(state === "running" || state === "starting") && (
-            <button type="button" className="button button-danger" disabled={busy} onClick={() => setConfirmStop(true)}>
-              {t("conversation.stop")}
-            </button>
+        <>
+          {launching && remoteDefault !== null && (
+            <label className="choice">
+              <input
+                type="checkbox"
+                checked={remote ?? remoteDefault}
+                onChange={(e) => setRemote(e.target.checked === remoteDefault ? null : e.target.checked)}
+              />
+              <span>
+                <strong>{t("new.remote_control")}</strong>
+                <span className="choice-hint">{t("new.remote_control_hint")}</span>
+              </span>
+            </label>
           )}
-          {canResume && (
-            <>
-              <button type="button" className="button button-primary" disabled={busy} onClick={() => act("resume")}>
-                {t("conversation.resume")}
+          {remoteOn && (
+            <RemoteControlName
+              value={rcName}
+              onChange={setRcName}
+              placeholder={session}
+              hint={t("new.remote_control_name_hint", { name: session })}
+            />
+          )}
+          <div className="action-buttons">
+            {(state === "running" || state === "starting") && (
+              <button type="button" className="button button-danger" disabled={busy} onClick={() => setConfirmStop(true)}>
+                {t("conversation.stop")}
               </button>
-              <button type="button" className="button" disabled={busy} onClick={() => act("branch")}>
-                {t("conversation.branch")}
+            )}
+            {canResume && (
+              <>
+                <button type="button" className="button button-primary" disabled={busy} onClick={() => act("resume")}>
+                  {t("conversation.resume")}
+                </button>
+                <button type="button" className="button" disabled={busy} onClick={() => act("branch")}>
+                  {t("conversation.branch")}
+                </button>
+              </>
+            )}
+            {(stopped || state === "archived") && !canResume && (
+              <button type="button" className="button button-primary" disabled={busy} onClick={() => act("related")}>
+                {t("conversation.related")}
               </button>
-            </>
-          )}
-          {(stopped || state === "archived") && !canResume && (
-            <button type="button" className="button button-primary" disabled={busy} onClick={() => act("related")}>
-              {t("conversation.related")}
-            </button>
-          )}
-          {unknown && (
-            <button type="button" className="button" disabled={busy} onClick={() => setConfirmUnknown(true)}>
-              {t("conversation.resume_anyway")}
-            </button>
-          )}
-        </div>
+            )}
+            {unknown && (
+              <button type="button" className="button" disabled={busy} onClick={() => setConfirmUnknown(true)}>
+                {t("conversation.resume_anyway")}
+              </button>
+            )}
+          </div>
+        </>
       )}
       {busy && (
         <p className="thread-record-note" role="status">

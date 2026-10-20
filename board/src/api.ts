@@ -23,15 +23,37 @@ export interface CardData {
   source: string | null;
   observed_at: string | null;
   age_seconds: number | null;
-  remote_control: { url: string; kind: "session" | "generic" };
+  // null: this session was started without Remote Control (D-27), so the Claude app cannot reach it.
+  remote_control: { url: string; kind: "session" | "generic" } | null;
   terminal_available: boolean;
   terminal_state: "ready" | "off" | "missing";
   composer_available: boolean;
   composer_block_reason: string | null;
+  // Why Interrupt (one Escape, stopping the current turn) is unavailable, or null when it is not.
+  interrupt_block_reason: string | null;
+  // What the session's pane last said (002 research F-rc): "unknown" when the line that said so
+  // has scrolled away, never guessed. The name is the title it was given, when known.
+  remote_control_state: "on" | "off" | "unknown";
+  remote_control_name: string | null;
+  // When the pane was last read and said the state above (its source: the session's own screen),
+  // null before it was read. A reading older than 10 s is reported as "unknown" (Constitution V).
+  remote_control_observed_at: string | null;
+  // Why Remote Control cannot be turned on in this running session now (its documented
+  // /remote-control command, typed like a message), or null when it can (D-27).
+  remote_control_on_block_reason: string | null;
+  // Why it cannot be turned off now (its status panel's "Disconnect this session"), or null.
+  remote_control_off_block_reason: string | null;
+  // Who the turn the session is on answers (never what was asked): while working or waiting.
+  turn_from: TurnFrom | null;
   message_policy: "accept" | "hold" | "refuse" | "unknown";
   tool: string | null; // what a waiting session asks permission for, when known
   permission: { request: string; tool: string | null; command: string | null; digest: string | null } | null;
   can_answer: boolean; // the owner allows answering permission requests from the board
+}
+
+export interface TurnFrom {
+  kind: "board" | "session" | "lead" | "member" | "other";
+  name: string | null; // the member's name, for "member"
 }
 
 export interface RoomMessage {
@@ -135,7 +157,7 @@ export interface ImplementResult {
   outcome: "started" | "stop_failed" | "start_failed";
   conversation?: string;
   code?: string;
-  params?: { conversation?: string; project?: string }; // folder_held names the holder
+  params?: { conversation?: string; project?: string; title?: string }; // folder_held names the holder
 }
 
 // Search (FR-030, FR-031): titles and Rubban's records only. Highlights count code points.
@@ -181,9 +203,21 @@ export interface Preset {
 
 export interface ProjectDetail extends WorkspaceInfo {
   // worktree_root: where Claude Code puts this member's copies, as the service reports it (US8).
-  members: { name: string; role: string; path: string; brief: boolean; worktrees: boolean; worktree_root?: string }[];
+  // remote_control: the member's own choice (null: the project's); _effective: what its next session gets (D-27).
+  members: {
+    name: string;
+    role: string;
+    path: string;
+    brief: boolean;
+    worktrees: boolean;
+    worktree_root?: string;
+    remote_control?: boolean | null;
+    remote_control_effective?: boolean;
+  }[];
   history: { max_age_days: number; max_messages: number };
   board: { start_conversations: boolean };
+  remote_control?: boolean;
+  lead_remote_control_effective?: boolean;
 }
 
 export interface ConversationRecord {
@@ -313,6 +347,26 @@ async function putFile<T>(path: string, file: File): Promise<T> {
   return data as T;
 }
 
+/** A launch's one-off Remote Control choice (D-27): left out, off, on, or on with a title. */
+function launchRemoteControl(choice: boolean | string | null): Record<string, unknown> {
+  if (choice === null) return {};
+  if (typeof choice === "string") return { remote_control: true, remote_control_name: choice };
+  return { remote_control: choice };
+}
+
+/** Why a Remote Control title cannot be used (the service checks the same), or null. */
+export const RC_NAME_MAX = 80;
+export function rcNameProblem(name: string): string | null {
+  const clean = name.trim();
+  if (!clean) return "rc_name_empty";
+  if ([...clean].length > RC_NAME_MAX) return "rc_name_too_long";
+  // As Python's str.isprintable: no control, format or unassigned characters, and no separator
+  // but the plain space.
+  if (/[\p{C}\p{Zl}\p{Zp}]|(?! )\p{Zs}/u.test(clean)) return "rc_name_invalid";
+  if (clean.startsWith("-")) return "rc_name_invalid"; // as the service: never read as an option
+  return null;
+}
+
 export const api = {
   login: (username: string, password: string) =>
     call<{ csrf: string }>("POST", "/api/v1/auth/login", { username, password }),
@@ -325,6 +379,15 @@ export const api = {
   opened: (id: string) => call<{ ok: boolean }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/opened`),
   answerPermission: (id: string, request: string, digest: string, decision: "allow" | "deny") =>
     call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/permission`, { request, digest, decision }),
+  interrupt: (id: string) =>
+    call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/interrupt`),
+  // "requested", or "confirm_in_session": Claude Code asks once, and that is answered in the session.
+  // name titles the session on claude.ai and in the Claude app.
+  remoteControlOn: (id: string, name: string) =>
+    call<{ outcome: "requested" | "confirm_in_session" }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/remote-control`, { name }),
+  // "disconnected", or "uncertain" when the session did not say so afterwards.
+  remoteControlOff: (id: string) =>
+    call<{ outcome: "disconnected" | "uncertain" }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/remote-control/off`),
   compose: (id: string, text: string) =>
     call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/compose`, { text }),
   // Project-bound: always say which project, never rely on the service's default.
@@ -373,11 +436,19 @@ export const api = {
     // In its own copy (US8), for an opted-in member only. A copy not made yet is first refused
     // with the notice worktree_created_inside_member (params.path); confirm starts it anyway.
     copy: { worktree: string; confirm: boolean } | null = null,
+    // This launch only (D-27); null follows the member's or the project's setting; a name turns
+    // it on with that title.
+    remoteControl: boolean | string | null = null,
   ) =>
     call<{ conversation: ConversationItem; warning: string | null; members?: ImplementResult[] }>(
       "POST",
       `/api/v1/projects/${encodeURIComponent(project)}/conversations`,
-      { ...who, ...start, ...(copy ? { worktree: copy.worktree, ...(copy.confirm ? { confirm: true } : {}) } : {}) },
+      {
+        ...who,
+        ...start,
+        ...(copy ? { worktree: copy.worktree, ...(copy.confirm ? { confirm: true } : {}) } : {}),
+        ...launchRemoteControl(remoteControl),
+      },
     ),
   renameConversation: (id: string, title: string) =>
     call<{ conversation: ConversationItem }>("PATCH", `/api/v1/conversations/${encodeURIComponent(id)}`, { title }),
@@ -427,9 +498,9 @@ export const api = {
     call<{ presets: Preset[] }>("DELETE", `/api/v1/projects/${encodeURIComponent(project)}/presets/${encodeURIComponent(name)}`),
   projectSettings: (
     project: string,
-    change: { history?: { max_age_days: number; max_messages: number }; start_conversations?: boolean },
+    change: { history?: { max_age_days: number; max_messages: number }; start_conversations?: boolean; remote_control?: boolean },
   ) =>
-    call<{ history: ProjectDetail["history"]; board: ProjectDetail["board"] }>(
+    call<{ history: ProjectDetail["history"]; board: ProjectDetail["board"]; remote_control: boolean }>(
       "PATCH",
       `/api/v1/projects/${encodeURIComponent(project)}/settings`,
       change,
@@ -443,20 +514,35 @@ export const api = {
     putFile<Brief>(`/api/v1/projects/${encodeURIComponent(project)}/brief/docs/${encodeURIComponent(file.name)}`, file),
   removeBriefDoc: (project: string, name: string) =>
     call<Brief>("DELETE", `/api/v1/projects/${encodeURIComponent(project)}/brief/docs/${encodeURIComponent(name)}`),
-  memberSettings: (project: string, member: string, change: { brief?: boolean; worktrees?: boolean; confirm?: boolean }) =>
-    call<{ name: string; brief: boolean; worktrees: boolean }>(
+  memberSettings: (
+    project: string,
+    member: string,
+    change: { brief?: boolean; worktrees?: boolean; confirm?: boolean; remote_control?: boolean | null },
+  ) =>
+    call<{ name: string; brief: boolean; worktrees: boolean; remote_control: boolean | null; remote_control_effective: boolean }>(
       "PATCH",
       `/api/v1/projects/${encodeURIComponent(project)}/members/${encodeURIComponent(member)}`,
       change,
     ),
   // confirmUnknown: the user chose to try although Rubban cannot tell whether Claude Code still
   // has the conversation (FR-013); without it the service refuses an unknown one.
-  conversationAction: (id: string, action: "resume" | "branch" | "related" | "stop", confirmUnknown = false) =>
-    call<{ conversation: ConversationItem }>(
+  // remoteControl: this launch only (D-27); null leaves it to the settings; a name turns it on.
+  conversationAction: (
+    id: string,
+    action: "resume" | "branch" | "related" | "stop",
+    confirmUnknown = false,
+    remoteControl: boolean | string | null = null,
+  ) => {
+    const body = {
+      ...(confirmUnknown ? { confirm_unknown: true } : {}),
+      ...launchRemoteControl(remoteControl),
+    };
+    return call<{ conversation: ConversationItem }>(
       "POST",
       `/api/v1/conversations/${encodeURIComponent(id)}/${action}`,
-      confirmUnknown ? { confirm_unknown: true } : undefined,
-    ),
+      Object.keys(body).length ? body : undefined,
+    );
+  },
   spaces: () => call<{ spaces: Space[]; unassigned: string[] }>("GET", "/api/v1/spaces"),
   createSpace: (name: string, title: string) => call<{ space: Space }>("POST", "/api/v1/spaces", { name, title }),
   updateSpace: (name: string, change: { title?: string; position?: number }) =>

@@ -9,6 +9,7 @@ import pytest
 
 from rubban import paths
 from rubban.config import models as cfg
+from rubban.store import repo
 
 
 def test_list_and_detail(client) -> None:  # type: ignore[no-untyped-def]
@@ -138,12 +139,53 @@ def test_member_settings_and_the_worktree_notice(client, locs: paths.Locations) 
     assert c.patch("/api/v1/projects/demo/members/nope", json={"brief": True}).status_code == 404
 
 
+def test_remote_control_is_off_until_the_owner_turns_it_on(  # type: ignore[no-untyped-def]
+    client, locs: paths.Locations
+) -> None:
+    """D-27: the project's switch, a member's own choice (null: the project's), and a one-off
+    choice when starting; each decides the next launch's command line only."""
+    c, board = client
+    detail = c.get("/api/v1/projects/demo").json()
+    assert detail["remote_control"] is False and detail["lead_remote_control_effective"] is False
+    assert {m["remote_control_effective"] for m in detail["members"]} == {False}
+    r = c.patch("/api/v1/projects/demo/settings", json={"remote_control": True})
+    assert r.status_code == 200 and r.json()["remote_control"] is True
+    assert cfg.load_workspace(locs.workspaces / "demo.toml").remote_control is True
+    own = c.patch("/api/v1/projects/demo/members/api", json={"remote_control": False})
+    assert own.json()["remote_control"] is False and own.json()["remote_control_effective"] is False
+    back = c.patch("/api/v1/projects/demo/members/api", json={"remote_control": None})
+    assert back.json()["remote_control"] is None and back.json()["remote_control_effective"] is True
+    for v in (1, "on"):
+        assert (
+            c.patch("/api/v1/projects/demo/members/api", json={"remote_control": v}).status_code
+            == 400
+        )
+        assert (
+            c.patch("/api/v1/projects/demo/settings", json={"remote_control": v}).status_code == 400
+        )
+    c.patch("/api/v1/projects/demo/settings", json={"remote_control": False})
+    started = c.post("/api/v1/projects/demo/conversations",
+                     json={"member": "web", "remote_control": True})  # fmt: skip
+    assert started.status_code == 202, started.json()
+    launches = [x for x in repo.active_launches(board.conn, "demo") if x.member == "web"]
+    assert launches and launches[-1].remote_control  # this launch only
+    assert "--remote-control=web" in launches[-1].argv
+    bad = c.post(
+        "/api/v1/projects/demo/conversations", json={"member": "api", "remote_control": "yes"}
+    )
+    assert bad.status_code == 400
+
+
 def test_settings_are_the_owners(locs: paths.Locations, tmp_path) -> None:  # type: ignore[no-untyped-def]
     from tests.contract.conftest import make_env
 
     e = make_env(locs, tmp_path)
     csrf = e.login("brother")
-    r = e.client.patch("/api/v1/projects/demo/settings", json={"start_conversations": False},
+    for body in ({"start_conversations": False}, {"remote_control": True}):
+        r = e.client.patch("/api/v1/projects/demo/settings", json=body,
+                           headers={"x-rubban-csrf": csrf})  # fmt: skip
+        assert r.status_code == 403
+    r = e.client.patch("/api/v1/projects/demo/members/api", json={"remote_control": True},
                        headers={"x-rubban-csrf": csrf})  # fmt: skip
     assert r.status_code == 403
 
@@ -298,7 +340,10 @@ def test_the_member_brief_tick(client, locs: paths.Locations, ws: cfg.Workspace)
     root = ws.root
     before = snapshot(root)
     r = c.patch(url, json={"brief": True})
-    assert r.status_code == 200 and r.json() == {"name": "api", "brief": True, "worktrees": False}
+    assert r.status_code == 200 and r.json() == {
+        "name": "api", "brief": True, "worktrees": False,
+        "remote_control": None, "remote_control_effective": False,
+    }  # fmt: skip
     saved = cfg.load_workspace(locs.workspaces / "demo.toml")
     assert [(m.name, m.brief) for m in saved.members] == [("api", True), ("web", False)]
     for v in (1, "true", "on", None, [True]):  # only a real boolean changes the choice

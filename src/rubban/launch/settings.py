@@ -1,9 +1,14 @@
 """The per-session settings file passed with ``--settings`` (contracts/hook-ingest.md).
 
-It only adds: async command hooks that forward events to Rubban, and ``claudeMdExcludes`` for
-inherited instruction files the user did not keep. It never sets permissions, inbound-message
-policy or anything else, and it is never written into a member or the user's own settings
-(Constitution II, IV). Hooks from every settings layer still run (research E10).
+It only adds: async command hooks that forward events to Rubban, ``claudeMdExcludes`` for
+inherited instruction files the user did not keep, and two settings Rubban asks for:
+``tui = "default"`` (Rubban reads the pane's scrollback, which fullscreen replaces) and
+``remoteControlAtStartup`` as this launch chose (D-27). That they outrank the user's own is
+INFERRED, not measured for these two keys: the Claude Code settings docs give the general order
+(managed > command line > local project > shared project > user). Rubban does not rely on it for
+truth: the board and ``status`` read what the pane actually shows. It never sets permissions,
+inbound-message policy or anything else, and it is never written into a member or the user's
+own settings (Constitution II, IV). Hooks from every settings layer still run (research E10).
 """
 
 from __future__ import annotations
@@ -68,12 +73,18 @@ def hook_command(
 
 
 def build(
-    *, hook: str, excludes: list[Path], plans_directory: str | None = None
+    *,
+    hook: str,
+    excludes: list[Path],
+    plans_directory: str | None = None,
+    remote_control: bool = False,
 ) -> dict[str, object]:
     entry = {"hooks": [{"type": "command", "command": hook, "async": True}]}
     data: dict[str, object] = {
         "claudeMdExcludes": [str(p) for p in excludes],
         "hooks": {event: [entry] for event in EVENTS},
+        "tui": "default",
+        "remoteControlAtStartup": remote_control,
     }
     if plans_directory:
         # Relative to the session's project root, which must be a Rubban-owned folder (the
@@ -107,6 +118,7 @@ def write(
     token: str,
     launch: str | None = None,
     plans_directory: str | None = None,
+    remote_control: bool = False,
 ) -> Path:
     """Owner-only settings file for one launch; ``token`` is that launch's hook secret.
 
@@ -121,6 +133,9 @@ def write(
         token=token,
         launch=launch,
     )
-    data = build(hook=hook, excludes=excludes, plans_directory=plans_directory)
+    data = build(
+        hook=hook, excludes=excludes, plans_directory=plans_directory,
+        remote_control=remote_control,
+    )  # fmt: skip
     paths.write_private_file(target, json.dumps(data, indent=2).encode("utf-8"))
     return target

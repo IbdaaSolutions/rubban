@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import type { RoomMessage } from "../api";
@@ -78,7 +79,7 @@ export function Messages({
               <time dateTime={m.created_at}>{messageTime(m.created_at, i18n.language)}</time>
             </p>
             {m.origin?.startsWith("message:") && m.author !== "user" && (
-              <p className="message-note">{t("thread.origin_message")}</p>
+              <p className="message-note">{originNote(t, m.origin.slice("message:".length))}</p>
             )}
             {m.mentions.length > 0 && (
               <p className="message-to">
@@ -111,4 +112,10 @@ export function Messages({
       )}
     </div>
   );
+}
+
+/** Whom a reply answers when its turn came from another session: named when Rubban knows it. */
+function originNote(t: TFunction, sender: string): string {
+  if (sender === "lead") return t("thread.origin_lead");
+  return sender ? t("thread.origin_member", { name: sender }) : t("thread.origin_message");
 }

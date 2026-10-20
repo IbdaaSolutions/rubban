@@ -6,7 +6,10 @@ The allow-list, secrets, spool rules and "a reply only from a verified Stop" are
 ## Launch argv (per conversation launch)
 
 ```text
-claude --name=<member | member-<slug> | lead> --remote-control=<same>
+claude --name=<member | member-<slug> | lead>
+       [--remote-control=<title>]  only when chosen (D-27): the launch's own choice, else the
+                                   member's or the lead's, else the project's (default off);
+                                   <title> is the name chosen for this launch, else --name's
        --settings=<state>/workspaces/<ws>/launch/<launch_id>.settings.json
        [--model=<model>]
        new:     --session-id=<uuidv7>
@@ -25,6 +28,14 @@ a fresh secret, F3).
 
 ## Launch settings additions
 
+- Every launch: `"tui": "default"` and `"remoteControlAtStartup": <the launch's choice>` (D-27).
+  The general precedence is MEASURED (Claude Code settings docs: managed > command line >
+  project local > shared project > user; see `docs/research.md` section 4.3). That Rubban's
+  `--settings` outranks a user's `"tui": "fullscreen"` or `"remoteControlAtStartup": true` is
+  INFERRED from that order, not measured separately for these two keys. Rubban therefore treats
+  Remote Control state as unknown unless the pane shows the banner or the disconnect line. The classic renderer is
+  needed because Rubban reads the pane's scrollback (Remote Control link, the dialog check before
+  typing), which fullscreen replaces. Nothing else is added: no permission or inbound setting.
 - Lead plan conversations: `"plansDirectory": "./plans/<launch_id>"`, inside the lead's Rubban-owned
   folder (S3: honoured only inside the project root; member plan conversations get none); files are
   captured into the conversation's `plan_version` rows (data-model).

@@ -41,6 +41,19 @@ class Launch:
     def name(self) -> str:
         return self.member or "lead"
 
+    @property
+    def remote_control(self) -> bool:
+        """Started with Claude Code's Remote Control (D-27), read from its own command line."""
+        return any(a == "--remote-control" or a.startswith("--remote-control=") for a in self.argv)
+
+    @property
+    def remote_control_name(self) -> str | None:
+        """The Remote Control session title it was started with (``--remote-control=<name>``)."""
+        for a in self.argv:
+            if a.startswith("--remote-control="):
+                return a.removeprefix("--remote-control=") or None
+        return None
+
 
 def _dt(v: str | None) -> datetime | None:
     return datetime.fromisoformat(v) if v else None

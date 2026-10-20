@@ -102,7 +102,12 @@
     "arg_project": "The project's name.",
     "option_worktree": "Run it in Claude Code's own separate copy named SLUG, inside the member's folder (only for members with separate copies turned on).",
     "option_worktree_yes": "Don't ask before Claude Code creates a new copy.",
-    "option_member_worktrees": "on: conversations may run in Claude Code's own separate copies, which it creates inside this member's folder; off: they may not."
+    "option_member_worktrees": "on: conversations may run in Claude Code's own separate copies, which it creates inside this member's folder; off: they may not.",
+    "option_remote_control_launch": "Start this one with Claude Code's Remote Control on (or off), whatever the settings say. This launch only.",
+    "option_remote_control_name": "Start this one with Remote Control on, titled NAME on claude.ai and in the Claude app. This launch only.",
+    "option_member_remote_control": "on or off: Remote Control for this member's new sessions; project: follow the project's setting.",
+    "option_project_remote_control": "on: the project's new sessions start with Claude Code's Remote Control, so claude.ai and the Claude app can open them; off: they don't (the default).",
+    "option_lead_remote_control": "on or off: Remote Control for the lead's new sessions; project: follow the project's setting."
   },
   "errors": {
     "location": {
@@ -136,7 +141,9 @@
       },
       "ask": "Numbers of the files to KEEP (every other numbered file is excluded at launch; empty = keep none)",
       "origin_user": "your user-level settings",
-      "origin_parent": "from {{path}}"
+      "origin_parent": "from {{path}}",
+      "tick": "Tick the files to KEEP (every other file in this list is excluded at launch):",
+      "tick_item": "{{kind}}: {{path}}  ({{origin}})"
     },
     "member": {
       "name": "Member name for {{path}}",
@@ -162,7 +169,10 @@
     "root_lazy_loading": "The root is a member: its session will also read nested members' CLAUDE.md files when it works on files inside them (Claude Code behaviour).",
     "add_outside": "Add a member folder from elsewhere on disk?",
     "outside_path": "Folder path",
-    "nothing_picked": "No members chosen; nothing was saved."
+    "nothing_picked": "No members chosen; nothing was saved.",
+    "pick_tick": "Tick the folders to make members:",
+    "candidate_tick": "{{path}}  [{{signals}}]",
+    "tick_hint": "↑/↓ move · space tick · a all or none · Enter done"
   },
   "kinds": {
     "claude_md": "CLAUDE.md",
@@ -195,7 +205,7 @@
     "rescanned": "Members rescanned.",
     "path_taken": "That folder is already a member: {{path}}",
     "redo_commands": "Replace this member's start commands?",
-    "set_nothing": "Nothing to change: give --brief on|off or --worktrees on|off.",
+    "set_nothing": "Nothing to change: give --brief on|off, --worktrees on|off or --remote-control on|off|project.",
     "brief_on": "{{name}}: new conversations get the project brief.",
     "brief_off": "{{name}}: new conversations get nothing from the project brief.",
     "worktrees_on": "{{name}}: conversations may now run in separate copies. Claude Code creates each one under {{path}}, inside the member's folder, on its own branch; Rubban never deletes, cleans or merges them.",
@@ -245,6 +255,7 @@
     },
     "locked": "Workspace {{name}} is being started or stopped by another command. Try again when it finishes.",
     "service_started": "Rubban service started.",
+    "service_running": "Rubban service already running (left as it was).",
     "service_failed": "The Rubban service did not start (for example, its board address is in use). Details: {{log}}",
     "attach_hint": "See it with: rub status   ·   open a session with: rub attach <member>",
     "lead_trust": "The lead's folder is new to Claude Code: accept the trust question once with `rub attach lead` (Rubban never answers it)."
@@ -266,8 +277,20 @@
     "all_or_workspace": "Use --all or --workspace, not both.",
     "on": "on",
     "off": "off",
+    "rc_on": "on",
+    "rc_on_named": "on, titled {{name}}",
+    "rc_off": "off",
+    "rc_unknown": "unknown (its screen no longer shows; check in the session)",
+    "rc_started_on": "started with Remote Control on",
+    "rc_started_on_named": "started with Remote Control on, titled {{name}}",
+    "rc_started_off": "started with Remote Control off",
     "brief": "    brief: {{state}} (this session got revision {{revision}})",
-    "worktrees": "    separate copies: {{state}}"
+    "worktrees": "    separate copies: {{state}}",
+    "remote_control": {
+      "member": "    Remote Control: {{state}} (next start: {{next}}, by the member's own setting)",
+      "lead": "    Remote Control: {{state}} (next start: {{next}}, by the lead's own setting)",
+      "project": "    Remote Control: {{state}} (next start: {{next}}, as the project's setting)"
+    }
   },
   "lanes": {
     "working": "Working",
@@ -426,7 +449,12 @@
     "worktree_where": "Claude Code will create the copy at {{path}}, inside {{member}}'s folder. Rubban never deletes, cleans or merges it; it is yours to keep or remove.",
     "worktree_confirm": "Start the conversation there?",
     "worktree_cancelled": "Nothing was started.",
-    "copy_is_yours": "Its copy stays at {{path}}: it is yours to keep or remove. Rubban never deletes, cleans or merges it."
+    "copy_is_yours": "Its copy stays at {{path}}: it is yours to keep or remove. Rubban never deletes, cleans or merges it.",
+    "remote_control_with": "--remote-control, --no-remote-control and --remote-control-name can't be used with --with: each member follows its own setting.",
+    "rc_name_without_remote_control": "--remote-control-name turns Remote Control on, so it can't be used with --no-remote-control.",
+    "rc_name_empty": "The Remote Control name is empty.",
+    "rc_name_too_long": "The Remote Control name is longer than {{max}} characters.",
+    "rc_name_invalid": "The Remote Control name must be one line of visible text: no line breaks, tabs or control characters, and it can't start with \"-\"."
   },
   "project": {
     "service": "Rubban service: {{service}}",
@@ -438,13 +466,16 @@
       "partly": "partly running",
       "stopped": "stopped"
     },
-    "set_nothing": "Nothing to change: give --max-age-days, --max-messages or --board-start.",
+    "set_nothing": "Nothing to change: give --max-age-days, --max-messages, --board-start, --remote-control or --lead-remote-control.",
     "bad_on_off": "Use on or off, not {{value}}.",
     "out_of_range": "Out of range: records are kept 1 to 3650 days and 50 to 20000 messages. Nothing was changed.",
     "history": "{{name}}: each conversation's record is kept {{days}} days, at most {{messages}} messages.",
     "board_start_on": "The board may start, resume and branch conversations.",
     "board_start_off": "Conversations start, resume and branch only from the CLI.",
-    "no_space": "-"
+    "no_space": "-",
+    "bad_on_off_project": "Use on, off or project, not {{value}}.",
+    "remote_control_on": "New sessions start with Remote Control, unless a member or the lead has its own setting.",
+    "remote_control_off": "New sessions start without Remote Control, unless a member or the lead has its own setting."
   },
   "brief": {
     "none": "{{name}} has no brief yet. Write one with: rub brief edit",
@@ -491,5 +522,14 @@
       "spaces_invalid": "spaces.toml in Rubban's config folder can't be used (not valid, or not a plain file). Fix or remove it.",
       "spaces_too_large": "spaces.toml would grow past 256 KB; nothing was saved. Remove a space or shorten titles first."
     }
+  },
+  "remote_control": {
+    "on_member": "{{name}}: new sessions start with Remote Control (its own setting).",
+    "off_member": "{{name}}: new sessions start without Remote Control (its own setting).",
+    "on_lead": "{{name}}: new sessions start with Remote Control (the lead's own setting).",
+    "off_lead": "{{name}}: new sessions start without Remote Control (the lead's own setting).",
+    "on_project": "{{name}}: new sessions start with Remote Control, as the project's do.",
+    "off_project": "{{name}}: new sessions start without Remote Control, as the project's do.",
+    "new_sessions_only": "Running sessions keep what they started with; the change applies from their next start."
   }
 }

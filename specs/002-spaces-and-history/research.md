@@ -251,6 +251,68 @@ own retention; see data-model `plan_version`.)
 | S5 | PASS (copy is locked; repo shows untracked `.claude/`) | US8 as designed; the board's first-use notice also says the repo will show `.claude/` as untracked and that Rubban never edits `.gitignore`. |
 | S6 | PASS for fresh/resumed/forked/purged; real path required | `resumable.py` resolves the real path before mangling. Empty/dir/unreadable cases are unit-tested. |
 
+### F-sender — who sent a cross-session message (2026-10-20, Claude Code 2.1.304)
+
+MEASURED on the maintainer's host: the `from` of `<cross-session-message from="…">` (001 E21) is
+not the sender's name but its socket, `uds:<dir>/<pid>.sock`, where `<pid>` is the sending Claude
+Code process. Rubban starts that process directly in its tmux pane, so the pane's process id
+names it (`#{pane_pid}` matched the lead's and two members' sockets). Ingest therefore stores
+`message:<name>` for the lead or a member of the same project, else `message:`; the socket path is
+never kept. The format is undocumented, so a mismatch only loses the name (Constitution VII).
+
+### F-rc — Remote Control inside a running session (2026-10-20, Claude Code 2.1.304)
+
+From the official docs (code.claude.com/docs/en/remote-control, read 2026-10-20) and `claude --help`:
+
+| Question | Answer | Label |
+|----------|--------|-------|
+| Can it be turned on in an already-running interactive session? | Yes: `/remote-control` (alias `/rc`), with an optional name that sets the session's title (`/remote-control My Project`); it carries the current conversation over. | MEASURED (docs) |
+| Is there a confirmation? | Until the account accepts it once, a dialog appears first: **Enable Remote Control** or **Never mind** (Esc = Never mind, asked again next time). | MEASURED (docs) |
+| What does the session show? | While connected, the footer shows an `/rc active` indicator, hidden when the terminal is too narrow. The CLI's in-session form is not documented to print the session URL; running `/remote-control` again opens a status panel with the URL and a QR code. | MEASURED (docs); the indicator's exact text on screen GUESSED until seen on the host. **Superseded by the measurements below.** |
+| Can it be turned off in the session? | Only through that status panel ("lets you disconnect Remote Control while your local session keeps running"). No one-line off command is documented. | MEASURED (docs) |
+| Does a pasted `/remote-control <name>` run as the command? | The composer delivers text as one bracketed paste, then Enter (E16). That Claude Code runs a pasted slash command like a typed one is not documented. | GUESSED: to check on the host before relying on it. **Superseded by the measurements below.** |
+| Can a user setting turn it on regardless of Rubban? | `remoteControlAtStartup: true` in `~/.claude/settings.json` (or `/config` → "Enable Remote Control for all sessions") auto-connects every interactive session. Project and local settings may only set `false`. Whether a `false` in Rubban's `--settings` file outranks a user `true` is not documented. | MEASURED (docs); precedence over `--settings` GUESSED. **Superseded by the measurements below**: general precedence is documented (see F-tui); the `false`-outranks-`true` case is INFERRED from it. |
+| CLI flags | `--remote-control [name]`, `--remote-control-session-name-prefix <prefix>`. | MEASURED (`claude --help`, 2.1.304) |
+
+Not measured against a live session at first: starting a real `claude` would use the maintainer's
+account. Measured since, on the maintainer's own lead session (Claude Code 2.1.304, 2026-10-20),
+after the maintainer turned it on from the board:
+
+| Question | Answer | Label |
+|----------|--------|-------|
+| Does a pasted `/remote-control <name>` run as the command? | Yes. The conversation then shows `❯ /remote-control lead` and, under it, `  /remote-control is active · Continue here, on your phone, or at https://claude.ai/code/session_<id>`: the same line as the startup banner (001 research E17). | MEASURED |
+| Is the footer's `/rc active` usable to tell it is on? | No. A custom status line pushed it to the far right, cut to `/r`; the docs also say it hides in a narrow terminal. Rubban reads the conversation's own lines instead: the latest "is active" or "disconnected" line decides; with neither in the scrollback tmux still holds, the state is what the launch started with only if the whole scrollback is still there (next rows), else **unknown** (Principle V). | MEASURED |
+| What does `/remote-control` show while connected? | A status panel at the bottom of the screen, blank lines aside: `Remote Control` / `This session is available in the Claude mobile app and at https://claude.ai/code/session_<id>.` / `Disconnect this session` / `Show QR code   Scan with your phone to open this session` / `❯ Continue` / `Enter to select · Esc to continue`. The cursor starts on **Continue**. | MEASURED |
+| How does it turn off? | Up, Up puts `❯` on **Disconnect this session**; Enter disconnects and prints `  ⎿  Remote Control disconnected.` under `❯ /remote-control`. Esc closes the panel with no change. | MEASURED |
+| Does a reconnect keep the link? | No: `/remote-control lead` again gave a new `session_…` id. The board's link follows the latest "is active" line. | MEASURED |
+| Name | The name passed with `--remote-control`, `/remote-control` or `--name` titles the session on claude.ai and in the app (docs: "Session names"); Rubban keeps `--name` as the member (its messaging address) and passes a chosen title with `--remote-control=<title>` or `/remote-control <title>`. | MEASURED (docs) |
+| At which columns are these lines? | With `tmux capture-pane -J`, on the maintainer's lead pane: the typed command's echo starts at column 0, `❯ /remote-control lead`; the banner is indented exactly two spaces, `  /remote-control is active · Continue here, on your phone, or at https://claude.ai/code/session_<id>`; the disconnect line is `  ⎿  Remote Control disconnected.` (two spaces, `⎿`, two spaces), directly under `❯ /remote-control` at column 0. Claude Code indents a reply's continuation lines two spaces after `⏺ `, and a tool's output about five spaces after `  ⎿  `. So conversation text never reaches column 0: Rubban requires these exact columns (echo at column 0, banner and disconnect at two spaces), and a reply or tool output quoting the lines never counts. | MEASURED (2026-10-20, Claude Code 2.1.304, capture-pane -J) |
+| What is the first line of a session's scrollback? | Claude Code's welcome box: the line with its logo reads `Claude Code v<version>` (e.g. ` ▐▛███▜▌   Claude Code v2.1.304`). Rubban counts a scrollback as whole only when tmux has dropped nothing (`history_size < history_limit`) **and** that line is among its first 5 non-blank lines (5 is GUESSED); only then is silence "off" for a launch started without Remote Control, or a banner near the top its startup banner. | MEASURED (host, Claude Code 2.1.304, 2026-10-20) |
+| Does `/clear` remove what was printed before it? | Yes. On a throwaway session (2.1.304, tmux 3.7c, 2026-10-20), `/clear` left `history_size` at 0, printed the welcome box (`Claude Code v2.1.304`) again at the top, then the echo `❯ /clear` at column 0. So the welcome box alone does not prove the scrollback holds the whole session: Rubban also requires no column-0 `❯ /clear` echo (`/reset`, `/new` as aliases: INFERRED) before reading silence as **off**; otherwise **unknown**. | MEASURED |
+| A session started with `--remote-control` where the user types before the startup banner prints? | Its banner then sits under the first prompt line, so it is not taken as the startup banner (a reply could quote it there) and the session stays **unknown** until a `/remote-control` echo with its banner, or a disconnect, is seen. Honest by Principle V; not a false "on" or "off". | INFERRED (from the matching rule above; not measured) |
+| How far from the top of the scrollback may the startup banner sit? | Rubban accepts a banner with no command above it only among the first 30 non-blank lines of a complete scrollback (`_RC_STARTUP_LINES`), below Claude Code's welcome box and above its first column-0 prompt (`❯ `) or reply (`⏺`) line, so a reply quoting the banner never counts. | GUESSED (not measured; a startup banner further down reads as unknown, never as on) |
+
+### F-tui — Renderer, tmux passthrough and extended keys (2026-10-20, Claude Code 2.1.304, tmux 3.7c)
+
+Sources: code.claude.com docs, terminal-config ("Configure tmux") and settings-reference (`tui`),
+fetched 2026-10-20; the tmux 3.7c man page.
+
+| Question | Answer | Label |
+|----------|--------|-------|
+| Which values does the `tui` setting take? | `"default"` and `"fullscreen"`. | MEASURED (docs settings-reference, fetched 2026-10-20) |
+| What does fullscreen do to the screen? | It draws on the terminal's alternate screen with its own virtualized scrollback. | MEASURED (docs terminal-config, fetched 2026-10-20) |
+| Does `tmux capture-pane` then still hold the conversation? | No: the history is not in tmux's scrollback. This is why Rubban launches with `"tui": "default"` (hook-ingest contract). | INFERRED from the two rows above; not measured against a fullscreen session |
+| Is `allow-passthrough` a server or a window option? | A window/pane option. Rubban sets it per Claude window with `set-option -w` and leaves the server and global value unchanged. | MEASURED (tmux 3.7c man page; `tests/integration/test_tmux_driver.py`: Claude windows `on`, a side window unset, global `off`) |
+| Is `extended-keys` a server or a window option? | A server option. Rubban does not set it, because that would change the user's other tmux sessions. | MEASURED (tmux 3.7c man page) |
+| Does `--settings` outrank the user's settings? | Documented order: managed > command line > project local > shared project > user. | MEASURED (docs settings-reference; `docs/research.md` section 4.3) |
+| What does `allow-passthrough on` trade away? | With it on, the program in the pane can send DCS-passthrough sequences straight to the terminal attached to the window (the user's terminal, or the board's web terminal). The pane program is Claude Code, which renders tool output itself rather than handing a tool's raw bytes to the terminal, so a command's output cannot use passthrough on its own. Kept because Claude Code's docs advise it for tmux; set per Claude window only (row above). Rubban requires tmux 3.7 or later (`versioncheck.py`), which has the option. | INFERRED (that Claude Code never forwards a tool's raw escape sequences is not measured) |
+
+### F-esc — What an interrupted turn shows (Claude Code 2.1.303 / 2.1.304)
+
+| Question | Answer | Label |
+|----------|--------|-------|
+| After the board's Interrupt (one Escape while Working), what shows? | Rubban reports `interrupted` only when `Interrupted · What should Claude do instead?` newly appears at the bottom of the screen with the input prompt under it and no dialog, else `uncertain`. 001 research E27 measured that line after an Escape that **denied a permission dialog**, not one that stopped a working turn; that the same line follows an interrupted turn is assumed. If it differs, the result is `uncertain`, never a false `interrupted`. | INFERRED (from E27) |
+
 ## Version gates (Constitution VII)
 
 Minimums are recorded in `versioncheck.py` per capability after the spikes (all present in

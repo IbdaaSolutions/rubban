@@ -101,6 +101,7 @@ def member_rm(name: str, workspace: str | None = WORKSPACE_OPTION) -> None:
 
 
 _ON_OFF = {"on": True, "off": False}
+_FOLLOW: dict[str, bool | None] = {"on": True, "off": False, "project": None}
 
 
 @member_app.command("set", help=msg("cli:help.member_set"))
@@ -111,17 +112,25 @@ def member_set(
     worktrees: str | None = typer.Option(
         None, "--worktrees", help=msg("cli:help.option_member_worktrees")
     ),
+    remote_control: str | None = typer.Option(
+        None, "--remote-control", help=msg("cli:help.option_member_remote_control")
+    ),
 ) -> None:
     """One member's per-member choices, each an explicit on/off flag: read-change-save under the
     project's config lock, as the board's member settings do. Giving ``--worktrees on`` is the
     recorded opt-in of Constitution II v1.5.0; what it allows is printed with it."""
     changes = {"brief": brief, "worktrees": worktrees}
     wanted = {k: v for k, v in changes.items() if v is not None}
-    if not wanted:
+    if not wanted and remote_control is None:
         fail(Exit.USAGE, "cli:member.set_nothing")
     for value in wanted.values():
         if value not in _ON_OFF:
             fail(Exit.USAGE, "cli:project.bad_on_off", value=value)
+    if remote_control is not None and remote_control not in _FOLLOW:
+        fail(Exit.USAGE, "cli:project.bad_on_off_project", value=remote_control)
+    update: dict[str, object] = {k: _ON_OFF[v] for k, v in wanted.items()}
+    if remote_control is not None:
+        update["remote_control"] = _FOLLOW[remote_control]
     locs = locations()
     locs = ready(locs, load_workspace(locs, workspace))
     ws_name = resolve_workspace_name(locs, workspace)
@@ -130,8 +139,9 @@ def member_set(
         m = ws.member(name)
         if m is None:
             fail(Exit.USAGE, "cli:errors.unknown_member", name=name)
-        updated = m.model_copy(update={k: _ON_OFF[v] for k, v in wanted.items()})
-        save(locs, _replace_member(ws, updated))
+        updated = m.model_copy(update=update)
+        new = _replace_member(ws, updated)
+        save(locs, new)
     if "brief" in wanted:
         say("cli:member.brief_on" if updated.brief else "cli:member.brief_off", name=name)
     if "worktrees" in wanted:
@@ -140,6 +150,10 @@ def member_set(
                 path=str(updated.path / argv_mod.WORKTREES))  # fmt: skip
         else:
             say("cli:member.worktrees_off", name=name)
+    if remote_control is not None:
+        on, source = new.remote_control_for(name)
+        say(f"cli:remote_control.{'on' if on else 'off'}_{source}", name=name)
+        say("cli:remote_control.new_sessions_only")
 
 
 @member_app.command("rescan", help=msg("cli:help.member_rescan"))

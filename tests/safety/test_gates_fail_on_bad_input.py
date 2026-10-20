@@ -330,6 +330,85 @@ def test_private_data_scans_images(tmp_path: Path) -> None:
     assert r.returncode == 1, r.stdout
 
 
+def _png(*chunks: tuple[bytes, bytes], tail: bytes = b"") -> bytes:
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(kind + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+    head = chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
+    body = b"".join(chunk(k, d) for k, d in chunks)
+    return b"\x89PNG\r\n\x1a\n" + head + body + chunk(b"IEND", b"") + tail
+
+
+def test_private_data_png_pixels_are_not_text(tmp_path: Path) -> None:
+    # Compressed pixel data (IDAT) is not text: byte runs that happen to read like IPv6 addresses
+    # are not addresses. Seen on real design screenshots, which failed the scan for nothing.
+    img = tmp_path / "shot.png"
+    looks_like = " ".join(a.replace("~", ":") for a in ("~~4", "25~~", "E~~3")).encode()
+    img.write_bytes(_png((b"IDAT", b"\x00ab " + looks_like + b" \x01")))
+    r = _run(sys.executable, str(SCRIPTS / "check_private_data.py"), str(img))
+    assert r.returncode != 1, r.stdout
+
+
+@pytest.mark.parametrize(
+    "where",
+    ["tEXt", "zTXt", "iTXt", "eXIf", "after IEND"],
+)
+def test_private_data_png_text_is_still_scanned(tmp_path: Path, where: str) -> None:
+    import zlib
+
+    leak = ("/Users/" + "someone/x").encode()
+    if where == "tEXt":
+        img = _png((b"tEXt", b"Comment\x00" + leak))
+    elif where == "zTXt":
+        img = _png((b"zTXt", b"Comment\x00\x00" + zlib.compress(leak)))
+    elif where == "iTXt":
+        img = _png((b"iTXt", b"Comment\x00\x01\x00\x00\x00" + zlib.compress(leak)))
+    elif where == "eXIf":
+        img = _png((b"eXIf", b"MM\x00*" + leak))
+    else:
+        img = _png((b"IDAT", b"\x00"), tail=leak)
+    f = tmp_path / "shot.png"
+    f.write_bytes(img)
+    r = _run(sys.executable, str(SCRIPTS / "check_private_data.py"), str(f))
+    assert r.returncode == 1, r.stdout
+
+
+def test_private_data_malformed_png_is_scanned_whole(tmp_path: Path) -> None:
+    """A chunk that declares more bytes than the file holds is not a well-formed PNG: the whole
+    file is scanned as bytes (never less than before), so a plain home path is still caught."""
+    import struct
+
+    leak = ("/Users/" + "someone/x").encode()
+    bad = struct.pack(">I", 1 << 20) + b"tEXt" + b"short"  # declares 1 MB, holds 5 bytes
+    f = tmp_path / "shot.png"
+    f.write_bytes(_png((b"IDAT", b"\x00")).replace(b"\x00\x00\x00\x00IEND", bad + b" " + leak))
+    r = _run(sys.executable, str(SCRIPTS / "check_private_data.py"), str(f))
+    assert r.returncode == 1 and "home path" in r.stdout.lower(), r.stdout
+
+
+def test_private_data_inflates_at_most_a_capped_total_per_file(tmp_path: Path) -> None:
+    """Many compressed text chunks cannot make the scan inflate without bound: past the per-file
+    cap the file is scanned whole as bytes instead. Proved with a small cap: the pixels' IPv6
+    look-alike is skipped under the default cap and seen once the cap is hit (whole-file scan)."""
+    import os
+    import zlib
+
+    looks_like = " ".join(a.replace("~", ":") for a in ("~~4", "25~~", "E~~3")).encode()
+    chunk = b"k\x00\x00" + zlib.compress(b"a" * 4096)  # 4 KB of text each
+    f = tmp_path / "shot.png"
+    f.write_bytes(_png((b"IDAT", b"\x00ab " + looks_like + b" \x01"), *[(b"zTXt", chunk)] * 8))
+    script = str(SCRIPTS / "check_private_data.py")
+    env = {k: v for k, v in os.environ.items() if k != "RUBBAN_SCAN_INFLATE_CAP"}
+    r = _run(sys.executable, script, str(f), env=env)
+    assert r.returncode != 1, r.stdout  # 32 KB inflated: under the default cap
+    r = _run(sys.executable, script, str(f), env=env | {"RUBBAN_SCAN_INFLATE_CAP": "10000"})
+    assert r.returncode == 1 and "IPv6" in r.stdout, r.stdout  # cap hit: whole file scanned
+
+
 def test_parity_fails_on_locale_without_catalogue(tmp_path: Path) -> None:
     root = _catalogue(tmp_path, {"a": "x"}, {"a": "y"})
     (root / "xx").mkdir()

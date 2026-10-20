@@ -5,7 +5,7 @@ import { api, type ConversationItem, type PlanDocument, type PlanReview, type Ro
 import { BackLink } from "../components/BackLink";
 import { ConversationState, CopyIsYours, CopyTag, shownState, stateObserved } from "../components/ConversationState";
 import { BriefNotice } from "./BriefEditor";
-import { ConversationActions } from "./ConversationActions";
+import { ConversationActions, followWhenRunning } from "./ConversationActions";
 import { errorText, NotRefreshed, threadOf, With } from "./ConversationList";
 import { fullTime } from "./DateGroups";
 import { useLive } from "./live";
@@ -14,7 +14,7 @@ import { ConversationMenu } from "./Organise";
 import { ModeBadge, PlanPanel, usePlanReplyMark } from "./PlanPanel";
 import { useLiveRefresh } from "./refresh";
 import { Timeline } from "./Timeline";
-import { historyHref, threadHref } from "./router";
+import { go, historyHref, threadHref } from "./router";
 
 // One conversation's record (002 US1, FR-003, FR-006; Constitution VI): the user's messages and
 // the session's final replies, labelled as a record of replies. A running conversation's live
@@ -97,6 +97,27 @@ export function Conversation({ id }: { id: string }) {
     setConversation(c);
     void load();
   };
+
+  // Started or resumed from this board, it opens here while its session starts (a failure is
+  // said here). Once the session is seen running, the user is taken on to its live thread, where
+  // they can write to it. Opened any other way, it stays here. The intent belongs to this view
+  // alone: taken from the shared set as soon as this view opens (or, for a resume from here, as
+  // soon as the answer arrives), it goes with the view on Back, and is dropped once the session
+  // is seen neither starting nor running (the start failed), so a later visit never bounces.
+  const follow = useRef<string | null>(null);
+  useEffect(() => {
+    if (followWhenRunning.delete(id)) follow.current = id;
+    else if (follow.current !== id) follow.current = null;
+  }, [id]);
+  useEffect(() => {
+    if (!conversation || conversation.id !== id) return;
+    if (followWhenRunning.delete(id)) follow.current = id; // resumed from this record
+    if (follow.current !== id) return;
+    if (conversation.running) {
+      follow.current = null;
+      go({ name: "thread", project: conversation.project, thread: threadOf(conversation), terminal: false }, true);
+    } else if (!conversation.starting) follow.current = null;
+  }, [conversation, id]);
 
   // The list beside it, and its live thread, are of the conversation's own project.
   const project = conversation?.project ?? null;

@@ -31,14 +31,22 @@ Others unchanged (0, 1, 2, 3, 5).
 Every project: name, space, state (`running|partly|stopped`), running conversations, needs-you
 count (for the CLI user = owner view), last activity.
 
-### `rub project set [-w WS] [--max-age-days N] [--max-messages N] [--board-start on|off]`
+### `rub project set [-w WS] [--max-age-days N] [--max-messages N] [--board-start on|off] [--remote-control on|off] [--lead-remote-control on|off|project]`
 Owner settings (FR-006, FR-018); validates the ranges of contracts/workspace-config.md.
+`--remote-control` and `--lead-remote-control` are D-27 (new launches only, said in the output);
+any other value is exit 2 and writes nothing.
 
 ### `rub conv list [-w WS] [--member M | --lead] [--state running|stopped|archived] [--since DATE] [--json]`
 Conversations newest activity first: id (short + full in JSON), title, member, state, start mode,
 resumable (`available|no|unknown` + reason), last activity.
 
-### `rub conv new [-w WS] (MEMBER | --lead [--with M] | --related CONV) [--plan] [--worktree SLUG] [--preset NAME]`
+### `rub conv new [-w WS] (MEMBER | --lead [--with M] | --related CONV) [--plan] [--worktree SLUG] [--preset NAME] [--remote-control|--no-remote-control] [--remote-control-name NAME]`
+`--remote-control` / `--no-remote-control` (also on `resume` and `branch`): Remote Control for
+this launch only, whatever the settings say (D-27); not with `--with` (exit 2).
+`--remote-control-name NAME` (also on `resume` and `branch`) turns it on for this launch, titled
+NAME on claude.ai and in the Claude app (`--remote-control=NAME`; `--name` stays the member, its
+messaging address). Exit 2 with `--no-remote-control`, or for a name that is empty, longer than 80
+characters, or not one line of printable text.
 Starts a new conversation (FR-010, FR-011). `--worktree SLUG` only with MEMBER, only for members
 with `worktrees = true` (else exit 2 `worktrees_not_enabled`; a bad slug exits 2 `bad_worktree`);
 while the copy does not exist yet it prints where Claude Code will create it
@@ -73,9 +81,15 @@ takes the text from a file or standard input instead); saving creates a new revi
 with exit 4 if the brief was saved meanwhile (`stale_revision`); unchanged text makes no revision.
 `add-doc` copies a file's bytes into the brief's docs (the source path is never stored).
 `rub member set M --brief on|off` ticks it per member (FR-051); `--worktrees on|off` joins the same
-command for the US8 opt-in (prints what it allows). `rub status --show-config` prints
-`brief: on|off (this session got revision N|-)` per member session; with `--json`, each session
-gains `brief` and `brief_revision`.
+command for the US8 opt-in (prints what it allows), and `--remote-control on|off|project` for the
+member's own Remote Control choice (D-27; `project` clears it). `rub status --show-config` prints
+`brief: on|off (this session got revision N|-)` per member session and, for every session, its
+Remote Control as launched, what the next launch gets and which setting decides it; with
+`--json`, the fields are those listed under `rub project list --json` below.
+Its Remote Control is what its pane says now (research F-rc): `on` (with its title when known),
+`off`, or `unknown` when the line that said so has scrolled out of what tmux holds (or `/clear`
+wiped it); in JSON `remote_control` is true, false or null, and `remote_control_reading` is `pane`.
+A session no longer running says what it started with; `remote_control_reading` is then `argv`.
 
 ### `rub space list [--json]|add NAME [--title T]|rename NAME TITLE|rm NAME|move PROJECT (SPACE|--none)`
 FR-060. `rm` never deletes projects. `list --json` prints the `GET /api/v1/spaces` body. Exit 4 for
@@ -106,8 +120,12 @@ with no live launch is shown as "not live" in human output, never as running.
 `rub brief show --json`: `{"project","revision","instructions","docs":[{"name","size"}],"updated_at"}`.
 
 `rub project list --json`: `{"projects":[…]}`; `rub status --all --json` adds a leading
-`"service":"running|stopped"`. With `--show-config --json`, each session carries `brief`,
-`brief_revision` and `worktrees`.
+`"service":"running|stopped"`. With `--show-config --json`, each session (and the lead, for the
+brief and Remote Control fields) carries `brief`, `brief_revision`, `worktrees`, `remote_control`,
+`remote_control_name`, `remote_control_next`, `remote_control_source` (`member|lead|project`: which
+setting decides the next launch) and `remote_control_reading` (`pane|argv`: whether `remote_control`
+is what the running session's pane says now, or, for a session no longer running, what its
+command line started it with).
 
 ## Behaviours the commands add beyond the lines above
 

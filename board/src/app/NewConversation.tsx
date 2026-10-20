@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type ConversationItem, type ImplementResult, type Preset, type ProjectDetail, type StartMode } from "../api";
 import { Ltr } from "../components/Ltr";
-import { destination, Refusal, refusalText, useLaunch } from "./ConversationActions";
+import { destination, isHeld, Refusal, refusalText, useLaunch, whereShown } from "./ConversationActions";
+import { launchChoice, nameUsable, RemoteControlName } from "./RemoteControl";
 import { ROOM, useLive } from "./live";
 
 // Start a new conversation with a member or the lead (002 US2, FR-010, FR-011): Normal or Plan
@@ -53,6 +54,10 @@ export function NewConversationDialog({ project, thread, onClose }: { project: s
   const [joined, setJoined] = useState<{ lead: ConversationItem; members: ImplementResult[] } | null>(null);
   const [member, setMember] = useState<ProjectDetail["members"][number] | null>(null); // a member thread's own settings
   const [copy, setCopy] = useState<string | null>(null); // the slug when "in its own copy" is chosen
+  // Remote Control for this launch (D-27): what the settings give, until the user changes it.
+  const [remoteDefault, setRemoteDefault] = useState<boolean | null>(null);
+  const [remote, setRemote] = useState<boolean | null>(null);
+  const [rcName, setRcName] = useState(""); // its title on claude.ai and in the app; empty: its name
   const { busy, error, run, clear } = useLaunch();
   const title = useId();
   const presetId = useId();
@@ -77,18 +82,29 @@ export function NewConversationDialog({ project, thread, onClose }: { project: s
       (r) => {
         const all = Array.isArray(r.members) ? r.members : [];
         setMembers(all.map((m) => m.name));
-        setMember(all.find((m) => m.name === thread) ?? null);
+        const own = all.find((m) => m.name === thread) ?? null;
+        setMember(own);
+        const given = thread === ROOM ? r.lead_remote_control_effective : own?.remote_control_effective;
+        setRemoteDefault(typeof given === "boolean" ? given : null);
       },
       () => {
         setMembers([]);
         setMember(null);
+        setRemoteDefault(null); // unknown: no choice offered, the settings decide
       },
     );
   }, [project, thread]);
   const planWith = thread === ROOM && !chosen && mode === "plan" && members.length > 0;
+  const sessionName = thread === ROOM ? "lead" : thread; // its Remote Control title when left empty
+  const joining = planWith && withMembers.length > 0; // members start too: each follows its own setting
+  // The name counts only while the choice is on (and shown): unticked, a name left behind is not sent.
+  const remoteOn = remoteDefault !== null && !joining && (remote ?? remoteDefault);
   // The service's "a copy will be made here" answer: shown once, with its own button, in place of
   // the preview and the plain Start.
   const pending = error ? copyPath(error.err) : null;
+  // A held folder's notice carries its own ways on (open, stop and retry, cancel): a plain Start
+  // would only be refused again, and a second Cancel would say the same thing twice.
+  const held = error !== null && isHeld(error.err);
 
   const close = () => {
     dialog.current?.close?.();
@@ -99,6 +115,7 @@ export function NewConversationDialog({ project, thread, onClose }: { project: s
   };
 
   const start = (confirmCopy = false) => {
+    if (remoteOn && !nameUsable(rcName)) return; // the field says why
     void run(
       () =>
         api.startConversation(
@@ -106,6 +123,7 @@ export function NewConversationDialog({ project, thread, onClose }: { project: s
           thread === ROOM ? { lead: true } : { member: thread },
           chosen ? { preset: chosen.name } : planWith && withMembers.length > 0 ? { mode, with: withMembers } : { mode },
           member?.worktrees && copy ? { worktree: copy, confirm: confirmCopy } : null,
+          joining ? null : launchChoice(remote, remoteDefault, rcName),
         ),
       (res) => {
         if (res.members?.length) setJoined({ lead: res.conversation, members: res.members }); // each said apart
@@ -165,7 +183,14 @@ export function NewConversationDialog({ project, thread, onClose }: { project: s
               ))}
             </ul>
             <div className="action-buttons">
-              <a className="button button-primary" href={destination(joined.lead)} onClick={close}>
+              <a
+                className="button button-primary"
+                href={whereShown(joined.lead)}
+                onClick={() => {
+                  destination(joined.lead); // followed only once taken
+                  close();
+                }}
+              >
                 {t("new.go")}
               </a>
             </div>
@@ -176,7 +201,14 @@ export function NewConversationDialog({ project, thread, onClose }: { project: s
               {t("new.warning_another_session")}
             </p>
             <div className="action-buttons">
-              <a className="button button-primary" href={destination(warned)} onClick={close}>
+              <a
+                className="button button-primary"
+                href={whereShown(warned)}
+                onClick={() => {
+                  destination(warned); // followed only once taken
+                  close();
+                }}
+              >
                 {t("new.go")}
               </a>
             </div>
@@ -223,6 +255,27 @@ export function NewConversationDialog({ project, thread, onClose }: { project: s
                 }}
               />
             )}
+            {remoteDefault !== null && !joining && (
+              <label className="choice">
+                <input
+                  type="checkbox"
+                  checked={remote ?? remoteDefault}
+                  onChange={(e) => setRemote(e.target.checked)}
+                />
+                <span>
+                  <strong>{t("new.remote_control")}</strong>
+                  <span className="choice-hint">{t("new.remote_control_hint")}</span>
+                </span>
+              </label>
+            )}
+            {remoteOn && (
+              <RemoteControlName
+                value={rcName}
+                onChange={setRcName}
+                placeholder={sessionName}
+                hint={t("new.remote_control_name_hint", { name: sessionName })}
+              />
+            )}
             {planWith && (
               <fieldset className="choices">
                 <legend className="choices-legend">{t("new.with_legend")}</legend>
@@ -256,23 +309,25 @@ export function NewConversationDialog({ project, thread, onClose }: { project: s
                 </div>
               </div>
             ) : (
-              error && <Refusal error={error.err} retry={error.retry} />
+              error && <Refusal error={error.err} retry={error.retry} onCancel={held ? close : undefined} />
             )}
             {busy && (
               <p className="thread-record-note" role="status">
                 {t("conversation.busy")}
               </p>
             )}
-            <div className="action-buttons sheet-buttons">
-              {pending === null && (
-                <button type="submit" className="button button-primary" disabled={busy || (copy !== null && !SLUG.test(copy))}>
-                  {t("new.start")}
+            {!held && (
+              <div className="action-buttons sheet-buttons">
+                {pending === null && (
+                  <button type="submit" className="button button-primary" disabled={busy || (copy !== null && !SLUG.test(copy))}>
+                    {t("new.start")}
+                  </button>
+                )}
+                <button type="button" className="button" onClick={close}>
+                  {t("action.cancel")}
                 </button>
-              )}
-              <button type="button" className="button" onClick={close}>
-                {t("action.cancel")}
-              </button>
-            </div>
+              </div>
+            )}
           </>
         )}
       </form>

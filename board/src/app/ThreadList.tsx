@@ -42,6 +42,7 @@ export function ThreadList({
     // The same words as the thread's action card; a code without them is shown as a code.
     if (card.error)
       return t(`turn_errors.${card.reason ?? ""}`, { defaultValue: t("nav.failed", { code: card.reason ?? "" }) });
+    if (card.lane === "working" && card.turn_from) return t(`nav.turn.${card.turn_from.kind}`, { name: card.turn_from.name ?? "" }); // who it answers
     const last: RoomMessage | undefined = threads[thread]?.at(-1);
     if (last && !last.missed && card.lane !== "working") return last.text;
     return card.reason ? t(`reasons.${card.reason}`, { defaultValue: "" }) : ""; // the state word is already shown

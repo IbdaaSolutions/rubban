@@ -255,12 +255,15 @@ test("a failed refresh keeps the list but says it is not current (G003)", async 
   await expect(note).toHaveCount(0, { timeout: 10_000 }); // the next change refreshes it again
 });
 
+// The demo's running app conversation, titled by the first thing the user sent it (FR-032).
+const HOLDER = "Add a GET /prices endpoint with tests.";
+
 // 002 US2 (T051), the parts that change nothing: every demo session holds its folder, so a start
 // or a related conversation is refused there before anything launches. The flows that do start
 // and stop sessions run once, last, in zz-actions.spec.ts.
 for (const [locale, w] of [
   ["en", { open: "New conversation", title: `New conversation with ${iso("app")}`, plan: "Plan first", start: "Start",
-    held: "Another conversation is running in this folder", openHolder: "Open that conversation",
+    held: "is running in this folder", openHolder: "Open that conversation",
     stopFirst: "Stop it first", stopAgain: "Stop it and try again", cancel: "Cancel",
     expired: "Can't be resumed: Claude Code no longer keeps this conversation.",
     related: "Start a related conversation", resume: "Resume", stop: "Stop the conversation",
@@ -268,7 +271,7 @@ for (const [locale, w] of [
     available: "Can probably be resumed: Claude Code still keeps this conversation.",
     neverBound: "Can't be resumed: Rubban never learned which Claude Code session it was." }],
   ["ar", { open: "محادثة جديدة", title: `محادثة جديدة مع ${iso("app")}`, plan: "التخطيط أولًا", start: "ابدأ",
-    held: "تعمل محادثة أخرى في هذا المجلد", openHolder: "افتح تلك المحادثة",
+    held: "في هذا المجلد", openHolder: "افتح تلك المحادثة",
     stopFirst: "أوقفها أولًا", stopAgain: "أوقفها وحاول مجددًا", cancel: "إلغاء",
     expired: "لا يمكن استئنافها: لم يعد Claude Code يحتفظ بهذه المحادثة.",
     related: "ابدأ محادثة مرتبطة بها", resume: "استأنف", stop: "أوقف المحادثة",
@@ -290,9 +293,16 @@ for (const [locale, w] of [
     await dialog.getByRole("button", { name: w.start, exact: true }).click();
     const refusal = dialog.getByRole("alert");
     await expect(refusal).toContainText(w.held, { timeout: 10_000 });
+    await expect(refusal).toContainText(iso(HOLDER)); // which conversation holds it, by its title
     await expect(refusal.getByRole("link", { name: w.openHolder })).toHaveAttribute("href", /^#\/c\/.+/);
+    // The notice is the one way on: no Start that would be refused again, one Cancel.
+    await expect(dialog.getByRole("button", { name: w.start, exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: w.cancel, exact: true })).toHaveCount(1);
     await refusal.getByRole("button", { name: w.stopFirst }).click();
     await expect(refusal.getByRole("button", { name: w.stopAgain })).toBeFocused(); // asks first
+    await expect(dialog.getByRole("button", { name: w.start, exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: w.cancel, exact: true })).toHaveCount(1);
+    await noOverflow(page);
     await axeClean(page);
     await refusal.getByRole("button", { name: w.cancel }).click(); // nothing was stopped
     await page.keyboard.press("Escape");

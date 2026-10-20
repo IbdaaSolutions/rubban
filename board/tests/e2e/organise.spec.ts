@@ -168,7 +168,7 @@ test("clear empties the record and search, and says Claude Code's history is unt
   await expect(page.getByText(/Claude Code's own history of the session is not affected/)).toBeVisible();
   await axeClean(page);
   await page.getByRole("button", { name: "Clear the record" }).click(); // the confirmation's
-  await expect(page.getByText("Nothing is kept for this conversation.")).toBeVisible();
+  await expect(page.getByText("No messages yet: nobody has written to this conversation.")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: `Docs fix ${n}` })).toBeVisible(); // the entry stays
   await page.goto(`/#/search?q=${encodeURIComponent(`typo number ${n}`)}`);
   await expect(page.getByRole("status").filter({ hasText: "Nothing found." })).toBeVisible();
@@ -224,6 +224,19 @@ test("project settings (owner): separate copies are said to write inside the mem
   await axeClean(page);
   await docs.getByRole("button", { name: "Cancel" }).click(); // declined: nothing changes
   await expect(docs.getByLabel("Allow separate working copies")).not.toBeChecked();
+  // Remote Control (D-27): the project's switch, and docs' own choice (off) over it.
+  await expect(page.getByLabel(/Start this project's sessions with Remote Control/)).toBeChecked();
+  await expect(docs.getByLabel("Remote Control")).toHaveValue("off");
+  // studio follows the project; an own choice, then back (its next session gets "on" either way,
+  // so the other tests running at the same time see no change).
+  const studio = page.locator("li.preset-item", { has: page.locator("bdi", { hasText: /^studio$/ }) });
+  const rc = studio.getByLabel("Remote Control");
+  await expect(rc).toHaveValue("project");
+  await expect(rc.locator("option:checked")).toHaveText("As the project: on");
+  await rc.selectOption("on");
+  await expect(rc).toHaveValue("on");
+  await rc.selectOption("project"); // put back as the demo had it
+  await expect(rc).toHaveValue("project");
 });
 
 // 002 US6 (T084; FR-050 to FR-052). The demo (board_demo.py "002 US6" block) puts harbour's brief

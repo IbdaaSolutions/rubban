@@ -169,7 +169,7 @@ async def serve(locs: paths.Locations, workspace: str, sockets: list[socket.sock
             # Hooks that ran while the socket was not yet open (or briefly busy) spooled their
             # events; draining every tick means nothing waits for the next restart.
             ingest.replay_spool(locs.spool)
-            reconciler.tick()
+            await reconciler.tick_async()  # tmux reads in a worker thread (W2)
             if board.terminal is not None:
                 await board.terminal.stop_idle()
             # Push on every change, and at least every BROADCAST_EVERY: time alone moves lanes

@@ -80,3 +80,28 @@ def test_paste_delivers_exact_multiline_unicode(tmux_socket: str, tmp_path: Path
     expected = text + "\n"  # the single Enter ends the line; nothing else is added
     assert _wait(lambda: out.exists() and out.read_text("utf-8") == expected)
     assert out.read_text("utf-8") == expected
+
+
+def test_claude_windows_pass_terminal_signals_through(tmux_socket: str, tmp_path: Path) -> None:
+    # Claude Code's tmux advice (docs: terminal-config, "Configure tmux"): passthrough lets its
+    # notifications and progress bar reach the terminal of whoever attaches. Set on Rubban's own
+    # Claude windows only, never server-wide, so the user's other tmux sessions are unchanged.
+    tmux.create_session(
+        name="rub_demo_api", workspace="demo", member="api", cwd=tmp_path,
+        window="claude", argv=["sleep", "30"],
+    )  # fmt: skip
+    tmux.add_window_argv(session="rub_demo_api", window="c2", cwd=tmp_path, argv=["sleep", "30"])
+    tmux.add_window(session="rub_demo_api", window="dev", cwd=tmp_path, command="sleep 30")
+
+    def opt(target: str, *scope: str) -> str:
+        out = subprocess.run(
+            ["tmux", "-L", tmux_socket, "show-options", *scope, "-v", "-t", target,
+             "allow-passthrough"],
+            capture_output=True, text=True, check=True,
+        )  # fmt: skip
+        return out.stdout.strip()
+
+    assert opt("=rub_demo_api:=claude", "-w") == "on"
+    assert opt("=rub_demo_api:=c2", "-w") == "on"
+    assert opt("=rub_demo_api:=dev", "-w") == ""  # a side window: not Claude, left as tmux has it
+    assert opt("=rub_demo_api:=claude", "-gw") == "off"  # never changed globally

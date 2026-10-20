@@ -127,6 +127,7 @@ def _launch_locked(
     plan_members: Sequence[str] = (),
     brief_given: brief.Given | None = None,
     worktree: str | None = None,
+    remote_control: bool | str | None = None,
 ) -> Started:
     """``folder`` (resume, branch) is the conversation's recorded folder, never re-derived from
     today's config (FR-014). ``conversation`` is an existing id, or a factory that creates the
@@ -135,7 +136,9 @@ def _launch_locked(
     (a resume restores it, research F3), and a lead in plan mode writes its plans inside its own
     folder (S3). ``worktree`` (a member's opt-in only) runs it in Claude Code's own copy: the
     session starts in the member's folder with ``--worktree``, in window ``wt-<slug>``, and the
-    folder claim is on the copy, so the member's own folder stays free (FR-073)."""
+    folder claim is on the copy, so the member's own folder stays free (FR-073).
+    ``remote_control`` is a one-off choice for this launch; None follows the member's (or the
+    lead's) setting, then the project's (D-27). A string turns it on with that session title."""
     name = member or LEAD
     try:
         argv_mod.claude_executable()  # before anything is recorded
@@ -198,9 +201,11 @@ def _launch_locked(
         raise LaunchRefusedError("folder_held", conversation=exc.holder, folder=exc.folder) from exc
     try:
         excludes = [] if member_cfg is None else _excludes(member_cfg)
+        rc = ws.remote_control_for(member)[0] if remote_control is None else remote_control
         settings_file = settings.write(
             locs, workspace=ws.name, member=name, excludes=excludes, token=token, launch=lid,
             plans_directory=settings.plans_directory(lid) if plans else None,
+            remote_control=bool(rc),
         )  # fmt: skip
         # This launch's own copy of the brief, written from the verified bytes (Codex G008-5).
         delivered = brief.deliver(locs, ws.name, lid, brief_given) if brief_given else None
@@ -215,6 +220,7 @@ def _launch_locked(
             # (S4); the lead imports them from its own folder. Both may read the documents.
             brief_file=delivered.instructions if delivered and member is not None else None,
             brief_docs=delivered.docs if delivered else None,
+            remote_control=rc,
             **session_args,  # pyright: ignore[reportArgumentType]
         )  # fmt: skip
         conn.execute(
@@ -350,6 +356,7 @@ def start(
     plan_members: Sequence[str] = (),
     under_lock: bool = False,
     worktree: str | None = None,
+    remote_control: bool | str | None = None,
 ) -> Started:
     """A new conversation with ``member`` (None: the lead). A ``preset`` (FR-019) supplies the
     mode, model and whether side windows start; it can never carry a permission setting.
@@ -387,7 +394,7 @@ def start(
         user_id=user_id, launch_mode="new", session_args={"session_id": sid} if sid else {},
         event="started", model=chosen.model if chosen else None,
         side_windows=chosen.side_windows if chosen else True, plan_members=plan_members,
-        brief_given=given, worktree=worktree,
+        brief_given=given, worktree=worktree, remote_control=remote_control,
     )  # fmt: skip
 
 
@@ -520,6 +527,7 @@ def resume(
     origin: str = "cli",
     user_id: str | None = None,
     allow_unknown: bool = False,
+    remote_control: bool | str | None = None,
 ) -> Started:
     _policy(ws, origin)
     c = repo.get_conversation(conn, conversation_id)
@@ -541,6 +549,7 @@ def resume(
         session_args={"resume": c.claude_session_id}, event="resumed", folder=_recorded(c),
         plan_members=plan_members if c.member is None else (),
         brief_given=_resumed_brief(locs, conn, ws, c), worktree=c.worktree,
+        remote_control=remote_control,
     )  # fmt: skip
     repo.set_resume_failed(conn, conversation_id, None)
     return started
@@ -555,6 +564,7 @@ def branch(
     origin: str = "cli",
     user_id: str | None = None,
     allow_unknown: bool = False,
+    remote_control: bool | str | None = None,
 ) -> Started:
     _policy(ws, origin)
     c = repo.get_conversation(conn, conversation_id)
@@ -583,6 +593,7 @@ def branch(
         user_id=user_id, launch_mode="branch",
         session_args={"resume": origin_sid, "fork": True, "session_id": sid},
         event="branched", folder=_recorded(c), brief_given=given, worktree=c.worktree,
+        remote_control=remote_control,
     )  # fmt: skip
     return started
 
@@ -653,6 +664,7 @@ def related(
     origin: str = "cli",
     user_id: str | None = None,
     mode: str = "normal",
+    remote_control: bool | str | None = None,
 ) -> Started:
     """A new conversation with the same member, linked to one that cannot be resumed
     (FR-013a). Nothing is carried over but the link: the mode is the one asked for (normal by
@@ -663,7 +675,7 @@ def related(
         raise LaunchRefusedError("not_found")
     return start(
         locs, conn, ws, member=c.member, mode=mode, origin=origin, user_id=user_id,
-        related_to=c.id,
+        related_to=c.id, remote_control=remote_control,
     )  # fmt: skip
 
 

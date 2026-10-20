@@ -67,6 +67,7 @@ export function ProjectSettings({ project }: { project: string }) {
           <>
             <Retention project={project} detail={detail} onSaved={setDetail} />
             <BoardStart project={project} detail={detail} onSaved={setDetail} />
+            <RemoteControl project={project} detail={detail} onSaved={setDetail} />
             <Presets project={project} presets={presets} onSaved={setPresets} />
             <BriefEditor project={project} />
             <Members project={project} detail={detail} onSaved={setDetail} />
@@ -191,6 +192,51 @@ function BoardStart({ project, detail, onSaved }: { project: string; detail: Pro
         <span>{t("settings_project.board_start_label")}</span>
       </label>
       <p className="thread-record-note">{t("settings_project.board_start_note")}</p>
+      <Result saved={saved} failed={failed} />
+    </section>
+  );
+}
+
+/** Claude Code's Remote Control for the project's sessions (D-27): off unless the owner turns it
+ * on. New sessions only; a running one keeps what it started with. */
+function RemoteControl({ project, detail, onSaved }: { project: string; detail: ProjectDetail; onSaved: (d: ProjectDetail) => void }) {
+  const { t } = useTranslation();
+  const [saved, setSaved] = useState<Saved>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const id = useId();
+  const change = async (on: boolean) => {
+    setSaved(null);
+    setFailed(null);
+    try {
+      const r = await api.projectSettings(project, { remote_control: on });
+      // What each member's next session gets follows the project unless it chose for itself.
+      onSaved({
+        ...detail,
+        remote_control: r.remote_control,
+        members: detail.members.map((m) =>
+          m.remote_control == null ? { ...m, remote_control_effective: r.remote_control } : m,
+        ),
+      });
+      setSaved("saved");
+    } catch (err) {
+      setFailed(refusalText(t, err));
+    }
+  };
+  return (
+    <section className="panel panel-wide settings-section" aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`} className="sheet-title">
+        {t("settings_project.remote_control")}
+      </h2>
+      <label className="filter-toggle" htmlFor={id}>
+        <input
+          id={id}
+          type="checkbox"
+          checked={detail.remote_control === true}
+          onChange={(e) => void change(e.target.checked)}
+        />
+        <span>{t("settings_project.remote_control_label")}</span>
+      </label>
+      <p className="thread-record-note">{t("settings_project.remote_control_note")}</p>
       <Result saved={saved} failed={failed} />
     </section>
   );
@@ -379,7 +425,10 @@ function Members({ project, detail, onSaved }: { project: string; detail: Projec
   const [notice, setNotice] = useState<string | null>(null); // a member whose copies need the notice confirmed
   const [failed, setFailed] = useState<string | null>(null);
   const id = useId();
-  const change = async (member: string, update: { brief?: boolean; worktrees?: boolean; confirm?: boolean }) => {
+  const change = async (
+    member: string,
+    update: { brief?: boolean; worktrees?: boolean; confirm?: boolean; remote_control?: boolean | null },
+  ) => {
     setFailed(null);
     try {
       const r = await api.memberSettings(project, member, update);
@@ -414,6 +463,24 @@ function Members({ project, detail, onSaved }: { project: string; detail: Projec
                 onChange={(e) => void change(m.name, { worktrees: e.target.checked })}
               />
               <span>{t("settings_project.member_worktrees")}</span>
+            </label>
+            <label className="field">
+              <span>{t("settings_project.member_remote_control")}</span>
+              <select
+                className="select select-small"
+                value={m.remote_control == null ? "project" : m.remote_control ? "on" : "off"}
+                onChange={(e) =>
+                  void change(m.name, {
+                    remote_control: e.target.value === "project" ? null : e.target.value === "on",
+                  })
+                }
+              >
+                <option value="project">
+                  {t(detail.remote_control ? "settings_project.member_rc_project_on" : "settings_project.member_rc_project_off")}
+                </option>
+                <option value="on">{t("settings_project.member_rc_on")}</option>
+                <option value="off">{t("settings_project.member_rc_off")}</option>
+              </select>
             </label>
             {notice === m.name && (
               <Confirm

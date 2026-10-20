@@ -17,16 +17,18 @@ import hmac
 import json
 import logging
 import os
+import re
 import sqlite3
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
 from rubban import hookfwd, paths
 from rubban.config import models as cfg
-from rubban.launch import settings
+from rubban.launch import settings, tmux
 from rubban.launch.argv import copy_folder
 from rubban.service import plans
 from rubban.store import db, repo
@@ -97,6 +99,70 @@ def _works_in(env: dict[str, object], c: repo.Conversation) -> bool:
     return repo.canonical_folder(cwd) == repo.canonical_folder(str(where))
 
 
+# The `from` of a cross-session message (research E21) is the sender's socket, named after the
+# sender process's id (measured on 2.1.304: "uds:/tmp/cc-socks/<pid>.sock"). Rubban starts each
+# Claude Code process directly in its tmux pane, so that id is the pane's process id.
+_SOCKET_PID = re.compile(r"uds:\S*/(\d{1,10})\.sock")
+
+
+# A board message is recorded right after its Enter, so it is logged just after the prompt it
+# made (by at most the slack), and never long before it.
+BOARD_PROMPT_WINDOW = timedelta(seconds=120)
+BOARD_PROMPT_SLACK = timedelta(seconds=10)
+
+
+def _at(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value else None
+
+
+def from_board(conn: sqlite3.Connection, launch_id: str, asked: datetime) -> bool:
+    """Whether the prompt received at ``asked`` is one a board message produced: a message
+    delivered to this launch shortly before it (or just after: its record follows its Enter),
+    and after the turn before it, so a later prompt typed in the session is never the board's
+    (akhiq review E2).
+
+    Two races remain, both read as "board" (a board message is never shown as the lead's or a
+    member's, which is the misattribution that matters): a prompt typed in the session within
+    BOARD_PROMPT_SLACK before the board message's record (its record follows its Enter), and a
+    prompt typed in the session after a board message whose own prompt hook was lost or comes
+    later, before that turn's Stop."""
+    when = asked.isoformat(timespec="milliseconds")
+    prev = conn.execute(
+        "SELECT MAX(received_at) AS at FROM observation WHERE launch_id = ?"
+        " AND kind = 'prompt_submitted' AND received_at < ?",
+        (launch_id, when),
+    ).fetchone()
+    end = conn.execute(
+        "SELECT MAX(received_at) AS at FROM observation WHERE launch_id = ?"
+        " AND kind IN ('turn_ended', 'turn_failed') AND received_at < ?",
+        (launch_id, when),
+    ).fetchone()
+    since = asked - BOARD_PROMPT_WINDOW
+    prev_at, end_at = _at(prev["at"]), _at(end["at"])
+    if end_at is not None and (prev_at is None or end_at > prev_at):
+        since = max(since, end_at)  # the turn before it ended: only messages sent since count
+    elif prev_at is not None:
+        since = max(since, prev_at + BOARD_PROMPT_SLACK)  # that one's own message is not this
+    row = conn.execute(
+        "SELECT sent_at FROM composer_entry WHERE launch_id = ? AND outcome = 'delivered'"
+        " AND sent_at > ? AND sent_at <= ? LIMIT 1",
+        (
+            launch_id,
+            since.isoformat(timespec="milliseconds"),
+            (asked + BOARD_PROMPT_SLACK).isoformat(timespec="milliseconds"),
+        ),
+    ).fetchone()
+    return row is not None
+
+
+def _pane_pid(launch: repo.Launch) -> int | None:
+    try:
+        panes = tmux.windows(launch.tmux_session)
+    except tmux.TmuxError:
+        return None
+    return next((w.pane_pid for w in panes if w.name == launch.tmux_window), None)
+
+
 def _capture(
     conn: sqlite3.Connection,
     locs: paths.Locations,
@@ -126,6 +192,82 @@ class Ingest:
         # Each project's retention (FR-006), looked up when a reply is stored; None (config not
         # readable) means nothing is pruned rather than a default that could delete too much.
         self.history: Callable[[str], cfg.History | None] = history or _default_history
+        self.pane_pid: Callable[[repo.Launch], int | None] = _pane_pid
+        self.pids: dict[str, int] = {}  # launch id -> its pane's process id (in memory only)
+        # launch id -> when tmux last could not give its pane's id: asked again only after
+        # PID_RETRY_SECONDS (a pane still starting, or tmux busy).
+        self.pid_misses: dict[str, float] = {}
+        self.clock: Callable[[], float] = time.monotonic
+
+    PID_RETRY_SECONDS = 5.0
+
+    def _sender(self, launch_id: str | None, origin: str) -> str:
+        """``message:<name>`` when the sender of a cross-session message is a session Rubban
+        runs in the same project (the lead, or a member or one of its copies: by the member's
+        name), proven by its socket's process id, else ``message:``: who sent it is unknown, and
+        the socket path is not kept. A ``from`` that merely names a session proves nothing.
+        Only the pane ids already fetched count (``_prefetch``, off the event loop): this runs
+        on the loop and never asks tmux (review round 2, item 3)."""
+        socket = _SOCKET_PID.fullmatch(origin.removeprefix("message:"))
+        launch = repo.get_launch(self.conn, launch_id) if launch_id else None
+        if launch is None or socket is None:
+            return "message:"
+        pid = int(socket.group(1))
+        for other in self._senders(launch.workspace, launch.id):
+            if self.pids.get(other.id) == pid:
+                return f"message:{other.member or hookfwd.LEAD}"
+        return "message:"
+
+    def _senders(self, workspace: str, exclude: str | None = None) -> list[repo.Launch]:
+        return [
+            o for o in repo.active_launches(self.conn, workspace)
+            if o.id != exclude and o.kind in ("lead_session", "member_session")
+        ]  # fmt: skip
+
+    async def _prefetch(self, line: bytes) -> None:
+        """Before a cross-session message is handled, ask tmux, off the event loop, for the pane
+        ids its sender may have: every lead and member session of the envelope's project not
+        known yet (akhiq review E4). A pane id is fixed for its launch's life, so it is asked
+        once; one tmux could not give is asked again only after PID_RETRY_SECONDS. ``handle``
+        then finds them known."""
+        if b'"message:uds:' not in line:
+            return
+        with contextlib.suppress(ValueError):
+            env = _valid(json.loads(line))
+            if env is None:
+                return
+            now = self.clock()
+            missing = [
+                o for o in self._senders(str(env["ws"]), self._receiver(env))
+                if o.id not in self.pids
+                and now - self.pid_misses.get(o.id, float("-inf")) >= self.PID_RETRY_SECONDS
+            ]  # fmt: skip
+            if missing:
+                found = await asyncio.to_thread(lambda: [(o.id, self.pane_pid(o)) for o in missing])
+                for k, v in found:
+                    if v is None:
+                        self.pid_misses[k] = now
+                    else:
+                        self.pids[k] = v
+                        self.pid_misses.pop(k, None)
+
+    def _receiver(self, env: dict[str, object]) -> str | None:
+        """The launch an envelope says it comes from (never its own sender), unverified: only
+        used to skip asking tmux about it."""
+        if env["v"] == 2:
+            return str(env["launch"])
+        lead = env["member"] == hookfwd.LEAD
+        launch = repo.find_session_launch(
+            self.conn, str(env["ws"]), None if lead else str(env["member"]),
+            "lead_session" if lead else "member_session",
+        )  # fmt: skip
+        return launch.id if launch is not None else None
+
+    async def receive(self, line: bytes) -> bool:
+        """One envelope as the socket delivers it: its possible senders' pane ids fetched off
+        the event loop, then ``handle``."""
+        await self._prefetch(line)
+        return self.handle(line)
 
     def _route(self, env: dict[str, object]) -> tuple[str | None, str | None, str | None]:
         """A v2 envelope -> (launch id, conversation id, refusal reason).
@@ -453,6 +595,14 @@ class Ingest:
             detail["refused"] = refusal
         session_id = env.get("session_id")
         origin = env.get("prompt_origin")
+        if isinstance(origin, str) and origin.startswith("message:"):
+            asked = _received_at(env)
+            if launch_id and from_board(
+                self.conn, launch_id, datetime.fromisoformat(asked) if asked else datetime.now(UTC)
+            ):
+                origin = "user"  # a board message, whatever its text claims (akhiq review E2)
+            else:
+                origin = self._sender(launch_id, origin)
         eid = env.get("eid")
         recorded = repo.add_observation(
             self.conn,
@@ -497,7 +647,9 @@ class Ingest:
         return True
 
     def replay_spool(self, spool_dir: Path) -> int:
-        """Process spooled envelopes (atomically moved aside first, so new hooks keep writing)."""
+        """Process spooled envelopes (atomically moved aside first, so new hooks keep writing).
+        It runs on the event loop, so it asks tmux nothing: a cross-session message's sender is
+        named only when its pane id is already known, else it is ``message:``."""
         count = 0
         if not spool_dir.is_dir():
             return 0
@@ -526,7 +678,7 @@ class Ingest:
         async def client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
             try:
                 while line := await reader.readline():
-                    self.handle(line[:MAX_LINE])
+                    await self.receive(line[:MAX_LINE])
             finally:
                 writer.close()
 

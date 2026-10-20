@@ -22,10 +22,8 @@
     "everyone": "Everyone",
     "message_label": "Message to the lead",
     "send": "Send to the lead",
-    "disabled": "Writing from the board is turned off. Talk to the lead in the Claude app, or run rub attach lead on the host.",
     "lead": "Lead",
     "you": "You",
-    "empty": "No messages yet. Write to the lead, and mention members to bring them in.",
     "truncated": "Shortened: the full reply is in the session.",
     "missed": "The lead replied while Rubban wasn't running. Read the reply in the lead's session.",
     "removed_user": "{{name}} (removed)",
@@ -62,7 +60,7 @@
   },
   "card": {
     "observed": "{{source}}, {{age}}",
-    "open_remote": "Open in Claude",
+    "open_remote": "Open in Claude app",
     "open_remote_generic": "Open Claude sessions"
   },
   "source": {
@@ -138,6 +136,7 @@
     "board_start_disabled": "Starting conversations from the board is turned off for this project. Use rub on the host.",
     "unknown_member": "This project has no such member.",
     "folder_held": "Another conversation is running in this folder, and only one can run there at a time.",
+    "folder_held_by": "The conversation “{{title}}” is running in this folder, and only one can run there at a time.",
     "running": "This conversation is already running.",
     "unsupported": "The Claude Code installed on the host can't do this ({{capability}}). Update Claude Code, then try again.",
     "launch_busy": "This session is already being started. Try again in a moment.",
@@ -179,7 +178,11 @@
     "bad_worktree": "That copy name can't be used: lowercase letters, digits and dashes, up to 32 characters, starting with a letter or digit.",
     "worktree_created_inside_member": "Claude Code would create a new copy inside the member's folder. Look at where, then confirm to start.",
     "not_resumable": "Claude Code can't resume this conversation.",
-    "unsupported_any": "The Claude Code installed on the host can't do this. Update Claude Code, then try again."
+    "unsupported_any": "The Claude Code installed on the host can't do this. Update Claude Code, then try again.",
+    "rc_name_empty": "The Remote Control name is empty.",
+    "rc_name_too_long": "The Remote Control name is too long.",
+    "rc_name_invalid": "The Remote Control name must be one line of visible text, not starting with \"-\".",
+    "rc_name_without_remote_control": "A Remote Control name turns it on, so it can't be used with Remote Control off."
   },
   "composer": {
     "send": "Send",
@@ -190,6 +193,11 @@
       "offline": "The session isn't running.",
       "unknown": "The session's state is unknown, so nothing can be sent.",
       "composer_disabled": "Writing from the board is turned off."
+    },
+    "off": {
+      "how": "To turn it on, the owner sets this in Rubban's config file, {{file}}, then restarts Rubban:",
+      "meanwhile": "Until then, talk to {{name}} in the Claude app, or run {{command}} on the host.",
+      "meanwhile_no_app": "Until then, talk to {{name}} with {{command}} on the host."
     },
     "result": {
       "delivered": "Sent to the session.",
@@ -237,7 +245,14 @@
     "unread": "New",
     "wants_tool": "Wants permission to use {{tool}}",
     "failed": "Last turn failed ({{code}})",
-    "skip_to_message": "Skip to the message box"
+    "skip_to_message": "Skip to the message box",
+    "turn": {
+      "board": "on your message from the board",
+      "session": "on a message typed in the session",
+      "lead": "on a request from the lead",
+      "member": "on a request from {{name}}",
+      "other": "on a request from another session"
+    }
   },
   "filter": {
     "all": "All",
@@ -255,7 +270,9 @@
     "clear": "Clear this conversation",
     "confirm_clear": "Clear every message here? Rubban removes them, and this conversation's plan documents and review marks, from the board and from search. Claude Code's own history of the session is not affected.",
     "unknown": "There is no such conversation in this workspace.",
-    "empty_agent": "Write to {{name}} here. Its replies appear in this conversation.",
+    "empty_title": "No messages yet.",
+    "empty_write": "Write below to start.",
+    "empty_off": "Writing from the board is turned off. How the owner turns it on is below.",
     "log_label": "Conversation with {{name}}",
     "new_messages": "New messages ↓",
     "origin_message": "Reply to a message from another session",
@@ -266,7 +283,64 @@
     "record_room": "Your messages and the lead's replies, as Claude Code reports them. The lead passes your words to the agents you mention.",
     "record_agent": "Your messages and this agent's replies, as Claude Code reports them. The full session is in the terminal.",
     "missed_agent": "{{name}} replied while Rubban wasn't running. Read the reply in its terminal.",
-    "clear_failed": "The conversation was not cleared. Try again."
+    "clear_failed": "The conversation was not cleared. Try again.",
+    "interrupt": "Interrupt",
+    "interrupt_hint": "Stops what {{name}} is doing now, like pressing Esc in its session.",
+    "interrupt_waiting": "Interrupt is unavailable while {{name}} waits for your answer: Esc would answer its question.",
+    "interrupted": "Esc sent to {{name}}'s session to stop what it is doing.",
+    "interrupt_uncertain": "Esc was sent to {{name}}'s session, but Rubban couldn't confirm that it stopped. Check the terminal.",
+    "interrupt_failed": {
+      "waiting_on_me": "{{name}} is waiting for your answer, so nothing was sent: Esc would answer its question.",
+      "not_working": "{{name}} had already finished, so nothing was sent.",
+      "dialog_showing": "A question is showing in the session, so nothing was sent. Answer it there.",
+      "composer_disabled": "Writing from the board is turned off, so nothing was sent.",
+      "offline": "The session isn't running.",
+      "tmux_failed": "The session couldn't be reached. Nothing was sent.",
+      "already_interrupting": "Rubban pressed Esc in this session a moment ago, so nothing was sent: a second Esc straight away would open Claude Code's rewind list. Wait a few seconds and try again."
+    },
+    "working_from": {
+      "board": "{{name}} is working on your message from the board…",
+      "session": "{{name}} is working on a message typed in its session…",
+      "lead": "{{name}} is working on a request from the lead…",
+      "member": "{{name}} is working on a request from {{sender}}…",
+      "other": "{{name}} is working on a request from another session…"
+    },
+    "empty_working": "Its reply will appear here when it finishes. The terminal and the Claude app show the work as it happens.",
+    "origin_lead": "Reply to the lead",
+    "origin_member": "Reply to {{name}}",
+    "empty_working_no_app": "Its reply will appear here when it finishes. The terminal shows the work as it happens.",
+    "remote_control": {
+      "on": "Remote Control on",
+      "on_named": "Remote Control on. Its name on claude.ai and in the Claude app: {{name}}",
+      "turn_on": "Turn on Remote Control",
+      "turn_on_hint": "Types Claude Code's /remote-control command into {{name}}'s session, as you would there, so claude.ai and the Claude app can open it. For this conversation only.",
+      "requested": "Asked {{name}}'s session to turn on Remote Control. \"Open in Claude app\" appears once Claude Code connects it.",
+      "confirm_in_session": "Claude Code asks once before turning on Remote Control. Answer it in {{name}}'s session: open the terminal.",
+      "off_how": "Remote Control is on for this conversation. To turn it off, run /remote-control in the session and disconnect there, or stop the conversation and resume it without Remote Control.",
+      "failed": {
+        "already_on": "Remote Control is already on for {{name}}.",
+        "dialog_showing": "A question is showing in the session, so nothing was sent. Answer it there.",
+        "not_submitted_dialog": "A question appeared in the session, so the command was not sent. It is waiting in the session's input box.",
+        "not_submitted_state_changed": "The session started working, so the command was not sent. It is waiting in the session's input box.",
+        "rc_panel_unexpected": "{{name}}'s Remote Control panel didn't look as Rubban expects, so it chose nothing there. Turn it off in the session: run /remote-control and choose \"Disconnect this session\".",
+        "rc_turned_on": "Remote Control was off in {{name}}'s session, so typing /remote-control turned it on. Nothing else was pressed. To turn it off, choose Turn off Remote Control again.",
+        "not_on": "Remote Control is already off for {{name}}.",
+        "rc_unknown": "Rubban can't tell whether Remote Control is on for {{name}}, so nothing was sent."
+      },
+      "dialog_title": "Turn on Remote Control",
+      "name_hint": "Its title in the session list on claude.ai and in the Claude app. One line, up to {{max}} characters.",
+      "confirm": "Turn on",
+      "turn_off": "Turn off Remote Control",
+      "turn_off_hint": "Disconnects {{name}}'s session from claude.ai and the Claude app by choosing \"Disconnect this session\" in Claude Code's own Remote Control panel. You can turn it on again.",
+      "disconnected": "Remote Control is off for {{name}}: claude.ai and the Claude app no longer reach this session.",
+      "uncertain": "Rubban chose \"Disconnect this session\" in {{name}}'s Remote Control panel, but the session didn't say it disconnected. Check in the terminal.",
+      "unknown": "Rubban can't tell whether Remote Control is on for {{name}}: the line that said so is no longer on its screen. Check in the session by running /remote-control there.",
+      "name_problem": {
+        "rc_name_empty": "Give it a name.",
+        "rc_name_too_long": "Use {{max}} characters or fewer.",
+        "rc_name_invalid": "Use one line of visible text: no line breaks, tabs or control characters, and don't start with \"-\"."
+      }
+    }
   },
   "action_card": {
     "wants": "{{name}} wants permission to use {{tool}}",
@@ -274,7 +348,8 @@
     "answer_in_claude": "Answer in the Claude app",
     "failed_body": "{{name}} stopped before finishing. You can send your last message again, or look in the terminal.",
     "send_again": "Send it again",
-    "sent_again": "Sent again."
+    "sent_again": "Sent again.",
+    "answer_elsewhere_no_app": "Answer it in the session: open the terminal."
   },
   "answer": {
     "allow_once": "Allow once",
@@ -337,7 +412,7 @@
     "record": "A record of replies: your messages and the session's final reply to each, as Claude Code reported them.",
     "pruned": "Older messages were removed by the retention setting.",
     "show_earlier": "Show earlier messages",
-    "empty": "Nothing is kept for this conversation.",
+    "empty": "No messages yet: nobody has written to this conversation.",
     "go_live": "Go to the live conversation",
     "last_activity": "Last activity {{time}}",
     "state_note": {
@@ -387,7 +462,11 @@
     "with_results": "Members' plan conversations",
     "with_started": "Its plan conversation started.",
     "with_failed": "Its plan conversation didn't start.",
-    "with_open": "Open its conversation"
+    "with_open": "Open its conversation",
+    "remote_control": "Reachable from the Claude app",
+    "remote_control_hint": "Starts it with Claude Code's Remote Control, so claude.ai and the Claude app can open it. For this conversation only.",
+    "remote_control_name": "Name on claude.ai and in the Claude app",
+    "remote_control_name_hint": "Optional. Left empty, it's named {{name}}."
   },
   "home": {
     "title": "Projects",
@@ -536,7 +615,15 @@
     "member_brief": "Give it the project brief",
     "member_worktrees": "Allow separate working copies",
     "worktrees_notice": "Separate working copies make Claude Code create folders inside this member's repository. Rubban never creates, cleans or removes them. Allow it?",
-    "worktrees_confirm": "Allow separate copies"
+    "worktrees_confirm": "Allow separate copies",
+    "remote_control": "Claude app access (Remote Control)",
+    "remote_control_label": "Start this project's sessions with Remote Control, so they can be opened on claude.ai and in the Claude app",
+    "remote_control_note": "Off unless you turn it on. Applies to new sessions only: running ones keep what they started with. Each member can follow this or have its own setting below.",
+    "member_remote_control": "Remote Control",
+    "member_rc_project_on": "As the project: on",
+    "member_rc_project_off": "As the project: off",
+    "member_rc_on": "On",
+    "member_rc_off": "Off"
   },
   "plan": {
     "title": "Plan",

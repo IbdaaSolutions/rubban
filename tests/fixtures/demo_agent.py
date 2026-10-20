@@ -5,10 +5,12 @@ real ``rub-hook`` forwarder exactly as Claude Code's hooks would: UserPromptSubm
 ``last_assistant_message``. The reply is canned and says so. Used for the lead and every member.
 
     python demo_agent.py <workspace> <member or "lead"> <ingest socket> <spool file> <hook secret>
-                         [dialog:<tool>]
+                         [dialog:<tool>] [norc]
 
 With ``dialog:<tool>`` it starts by showing a stand-in for Claude Code's permission dialog, laid
 out as measured (research E27): Enter allows, Escape denies, both reported through the hooks.
+Without ``norc`` it prints Claude Code's "/remote-control is active" line, as a session started
+with Remote Control does (research E17).
 """
 
 from __future__ import annotations
@@ -90,10 +92,22 @@ def answer_dialog(member: str, tool: str, fire: object) -> None:
 
 def main(argv: list[str]) -> None:
     workspace, member, sock, spool, token = argv[:5]
-    dialog = argv[5].removeprefix("dialog:") if len(argv) > 5 else None
+    extras = argv[5:]
+    dialog = next((x.removeprefix("dialog:") for x in extras if x.startswith("dialog:")), None)
     base = ["--ws", workspace, "--member", member, "--socket", sock, "--spool", spool,
             f"--token={token}"]  # fmt: skip
-    print(f"demo {member}: canned replies, no Claude", flush=True)
+    # The top of a real session's scrollback is Claude Code's welcome box, "Claude Code v<ver>"
+    # (002 research F-rc): without it Rubban cannot tell the scrollback is whole.
+    print(f"demo {member}: Claude Code v0.0.0 stand-in, canned replies, no Claude", flush=True)
+    # Claude Code's startup banner for --remote-control (001 research E17), with a made-up id,
+    # so the board offers this session's "Open in Claude app" link as it does for a real one.
+    # Only for a session started with it ("norc": started without, as docs is).
+    link = "https://claude.ai/code/session_demo" + re.sub(r"[^A-Za-z0-9]", "", member).ljust(8, "0")
+    if "norc" not in extras:
+        print(
+            f"  /remote-control is active \u00b7 Continue here, on your phone, or at {link}",
+            flush=True,
+        )
     prompt = "\u276f "  # Claude Code's input box marker: text sent from the board lands after it
     if dialog:
 

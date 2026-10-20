@@ -111,13 +111,23 @@ def project_set(
     board_start: str | None = typer.Option(
         None, "--board-start", help=msg("cli:help.option_board_start")
     ),
+    remote_control: str | None = typer.Option(
+        None, "--remote-control", help=msg("cli:help.option_project_remote_control")
+    ),
+    lead_remote_control: str | None = typer.Option(
+        None, "--lead-remote-control", help=msg("cli:help.option_lead_remote_control")
+    ),
 ) -> None:
     """Owner settings (FR-006, FR-018), with the board's rules (PATCH /projects/{p}/settings):
     the workspace definition's own validators decide the ranges."""
-    if max_age_days is None and max_messages is None and board_start is None:
+    given = (max_age_days, max_messages, board_start, remote_control, lead_remote_control)
+    if all(v is None for v in given):
         fail(Exit.USAGE, "cli:project.set_nothing")
-    if board_start not in (None, "on", "off"):
-        fail(Exit.USAGE, "cli:project.bad_on_off", value=board_start)
+    for value in (board_start, remote_control):
+        if value not in (None, "on", "off"):
+            fail(Exit.USAGE, "cli:project.bad_on_off", value=value)
+    if lead_remote_control not in (None, "on", "off", "project"):
+        fail(Exit.USAGE, "cli:project.bad_on_off_project", value=lead_remote_control)
     locs = locations()
     locs = ready(locs, load_workspace(locs, workspace))
     name = resolve_workspace_name(locs, workspace)
@@ -133,6 +143,11 @@ def project_set(
         update: dict[str, object] = {"history": history}
         if board_start is not None:
             update["board"] = {"start_conversations": board_start == "on"}
+        if remote_control is not None:
+            update["remote_control"] = remote_control == "on"
+        if lead_remote_control is not None:
+            follow = {"on": True, "off": False, "project": None}[lead_remote_control]
+            update["lead"] = ws.lead.model_dump() | {"remote_control": follow}
         try:
             new = cfg.Workspace.model_validate(ws.model_dump(by_alias=True) | update)
         except ValidationError:
@@ -149,3 +164,9 @@ def project_set(
         if new.board.start_conversations
         else "cli:project.board_start_off"
     )
+    say("cli:project.remote_control_on" if new.remote_control else "cli:project.remote_control_off")
+    if lead_remote_control is not None:
+        on, source = new.remote_control_for(None)
+        say(f"cli:remote_control.{'on' if on else 'off'}_{source}", name=msg("cli:conv.lead"))
+    if remote_control is not None or lead_remote_control is not None:
+        say("cli:remote_control.new_sessions_only")

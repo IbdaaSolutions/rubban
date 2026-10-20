@@ -1,0 +1,104 @@
+# Board design system
+
+The target design for the board. Feature work builds towards it (spec `005-board-layout`).
+The layout chosen is the mix recommended in [directions.md](directions.md): **A's three panes
+for threads, B's deck as the project view, C's cross-project queue as Home and the phone's
+first tab.**
+
+- [`tokens.json`](tokens.json): tokens, the board's `board/src/theme/tokens.css` values plus
+  three proposed terminal colours. `tokens.css` stays the source the board reads.
+- [`directions.md`](directions.md): the three directions, their trade-offs, the recommendation.
+- [`screens/`](screens/): each direction as a desktop screen at 1440 and 2000 wide, and four phone
+  screens in English and Arabic. Project "harbour" and its agents are invented. The intended
+  file names are `<direction>-1440.png`, `<direction>-2000.png`, `<direction>-phone.png` (English)
+  and `<direction>-phone-ar.png` (Arabic). Bridge has no 1440-wide render yet (see **Screenshot to-do**
+  below).
+- `screens/sample-*.png`: the chosen design with the **approved additions** (2026-10-20) drawn as
+  placeholders in dashed blue outlines, each tagged with the spec that owns it:
+  - **005**: agent identity colours, effort, ⌘0–9, the Rate-limited state, tabs, toolbar, status
+    bar, footer and icon navigation;
+  - **003**: start several members at once;
+  - **006**: saved prompts, attach image, Retry, Compact, Restart, Lock;
+  - **007**: Files and notes, PRs & CI, Memory, Partner shell, Browser, Ask Rubban;
+  - **008**: context, tokens, cost estimate, lines changed and plan usage, research first.
+
+  The `id-*` colour tokens in `tokens.json` are sample values only.
+
+  All screenshots predate the rule that tiles show tool names only (see Product rules, 7). The
+  working tile in each one shows tool input such as file names and commands. That is wrong. Fix it
+  the next time the screens are rendered. The reference renderer already shows names only.
+- `screens/workbench-*.png`, `screens/usage-1440.png`: the workbench (tabs, toolbar, status bar,
+  footer, icon navigation, Files and notes, the 009 rub console button) and the 008 Usage page,
+  drawn the same way.
+- [`reference/`](reference/): the plain HTML/CSS renderer the screens were drawn with
+  (`window.Rubban.c.*` components, `window.Rubban.dir.*` screens). Reference only: the board
+  rebuilds these as React components and never imports this code.
+
+---
+
+Rubban's board is a pilot's instrument panel for a small team of Claude Code sessions: one per repository, plus a Lead. It is calm and factual, dense but readable, and never pretends to be the session. The three layout directions under **Directions** share every token and component below.
+
+## Product rules the design enforces
+
+1. **The real session is always one action away.** Every thread header, agent tile and live pane carries `SessionControl` (Terminal · Open in Claude app). Label threads as a *record of replies* (`rb-record`), never as "the chat".
+2. **Permissions are the owner's.** A `PermissionCard` shows the exact command. Its answers are Allow once, Deny and Answer in terminal. While it waits, the `Composer` and Interrupt are off and each says why. No keyboard shortcut answers a permission.
+3. **Phone first, desktop well.** Every view works by touch at 360px (`touch` = 44px targets) and *uses* a 2000px screen with more panes, not wider text.
+4. **Arabic and English, RTL and LTR.** Use logical properties only. Paths, commands, model names, agent names and code are `<bdi dir="ltr">` islands. Arabic copy is composed in Arabic.
+5. **Accessible.** WCAG 2.1 AA. State is shape + word, never colour alone. Focus ring: 3px `focus`, 2px offset.
+6. **Truthful state.** The states are those of spec 005's Display state: Working, Waiting on me, Ready to review, Idle, Stopped, Offline, Stale, Unknown and Starting. Rate-limited is added only from an observed signal (005 FR-015). Each is shown with its source and age. Never guess Idle or done from silence. With no recent signal, show **Stale**.
+7. **Tiles show tool names, counts and elapsed time only.** Never tool input (file names, commands, patterns). Rubban does not read Claude Code's transcripts (Principle VI; spec 004 FR-005). A permission card is the one place a command appears, because the owner must answer it.
+
+## Content
+
+- Use sentence case and plain verbs. Address the owner as "you". Never use exclamation marks, emoji or chatty filler.
+- Say what happened and where it came from: "Claude Code (PreToolUse) · 4 s ago", "Reply to the lead", "web is working on a request from the lead…".
+- When something is unavailable, give the reason in one sentence: "The session is busy; write when it has finished."
+- Agents are named by their folder (`api`, `web`, `studio`). The Lead is "the lead" in English and «القائدة» in Arabic, matching `i18n/`.
+- Pull strings from `i18n/`. New strings shown here, such as the Arabic labels for Offline and Stale, are proposals and must reach every locale in the same change.
+
+## Colour
+
+- Use `bg` behind panes and `surface` for panes, threads and cards. Use `raised` for your own messages and strips, and `sunk` for code and disabled controls.
+- Set text in `ink` and meta (source, age, role) in `ink-soft`. Dividers are `line`. Control borders are `control-line` (3:1).
+- `accent` (sea-teal) marks one primary action per view, the selected row and the SessionControl.
+- `attention` (amber) means **needs you** and nothing else: permission cards, Needs you counts and bands. `error` (coral) means failure and nothing else.
+- State colours are `lane-working`, `lane-waiting`, `lane-ready`, `lane-idle`, `lane-offline` and `lane-unknown`. Always place them beside their glyph and word.
+- Terminals, command blocks and the video stage use `terminal-bg` / `terminal-ink` in both themes. `terminal-dim`, `terminal-warn` and `terminal-track` are additions this system proposes.
+
+## Type
+
+- Use IBM Plex Sans with IBM Plex Sans Arabic (`--font-sans`, `--font-ar`), self-hosted in the board build through the `@fontsource` packages (`board/src/main.tsx`), never loaded from a third-party server, and the system monospace for code (`--font-mono`).
+- `heading` is the thread name, `title` is a pane title, `body` is message text, `meta` is rows and buttons, and `caption` is labels. In RTL use `body-ar` (line height 1.7).
+- Open: the IBM Plex licence (SIL OFL 1.1, INFERRED from the upstream project, not checked here) must be recorded in the repository's third-party notices before release.
+- Message text keeps a measure of at most 70ch, start-aligned. Extra width becomes another pane.
+
+## Shape, space, depth
+
+- Use spacing `space-1` to `space-6` (4–32px). Radii: `radius-sm` for controls and rows, `radius-md` for cards, messages and the message box, `radius-lg` for sheets, `radius-pill` for counts and team chips.
+- Panes are separated by `line` hairlines. Only floating things (sheets, the terminal drawer, menus) get the `shadow` token.
+- Mark selection with `accent-soft` plus a `rule`-wide inline-start mark. Never use a coloured left border on a card.
+
+## State glyphs
+
+These are the board's buoyage shapes (`LaneIcon.tsx`): Working is a compass needle, Waiting on me a flag, Ready to review a cone, Idle still water, and Offline a crossed can. This system adds **Stopped** (a circle with a bar) and **Stale** (a dashed clock). Glyphs are `aria-hidden`; the word is the name.
+
+## Iconography
+
+Icons are inline 24px strokes (2px, round caps) drawn for this system: terminal, open-in-app, history, new, interrupt, more, video, search, folder, send and back. Back, send and open-in-app mirror in RTL. The Rubban mark is the board's own `icon.svg` (compass needle inside a ring on deep ink), copied exactly.
+
+## Motion
+
+Use `fast` (120ms) for hover and press and `slow` (180ms) for sheets and drawers, both with `ease`. Everything stops under `prefers-reduced-motion`.
+
+## Components
+
+`StateBadge`, `SessionControl`, `PermissionCard`, `AgentRow`, `AgentTile`, `TeamStrip`, `ThreadHeader`, `Message`, `WorkingLine`, `Composer`, `FileChip`, `FilePanel` and `Terminal` are CSS classes in `reference/rubban-reference.css` (prefix `rb-`). `window.Rubban.c.*` in `reference/rubban-reference.js` renders reference HTML from them, in English or Arabic. The board's React components should match these renderings, not import them.
+
+## Screenshot to-do
+
+The screens were renamed on 2026-10-20 to match what each shows (pixel sizes measured with `sips`:
+desktop at 1440 is 1460×920, at 2000 is 2050×1140, phone sheets are 1800×920). Still missing:
+
+- Bridge at 1440 wide (`a-bridge-1440.png`).
+- Every working tile shows tool input; re-render with the reference renderer, which shows tool
+  names only (Product rules, 7).

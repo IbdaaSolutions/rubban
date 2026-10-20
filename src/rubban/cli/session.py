@@ -36,7 +36,7 @@ from rubban.launch import lock, tmux
 from rubban.launch import project as project_mod
 from rubban.messages import MissingMessageError, msg
 from rubban.service import runner
-from rubban.service.reconcile import Reconciler
+from rubban.service.reconcile import RcState, Reconciler, read_remote_control, started_with
 from rubban.service.state import Card, derive
 from rubban.store import db, repo
 
@@ -137,7 +137,9 @@ def up(
             conn.close()
             # Still under the lock: no race with `down`.
             with lock.service(locs):
-                if runner.running_pid(locs) is None and not _start_service(locs, ws.name):
+                if runner.running_pid(locs) is not None:
+                    say("cli:up.service_running")
+                elif not _start_service(locs, ws.name):
                     worst = Exit.CONFLICT if worst is Exit.OK else worst
     except lock.WorkspaceLockedError as exc:
         fail(Exit.CONFLICT, "cli:up.locked", name=exc.holder)
@@ -236,7 +238,11 @@ def status(
                 if lch.kind == "member_session"
             ],
             "lead": (
-                {"state": "running", "lane": lead_row[1].lane.value}
+                {
+                    "state": "running",
+                    "lane": lead_row[1].lane.value,
+                    **(_config_json(ws, lead_row[0]) if show_config else {}),
+                }
                 if lead_row
                 else {"state": "not_running", "lane": None}
             ),
@@ -267,6 +273,11 @@ def status(
                 )
         if show_config:
             say("cli:status.argv", argv=" ".join(lch.argv))
+            # This session's Remote Control as launched, and what the next launch gets (D-27).
+            rc_on, rc_source = ws.remote_control_for(lch.member)
+            say(f"cli:status.remote_control.{rc_source}",
+                state=_rc_text(_remote_control_now(lch)),
+                next=msg("cli:status.on" if rc_on else "cli:status.off"))  # fmt: skip
             for p in excluded_paths(lch.settings_path):
                 say("cli:status.excluded", path=p)
             member = ws.member(lch.member) if lch.member else None
@@ -309,16 +320,43 @@ def _say_lead(
         say(f"cli:up.lead.{outcome}")
 
 
+def _remote_control_now(lch: repo.Launch) -> RcState:
+    """What the session's pane says about Remote Control now: its latest "is active" or
+    "disconnected" line (002 research F-rc), else what it started with, else unknown."""
+    if lch.ended_at is not None:
+        return started_with(lch)
+    return read_remote_control(lch)
+
+
+def _rc_text(rc: RcState) -> str:
+    if rc.source == "argv":  # an ended session: what it started with, not a claim about now
+        if rc.state == "on" and rc.name:
+            return msg("cli:status.rc_started_on_named", name=rc.name)
+        return msg("cli:status.rc_started_on" if rc.state == "on" else "cli:status.rc_started_off")
+    if rc.state == "on" and rc.name:
+        return msg("cli:status.rc_on_named", name=rc.name)
+    return msg(f"cli:status.rc_{rc.state}")
+
+
 def _config_json(ws: cfg.Workspace, lch: repo.Launch) -> dict[str, object]:
     """What a session was configured with (``--show-config``): its command line, settings,
     and the brief choice with the revision this launch was given (FR-051)."""
     m = ws.member(lch.member) if lch.member else None
+    rc = _remote_control_now(lch)
     return {
         "argv": lch.argv,
         "settings": lch.settings_path,
         "brief": m.brief if m is not None else None,
         "brief_revision": lch.brief_revision,
         "worktrees": m.worktrees if m is not None else None,
+        # true, false, or null when its pane cannot tell (D-27; 002 research F-rc)
+        "remote_control": {"on": True, "off": False}.get(rc.state),
+        "remote_control_name": rc.name,
+        # Where that comes from: "pane" (what the running session printed) or "argv" (what an
+        # ended session's command line started it with: not a claim about now).
+        "remote_control_reading": rc.source,
+        "remote_control_next": ws.remote_control_for(lch.member)[0],
+        "remote_control_source": ws.remote_control_for(lch.member)[1],
     }
 
 

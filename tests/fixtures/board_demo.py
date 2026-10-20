@@ -113,7 +113,14 @@ def main() -> None:
         {
             "name": "harbour",
             "root": str(root),
-            "members": [{"name": n, "path": str(root / n), "role": f"{n} repo"} for n in names],
+            # Remote Control on for the project (D-27), and off by docs' own choice, so the demo
+            # shows both a session the Claude app can open and one it cannot.
+            "remote_control": True,
+            "members": [
+                {"name": n, "path": str(root / n), "role": f"{n} repo"}
+                | ({"remote_control": False} if n == "docs" else {})
+                for n in names
+            ],
         }
     )
     cfg.save_workspace(locs, ws)
@@ -152,11 +159,13 @@ def main() -> None:
         s = tmux.session_name("harbour", n)
         tmux.create_session(
             name=s, workspace="harbour", member=n, cwd=root / n, window="claude",
-            argv=agent_argv(n, "dialog:Bash") if n == "site" else agent_argv(n),
+            argv=agent_argv(n, "dialog:Bash") if n == "site"
+            else agent_argv(n, "norc") if n == "docs" else agent_argv(n),
         )  # fmt: skip
         lid = repo.record_launch(
             conn, workspace="harbour", member=n, kind="member_session", tmux_session=s,
-            tmux_window="claude", argv=["claude", f"--name={n}"], settings_path=None,
+            tmux_window="claude", settings_path=None,
+            argv=["claude", f"--name={n}", *([] if n == "docs" else [f"--remote-control={n}"])],
             cwd=str(root / n), hook_token_hash=settings.token_hash(tokens[n]),
         )  # fmt: skip
         launch_ids[n] = lid
@@ -184,7 +193,8 @@ def main() -> None:
     lead_token = tokens["lead"]
     lead_id = repo.record_launch(
         conn, workspace="harbour", member=None, kind="lead_session", tmux_session=lead,
-        tmux_window="claude", argv=["claude", "--name=lead"], settings_path=None,
+        tmux_window="claude", argv=["claude", "--name=lead", "--remote-control=lead"],
+        settings_path=None,
         cwd=str(base / "lead"), hook_token_hash=settings.token_hash(lead_token),
     )  # fmt: skip
     repo.bind_claude_session(conn, lead_id, "demo-lead")
@@ -307,7 +317,7 @@ def main() -> None:
     for n in atlas_members:
         token = settings.new_token()
         s_name = tmux.session_name("atlas", n)
-        extra = ["dialog:Bash"] if n == "mobile" else []
+        extra = ["dialog:Bash"] if n == "mobile" else ["norc"] if n == "docs" else []
         tmux.create_session(
             name=s_name, workspace="atlas", member=n, cwd=atlas_root / n, window="claude",
             argv=["sh", "-c", "exec " + shlex.join([
@@ -317,7 +327,8 @@ def main() -> None:
         )  # fmt: skip
         lid = repo.record_launch(
             conn, workspace="atlas", member=n, kind="member_session", tmux_session=s_name,
-            tmux_window="claude", argv=["claude", f"--name={n}"], settings_path=None,
+            tmux_window="claude", settings_path=None,
+            argv=["claude", f"--name={n}", *([] if n == "docs" else [f"--remote-control={n}"])],
             cwd=str(atlas_root / n), hook_token_hash=settings.token_hash(token),
         )  # fmt: skip
         tokens[f"atlas/{n}"] = token

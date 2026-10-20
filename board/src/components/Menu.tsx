@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 
 // A small disclosure menu: a button that opens a panel of controls. Escape and a click outside
 // close it, and focus returns to the button. Used for the account menu and thread actions.
@@ -7,16 +7,20 @@ export function Menu({
   button,
   children,
   align = "end",
+  triggerRef,
 }: {
   label: string;
   button: ReactNode;
   children: (close: () => void) => ReactNode;
   align?: "start" | "end";
+  // The menu's button, for a dialog opened from the menu to return focus to when it closes.
+  triggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const own = useRef<HTMLButtonElement>(null);
+  const trigger = triggerRef ?? own;
   const wasOpen = useRef(false);
   const close = () => setOpen(false);
 
@@ -24,7 +28,7 @@ export function Menu({
   useEffect(() => {
     if (wasOpen.current && !open) trigger.current?.focus();
     wasOpen.current = open;
-  }, [open]);
+  }, [open, trigger]);
 
   useEffect(() => {
     if (!open) return;

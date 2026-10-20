@@ -23,14 +23,15 @@ Rubban is a personal, local-first tool. It does not replace Claude Code. It star
   `@member` / `@all` mentions; each session's final replies are kept in its thread. A session's
   state (Working, Waiting on me, Ready to review, Idle, Offline, Unknown) comes from Claude Code
   hooks and liveness checks, always with where it came from and how old it is. The real session
-  opens on request: its terminal (if you turn it on) over the board, or Claude's Remote Control
-  link.
+  opens on request: its terminal (if you turn it on) over the board, or, for sessions you started
+  with Claude Code's Remote Control (off unless you turn it on, per project, member or
+  conversation), its Claude app link.
 - **Multilingual** from the start: English and Arabic (full right-to-left layout) ship today.
   All text lives in a shared catalogue under `i18n/`.
 
 ## Projects, conversations and history
 
-(Added by the 002 branch. Decisions: [D-23 to D-26](docs/decisions.md). Platform facts, each
+(Added by the 002 branch. Decisions: [D-23 to D-27](docs/decisions.md). Platform facts, each
 labelled MEASURED / INFERRED / GUESSED: [specs/002-spaces-and-history/research.md](specs/002-spaces-and-history/research.md).
 Command details: [contracts/cli.md](specs/002-spaces-and-history/contracts/cli.md).)
 
@@ -130,6 +131,25 @@ carrier's shared address range or a VM bridge, the board's sign-in page is reach
 on that network. On a laptop that roams, list your VPN address instead (e.g.
 `host = ["127.0.0.1", "<your VPN address>"]`).
 Never expose it to the public internet.
+
+### tmux and Claude Code
+
+Rubban turns on `allow-passthrough` for its own Claude Code windows only, so Claude Code's
+notifications and progress bar reach your terminal when you `rub attach`. It never changes tmux
+settings that affect your other sessions. For Shift+Enter to insert a new line inside tmux (rather
+than send), add Claude Code's recommended lines to `~/.tmux.conf` yourself, then run
+`tmux source-file ~/.tmux.conf`
+([Claude Code: configure tmux](https://code.claude.com/docs/en/terminal-config#configure-tmux)):
+
+```bash
+set -s extended-keys on
+set -as terminal-features 'xterm*:extkeys'
+```
+
+Ctrl+J, or `\` then Enter, inserts a new line everywhere, including the board's terminal.
+Rubban's sessions always use Claude Code's classic renderer, even if your own settings choose
+fullscreen: Rubban reads the pane's scrollback, which fullscreen replaces. Your other Claude Code
+sessions keep your choice.
 
 Next steps:
 - [specs/001-rub-mvp/quickstart.md](specs/001-rub-mvp/quickstart.md): a full end-to-end walk-through.

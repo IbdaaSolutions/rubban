@@ -46,11 +46,13 @@ def test_start_stop_resume_branch(client) -> None:  # type: ignore[no-untyped-de
     # Truthful (Codex G004-7): "starting" until the session is seen, then "running".
     assert item["starting"] is True and item["running"] is False
     assert wait(lambda: seen_running(c, board, item["id"]))
+    # The refusal names the holder by its title too, so the board can say which one it is.
+    assert c.patch(f"/api/v1/conversations/{cid}", json={"title": "Fix login"}).status_code == 200
     again = c.post("/api/v1/projects/demo/conversations", json={"member": "api"})
     assert again.status_code == 409
     err = again.json()["error"]
     assert err["code"] == "folder_held"
-    assert err["params"] == {"conversation": cid, "project": "demo"}
+    assert err["params"] == {"conversation": cid, "project": "demo", "title": "Fix login"}
     assert c.post(f"/api/v1/conversations/{cid}/resume").json()["error"]["code"] == "running"
     assert c.post(f"/api/v1/conversations/{cid}/stop").status_code == 202
     assert c.post(f"/api/v1/conversations/{cid}/stop").json()["error"]["code"] == "not_running"
@@ -113,6 +115,9 @@ def test_compose_needs_a_running_conversation(client) -> None:  # type: ignore[n
                                    state="stopped")  # fmt: skip
     r = c.post(f"/api/v1/conversations/{cid}/compose", json={"text": "hi"})
     assert (r.status_code, r.json()["error"]["code"]) == (409, "not_running")
+    r = c.post(f"/api/v1/conversations/{cid}/interrupt")
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "not_running")
+    assert c.post("/api/v1/conversations/nope/interrupt").status_code == 404
 
 
 def test_actions_need_sign_in_and_csrf(client, locs: paths.Locations, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]

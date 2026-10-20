@@ -3042,6 +3042,599 @@
         "ar": "لم تُشغَّل الجلسة القائدة: مجلدها مستخدم الآن في محادثة أخرى قيد التشغيل",
         "en": "lead not started: its folder is in use by another running conversation"
       }
+    ],
+    "init_picker": [
+      {
+        "key": "cli:init.pick_tick",
+        "ar": "حدّد المجلدات التي تريدها أعضاءً:",
+        "en": "Tick the folders to make members:"
+      },
+      {
+        "key": "cli:init.tick_hint",
+        "ar": "↑/↓ للتنقّل · مفتاح المسافة للتحديد · a للكل أو لا شيء · Enter للإنهاء",
+        "en": "↑/↓ move · space tick · a all or none · Enter done"
+      },
+      {
+        "key": "cli:init.inherit.tick",
+        "ar": "حدّد الملفات التي تريد الإبقاء عليها (كل ملف آخر في هذه القائمة يُستبعد عند التشغيل):",
+        "en": "Tick the files to KEEP (every other file in this list is excluded at launch):"
+      },
+      {
+        "key": "cli:up.service_running",
+        "ar": "خدمة ربّان تعمل من قبل (تُركت كما هي).",
+        "en": "Rubban service already running (left as it was)."
+      }
+    ],
+    "empty_states": [
+      {
+        "key": "board:thread.empty_title",
+        "ar": "لا رسائل بعد.",
+        "en": "No messages yet."
+      },
+      {
+        "key": "board:thread.empty_write",
+        "ar": "اكتب في المربع أدناه لتبدأ.",
+        "en": "Write below to start."
+      },
+      {
+        "key": "board:thread.empty_off",
+        "ar": "الكتابة من اللوحة معطّلة، وتجد أدناه كيف يفعّلها المالك.",
+        "en": "Writing from the board is turned off. How the owner turns it on is below."
+      },
+      {
+        "key": "board:composer.off.how",
+        "ar": "لتفعيلها، يضبط المالك هذا الإعداد في ملف إعدادات ربّان {{file}}، ثم يعيد تشغيل ربّان:",
+        "en": "To turn it on, the owner sets this in Rubban's config file, {{file}}, then restarts Rubban:"
+      },
+      {
+        "key": "board:composer.off.meanwhile",
+        "ar": "وحتى ذلك الحين، تحدّث إلى {{name}} في تطبيق Claude، أو شغّل {{command}} على الجهاز المضيف.",
+        "en": "Until then, talk to {{name}} in the Claude app, or run {{command}} on the host."
+      },
+      {
+        "key": "board:errors.folder_held_by",
+        "ar": "تعمل المحادثة «{{title}}» في هذا المجلد، ولا تعمل فيه إلا محادثة واحدة في كل مرة.",
+        "en": "The conversation “{{title}}” is running in this folder, and only one can run there at a time."
+      }
+    ],
+    "interrupt_and_turn_origin": [
+      {
+        "key": "board:thread.interrupt",
+        "ar": "أوقف الجولة",
+        "en": "Interrupt",
+        "note": "Interrupt stops the current turn (جولة, the agreed term); the button names that rather than a bare verb."
+      },
+      {
+        "key": "board:thread.interrupt_hint",
+        "ar": "يوقف ما يجري لدى {{name}} الآن، كما لو ضغطت Esc في جلسته.",
+        "en": "Stops what {{name}} is doing now, like pressing Esc in its session."
+      },
+      {
+        "key": "board:thread.interrupt_waiting",
+        "ar": "لا يمكن إيقاف الجولة ما دام {{name}} ينتظر جوابك: فالضغط على Esc يجيب عن سؤاله.",
+        "en": "Interrupt is unavailable while {{name}} waits for your answer: Esc would answer its question."
+      },
+      {
+        "key": "board:thread.interrupted",
+        "ar": "أُرسل Esc إلى جلسة {{name}} لإيقاف ما يجري فيها.",
+        "en": "Esc sent to {{name}}'s session to stop what it is doing.",
+        "note": "Reworded (review W1): says what was sent (Esc), never that the turn stopped, which the board did not observe."
+      },
+      {
+        "key": "board:thread.interrupt_failed.waiting_on_me",
+        "ar": "ينتظر {{name}} جوابك، فلم يُرسل شيء: فالضغط على Esc يجيب عن سؤاله.",
+        "en": "{{name}} is waiting for your answer, so nothing was sent: Esc would answer its question."
+      },
+      {
+        "key": "board:thread.interrupt_failed.not_working",
+        "ar": "كانت الجولة لدى {{name}} قد انتهت، فلم يُرسل شيء.",
+        "en": "{{name}} had already finished, so nothing was sent."
+      },
+      {
+        "key": "board:thread.interrupt_failed.dialog_showing",
+        "ar": "يظهر سؤال في الجلسة، فلم يُرسل شيء. أجب عنه هناك.",
+        "en": "A question is showing in the session, so nothing was sent. Answer it there."
+      },
+      {
+        "key": "board:thread.interrupt_failed.composer_disabled",
+        "ar": "الكتابة من اللوحة معطّلة، فلم يُرسل شيء.",
+        "en": "Writing from the board is turned off, so nothing was sent."
+      },
+      {
+        "key": "board:thread.interrupt_failed.offline",
+        "ar": "الجلسة لا تعمل.",
+        "en": "The session isn't running."
+      },
+      {
+        "key": "board:thread.interrupt_failed.tmux_failed",
+        "ar": "تعذّر الوصول إلى الجلسة. لم يُرسل شيء.",
+        "en": "The session couldn't be reached. Nothing was sent."
+      },
+      {
+        "key": "board:card.open_remote",
+        "ar": "افتح في تطبيق Claude",
+        "en": "Open in Claude app",
+        "note": "Changed: was افتح في Claude; now names the app, as the link opens this session in the Claude app."
+      },
+      {
+        "key": "board:thread.working_from.board",
+        "ar": "العمل جارٍ لدى {{name}} على رسالتك من اللوحة…",
+        "en": "{{name}} is working on your message from the board…"
+      },
+      {
+        "key": "board:thread.working_from.session",
+        "ar": "العمل جارٍ لدى {{name}} على رسالة كُتبت في جلسته…",
+        "en": "{{name}} is working on a message typed in its session…"
+      },
+      {
+        "key": "board:thread.working_from.lead",
+        "ar": "العمل جارٍ لدى {{name}} على طلب من القائدة…",
+        "en": "{{name}} is working on a request from the lead…"
+      },
+      {
+        "key": "board:thread.working_from.member",
+        "ar": "العمل جارٍ لدى {{name}} على طلب من {{sender}}…",
+        "en": "{{name}} is working on a request from {{sender}}…"
+      },
+      {
+        "key": "board:thread.working_from.other",
+        "ar": "العمل جارٍ لدى {{name}} على طلب من جلسة أخرى…",
+        "en": "{{name}} is working on a request from another session…"
+      },
+      {
+        "key": "board:thread.empty_working",
+        "ar": "سيظهر الردّ هنا حين تنتهي الجولة. وتعرض الطرفية وتطبيق Claude العمل أثناء جريانه.",
+        "en": "Its reply will appear here when it finishes. The terminal and the Claude app show the work as it happens."
+      },
+      {
+        "key": "board:thread.origin_lead",
+        "ar": "ردّ على القائدة",
+        "en": "Reply to the lead"
+      },
+      {
+        "key": "board:thread.origin_member",
+        "ar": "ردّ على {{name}}",
+        "en": "Reply to {{name}}"
+      },
+      {
+        "key": "board:nav.turn.board",
+        "ar": "على رسالتك من اللوحة",
+        "en": "on your message from the board"
+      },
+      {
+        "key": "board:nav.turn.session",
+        "ar": "على رسالة كُتبت في الجلسة",
+        "en": "on a message typed in the session"
+      },
+      {
+        "key": "board:nav.turn.lead",
+        "ar": "على طلب من القائدة",
+        "en": "on a request from the lead"
+      },
+      {
+        "key": "board:nav.turn.member",
+        "ar": "على طلب من {{name}}",
+        "en": "on a request from {{name}}"
+      },
+      {
+        "key": "board:nav.turn.other",
+        "ar": "على طلب من جلسة أخرى",
+        "en": "on a request from another session"
+      },
+      {
+        "key": "board:thread.interrupt_uncertain",
+        "ar": "أُرسل Esc إلى جلسة {{name}}، لكن ربّان لم يتمكّن من التأكّد من أنها توقّفت. تحقّق من ذلك في الطرفية.",
+        "en": "Esc was sent to {{name}}'s session, but Rubban couldn't confirm that it stopped. Check the terminal.",
+        "note": "New (review W1): the service sent Esc but could not confirm the session stopped."
+      },
+      {
+        "key": "board:thread.interrupt_failed.already_interrupting",
+        "ar": "ضغط ربّان Esc في هذه الجلسة قبل لحظات، فلم يُرسل شيء: ضغطة ثانية فورًا تفتح قائمة الرجوع في Claude Code. انتظر بضع ثوانٍ ثم أعد المحاولة.",
+        "en": "Rubban pressed Esc in this session a moment ago, so nothing was sent: a second Esc straight away would open Claude Code's rewind list. Wait a few seconds and try again."
+      }
+    ],
+    "remote_control_opt_in": [
+      {
+        "key": "cli:help.option_remote_control_launch",
+        "ar": "ابدأ هذه المحادثة وميزة Remote Control في Claude Code مفعّلة (أو معطّلة) أيًّا كانت الإعدادات. لهذا التشغيل وحده.",
+        "en": "Start this one with Claude Code's Remote Control on (or off), whatever the settings say. This launch only."
+      },
+      {
+        "key": "cli:help.option_member_remote_control",
+        "ar": "on أو off: ميزة Remote Control لجلسات هذا العضو الجديدة؛ project: اتبع إعداد المشروع.",
+        "en": "on or off: Remote Control for this member's new sessions; project: follow the project's setting."
+      },
+      {
+        "key": "cli:help.option_project_remote_control",
+        "ar": "on: تبدأ جلسات المشروع الجديدة وميزة Remote Control في Claude Code مفعّلة، فيمكن فتحها من claude.ai ومن تطبيق Claude؛ off: لا تُفعَّل (وهو الأصل).",
+        "en": "on: the project's new sessions start with Claude Code's Remote Control, so claude.ai and the Claude app can open them; off: they don't (the default)."
+      },
+      {
+        "key": "cli:help.option_lead_remote_control",
+        "ar": "on أو off: ميزة Remote Control لجلسات القائدة الجديدة؛ project: اتبع إعداد المشروع.",
+        "en": "on or off: Remote Control for the lead's new sessions; project: follow the project's setting."
+      },
+      {
+        "key": "cli:conv.remote_control_with",
+        "ar": "لا يُستعمل ‎--remote-control‎ ولا ‎--no-remote-control‎ ولا ‎--remote-control-name‎ مع ‎--with‎: يتبع كل عضو إعداده الخاص.",
+        "en": "--remote-control, --no-remote-control and --remote-control-name can't be used with --with: each member follows its own setting."
+      },
+      {
+        "key": "cli:project.bad_on_off_project",
+        "ar": "استخدم on أو off أو project، لا {{value}}.",
+        "en": "Use on, off or project, not {{value}}."
+      },
+      {
+        "key": "cli:project.remote_control_on",
+        "ar": "تبدأ الجلسات الجديدة وميزة Remote Control مفعّلة، ما لم يكن للعضو أو للقائدة إعداد خاص.",
+        "en": "New sessions start with Remote Control, unless a member or the lead has its own setting."
+      },
+      {
+        "key": "cli:project.remote_control_off",
+        "ar": "تبدأ الجلسات الجديدة دون ميزة Remote Control، ما لم يكن للعضو أو للقائدة إعداد خاص.",
+        "en": "New sessions start without Remote Control, unless a member or the lead has its own setting."
+      },
+      {
+        "key": "cli:project.set_nothing",
+        "ar": "لا شيء لتغييره: حدّد --max-age-days أو --max-messages أو --board-start أو --remote-control أو --lead-remote-control.",
+        "en": "Nothing to change: give --max-age-days, --max-messages, --board-start, --remote-control or --lead-remote-control."
+      },
+      {
+        "key": "cli:member.set_nothing",
+        "ar": "لا شيء لتغييره: حدّد --brief on|off أو --worktrees on|off أو --remote-control on|off|project.",
+        "en": "Nothing to change: give --brief on|off, --worktrees on|off or --remote-control on|off|project."
+      },
+      {
+        "key": "cli:remote_control.on_member",
+        "ar": "{{name}}: تبدأ الجلسات الجديدة وميزة Remote Control مفعّلة (بإعداد العضو الخاص).",
+        "en": "{{name}}: new sessions start with Remote Control (its own setting).",
+        "note": "Neutral 'الجلسات الجديدة' rather than جلساته, so the line agrees whether {{name}} is a member or the feminine القائدة."
+      },
+      {
+        "key": "cli:remote_control.off_member",
+        "ar": "{{name}}: تبدأ الجلسات الجديدة دون ميزة Remote Control (بإعداد العضو الخاص).",
+        "en": "{{name}}: new sessions start without Remote Control (its own setting)."
+      },
+      {
+        "key": "cli:remote_control.on_lead",
+        "ar": "{{name}}: تبدأ الجلسات الجديدة وميزة Remote Control مفعّلة (بإعداد القائدة الخاص).",
+        "en": "{{name}}: new sessions start with Remote Control (the lead's own setting)."
+      },
+      {
+        "key": "cli:remote_control.off_lead",
+        "ar": "{{name}}: تبدأ الجلسات الجديدة دون ميزة Remote Control (بإعداد القائدة الخاص).",
+        "en": "{{name}}: new sessions start without Remote Control (the lead's own setting)."
+      },
+      {
+        "key": "cli:remote_control.on_project",
+        "ar": "{{name}}: تبدأ الجلسات الجديدة وميزة Remote Control مفعّلة، كسائر جلسات المشروع.",
+        "en": "{{name}}: new sessions start with Remote Control, as the project's do."
+      },
+      {
+        "key": "cli:remote_control.off_project",
+        "ar": "{{name}}: تبدأ الجلسات الجديدة دون ميزة Remote Control، كسائر جلسات المشروع.",
+        "en": "{{name}}: new sessions start without Remote Control, as the project's do."
+      },
+      {
+        "key": "cli:remote_control.new_sessions_only",
+        "ar": "تحتفظ الجلسات العاملة بما بدأت به، ويسري التغيير عليها من تشغيلها التالي.",
+        "en": "Running sessions keep what they started with; the change applies from their next start."
+      },
+      {
+        "key": "cli:status.remote_control.member",
+        "ar": "    ميزة Remote Control: {{state}} (في التشغيل التالي: {{next}}، بإعداد العضو الخاص)",
+        "en": "    Remote Control: {{state}} (next start: {{next}}, by the member's own setting)"
+      },
+      {
+        "key": "cli:status.remote_control.lead",
+        "ar": "    ميزة Remote Control: {{state}} (في التشغيل التالي: {{next}}، بإعداد القائدة الخاص)",
+        "en": "    Remote Control: {{state}} (next start: {{next}}, by the lead's own setting)"
+      },
+      {
+        "key": "cli:status.remote_control.project",
+        "ar": "    ميزة Remote Control: {{state}} (في التشغيل التالي: {{next}}، بحسب إعداد المشروع)",
+        "en": "    Remote Control: {{state}} (next start: {{next}}, as the project's setting)"
+      },
+      {
+        "key": "board:settings_project.remote_control",
+        "ar": "الوصول من تطبيق Claude ‏(Remote Control)",
+        "en": "Claude app access (Remote Control)",
+        "note": "Remote Control is kept as Claude Code's own feature name (untranslated, like Claude Code); the Arabic heading names what it gives: access from the Claude app."
+      },
+      {
+        "key": "board:settings_project.remote_control_label",
+        "ar": "ابدأ جلسات هذا المشروع وميزة Remote Control مفعّلة، ليمكن فتحها من claude.ai ومن تطبيق Claude",
+        "en": "Start this project's sessions with Remote Control, so they can be opened on claude.ai and in the Claude app"
+      },
+      {
+        "key": "board:settings_project.remote_control_note",
+        "ar": "معطّلة ما لم تفعّلها. لا يسري هذا إلا على الجلسات الجديدة، وتحتفظ الجلسات العاملة بما بدأت به. ولكل عضو أن يتبع هذا الإعداد أو أن يكون له إعداده الخاص أدناه.",
+        "en": "Off unless you turn it on. Applies to new sessions only: running ones keep what they started with. Each member can follow this or have its own setting below."
+      },
+      {
+        "key": "board:settings_project.member_remote_control",
+        "ar": "ميزة Remote Control",
+        "en": "Remote Control"
+      },
+      {
+        "key": "board:settings_project.member_rc_project_on",
+        "ar": "كالمشروع: مفعّلة",
+        "en": "As the project: on"
+      },
+      {
+        "key": "board:settings_project.member_rc_project_off",
+        "ar": "كالمشروع: معطّلة",
+        "en": "As the project: off"
+      },
+      {
+        "key": "board:settings_project.member_rc_on",
+        "ar": "مفعّلة",
+        "en": "On",
+        "note": "Feminine مفعّلة/معطّلة agrees with ميزة Remote Control."
+      },
+      {
+        "key": "board:settings_project.member_rc_off",
+        "ar": "معطّلة",
+        "en": "Off"
+      },
+      {
+        "key": "board:new.remote_control",
+        "ar": "متاحة من تطبيق Claude",
+        "en": "Reachable from the Claude app"
+      },
+      {
+        "key": "board:new.remote_control_hint",
+        "ar": "تبدأ وميزة Remote Control في Claude Code مفعّلة، فيمكن فتحها من claude.ai ومن تطبيق Claude. لهذه المحادثة وحدها.",
+        "en": "Starts it with Claude Code's Remote Control, so claude.ai and the Claude app can open it. For this conversation only."
+      },
+      {
+        "key": "board:thread.empty_working_no_app",
+        "ar": "سيظهر الردّ هنا حين تنتهي الجولة. وتعرض الطرفية العمل أثناء جريانه.",
+        "en": "Its reply will appear here when it finishes. The terminal shows the work as it happens."
+      },
+      {
+        "key": "board:action_card.answer_elsewhere_no_app",
+        "ar": "أجب داخل الجلسة: افتح الطرفية.",
+        "en": "Answer it in the session: open the terminal."
+      },
+      {
+        "key": "board:composer.off.meanwhile_no_app",
+        "ar": "وحتى ذلك الحين، تحدّث إلى {{name}} بتشغيل {{command}} على الجهاز المضيف.",
+        "en": "Until then, talk to {{name}} with {{command}} on the host."
+      }
+    ],
+    "remote_control_per_conversation": [
+      {
+        "key": "board:thread.remote_control.on",
+        "ar": "متاحة من تطبيق Claude",
+        "en": "Remote Control on"
+      },
+      {
+        "key": "board:thread.remote_control.turn_on",
+        "ar": "تفعيل ميزة Remote Control",
+        "en": "Turn on Remote Control"
+      },
+      {
+        "key": "board:thread.remote_control.turn_on_hint",
+        "ar": "يكتب أمر Claude Code ‏/remote-control في جلسة {{name}} كما كنت ستكتبه فيها بنفسك، فيمكن فتحها من claude.ai ومن تطبيق Claude. لهذه المحادثة وحدها.",
+        "en": "Types Claude Code's /remote-control command into {{name}}'s session, as you would there, so claude.ai and the Claude app can open it. For this conversation only."
+      },
+      {
+        "key": "board:thread.remote_control.requested",
+        "ar": "طُلب من جلسة {{name}} تفعيل ميزة Remote Control. يظهر زرّ «افتح في تطبيق Claude» حين يتمّ Claude Code الاتصال.",
+        "en": "Asked {{name}}'s session to turn on Remote Control. \"Open in Claude app\" appears once Claude Code connects it."
+      },
+      {
+        "key": "board:thread.remote_control.confirm_in_session",
+        "ar": "يسأل Claude Code مرة واحدة قبل تفعيل ميزة Remote Control. أجب عن سؤاله في جلسة {{name}} من الطرفية.",
+        "en": "Claude Code asks once before turning on Remote Control. Answer it in {{name}}'s session: open the terminal."
+      },
+      {
+        "key": "board:thread.remote_control.off_how",
+        "ar": "ميزة Remote Control مفعّلة لهذه المحادثة. لإيقافها شغّل الأمر ‏/remote-control في الجلسة واقطع الاتصال من هناك، أو أوقف المحادثة ثم استأنفها من دون الميزة.",
+        "en": "Remote Control is on for this conversation. To turn it off, run /remote-control in the session and disconnect there, or stop the conversation and resume it without Remote Control."
+      },
+      {
+        "key": "board:thread.remote_control.failed.already_on",
+        "ar": "ميزة Remote Control مفعّلة أصلًا لدى {{name}}.",
+        "en": "Remote Control is already on for {{name}}."
+      },
+      {
+        "key": "board:thread.remote_control.failed.dialog_showing",
+        "ar": "يظهر سؤال في الجلسة، فلم يُرسل شيء. أجب عنه هناك.",
+        "en": "A question is showing in the session, so nothing was sent. Answer it there."
+      },
+      {
+        "key": "board:thread.remote_control.failed.not_submitted_dialog",
+        "ar": "ظهر سؤال في الجلسة، فلم يُرسل الأمر. وهو ينتظر في خانة الإدخال داخل الجلسة.",
+        "en": "A question appeared in the session, so the command was not sent. It is waiting in the session's input box."
+      },
+      {
+        "key": "board:thread.remote_control.failed.not_submitted_state_changed",
+        "ar": "بدأت الجلسة العمل، فلم يُرسل الأمر. وهو ينتظر في خانة الإدخال داخل الجلسة.",
+        "en": "The session started working, so the command was not sent. It is waiting in the session's input box."
+      }
+    ],
+    "remote_control_off_and_name": [
+      {
+        "key": "board:thread.remote_control.dialog_title",
+        "ar": "تفعيل ميزة Remote Control",
+        "en": "Turn on Remote Control",
+        "note": "Remote Control kept as Claude Code's own product name; \"Disconnect this session\" quoted as Claude Code shows it (its panel is in English). {{name}} lines use لدى/جلسة so they agree for a member and for the feminine القائدة. مفعّلة/موقوفة agree with ميزة."
+      },
+      {
+        "key": "board:thread.remote_control.name_hint",
+        "ar": "عنوانها في قائمة الجلسات على claude.ai وفي تطبيق Claude. سطر واحد، حتى {{max}} حرفًا.",
+        "en": "Its title in the session list on claude.ai and in the Claude app. One line, up to {{max}} characters."
+      },
+      {
+        "key": "board:thread.remote_control.confirm",
+        "ar": "فعّلها",
+        "en": "Turn on"
+      },
+      {
+        "key": "board:thread.remote_control.turn_off",
+        "ar": "إيقاف ميزة Remote Control",
+        "en": "Turn off Remote Control"
+      },
+      {
+        "key": "board:thread.remote_control.turn_off_hint",
+        "ar": "يقطع اتصال جلسة {{name}} بـ claude.ai وتطبيق Claude، باختيار «Disconnect this session» في لوحة Remote Control التي يعرضها Claude Code نفسه. يمكنك تفعيلها من جديد.",
+        "en": "Disconnects {{name}}'s session from claude.ai and the Claude app by choosing \"Disconnect this session\" in Claude Code's own Remote Control panel. You can turn it on again."
+      },
+      {
+        "key": "board:thread.remote_control.disconnected",
+        "ar": "أُوقفت ميزة Remote Control لدى {{name}}: لم يعد claude.ai ولا تطبيق Claude يصلان إلى هذه الجلسة.",
+        "en": "Remote Control is off for {{name}}: claude.ai and the Claude app no longer reach this session."
+      },
+      {
+        "key": "board:thread.remote_control.uncertain",
+        "ar": "اختار ربّان «Disconnect this session» في لوحة Remote Control لدى {{name}}، لكن الجلسة لم تُظهر أن الاتصال انقطع. تحقّق من ذلك في الطرفية.",
+        "en": "Rubban chose \"Disconnect this session\" in {{name}}'s Remote Control panel, but the session didn't say it disconnected. Check in the terminal.",
+        "note": "Review W3: Rubban now written ربّان, the agreed term."
+      },
+      {
+        "key": "board:thread.remote_control.unknown",
+        "ar": "لا يستطيع ربّان أن يعرف هل ميزة Remote Control مفعّلة لدى {{name}}: السطر الذي ذكر ذلك لم يعد ظاهرًا في شاشتها. تحقّق داخل الجلسة بتشغيل الأمر ‏/remote-control فيها.",
+        "en": "Rubban can't tell whether Remote Control is on for {{name}}: the line that said so is no longer on its screen. Check in the session by running /remote-control there.",
+        "note": "Review W3: Rubban now written ربّان, the agreed term."
+      },
+      {
+        "key": "board:thread.remote_control.failed.rc_panel_unexpected",
+        "ar": "لم تظهر لوحة Remote Control لدى {{name}} كما يتوقّعها ربّان، فلم يختر فيها شيئًا. أوقفها من داخل الجلسة: شغّل ‏/remote-control واختر «Disconnect this session».",
+        "en": "{{name}}'s Remote Control panel didn't look as Rubban expects, so it chose nothing there. Turn it off in the session: run /remote-control and choose \"Disconnect this session\".",
+        "note": "Review W3: Rubban now written ربّان, the agreed term."
+      },
+      {
+        "key": "board:thread.remote_control.failed.not_on",
+        "ar": "ميزة Remote Control موقوفة أصلًا لدى {{name}}.",
+        "en": "Remote Control is already off for {{name}}."
+      },
+      {
+        "key": "board:thread.remote_control.failed.rc_unknown",
+        "ar": "لا يستطيع ربّان أن يعرف هل ميزة Remote Control مفعّلة لدى {{name}}، فلم يُرسل شيء.",
+        "en": "Rubban can't tell whether Remote Control is on for {{name}}, so nothing was sent.",
+        "note": "Review W3: Rubban now written ربّان, the agreed term."
+      },
+      {
+        "key": "board:thread.remote_control.name_problem.rc_name_empty",
+        "ar": "اكتب اسمًا.",
+        "en": "Give it a name."
+      },
+      {
+        "key": "board:thread.remote_control.name_problem.rc_name_too_long",
+        "ar": "اكتفِ بـ {{max}} حرفًا أو أقل.",
+        "en": "Use {{max}} characters or fewer."
+      },
+      {
+        "key": "board:thread.remote_control.name_problem.rc_name_invalid",
+        "ar": "اكتب سطرًا واحدًا من نص ظاهر، بلا فواصل أسطر ولا مسافات جدولة ولا محارف تحكّم، ولا تبدأه بالشرطة «-».",
+        "en": "Use one line of visible text: no line breaks, tabs or control characters, and don't start with \"-\"."
+      },
+      {
+        "key": "board:new.remote_control_name",
+        "ar": "الاسم على claude.ai وفي تطبيق Claude",
+        "en": "Name on claude.ai and in the Claude app"
+      },
+      {
+        "key": "board:new.remote_control_name_hint",
+        "ar": "اختياري. إن تُرك فارغًا فاسمها {{name}}.",
+        "en": "Optional. Left empty, it's named {{name}}."
+      },
+      {
+        "key": "board:errors.rc_name_empty",
+        "ar": "اسم Remote Control فارغ.",
+        "en": "The Remote Control name is empty."
+      },
+      {
+        "key": "board:errors.rc_name_too_long",
+        "ar": "اسم Remote Control طويل جدًّا.",
+        "en": "The Remote Control name is too long."
+      },
+      {
+        "key": "board:errors.rc_name_invalid",
+        "ar": "يجب أن يكون اسم Remote Control سطرًا واحدًا من نص ظاهر، لا يبدأ بالشرطة «-».",
+        "en": "The Remote Control name must be one line of visible text, not starting with \"-\"."
+      },
+      {
+        "key": "board:errors.rc_name_without_remote_control",
+        "ar": "اسم Remote Control يفعّل الميزة، فلا يُستعمل وهي معطّلة.",
+        "en": "A Remote Control name turns it on, so it can't be used with Remote Control off."
+      },
+      {
+        "key": "cli:help.option_remote_control_name",
+        "ar": "ابدأ هذه المحادثة وRemote Control مفعّلة، بالاسم NAME الذي يظهر في claude.ai وفي تطبيق Claude. لهذا التشغيل وحده.",
+        "en": "Start this one with Remote Control on, titled NAME on claude.ai and in the Claude app. This launch only."
+      },
+      {
+        "key": "cli:conv.rc_name_without_remote_control",
+        "ar": "الخيار ‎--remote-control-name‎ يفعّل Remote Control، فلا يُستعمل مع ‎--no-remote-control‎.",
+        "en": "--remote-control-name turns Remote Control on, so it can't be used with --no-remote-control."
+      },
+      {
+        "key": "cli:conv.rc_name_empty",
+        "ar": "اسم Remote Control فارغ.",
+        "en": "The Remote Control name is empty."
+      },
+      {
+        "key": "cli:conv.rc_name_too_long",
+        "ar": "اسم Remote Control أطول من {{max}} حرفًا.",
+        "en": "The Remote Control name is longer than {{max}} characters."
+      },
+      {
+        "key": "cli:conv.rc_name_invalid",
+        "ar": "اسم Remote Control يجب أن يكون سطرًا واحدًا من نص ظاهر، بلا فواصل أسطر ولا مسافات جدولة ولا محارف تحكّم، ولا يبدأ بالشرطة «-».",
+        "en": "The Remote Control name must be one line of visible text: no line breaks, tabs or control characters, and it can't start with \"-\"."
+      },
+      {
+        "key": "cli:status.rc_on",
+        "ar": "مفعّلة",
+        "en": "on"
+      },
+      {
+        "key": "cli:status.rc_on_named",
+        "ar": "مفعّلة، باسم {{name}}",
+        "en": "on, titled {{name}}"
+      },
+      {
+        "key": "cli:status.rc_off",
+        "ar": "معطّلة",
+        "en": "off"
+      },
+      {
+        "key": "cli:status.rc_unknown",
+        "ar": "غير معروفة (لم تعد تظهر في شاشة الجلسة؛ تحقّق منها في الجلسة)",
+        "en": "unknown (its screen no longer shows; check in the session)"
+      },
+      {
+        "key": "cli:status.rc_started_on",
+        "ar": "مفعّلة عند بدء الجلسة",
+        "en": "started with Remote Control on",
+        "note": "For a session that has ended: what its command line started it with, never a claim about now. Fills {{state}} in cli:status.remote_control.*; feminine, agreeing with ميزة there, like cli:status.rc_on."
+      },
+      {
+        "key": "cli:status.rc_started_on_named",
+        "ar": "مفعّلة عند بدء الجلسة، باسم {{name}}",
+        "en": "started with Remote Control on, titled {{name}}",
+        "note": "For a session that has ended: what its command line started it with, never a claim about now. Fills {{state}} in cli:status.remote_control.*; feminine, agreeing with ميزة there, like cli:status.rc_on."
+      },
+      {
+        "key": "cli:status.rc_started_off",
+        "ar": "معطّلة عند بدء الجلسة",
+        "en": "started with Remote Control off",
+        "note": "For a session that has ended: what its command line started it with, never a claim about now. Fills {{state}} in cli:status.remote_control.*; feminine, agreeing with ميزة there, like cli:status.rc_on."
+      },
+      {
+        "key": "board:thread.remote_control.on_named",
+        "ar": "متاحة من تطبيق Claude، واسمها على claude.ai وفي التطبيق: {{name}}",
+        "en": "Remote Control on. Its name on claude.ai and in the Claude app: {{name}}",
+        "note": "New (review E3/I3): read by screen readers and shown on hover beside the header's \"متاحة من تطبيق Claude\"; replaces name_title, which only said what the name is in a tooltip."
+      },
+      {
+        "key": "board:thread.remote_control.failed.rc_turned_on",
+        "ar": "كانت ميزة Remote Control معطّلة في جلسة {{name}}، فكتابة ‏/remote-control فعّلتها. لم يُضغط شيء آخر. لإيقافها اختر «إيقاف ميزة Remote Control» مرة أخرى.",
+        "en": "Remote Control was off in {{name}}'s session, so typing /remote-control turned it on. Nothing else was pressed. To turn it off, choose Turn off Remote Control again."
+      }
     ]
   },
   "carried_from_001": {
@@ -3188,8 +3781,6 @@
       "board:reasons.tool_running",
       "board:reasons.trust_dialog",
       "board:reasons.turn_failed",
-      "board:room.disabled",
-      "board:room.empty",
       "board:room.everyone",
       "board:room.lead",
       "board:room.message_label",
@@ -3231,7 +3822,6 @@
       "board:thread.clear",
       "board:thread.clear_failed",
       "board:thread.confirm_clear",
-      "board:thread.empty_agent",
       "board:thread.failed",
       "board:thread.log_label",
       "board:thread.missed_agent",

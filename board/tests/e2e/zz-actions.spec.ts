@@ -64,7 +64,8 @@ test("start after stopping the holder, stop it, and a related one for what canno
   await dialog.getByRole("button", { name: "Stop it first" }).click({ timeout: 10_000 });
   await dialog.getByRole("button", { name: "Stop it and try again" }).click();
   await expect(dialog).toHaveCount(0, { timeout: 15_000 }); // started: the board went there
-  await expect(page).toHaveURL(/#\/(p\/harbour\/t\/infra|c\/[^/]+)$/);
+  // Its record while starting, then its live thread (with the message box) once it is seen.
+  await expect(page).toHaveURL(/#\/p\/harbour\/t\/infra$/, { timeout: 15_000 });
   await expect.poll(async () => (await running()).map((c) => c.id), { timeout: 15_000 }).not.toContain(first?.id);
   const [started] = await running();
   expect(started).toBeTruthy();
@@ -110,7 +111,8 @@ test("resume a stopped conversation into the live thread, then branch it (US2)",
   await page.goto(`/#/c/${past?.id}`);
   await expect(page.locator(".conversation-resumable")).toContainText("Can probably be resumed");
   await page.getByRole("button", { name: "Resume", exact: true }).click();
-  await expect(page).toHaveURL(/#\/(p\/harbour\/t\/app|c\/[^/]+)$/, { timeout: 15_000 });
+  // Its record while starting, then its live thread once the session is seen.
+  await expect(page).toHaveURL(/#\/p\/harbour\/t\/app$/, { timeout: 15_000 });
   await expect.poll(async () => (await list()).find((c) => c.id === past?.id)?.running, { timeout: 15_000 }).toBe(true);
   await page.goto(`/#/c/${past?.id}`);
   await expect(page.locator(".conversation-sub")).toContainText("Running");
@@ -171,6 +173,7 @@ test("start in its own copy beside the running one, then stop it: the copy is yo
   expect((await items()).some((i) => i.worktree === "e2e-copy")).toBe(false);
   await where.getByRole("button", { name: "Let Claude Code create it and start" }).click();
   await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+  await expect(page).toHaveURL(/#\/p\/harbour\/t\/[^/]+$/, { timeout: 15_000 }); // on to its live thread once seen
   await expect.poll(async () => (await items()).find((i) => i.worktree === "e2e-copy" && (i.running || i.starting))?.id, { timeout: 15_000 }).toBeTruthy();
   const copy = (await items()).find((i) => i.worktree === "e2e-copy");
   expect((await items()).find((i) => i.id === main?.id)?.running).toBe(true); // untouched

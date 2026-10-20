@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type CardData, type RoomMessage } from "../api";
@@ -12,6 +12,7 @@ import { Composer } from "./Composer";
 import { cardFor, ROOM, useLive } from "./live";
 import { Messages } from "./Messages";
 import { NewConversation } from "./NewConversation";
+import { RemoteControlDialog } from "./RemoteControl";
 import { historyHref, openTerminal, projectHref } from "./router";
 
 // One conversation (FR-088 to FR-092, FR-100, FR-103): the lead's room or one agent. The header
@@ -28,13 +29,28 @@ export function Thread({ thread }: { thread: string }) {
   const card = cardFor(cards, thread);
   const messages = threads[thread] ?? [];
   const [seenAt, setSeenAt] = useState(messages.length);
+  const [naming, setNaming] = useState(false); // "Turn on Remote Control": asking for its name
+  const more = useRef<HTMLButtonElement>(null); // "More actions": where that dialog returns focus
+  // One Interrupt at a time: busy (and off) until the service answers, so a double tap sends one Esc.
+  const [interrupting, setInterrupting] = useState(false);
+  const interruptSent = useRef(false);
   if (notice && messages.length !== seenAt) {
     setNotice(null); // a newer message says more than the notice did
     setSeenAt(messages.length);
   } else if (!notice && messages.length !== seenAt) setSeenAt(messages.length);
   const members = (workspace?.members ?? []).map((m) => m.name);
   const known = thread === ROOM || members.includes(thread);
-  const name = thread === ROOM ? t("room.lead") : thread;
+  const name = thread === ROOM ? t("room.lead") : thread; // as shown
+  const session = thread === ROOM ? "lead" : thread; // its own name: Remote Control's default title
+  // A card about to take the notice's place (waiting on you, or failed) clears it, so a result
+  // from before cannot come back later as if new. A result given while the card shows (its own
+  // answer) is kept for when it goes.
+  const covered = card !== null && (card.lane === "waiting_on_me" || card.error);
+  const [wasCovered, setWasCovered] = useState(covered);
+  if (covered !== wasCovered) {
+    setWasCovered(covered);
+    if (covered) setNotice(null);
+  }
 
   // Looking at a finished turn is reviewing it: Ready to review becomes Idle for you (FR-042).
   useEffect(() => {
@@ -68,13 +84,83 @@ export function Thread({ thread }: { thread: string }) {
           age,
         })
       : age;
+  // Remote Control's state is read off the session's own screen (R9): said with that source and
+  // its age, like the lane's. The age is measured on the service's clock where the card carries
+  // one (its own observation and that observation's age), so this device's clock never skews it.
+  const rcAge = card?.remote_control ? remoteControlAge(card, elapsed()) : null;
+  const rcObserved =
+    rcAge === null ? null : t("card.observed", { source: t("source.pane_text"), age: relativeAge(rcAge, i18n.language) });
   const waiting = card?.lane === "waiting_on_me";
   const activity =
     card === null
       ? t("thread.not_running", { name })
       : card.lane === "working"
-        ? t("thread.working", { name })
+        ? card.turn_from
+          ? t(`thread.working_from.${card.turn_from.kind}`, { name, sender: card.turn_from.name ?? "" })
+          : t("thread.working", { name })
         : null;
+  // Interrupt is offered while the session works, or while it waits (then unavailable, saying
+  // why); never when writing from the board is off or the session is not running.
+  const offerInterrupt =
+    card !== null &&
+    (card.lane === "working" || waiting) &&
+    card.interrupt_block_reason !== "composer_disabled";
+  const interrupt = async () => {
+    if (!card || interruptSent.current) return;
+    interruptSent.current = true;
+    setInterrupting(true);
+    try {
+      // What was sent, not an outcome nobody saw; "uncertain" when the service could not confirm it.
+      const r = await api.interrupt(card.id);
+      setNotice(t(r.outcome === "uncertain" ? "thread.interrupt_uncertain" : "thread.interrupted", { name }));
+    } catch (err) {
+      const code = err instanceof ApiError ? err.code : "unknown_error";
+      setNotice(t(`thread.interrupt_failed.${code}`, { name, defaultValue: t(`errors.${code}`, { defaultValue: t("errors.unknown_error") }) }));
+    } finally {
+      interruptSent.current = false;
+      setInterrupting(false);
+    }
+    setSeenAt(messages.length);
+  };
+  // Remote Control for this conversation (D-27; 002 research F-rc), as its pane last said: turned
+  // on with Claude Code's own /remote-control <name>, typed like a message, and off through its
+  // status panel's "Disconnect this session", both only while the session is idle. Unknown when
+  // the line that said so has scrolled away: then the board offers neither.
+  const rcState = card?.remote_control_state ?? "off";
+  const rcWritable = card !== null && card.remote_control_on_block_reason !== "composer_disabled";
+  const rcOnBlock = card?.remote_control_on_block_reason ?? null;
+  const rcOffBlock = card?.remote_control_off_block_reason ?? null;
+  const rcFailed = (err: unknown) => {
+    const code = err instanceof ApiError ? err.code : "unknown_error";
+    setNotice(
+      t(`thread.remote_control.failed.${code}`, {
+        name,
+        defaultValue: t(`composer.result.${code}`, { defaultValue: t("errors.unknown_error") }),
+      }),
+    );
+    setSeenAt(messages.length);
+  };
+  const remoteOn = async (title: string) => {
+    if (!card) return;
+    try {
+      const r = await api.remoteControlOn(card.id, title);
+      setNotice(t(`thread.remote_control.${r.outcome}`, { name }));
+      setSeenAt(messages.length);
+    } catch (err) {
+      if (err instanceof ApiError && err.code.startsWith("rc_name_")) throw err; // said in the dialog
+      rcFailed(err);
+    }
+  };
+  const remoteOff = async () => {
+    if (!card) return;
+    try {
+      const r = await api.remoteControlOff(card.id);
+      setNotice(t(`thread.remote_control.${r.outcome}`, { name }));
+      setSeenAt(messages.length);
+    } catch (err) {
+      rcFailed(err);
+    }
+  };
 
   return (
     <section className="thread" aria-labelledby="thread-title">
@@ -91,6 +177,26 @@ export function Thread({ thread }: { thread: string }) {
                 {observed}
               </span>
             )}
+            {card?.remote_control &&
+              (card.remote_control_name ? (
+                // A long name shrinks with an ellipsis on a phone; the whole of it, and what it
+                // is, are said to assistive technology and shown on hover.
+                <span className="thread-rc" title={t("thread.remote_control.on_named", { name: card.remote_control_name })}>
+                  <span className="visually-hidden">{t("thread.remote_control.on_named", { name: card.remote_control_name })}</span>
+                  <span aria-hidden="true">
+                    <span>{t("thread.remote_control.on")}</span>
+                    {" · "}
+                    <bdi dir="auto">{card.remote_control_name}</bdi>
+                  </span>
+                </span>
+              ) : (
+                <span className="thread-rc">{t("thread.remote_control.on")}</span>
+              ))}
+            {rcObserved && (
+              <span className="thread-rc-age" title={rcObserved}>
+                {rcObserved}
+              </span>
+            )}
           </p>
         </div>
         <div className="thread-actions">
@@ -98,6 +204,34 @@ export function Thread({ thread }: { thread: string }) {
             {t("history.open")}
           </a>
           <NewConversation thread={thread} />
+          {offerInterrupt && (
+            <button
+              id="interrupt"
+              type="button"
+              className="button"
+              disabled={card.interrupt_block_reason !== null || interrupting}
+              aria-busy={interrupting}
+              title={t("thread.interrupt_hint", { name })}
+              aria-describedby={waiting ? "interrupt-why" : undefined}
+              onClick={() => void interrupt()}
+            >
+              {t("thread.interrupt")}
+            </button>
+          )}
+          {card?.remote_control?.kind === "session" && (
+            <a
+              id="open-app"
+              className="button button-quiet"
+              href={card.remote_control.url}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              {t("card.open_remote")}{" "}
+              <span className="ext" aria-hidden="true">
+                ↗
+              </span>
+            </a>
+          )}
           {card?.terminal_available && (
             <button
               id="open-terminal"
@@ -109,6 +243,7 @@ export function Thread({ thread }: { thread: string }) {
             </button>
           )}
           <Menu
+            triggerRef={more}
             label={t("thread.more")}
             button={<span aria-hidden="true">⋯</span>}
           >
@@ -146,24 +281,79 @@ export function Thread({ thread }: { thread: string }) {
                 </>
               ) : (
                 <>
-                  {card && (
-                    <a
-                      className="menu-item"
-                      href={card.remote_control.url}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                    >
-                      {t(
-                        card.remote_control.kind === "session"
-                          ? "card.open_remote"
-                          : "card.open_remote_generic",
-                      )}{" "}
-                      <span className="ext" aria-hidden="true">
-                        ↗
-                      </span>
-                    </a>
+                  {/* This session's own link is in the header; without it, the app's list. */}
+                  {card?.remote_control && card.remote_control.kind !== "session" && (
+                    <>
+                      <a
+                        className="menu-item"
+                        href={card.remote_control.url}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                      >
+                        {t("card.open_remote_generic")}{" "}
+                        <span className="ext" aria-hidden="true">
+                          ↗
+                        </span>
+                      </a>
+                      <hr className="menu-rule" />
+                    </>
                   )}
-                  <hr className="menu-rule" />
+                  {rcWritable && rcState === "off" && (
+                    <>
+                      <button
+                        type="button"
+                        className="menu-item"
+                        disabled={rcOnBlock !== null}
+                        aria-describedby="rc-on-why"
+                        onClick={() => {
+                          close();
+                          setNaming(true);
+                        }}
+                      >
+                        {t("thread.remote_control.turn_on")}
+                      </button>
+                      <p className="menu-note" id="rc-on-why">
+                        {rcOnBlock === null
+                          ? t("thread.remote_control.turn_on_hint", { name })
+                          : t(`composer.blocked.${rcOnBlock}`, { defaultValue: t("composer.blocked.unknown") })}
+                      </p>
+                      <hr className="menu-rule" />
+                    </>
+                  )}
+                  {rcWritable && rcState === "on" && (
+                    <>
+                      <button
+                        type="button"
+                        className="menu-item"
+                        disabled={rcOffBlock !== null}
+                        aria-describedby="rc-off-why"
+                        onClick={() => {
+                          close();
+                          void remoteOff();
+                        }}
+                      >
+                        {t("thread.remote_control.turn_off")}
+                      </button>
+                      <p className="menu-note" id="rc-off-why">
+                        {rcOffBlock === null
+                          ? t("thread.remote_control.turn_off_hint", { name })
+                          : t(`composer.blocked.${rcOffBlock}`, { defaultValue: t("composer.blocked.unknown") })}
+                      </p>
+                      <hr className="menu-rule" />
+                    </>
+                  )}
+                  {!rcWritable && card?.remote_control && (
+                    <>
+                      <p className="menu-note">{t("thread.remote_control.off_how")}</p>
+                      <hr className="menu-rule" />
+                    </>
+                  )}
+                  {card !== null && rcState === "unknown" && (
+                    <>
+                      <p className="menu-note">{t("thread.remote_control.unknown", { name })}</p>
+                      <hr className="menu-rule" />
+                    </>
+                  )}
                   <button
                     type="button"
                     className="menu-item menu-danger"
@@ -178,6 +368,22 @@ export function Thread({ thread }: { thread: string }) {
           </Menu>
         </div>
       </header>
+      {naming && card && (
+        <RemoteControlDialog
+          session={session}
+          label={name}
+          onTurnOn={remoteOn}
+          onClose={() => {
+            setNaming(false);
+            more.current?.focus(); // back where it was opened from
+          }}
+        />
+      )}
+      {offerInterrupt && waiting && (
+        <p className="thread-notice" id="interrupt-why">
+          {t("thread.interrupt_waiting", { name })}
+        </p>
+      )}
       {card?.terminal_state === "missing" && (
         <p className="thread-notice">{t("terminal.missing")}</p>
       )}
@@ -208,18 +414,24 @@ export function Thread({ thread }: { thread: string }) {
         {t(thread === ROOM ? "thread.record_room" : "thread.record_agent")}
       </p>
       {messages.length === 0 ? (
-        waiting ||
-        (card !== null &&
-          !card.composer_available &&
-          card.lane !== "working") ? (
-          <div className="thread-spacer" />
-        ) : (
-          <p className="thread-empty-note">
-            {thread === ROOM
-              ? t("room.empty")
-              : t("thread.empty_agent", { name })}
-          </p>
-        )
+        // Never a blank pane: empty is said, with the way to start that is open now. Only an
+        // invitation the box below will take; a box that waits on you or is off says why itself.
+        <div className="thread-empty-note">
+          <p className="thread-empty-title">{t("thread.empty_title")}</p>
+          {card?.lane === "working" ? (
+            // Busy on a request that did not come from this thread (from the lead, or typed in
+            // the session): its reply lands here; who asked is in the activity line below.
+            <p>{t(card.remote_control ? "thread.empty_working" : "thread.empty_working_no_app")}</p>
+          ) : card?.composer_block_reason === "composer_disabled" ? (
+            <p>{t("thread.empty_off")}</p>
+          ) : (
+            card !== null &&
+            (card.composer_available ||
+              card.composer_block_reason === "working") && (
+              <p>{t("thread.empty_write")}</p>
+            )
+          )}
+        </div>
       ) : (
         <Messages thread={thread} messages={messages} />
       )}
@@ -230,6 +442,18 @@ export function Thread({ thread }: { thread: string }) {
       <Composer thread={thread} card={card} members={members} />
     </section>
   );
+}
+
+/** Seconds since Remote Control's state was read off the session's screen, or null when it has
+ * not been read. Measured on the service's clock when the card's own observation gives it. */
+function remoteControlAge(card: CardData, sinceReceived: number): number | null {
+  const read = card.remote_control_observed_at === null ? NaN : Date.parse(card.remote_control_observed_at);
+  if (Number.isNaN(read)) return null;
+  const seen = card.observed_at === null ? NaN : Date.parse(card.observed_at);
+  const serviceNow =
+    Number.isNaN(seen) || card.age_seconds === null ? Date.now() : seen + (card.age_seconds + sinceReceived) * 1000;
+  // A reading slightly ahead of the clock it is measured on reads as just now.
+  return Math.max(0, (serviceNow - read) / 1000);
 }
 
 function sourceKey(source: string): { key: string; event?: string } {
@@ -383,7 +607,9 @@ function ActionCard({
           <code>{visible(card.permission.command)}</code>
         </pre>
       ) : (
-        <p className="action-body">{t("action_card.answer_elsewhere")}</p>
+        <p className="action-body">
+          {t(card.remote_control ? "action_card.answer_elsewhere" : "action_card.answer_elsewhere_no_app")}
+        </p>
       )}
       <div className="action-buttons">
         {canAnswer && (
@@ -407,7 +633,7 @@ function ActionCard({
           </>
         )}
         {terminal}
-        {!canAnswer && card.remote_control.kind === "session" && (
+        {!canAnswer && card.remote_control?.kind === "session" && (
           <a
             className="button"
             href={card.remote_control.url}

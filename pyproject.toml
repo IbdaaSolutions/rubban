@@ -72,3 +72,6 @@ markers = [
     "perf: scale and timing tests (SC-004); excluded by default, run with -m perf",
 ]
 asyncio_mode = "auto"
+# A model dumped with the wrong value type (e.g. a list where the field is a tuple, left by
+# model_copy(update=...)) is a bug, not noise: fail the test that hits it.
+filterwarnings = ["error:Pydantic serializer warnings:UserWarning"]

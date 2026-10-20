@@ -11,6 +11,24 @@ import shutil
 from pathlib import Path
 
 LEAD_NAME = "lead"
+REMOTE_CONTROL_FLAG = "--remote-control"
+REMOTE_CONTROL_NAME_MAX = 80
+
+
+def remote_control_name_problem(name: str) -> str | None:
+    """Why ``name`` cannot title a Remote Control session, or None. It is the session's title on
+    claude.ai and in the Claude app (docs: remote-control, session names), typed after
+    ``/remote-control`` or passed with ``--remote-control=``: one line of printable text."""
+    clean = name.strip()
+    if not clean:
+        return "rc_name_empty"
+    if len(clean) > REMOTE_CONTROL_NAME_MAX:
+        return "rc_name_too_long"
+    if not clean.isprintable():
+        return "rc_name_invalid"  # newlines, tabs, control and other invisible characters
+    if clean.startswith("-"):
+        return "rc_name_invalid"  # never looks like an option (it is attached with "=" anyway)
+    return None
 
 
 WORKTREES = Path(".claude") / "worktrees"  # where Claude Code makes its copies (research F9)
@@ -45,6 +63,7 @@ def build(
     brief_file: Path | None = None,
     brief_docs: Path | None = None,
     worktree: str | None = None,
+    remote_control: bool | str = False,
 ) -> list[str]:
     """New: ``session_id``. Resume: ``resume``. Branch: ``resume`` + ``fork`` + ``session_id``
     (research R1, measured S1). ``plan`` is the only permission mode this module can express."""
@@ -55,9 +74,14 @@ def build(
     argv = [
         claude_executable(),
         f"--name={name}",  # display name and cross-session messaging address
-        f"--remote-control={name}",  # Claude's own remote access (research E17)
         f"--settings={settings_file}",  # Rubban's hooks + inheritance exclusions, nothing else
     ]
+    if remote_control:  # the owner's opt-in only (D-27)
+        # Claude's own remote access (research E17), titled with the name chosen for this launch
+        # or the session's own name. ``--name`` stays the member: it is the messaging address.
+        # A blank title is no title: never an empty ``--remote-control=``.
+        title = (remote_control.strip() if isinstance(remote_control, str) else "") or name
+        argv.append(f"{REMOTE_CONTROL_FLAG}={title}")
     if model:
         argv.append(f"--model={model}")
     if resume:

@@ -120,7 +120,7 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
     }
   };
 
-  if (disabled) return <p className="composer-off">{t("room.disabled")}</p>;
+  if (disabled) return <ComposerOff thread={thread} name={name} app={card?.remote_control != null} />;
 
   const reason = blocked !== null ? t(`composer.blocked.${blocked}`, { defaultValue: t("composer.blocked.unknown") }) : null;
   const status =
@@ -224,5 +224,30 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
         {status ?? <span className="composer-hint">{t("composer.hint")}</span>}
       </p>
     </form>
+  );
+}
+
+// Code islands, never translated: the owner's setting and the command, as typed (Constitution XI).
+const CONFIG_FILE = "rubban.toml";
+const ENABLE = "[composer]\nenabled = true";
+
+/** Writing from the board is off: said where the box would be, with how the owner turns it on
+ * (the setting in Rubban's config file, by name only, never its path) and the ways to write now. */
+function ComposerOff({ thread, name, app }: { thread: string; name: string; app: boolean }) {
+  const { t } = useTranslation();
+  const title = useId();
+  const attach = `rub attach ${thread === ROOM ? "lead" : thread}`;
+  return (
+    <section className="composer-off" aria-labelledby={title}>
+      <p id={title} className="composer-off-title">
+        {t("composer.blocked.composer_disabled")}
+      </p>
+      <p>{t("composer.off.how", { file: CONFIG_FILE })}</p>
+      <pre className="composer-off-code" dir="ltr">
+        <code>{ENABLE}</code>
+      </pre>
+      {/* The Claude app only when this session can be reached there (D-27). */}
+      <p>{t(app ? "composer.off.meanwhile" : "composer.off.meanwhile_no_app", { name, command: attach })}</p>
+    </section>
   );
 }

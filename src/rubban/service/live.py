@@ -20,8 +20,15 @@ from rubban.config import models as cfg
 from rubban.config import spaces as spaces_mod
 from rubban.launch import resumable
 from rubban.launch.argv import copy_folder
-from rubban.service import auth, plans, summary
-from rubban.service.composer import answerable, block_reason, command_digest
+from rubban.service import auth, plans, reconcile, summary
+from rubban.service.composer import (
+    answerable,
+    block_reason,
+    command_digest,
+    interrupt_block,
+    remote_control_block,
+)
+from rubban.service.ingest import from_board
 from rubban.service.state import Card, derive
 from rubban.store import db, repo
 
@@ -30,13 +37,68 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("rubban.service")
 WS_CLOSE_SIGNED_OUT = 4401
+# A Remote Control reading older than this is shown as unknown (Principle V): the reconciler
+# reads every pane every 2 s (runner.RECONCILE_EVERY), so this is several missed reads.
+RC_STALE_SECONDS = 10.0
 
 
 # --- card view ------------------------------------------------------------------------------------
 
 
+def public_origin(origin: str | None) -> str | None:
+    """A turn's origin as the board sees it: ``user``, ``message:<name>`` for a sender Rubban
+    named (the lead or a member), else ``message:``. A sender's socket path never leaves."""
+    if origin is None or not origin.startswith("message:"):
+        return origin
+    name = origin.removeprefix("message:")
+    return origin if name == "lead" or cfg.SLUG_RE.fullmatch(name) else "message:"
+
+
+def turn_from(board: Board, launch: repo.Launch, card: Card) -> dict[str, str | None] | None:
+    """Who the turn the session is on answers: ``board`` (a message delivered from the board),
+    ``session`` (typed in the session: its terminal or the Claude app), ``lead``, ``member``
+    (with its name) or ``other`` (another session Rubban cannot name). A prompt a board message
+    produced is the board's whatever its text says: a board user typing a cross-session wrapper
+    never makes it the lead's (akhiq review E2)."""
+    origin = public_origin(card.origin)
+    if origin is None:
+        return None
+    row = board.conn.execute(
+        "SELECT received_at FROM observation WHERE launch_id = ? AND kind = 'prompt_submitted'"
+        " ORDER BY received_at DESC LIMIT 1",
+        (launch.id,),
+    ).fetchone()
+    asked = datetime.fromisoformat(row["received_at"]) if row and row["received_at"] else None
+    if asked is not None and from_board(board.conn, launch.id, asked):
+        return {"kind": "board", "name": None}
+    if origin.startswith("message:"):
+        name = origin.removeprefix("message:")
+        if not name:
+            return {"kind": "other", "name": None}
+        return (
+            {"kind": "lead", "name": None} if name == "lead" else {"kind": "member", "name": name}
+        )
+    return None if asked is None else {"kind": "session", "name": None}
+
+
 def card_json(board: Board, launch: repo.Launch, card: Card, now: datetime) -> dict[str, object]:
-    rc_url = board.reconciler.rc_urls.get(launch.id) if board.reconciler else None
+    # What the session's pane last said about Remote Control (on, off or unknown); unknown
+    # before anything has looked, never what its command line asked for (002 research F-rc).
+    rc = (
+        board.reconciler.remote_control(launch)
+        if board.reconciler
+        else reconcile.RcState("unknown")  # nothing has looked at its pane (Principle V)
+    )
+    seen = rc.observed_at
+    if seen is None or (now - seen).total_seconds() > RC_STALE_SECONDS:
+        rc = reconcile.RcState("unknown", observed_at=seen)  # too old to say (Principle V)
+    # The board typed a command whose result the pane does not show yet: not known either, so
+    # no button is offered that the composer would refuse.
+    pending_rc = board.composer is not None and board.composer.rc_pending(launch.id, rc.state)
+    if pending_rc:
+        rc = reconcile.RcState("unknown", observed_at=seen)
+    rc_on = rc.state == "on"
+    rc_url = rc.url if rc_on else None  # off: no link, not even the app's list
     blocked = block_reason(board.service.composer.enabled, card.lane)
     waiting = card.lane.value == "waiting_on_me"
     pending = repo.pending_request(board.conn, launch.id) if waiting else None
@@ -51,19 +113,52 @@ def card_json(board: Board, launch: repo.Launch, card: Card, now: datetime) -> d
         "lane": card.lane.value,
         "reason": card.reason,
         "error": card.error,
-        "origin": card.origin,
+        "origin": public_origin(card.origin),
+        # Who the current turn answers (FR-089 extended): you on the board, the session itself,
+        # the lead or another member. Never what was asked (Constitution VI).
+        "turn_from": turn_from(board, launch, card)
+        if card.lane.value in ("working", "waiting_on_me")
+        else None,
         "source": card.source,
         "observed_at": card.observed_at.isoformat() if card.observed_at else None,
         "age_seconds": card.age_seconds(now),
         "remote_control": (
-            {"url": rc_url, "kind": "session"}
+            None
+            if not rc_on
+            else {"url": rc_url, "kind": "session"}
             if rc_url
             else {"url": "https://claude.ai/code", "kind": "generic"}
         ),
+        "remote_control_state": rc.state,
+        "remote_control_name": rc.name if rc_on else None,
+        # When the pane last said it, null before it was read; older than RC_STALE_SECONDS, the
+        # state above is unknown whatever it said.
+        "remote_control_observed_at": seen.isoformat() if seen else None,
         "terminal_available": terminal_ok,
         "terminal_state": terminal_state,
         "composer_available": blocked is None,
         "composer_block_reason": blocked,
+        # Stop the current turn from the board: only while Working (one Escape, never while a
+        # request is pending: research E27), and only where the composer may type.
+        "interrupt_block_reason": interrupt_block(board.service.composer.enabled, card.lane),
+        # Turn Remote Control on in the running session (its documented /remote-control
+        # command), typed like a board message: only while idle, and only where it is off.
+        "remote_control_on_block_reason": remote_control_block(
+            board.service.composer.enabled,
+            card.lane,
+            state=rc.state,
+            waiting=pending is not None,
+            pending=pending_rc,
+        ),
+        # Turn it off: its status panel's "Disconnect this session", verified on screen first.
+        "remote_control_off_block_reason": remote_control_block(
+            board.service.composer.enabled,
+            card.lane,
+            state=rc.state,
+            waiting=pending is not None,
+            turn_on=False,
+            pending=pending_rc,
+        ),
         "message_policy": "unknown",  # not observable (research E25, FR-031)
         # What a waiting session asks permission for (FR-089), and the request the user may
         # answer from the board when the owner allows it (FR-100).
@@ -207,7 +302,7 @@ def message_json(
         "id": m.id, "author": m.author, "user": name, "user_removed": removed,
         "mine": m.user_id is not None and m.user_id == viewer.id,
         "mentions": list(m.mentions), "text": m.text, "truncated": m.truncated,
-        "missed": m.missed, "origin": m.origin, "created_at": m.created_at,
+        "missed": m.missed, "origin": public_origin(m.origin), "created_at": m.created_at,
     }  # fmt: skip
 
 

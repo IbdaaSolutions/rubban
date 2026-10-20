@@ -7,6 +7,11 @@ key, commented, with placeholders only (Constitution X).
 ## Workspace TOML
 
 ```toml
+remote_control = false  # D-27: start sessions with Claude Code's Remote Control (default off)
+
+[lead]
+remote_control = true   # optional: the lead's own choice; unset follows the project (D-27)
+
 [history]
 max_age_days = 365      # 1..3650
 max_messages = 2000     # per conversation, 50..20000
@@ -26,7 +31,12 @@ name = "app"
 # … 001 fields …
 brief = false                # give this member the project brief (FR-051)
 worktrees = false            # allow conversations in separate copies (US8, Constitution II v1.5.0)
+remote_control = true        # optional: this member's own choice; unset follows the project (D-27)
 ```
+
+A one-off launch choice (`rub conv new|resume|branch --remote-control|--no-remote-control`, or the
+board's `remote_control` on start) overrides both for that launch only. A changed setting applies
+to new launches; a running session keeps what it started with (its launch command line says).
 
 ## Service TOML (`rubban.toml`)
 

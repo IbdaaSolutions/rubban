@@ -183,6 +183,8 @@ class Session:
         if log_argv:
             with open(log_argv, "a", encoding="utf-8") as f:
                 f.write(json.dumps({"argv": self.argv, "cwd": self.cwd}) + "\n")
+        # The top of a real session's scrollback: Claude Code's welcome box (002 research F-rc).
+        print(f" \u2590\u259b\u2588\u2588\u2588\u259c\u258c   Claude Code v{VERSION}", flush=True)
         if any(a == "--remote-control" or a.startswith("--remote-control=") for a in self.argv):
             print(
                 "  /remote-control is active · Continue here, on your phone, or at "

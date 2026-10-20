@@ -764,7 +764,8 @@ html[dir="rtl"] .ext {
   white-space: nowrap;
 }
 
-.thread-age {
+.thread-age,
+.thread-rc-age {
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -772,15 +773,27 @@ html[dir="rtl"] .ext {
   font-size: var(--text-sm);
 }
 
-.thread-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-inline-start: auto;
+/* Remote Control is on for this conversation (D-27): said in words, beside its state. Its name
+ * (up to 80 characters) shrinks with an ellipsis rather than widen a phone's page; the whole of
+ * it is in the element's accessible text and title. */
+.thread-rc {
+  position: relative; /* holds its visually hidden full text */
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  white-space: nowrap;
 }
 
-.thread-spacer {
-  flex: 1;
+.thread-actions {
+  display: flex;
+  flex-wrap: wrap; /* Interrupt and the Claude app link join the row: wrap, never overflow */
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+  min-inline-size: 0;
 }
 
 .thread-result {
@@ -826,7 +839,7 @@ html[dir="rtl"] .ext {
   font-size: var(--text-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  text-align: left; /* commands are always left-to-right */
+  text-align: start; /* commands are always left-to-right (dir="ltr"), so start is their left */
 }
 
 .action-command code {
@@ -865,11 +878,22 @@ html[dir="rtl"] .ext {
 
 .thread-empty-note {
   flex: 1;
-  display: grid;
-  place-items: center;
-  padding: var(--space-6);
+  min-block-size: 0; /* gives way first on a short screen: the box or notice below stays in view */
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-4);
   color: var(--ink-soft);
   text-align: center;
+}
+
+.thread-empty-title {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--ink);
 }
 
 .thread-activity {
@@ -974,11 +998,43 @@ html[dir="rtl"] .button-float {
   position: relative;
 }
 
+/* Writing from the board is off: a notice where the box would be (the action card's family, in
+   the accent, never an error colour), saying how the owner turns it on. */
 .composer-off {
-  padding: var(--space-4);
-  color: var(--ink-soft);
-  border-block-start: 1px solid var(--line);
+  flex: none;
+  margin: var(--space-3) var(--space-4) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  border-inline-start: var(--rule) solid var(--accent);
+  background: var(--accent-soft);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  max-block-size: 50%;
+  overflow-y: auto;
+}
+
+.composer-off-title {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.composer-off-code {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
   background: var(--surface);
+  font-family: var(--font-mono);
+  white-space: pre;
+  overflow-x: auto;
+  text-align: start; /* settings are always left-to-right (dir="ltr"), so start is their left */
+}
+
+.composer-off-code code {
+  background: transparent; /* the block's own colours, not the inline code chip's */
+  padding: 0;
 }
 
 .recipients {
