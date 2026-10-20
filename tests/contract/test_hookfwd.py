@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import select
 import socket
 import subprocess
 import sys
 import threading
 from pathlib import Path
+from typing import SupportsIndex
 
 import pytest
 
@@ -27,22 +29,52 @@ def _run_hook(
     )  # fmt: skip
 
 
-def _listen(path: Path) -> tuple[socket.socket, list[bytes]]:
+class _Got(list[bytes]):
+    """What the listener received. Reading an item waits for the listener thread, which may
+    finish just after the hook process exits (a race under parallel test runs)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.done = threading.Event()
+        self.accepted = threading.Event()
+
+    def __getitem__(self, i: SupportsIndex) -> bytes:  # pyright: ignore[reportIncompatibleMethodOverride]
+        self.done.wait(5)
+        return super().__getitem__(i)
+
+
+class _Server:
+    """The test's ingest socket. Closing it first lets a connection that already arrived be read:
+    under parallel runs the listener thread may not have accepted it yet."""
+
+    def __init__(self, srv: socket.socket, got: _Got) -> None:
+        self.srv, self.got = srv, got
+
+    def close(self) -> None:
+        pending = select.select([self.srv], [], [], 0)[0]
+        if pending or self.got.accepted.is_set():
+            self.got.done.wait(5)
+        self.srv.close()
+
+
+def _listen(path: Path) -> tuple[_Server, _Got]:
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(str(path))
     srv.listen(5)
-    got: list[bytes] = []
+    got = _Got()
 
     def accept() -> None:
         conn, _ = srv.accept()
+        got.accepted.set()
         buf = b""
         while chunk := conn.recv(65536):
             buf += chunk
         got.append(buf)
+        got.done.set()
         conn.close()
 
     threading.Thread(target=accept, daemon=True).start()
-    return srv, got
+    return _Server(srv, got), got
 
 
 PAYLOADS = {
@@ -200,3 +232,133 @@ def test_the_real_hook_command_carries_any_secret(locs: paths.Locations, token: 
     finally:
         srv.close()
     assert got and json.loads(got[0].decode())["token"] == token
+
+
+# --- 002: envelope v2 (contracts/hook-ingest.md "Envelope (v2)") ---
+
+LAUNCH_ID = "01a15668-eac2-72fe-afa0-c2183fec0a5e"
+
+
+@pytest.mark.parametrize("kind", list(PAYLOADS))
+def test_v2_envelope_carries_launch_and_mode_and_still_drops_text(
+    locs: paths.Locations, kind: str
+) -> None:
+    from rubban.launch import settings
+
+    sock = locs.runtime / "ingest.sock"
+    command = settings.hook_command(
+        workspace="demo", member="api", socket=sock, spool=locs.spool / "demo.jsonl",
+        token="t0k", launch=LAUNCH_ID,
+    )  # fmt: skip
+    payload = PAYLOADS[kind] | {"permission_mode": "plan"}
+    srv, got = _listen(sock)
+    try:
+        r = subprocess.run(
+            command, shell=True, input=json.dumps(payload).encode(), capture_output=True, timeout=10
+        )
+    finally:
+        srv.close()
+    assert r.returncode == 0 and r.stdout == b"" and r.stderr == b""
+    env = json.loads(got[0].decode())
+    assert env["v"] == 2 and env["launch"] == LAUNCH_ID and env["permission_mode"] == "plan"
+    env.pop("reply", None)
+    line = json.dumps(env)
+    assert SECRET_PROMPT not in line
+    assert "transcript" not in line
+
+
+def test_without_launch_the_envelope_stays_v1(locs: paths.Locations) -> None:
+    sock = locs.runtime / "ingest.sock"
+    srv, got = _listen(sock)
+    try:
+        _run_hook(PAYLOADS["prompt"] | {"permission_mode": "default"}, sock, locs.spool / "d.jsonl")
+    finally:
+        srv.close()
+    env = json.loads(got[0].decode())
+    assert env["v"] == 1 and "launch" not in env
+
+
+def test_the_launch_id_survives_an_oversize_line(locs: paths.Locations) -> None:
+    """A line too long to carry keeps its identifying core, which must include the launch."""
+    from rubban import hookfwd
+
+    env = hookfwd.envelope({"hook_event_name": "Stop"}, "demo", "api", "t", launch=LAUNCH_ID)
+    core = json.loads(hookfwd._core(env))  # pyright: ignore[reportPrivateUsage]
+    assert core["launch"] == LAUNCH_ID and core["v"] == 2
+
+
+# --- Remote Control from Claude Code's own hook signal (002 research F-rc) ---
+
+RC_ID = "session_01AbCdEfGhIjKlMnOpQrStUv"
+
+
+def _hook_env(rc: str | None) -> dict[str, str]:
+    """This test process may itself run inside a Claude Code session with Remote Control on: the
+    variable is set (or removed) explicitly, never inherited."""
+    import os
+
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_BRIDGE_SESSION_ID"}
+    if rc is not None:
+        env["CLAUDE_CODE_BRIDGE_SESSION_ID"] = rc
+    return env
+
+
+@pytest.mark.parametrize(
+    ("value", "kept"),
+    [
+        (RC_ID, RC_ID),
+        (None, None),  # no active connection: Claude Code removes the variable
+        # Set, but not the documented form: dropped, and marked unreadable, so the service
+        # never reads its absence as "off" (review W6).
+        ("session_short", None),
+        ("session_01AbCdEfGh/../x", None),
+        ("https://claude.ai/code/" + RC_ID, None),
+    ],
+)
+def test_the_remote_control_id_is_forwarded_only_in_its_documented_form(
+    locs: paths.Locations, value: str | None, kept: str | None
+) -> None:
+    sock = locs.runtime / "ingest.sock"
+    srv, got = _listen(sock)
+    try:
+        r = subprocess.run(
+            [sys.executable, "-m", "rubban.hookfwd", "--ws", "demo", "--member", "api",
+             "--socket", str(sock), "--spool", str(locs.spool / "d.jsonl")],
+            input=json.dumps(PAYLOADS["stop"]).encode(), capture_output=True, timeout=10,
+            env=_hook_env(value),
+        )  # fmt: skip
+    finally:
+        srv.close()
+    assert r.returncode == 0 and r.stdout == b"" and r.stderr == b""
+    env = json.loads(got[0].decode())
+    assert env.get("rc_session") == kept
+    assert "rc_session" in env or kept is None
+    assert env.get("rc_unknown", False) is (value is not None and kept is None)
+
+
+def test_a_spooled_event_never_carries_the_remote_control_id(locs: paths.Locations) -> None:
+    """The spool is a file: the per-session id stays out of it (Constitution VI, X)."""
+    spool = locs.spool / "demo.jsonl"
+    r = subprocess.run(
+        [sys.executable, "-m", "rubban.hookfwd", "--ws", "demo", "--member", "api",
+         "--socket", str(locs.runtime / "absent.sock"), "--spool", str(spool)],
+        input=json.dumps(PAYLOADS["prompt"]).encode(), capture_output=True, timeout=10,
+        env=_hook_env(RC_ID),
+    )  # fmt: skip
+    assert r.returncode == 0
+    text = spool.read_text()
+    assert RC_ID not in text and "rc_session" not in text
+
+
+@pytest.mark.parametrize(("value", "key"), [(RC_ID, "rc_session"), ("session_x", "rc_unknown")])
+def test_the_remote_control_id_survives_an_oversize_line(
+    monkeypatch: pytest.MonkeyPatch, value: str, key: str
+) -> None:
+    """A line too long to carry keeps its identifying core; without the id (or the mark that it
+    could not be read) there, the service would read the connection as off."""
+    from rubban import hookfwd
+
+    monkeypatch.setenv("CLAUDE_CODE_BRIDGE_SESSION_ID", value)
+    env = hookfwd.envelope({"hook_event_name": "Stop"}, "demo", "api", "t", launch=LAUNCH_ID)
+    core = json.loads(hookfwd._core(env))  # pyright: ignore[reportPrivateUsage]
+    assert core[key] == env[key]

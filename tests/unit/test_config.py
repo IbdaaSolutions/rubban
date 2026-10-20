@@ -67,6 +67,16 @@ def test_member_rules(tmp_path: Path, text_extra: str, code: str | None) -> None
     assert exc.value.code == code
 
 
+def test_side_windows_cannot_take_a_copy_windows_name(tmp_path: Path) -> None:
+    """Codex G010-3: wt-<slug> is the window of a conversation in a separate copy."""
+    extra = '[[members.start_commands]]\nname = "wt-dev"\ncommand = "npm run dev"'
+    with pytest.raises(cfg.ConfigError) as exc:
+        _load(tmp_path, _ws_toml(extra))
+    assert exc.value.code == "start_command_name_reserved"
+    ok = '[[members.start_commands]]\nname = "dev-wt"\ncommand = "npm run dev"'
+    assert _load(tmp_path, _ws_toml(ok)).members[0].start_commands[0].name == "dev-wt"
+
+
 def test_relative_paths_rejected(tmp_path: Path) -> None:
     with pytest.raises(cfg.ConfigError) as exc:
         _load(tmp_path, _ws_toml(root='"relative/root"'))
@@ -215,3 +225,54 @@ def test_a_side_window_can_never_bypass_permissions(command: str) -> None:
 def test_member_paths_are_normalised() -> None:
     """akhiq T090 cycle 4: "/ws/x/../api" and "/ws/api" are one folder, so one member."""
     assert cfg.Member(name="api", path=Path("/ws/x/../api")).path == Path("/ws/api")
+
+
+# --- 002: history, board, presets, member brief/worktrees (contracts/workspace-config.md) ---
+
+
+def test_002_defaults(tmp_path: Path) -> None:
+    ws = _load(tmp_path, _ws_toml())
+    assert (ws.history.max_age_days, ws.history.max_messages) == (365, 2000)
+    assert ws.board.start_conversations is True
+    assert ws.presets == ()
+    assert (ws.members[0].brief, ws.members[0].worktrees) == (False, False)
+
+
+@pytest.mark.parametrize(
+    ("section", "code"),
+    [
+        ("[history]\nmax_age_days = 0", "greater_than_equal"),
+        ("[history]\nmax_age_days = 3651", "less_than_equal"),
+        ("[history]\nmax_messages = 49", "greater_than_equal"),
+        ("[history]\nmax_messages = 20001", "less_than_equal"),
+        ('[[presets]]\nname = "p"\nmode = "bypassPermissions"', "literal_error"),
+        ('[[presets]]\nname = "p"\npermission_mode = "auto"', "extra_forbidden"),
+        ('[[presets]]\nname = "p"\n[[presets]]\nname = "p"', "preset_names_not_unique"),
+    ],
+)
+def test_002_ranges_and_preset_rules(tmp_path: Path, section: str, code: str) -> None:
+    text = _ws_toml().replace("[[members]]", f"{section}\n\n[[members]]", 1)
+    with pytest.raises(cfg.ConfigError) as err:
+        _load(tmp_path, text)
+    assert err.value.code == code
+
+
+def test_002_dump_stays_tidy_and_round_trips(tmp_path: Path) -> None:
+    ws = _load(tmp_path, _ws_toml())
+    text = cfg.dump_workspace(ws)
+    for absent in ("[history]", "[board]", "presets", "brief", "worktrees"):
+        assert absent not in text
+    custom = _load(
+        tmp_path,
+        _ws_toml("brief = true").replace(
+            "[[members]]",
+            '[history]\nmax_age_days = 30\n\n[[presets]]\nname = "r"\n\n[[members]]',
+            1,
+        ),
+    )
+    again = tmp_path / "again.toml"
+    again.write_text(cfg.dump_workspace(custom), encoding="utf-8")
+    back = cfg.load_workspace(again)
+    assert back.history.max_age_days == 30
+    assert back.presets[0].name == "r"
+    assert back.members[0].brief is True

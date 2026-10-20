@@ -7,6 +7,12 @@ to the service's Unix socket. If the service is unreachable it appends the line 
 that the service replays with the original receive time. It always exits 0 and prints nothing:
 it can never answer a permission prompt or block anything (Constitution IV).
 
+While the session has an active Remote Control connection, Claude Code sets
+``CLAUDE_CODE_BRIDGE_SESSION_ID`` (``session_<id>``) in this command's environment and removes it
+when the connection ends (002 research F-rc, docs: env-vars). It is forwarded as ``rc_session``,
+only in that documented form, and never written to the spool: it maps to the session's claude.ai
+address, which the service keeps in memory only (Constitution VI, X).
+
 One exception to "no conversation text" (Constitution VI v1.2.0, the conversation exception): a
 Stop event's ``last_assistant_message`` (the session's final reply for the turn) is kept as
 ``reply`` so the board can show it in that session's thread. Nothing else is: no prompts, no tool
@@ -36,6 +42,9 @@ COMMAND_MAX = 4_000  # a longer command is not offered for answering from the bo
 REPLY_MAX = 16_000  # characters of a reply; a longer line is cut to its core (reply_missed)
 LEAD = "lead"
 _ORIGIN = re.compile(r'^\s*<cross-session-message from="([^"]{1,200})"')
+# Remote Control's id in hook commands (002 research F-rc); tmux and the service use these too.
+BRIDGE_ENV = "CLAUDE_CODE_BRIDGE_SESSION_ID"
+RC_SESSION = re.compile(r"session_[A-Za-z0-9]{8,64}")
 _STR_FIELDS = ("session_id", "session_title", "cwd", "prompt_id", "notification_type",
                "tool_name", "source", "reason", "error")  # fmt: skip
 
@@ -49,10 +58,14 @@ def _origin(prompt: object) -> str | None:
 
 
 def envelope(
-    payload: dict[str, object], ws: str, member: str, token: str | None = None
+    payload: dict[str, object],
+    ws: str,
+    member: str,
+    token: str | None = None,
+    launch: str | None = None,
 ) -> dict[str, object]:
     env: dict[str, object] = {
-        "v": 1,
+        "v": 2 if launch else 1,
         "ws": ws,
         "member": member,
         "received_at": datetime.now(UTC).isoformat(timespec="milliseconds"),
@@ -65,6 +78,12 @@ def envelope(
     env["prompt_origin"] = _origin(payload.get("prompt"))
     if token:
         env["token"] = token  # this launch's secret, from its own hook command
+    if launch:
+        # v2 (002): the launch this hook belongs to, so the service binds by launch, not by
+        # (workspace, member), and the session's own permission mode (absent on SessionStart).
+        env["launch"] = launch
+        mode = payload.get("permission_mode")
+        env["permission_mode"] = mode[:40] if isinstance(mode, str) else None
     tool_input = payload.get("tool_input")
     command = (
         cast(dict[str, object], tool_input).get("command") if isinstance(tool_input, dict) else None
@@ -77,6 +96,11 @@ def envelope(
         # Constitution VI v1.4.0: the command a pending Bash request asks to run, so the board
         # can show exactly what "Allow once" approves. Kept only while pending; never spooled.
         env["pending_command"] = command[:COMMAND_MAX]
+    rc = os.environ.get(BRIDGE_ENV)
+    if rc is not None and RC_SESSION.fullmatch(rc):
+        env["rc_session"] = rc  # absent: no active Remote Control connection
+    elif rc is not None:
+        env["rc_unknown"] = True  # set, but not in the documented form: says neither on nor off
     reply = payload.get("last_assistant_message")
     if env["event"] == "Stop" and isinstance(reply, str):
         env["reply"] = reply[:REPLY_MAX]
@@ -96,7 +120,10 @@ def _core(env: dict[str, object]) -> bytes:
         "eid",
         "session_id",
         "token",
+        "launch",
         "reply_missed",
+        "rc_session",  # without it the service would read the connection as off
+        "rc_unknown",
     )
     core = {k: env[k] for k in keep if k in env}
     core["truncated"] = True
@@ -140,6 +167,7 @@ def run(argv: list[str], stdin: bytes) -> None:
     ap.add_argument("--socket", required=True)
     ap.add_argument("--spool", required=True)
     ap.add_argument("--token")
+    ap.add_argument("--launch")
     args, _ = ap.parse_known_args(argv)
     truncated = len(stdin) > MAX_INPUT
     payload: dict[str, object] = {}
@@ -152,18 +180,17 @@ def run(argv: list[str], stdin: bytes) -> None:
             parsed = None
         if isinstance(parsed, dict):
             payload = cast(dict[str, object], parsed)
-    env = envelope(payload, args.ws, args.member, args.token)
+    env = envelope(payload, args.ws, args.member, args.token, args.launch)
     if truncated:
         env["truncated"] = True
     line = (json.dumps(env, ensure_ascii=False) + "\n").encode("utf-8")
     # Never cut JSON mid-way: a line too long to carry keeps only the identifying core.
     if not _send(line if len(line) <= SEND_LINE_MAX else _core(env), args.socket):
-        # A reply or a pending command never goes to disk outside the database (Constitution
-        # VI): the spooled event keeps only the fact that a reply was missed.
+        # A reply, a pending command or a Remote Control id never goes to disk (Constitution VI,
+        # X): the spooled event keeps only the fact that a reply was missed.
         had_reply = "reply" in env
-        env = {
-            k: v for k, v in env.items() if k not in ("reply", "reply_truncated", "pending_command")
-        }
+        dropped = ("reply", "reply_truncated", "pending_command", "rc_session", "rc_unknown")
+        env = {k: v for k, v in env.items() if k not in dropped}
         if had_reply:
             env["reply_missed"] = True
         line = (json.dumps(env, ensure_ascii=False) + "\n").encode("utf-8")

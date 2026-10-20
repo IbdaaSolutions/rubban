@@ -6,6 +6,7 @@ import { Ltr } from "../components/Ltr";
 import { StatusBadge } from "../components/StatusBadge";
 import { relativeAge } from "../components/time";
 import { cardFor, needsYou, ROOM, useLive } from "./live";
+import { historyHref, href, threadHref } from "./router";
 
 // The list of conversations (FR-088, FR-089): who needs you first, then the lead's room, then
 // every member in workspace order. Rows never move when a state changes; filters narrow them.
@@ -18,9 +19,17 @@ function matches(card: CardData | null, filter: Filter): boolean {
   return !card || card.lane === "offline" || card.lane === "unknown";
 }
 
-export function ThreadList({ selected }: { selected: string | null }) {
+export function ThreadList({
+  selected,
+  allHistory = false,
+  owner = false,
+}: {
+  selected: string | null;
+  allHistory?: boolean;
+  owner?: boolean;
+}) {
   const { t, i18n } = useTranslation();
-  const { cards, workspace, threads, elapsed } = useLive();
+  const { cards, workspace, threads, elapsed, project } = useLive();
   const [filter, setFilter] = useState<Filter>("all");
   const members = (workspace?.members ?? []).map((m) => m.name);
   const lead = cardFor(cards, ROOM);
@@ -33,6 +42,7 @@ export function ThreadList({ selected }: { selected: string | null }) {
     // The same words as the thread's action card; a code without them is shown as a code.
     if (card.error)
       return t(`turn_errors.${card.reason ?? ""}`, { defaultValue: t("nav.failed", { code: card.reason ?? "" }) });
+    if (card.lane === "working" && card.turn_from) return t(`nav.turn.${card.turn_from.kind}`, { name: card.turn_from.name ?? "" }); // who it answers
     const last: RoomMessage | undefined = threads[thread]?.at(-1);
     if (last && !last.missed && card.lane !== "working") return last.text;
     return card.reason ? t(`reasons.${card.reason}`, { defaultValue: "" }) : ""; // the state word is already shown
@@ -47,7 +57,7 @@ export function ThreadList({ selected }: { selected: string | null }) {
       <li key={`${emphasis ? "n" : "a"}-${thread}`}>
         <a
           className={`thread-row${selected === thread ? " is-selected" : ""}${emphasis ? " is-attention" : ""}`}
-          href={`#/t/${encodeURIComponent(thread)}`}
+          href={threadHref(project, thread)}
           aria-current={selected === thread ? "page" : undefined}
         >
           <span aria-hidden="true">
@@ -73,16 +83,33 @@ export function ThreadList({ selected }: { selected: string | null }) {
     );
   };
 
+  // Phones stack Home → project → list: the way back up, and which project this list is.
+  const top = (
+    <div className="threads-top">
+      <a className="button button-quiet back-link" href="#/">
+        <span aria-hidden="true">‹</span> {t("home.title")}
+      </a>
+      {project && (
+        <p className="threads-project">
+          <Ltr value={project} />
+        </p>
+      )}
+    </div>
+  );
+
   if (!workspace?.workspace) {
     return (
       <nav className="threads" aria-label={t("nav.threads")}>
-        <p className="empty">{t("board.no_workspace_title")}</p>
+        {top}
+        {/* While another project's snapshot is on its way nothing is said about this one. */}
+        <p className="empty">{workspace === null ? t("board.loading") : t("board.no_workspace_title")}</p>
       </nav>
     );
   }
 
   return (
     <nav className="threads" aria-label={t("nav.threads")}>
+      {top}
       {attention.length > 0 && (
         <section aria-labelledby="needs-you">
           <h2 className="threads-heading" id="needs-you">
@@ -115,6 +142,20 @@ export function ThreadList({ selected }: { selected: string | null }) {
         </div>
         <ul className="thread-rows">{members.filter((m) => matches(cardFor(cards, m), filter)).map((m) => row(m))}</ul>
       </section>
+      {/* 002 US1: every conversation of the project, removed members' included (FR-005). */}
+      <p className="threads-more">
+        <a className="button button-quiet" href={historyHref(project, null)} aria-current={allHistory ? "page" : undefined}>
+          {t("history.title_all")}
+        </a>
+        <a className="button button-quiet" href="#/search">
+          {t("search.title")}
+        </a>
+        {owner && project && (
+          <a className="button button-quiet" href={href({ name: "settings", project })}>
+            {t("settings_project.title")}
+          </a>
+        )}
+      </p>
     </nav>
   );
 }

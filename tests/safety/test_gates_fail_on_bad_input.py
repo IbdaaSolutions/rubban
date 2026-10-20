@@ -262,11 +262,48 @@ def _scan(tmp_path: Path, text: str, *, binary: bool = False) -> subprocess.Comp
         "home /Users/" + "alice",
         "home /Users/" + "José/code",
         "addr " + ":".join(["fd12", "3456", "789a", "", "1"]),
+        "Claude-Session: https://claude.ai/code/" + "session_01" + "Xy7Qp" * 4,
     ],
 )
 def test_private_data_catches_previous_false_negatives(tmp_path: Path, line: str) -> None:
     r = _scan(tmp_path, line + "\n")
     assert r.returncode == 1, r.stdout
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "https://claude.ai/code/session_demoapi",  # the fixtures' placeholder ids
+        "https://claude.ai/code/session_example01",
+    ],
+)
+def test_private_data_allows_placeholder_session_links(tmp_path: Path, line: str) -> None:
+    r = _scan(tmp_path, line + "\n")
+    assert r.returncode != 1, r.stdout
+
+
+def test_private_data_scans_commit_messages(tmp_path: Path) -> None:
+    """``--commits RANGE`` reads commit messages: a session link in a trailer fails (X)."""
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy(SCRIPTS / "check_private_data.py", repo / "scripts")
+    git = ("git", "-c", "user.name=t", "-c", "user.email=t@example.com")
+    _run("git", "init", "-q", cwd=repo)
+    (repo / "a.md").write_text("clean\n", encoding="utf-8")
+    _run(*git, "add", "a.md", cwd=repo)
+    _run(*git, "commit", "-q", "-m", "docs: clean", cwd=repo)
+    trailer = "Claude-Session: https://claude.ai/code/" + "session_01" + "Xy7Qp" * 4
+    _run(*git, "commit", "-q", "--allow-empty", "-m", "docs: leak\n\n" + trailer, cwd=repo)
+    cfg = tmp_path / "cfg"
+    cfg.mkdir()
+    (cfg / "private-denylist.txt").write_text("# rubban: no private names\n", encoding="utf-8")
+    env = {"RUBBAN_CONFIG_DIR": str(cfg), "PATH": "/usr/bin:/bin:/opt/homebrew/bin"}
+    script = str(repo / "scripts" / "check_private_data.py")
+    r = _run(sys.executable, script, "--commits", "HEAD", cwd=repo, env=env)
+    assert r.returncode == 1, r.stdout
+    assert "session link" in r.stdout
+    clean = _run(sys.executable, script, "--commits", "HEAD~1", cwd=repo, env=env)
+    assert clean.returncode == 0, clean.stdout
 
 
 @pytest.mark.parametrize(
@@ -330,6 +367,85 @@ def test_private_data_scans_images(tmp_path: Path) -> None:
     assert r.returncode == 1, r.stdout
 
 
+def _png(*chunks: tuple[bytes, bytes], tail: bytes = b"") -> bytes:
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(kind + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+    head = chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
+    body = b"".join(chunk(k, d) for k, d in chunks)
+    return b"\x89PNG\r\n\x1a\n" + head + body + chunk(b"IEND", b"") + tail
+
+
+def test_private_data_png_pixels_are_not_text(tmp_path: Path) -> None:
+    # Compressed pixel data (IDAT) is not text: byte runs that happen to read like IPv6 addresses
+    # are not addresses. Seen on real design screenshots, which failed the scan for nothing.
+    img = tmp_path / "shot.png"
+    looks_like = " ".join(a.replace("~", ":") for a in ("~~4", "25~~", "E~~3")).encode()
+    img.write_bytes(_png((b"IDAT", b"\x00ab " + looks_like + b" \x01")))
+    r = _run(sys.executable, str(SCRIPTS / "check_private_data.py"), str(img))
+    assert r.returncode != 1, r.stdout
+
+
+@pytest.mark.parametrize(
+    "where",
+    ["tEXt", "zTXt", "iTXt", "eXIf", "after IEND"],
+)
+def test_private_data_png_text_is_still_scanned(tmp_path: Path, where: str) -> None:
+    import zlib
+
+    leak = ("/Users/" + "someone/x").encode()
+    if where == "tEXt":
+        img = _png((b"tEXt", b"Comment\x00" + leak))
+    elif where == "zTXt":
+        img = _png((b"zTXt", b"Comment\x00\x00" + zlib.compress(leak)))
+    elif where == "iTXt":
+        img = _png((b"iTXt", b"Comment\x00\x01\x00\x00\x00" + zlib.compress(leak)))
+    elif where == "eXIf":
+        img = _png((b"eXIf", b"MM\x00*" + leak))
+    else:
+        img = _png((b"IDAT", b"\x00"), tail=leak)
+    f = tmp_path / "shot.png"
+    f.write_bytes(img)
+    r = _run(sys.executable, str(SCRIPTS / "check_private_data.py"), str(f))
+    assert r.returncode == 1, r.stdout
+
+
+def test_private_data_malformed_png_is_scanned_whole(tmp_path: Path) -> None:
+    """A chunk that declares more bytes than the file holds is not a well-formed PNG: the whole
+    file is scanned as bytes (never less than before), so a plain home path is still caught."""
+    import struct
+
+    leak = ("/Users/" + "someone/x").encode()
+    bad = struct.pack(">I", 1 << 20) + b"tEXt" + b"short"  # declares 1 MB, holds 5 bytes
+    f = tmp_path / "shot.png"
+    f.write_bytes(_png((b"IDAT", b"\x00")).replace(b"\x00\x00\x00\x00IEND", bad + b" " + leak))
+    r = _run(sys.executable, str(SCRIPTS / "check_private_data.py"), str(f))
+    assert r.returncode == 1 and "home path" in r.stdout.lower(), r.stdout
+
+
+def test_private_data_inflates_at_most_a_capped_total_per_file(tmp_path: Path) -> None:
+    """Many compressed text chunks cannot make the scan inflate without bound: past the per-file
+    cap the file is scanned whole as bytes instead. Proved with a small cap: the pixels' IPv6
+    look-alike is skipped under the default cap and seen once the cap is hit (whole-file scan)."""
+    import os
+    import zlib
+
+    looks_like = " ".join(a.replace("~", ":") for a in ("~~4", "25~~", "E~~3")).encode()
+    chunk = b"k\x00\x00" + zlib.compress(b"a" * 4096)  # 4 KB of text each
+    f = tmp_path / "shot.png"
+    f.write_bytes(_png((b"IDAT", b"\x00ab " + looks_like + b" \x01"), *[(b"zTXt", chunk)] * 8))
+    script = str(SCRIPTS / "check_private_data.py")
+    env = {k: v for k, v in os.environ.items() if k != "RUBBAN_SCAN_INFLATE_CAP"}
+    r = _run(sys.executable, script, str(f), env=env)
+    assert r.returncode != 1, r.stdout  # 32 KB inflated: under the default cap
+    r = _run(sys.executable, script, str(f), env=env | {"RUBBAN_SCAN_INFLATE_CAP": "10000"})
+    assert r.returncode == 1 and "IPv6" in r.stdout, r.stdout  # cap hit: whole file scanned
+
+
 def test_parity_fails_on_locale_without_catalogue(tmp_path: Path) -> None:
     root = _catalogue(tmp_path, {"a": "x"}, {"a": "y"})
     (root / "xx").mkdir()
@@ -352,3 +468,36 @@ def test_private_data_import_syntax_is_not_an_email(tmp_path: Path) -> None:
     assert r.returncode != 1, r.stdout
     r = _scan(tmp_path, "contact " + "someone" + "@" + "corp-mail.io\n")
     assert r.returncode == 1, r.stdout
+
+
+# --- P5: scale and timing (SC-004), the `perf` marker ----------------------------------------
+
+_SLOW_PROBE = (
+    "import time\nimport pytest\n\npytestmark = pytest.mark.perf\n\n\n"
+    "def test_probe_answers_in_time():\n    start = time.monotonic()\n    time.sleep(0.2)\n"
+    "    assert time.monotonic() - start < 0.05\n"
+)
+
+
+def _perf(*args: str) -> subprocess.CompletedProcess[str]:
+    """pytest with the repo's own configuration (its markers and the default deselection), in
+    one process (``-n0``) so its summary reads the same whichever way the outer run goes."""
+    return _run(sys.executable, "-m", "pytest", "-q", "-n0", "-p", "no:cacheprovider", "-c",
+                str(REPO / "pyproject.toml"), "--rootdir", str(REPO), *args, cwd=REPO)  # fmt: skip
+
+
+def test_perf_check_fails_on_a_slow_probe(tmp_path: Path) -> None:
+    """P5's command (`-m perf`) runs perf-marked tests and fails when one is over its budget."""
+    probe = tmp_path / "test_slow_probe.py"
+    probe.write_text(_SLOW_PROBE, encoding="utf-8")
+    r = _perf("-m", "perf", str(probe))
+    assert r.returncode == 1 and "1 failed" in r.stdout, r.stdout
+    # Without `-m perf` the default options deselect it: P4 alone would never run P5's tests.
+    r = _perf(str(probe))
+    assert r.returncode == 5 and "1 deselected" in r.stdout, r.stdout
+
+
+def test_perf_check_selects_the_scale_tests() -> None:
+    """P5 never scans nothing: its command collects the scale tests."""
+    r = _perf("-m", "perf", "--collect-only", str(REPO / "tests" / "integration" / "test_scale.py"))
+    assert r.returncode == 0 and "test_scale.py::" in r.stdout, r.stdout

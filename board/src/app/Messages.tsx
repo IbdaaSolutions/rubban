@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import type { RoomMessage } from "../api";
@@ -11,7 +12,16 @@ import { ROOM } from "./live";
 // you are already at the bottom; otherwise a "new messages" button appears.
 const EVERYONE = "all";
 
-export function Messages({ thread, messages }: { thread: string; messages: RoomMessage[] }) {
+export function Messages({
+  thread,
+  messages,
+  annotate,
+}: {
+  thread: string;
+  messages: RoomMessage[];
+  /** Extra marks under a message (a plan conversation's Plan label and Reviewed mark). */
+  annotate?: (m: RoomMessage) => ReactNode;
+}) {
   const { t, i18n } = useTranslation();
   const list = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -69,7 +79,7 @@ export function Messages({ thread, messages }: { thread: string; messages: RoomM
               <time dateTime={m.created_at}>{messageTime(m.created_at, i18n.language)}</time>
             </p>
             {m.origin?.startsWith("message:") && m.author !== "user" && (
-              <p className="message-note">{t("thread.origin_message")}</p>
+              <p className="message-note">{originNote(t, m.origin.slice("message:".length))}</p>
             )}
             {m.mentions.length > 0 && (
               <p className="message-to">
@@ -90,6 +100,7 @@ export function Messages({ thread, messages }: { thread: string; messages: RoomM
               </p>
             )}
             {m.truncated && <p className="message-note">{t("room.truncated")}</p>}
+            {annotate?.(m)}
           </li>
         ))}
         </ol>
@@ -101,4 +112,10 @@ export function Messages({ thread, messages }: { thread: string; messages: RoomM
       )}
     </div>
   );
+}
+
+/** Whom a reply answers when its turn came from another session: named when Rubban knows it. */
+function originNote(t: TFunction, sender: string): string {
+  if (sender === "lead") return t("thread.origin_lead");
+  return sender ? t("thread.origin_member", { name: sender }) : t("thread.origin_message");
 }

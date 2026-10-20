@@ -1,9 +1,20 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { connectLive, type CardData, type RoomMessage, type WorkspaceInfo } from "../api";
+import {
+  connectLive,
+  type CardData,
+  type ConversationItem,
+  type LiveConnection,
+  type ProjectSummary,
+  type RoomMessage,
+  type ThreadMeta,
+  type WorkspaceInfo,
+} from "../api";
 
 // One live connection for the whole signed-in board (FR-088): opening a thread, the terminal or
-// the users page never drops it. Threads arrive per changed thread and are merged here.
+// the users page never drops it. Threads arrive per changed thread and are merged here. The feed
+// shows one project at a time (002 US3): the viewer says which with {"type":"view"}; until that
+// project's own snapshot arrives nothing of another project is shown as if it were this one's.
 export const ROOM = "room"; // the lead's thread; members' threads are named after them
 
 export interface Live {
@@ -15,35 +26,132 @@ export interface Live {
   elapsed: () => number;
   /** Drafts per thread survive navigation (FR-091). */
   drafts: Map<string, { text: string; mentions: string[] }>;
+  /** Put text in a thread's message box of a named project, unsent (FR-044): the box opens with it. */
+  setDraft: (project: string, thread: string, text: string) => void;
+  /** Per thread: the conversation it shows and whether retention shortened it. */
+  threadMeta: Record<string, ThreadMeta>;
+  /** Goes up on every cards or threads update and on every reconnect: views that load their own
+   *  data (history) refresh when it moves. */
+  revision: number;
+  /** Now on the service's clock (its hello.server_time), so ages agree with the cards. */
+  serviceNow: () => Date;
+  /** Every project, as the service summarises it (null until the first summary). */
+  projects: ProjectSummary[] | null;
+  /** Changes with any change to spaces, even one no project summary shows (a rename, an empty
+   *  space): views read the space list again when it moves. Null when there is no spaces file. */
+  spacesRevision: string | null;
+  /** The project whose workspace, cards and threads are shown (null: none yet, or none runs). */
+  project: string | null;
+  /** View another project (null: the service's default, the oldest running one). */
+  view: (project: string | null) => void;
+  /** The latest conversation whose list fields changed (rename, archive, pin, clear), as this
+   *  viewer sees it; n goes up with each, so views update that row or record in place. */
+  changed: { conversation: ConversationItem; n: number } | null;
 }
 
-const LiveContext = createContext<Live | null>(null);
+export const LiveContext = createContext<Live | null>(null);
 
 export function LiveProvider({ children }: { children: ReactNode }) {
   const [cards, setCards] = useState<CardData[] | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const [threads, setThreads] = useState<Record<string, RoomMessage[]>>({});
   const [online, setOnline] = useState(true);
+  const [threadMeta, setThreadMeta] = useState<Record<string, ThreadMeta>>({});
+  const [revision, setRevision] = useState(0);
+  const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
+  const [spacesRevision, setSpacesRevision] = useState<string | null>(null);
+  const [changed, setChanged] = useState<Live["changed"]>(null);
+  const clockOffset = useRef(0); // service clock minus this device's, from hello
+  // Stable, so views can depend on it without reloading on every update.
+  const serviceNow = useCallback(() => new Date(Date.now() + clockOffset.current), []);
   const receivedAt = useRef(0);
-  const [drafts] = useState(() => new Map<string, { text: string; mentions: string[] }>());
+  // Drafts survive navigation (FR-091), per project: two projects may have a member of one name.
+  const [draftsByProject] = useState(() => new Map<string, Map<string, { text: string; mentions: string[] }>>());
   const [, tick] = useState(0);
+  const connection = useRef<LiveConnection | null>(null);
+  const wanted = useRef<string | null>(null); // the project asked for; null: the default
+  const shown = useRef<string | null>(null); // the project the shown data belongs to
 
   useEffect(() => {
     receivedAt.current = Date.now();
-    const stop = connectLive((m) => {
-      if (m.type === "workspace") setWorkspace(m);
-      if (m.type === "cards") {
-        receivedAt.current = Date.now();
-        setCards(m.cards);
-      }
-      if (m.type === "threads") setThreads((old) => ({ ...old, ...m.threads }));
-    }, setOnline);
+    // Another project's data (a broadcast already on its way when the viewer switched) is never
+    // taken for the wanted one's.
+    const mine = (project: string | null | undefined) =>
+      wanted.current === null || project === undefined || project === wanted.current;
+    connection.current = connectLive(
+      (m) => {
+        if (m.type === "hello") {
+          const server = Date.parse(m.server_time);
+          if (!Number.isNaN(server)) clockOffset.current = server - Date.now();
+        }
+        if (m.type === "summary") {
+          setProjects(m.projects);
+          setSpacesRevision(m.spaces_revision ?? null);
+        }
+        // Any project's: a conversation open from search or Home may belong to another one.
+        if (m.type === "conversation") setChanged((old) => ({ conversation: m.conversation, n: (old?.n ?? 0) + 1 }));
+        if (m.type === "workspace" && mine(m.project)) {
+          shown.current = m.workspace;
+          setWorkspace(m);
+        }
+        if (m.type === "cards" && mine(m.project)) {
+          receivedAt.current = Date.now();
+          setCards(m.cards);
+          setRevision((n) => n + 1);
+        }
+        if (m.type === "threads" && mine(m.project)) {
+          setThreads((old) => ({ ...old, ...m.threads }));
+          if (m.meta) setThreadMeta((old) => ({ ...old, ...m.meta }));
+          setRevision((n) => n + 1);
+        }
+      },
+      (up) => {
+        setOnline(up);
+        if (up) setRevision((n) => n + 1); // back online: what was loaded may be out of date
+      },
+      (send) => {
+        if (wanted.current !== null) send({ type: "view", project: wanted.current }); // per connection
+      },
+    );
     const timer = window.setInterval(() => tick((n) => n + 1), 15000); // ages move on
     return () => {
-      stop();
+      connection.current?.stop();
       window.clearInterval(timer);
     };
   }, []);
+
+  const view = useCallback((project: string | null) => {
+    if (project === wanted.current) return;
+    wanted.current = project;
+    if (project === null || project !== shown.current) {
+      // What is shown belongs to another project: gone until this one's snapshot arrives.
+      shown.current = null;
+      setWorkspace(null);
+      setCards(null);
+      setThreads({});
+      setThreadMeta({});
+    }
+    connection.current?.send({ type: "view", project });
+  }, []);
+
+  const setDraft = useCallback(
+    (p: string, thread: string, text: string) => {
+      let map = draftsByProject.get(p);
+      if (!map) {
+        map = new Map();
+        draftsByProject.set(p, map);
+      }
+      map.set(thread, { text, mentions: [] });
+    },
+    [draftsByProject],
+  );
+
+  const project = workspace?.workspace ?? null;
+  let drafts = draftsByProject.get(project ?? "");
+  if (!drafts) {
+    drafts = new Map();
+    draftsByProject.set(project ?? "", drafts);
+  }
 
   const value = useMemo<Live>(
     () => ({
@@ -53,8 +161,17 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       online,
       elapsed: () => Math.max(0, (Date.now() - receivedAt.current) / 1000),
       drafts,
+      setDraft,
+      threadMeta,
+      revision,
+      serviceNow,
+      projects,
+      spacesRevision,
+      project,
+      view,
+      changed,
     }),
-    [cards, workspace, threads, online, drafts],
+    [cards, workspace, threads, online, drafts, setDraft, threadMeta, revision, serviceNow, projects, spacesRevision, project, view, changed],
   );
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
 }

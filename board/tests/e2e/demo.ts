@@ -6,7 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const PORT = 8432;
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page } from "@playwright/test";
+
+// RUBBAN_E2E_PORT lets a run sit beside a demo already serving on the default port.
+export const PORT = Number(process.env.RUBBAN_E2E_PORT ?? 8432);
 
 /** Whether the demo can serve terminals (ttyd on PATH). Terminal tests skip only on this, never
  * because a button failed to show up: that is the regression they exist to catch. */
@@ -45,4 +49,46 @@ export function hook(member: string, payload: Record<string, unknown>): void {
     [...pre, "-m", "rubban.hookfwd", "--ws", "harbour", "--member", member, "--socket", socket, "--spool", spool, `--token=${tokens[member] ?? ""}`],
     { cwd: REPO, input: JSON.stringify({ session_id: `demo-${member}`, ...payload }) },
   );
+}
+
+export const PASSWORD = "demo-password-123"; // test-only, from tests/fixtures/board_demo.py
+
+/** A sign-in field's label in every language the board may show it in, from the catalogue. */
+function authLabel(key: "username" | "password"): RegExp {
+  const names = ["en", "ar"].map((code) => {
+    const file = new URL(`../../../i18n/${code}/board.json`, import.meta.url);
+    const label = (JSON.parse(readFileSync(file, "utf-8")) as { auth: Record<string, string> }).auth[key];
+    return label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  });
+  return new RegExp(names.join("|"));
+}
+
+/** Sign in through the login form, in whichever language the board shows it. */
+export async function signIn(page: Page, path = "/#/p/harbour", user = "owner"): Promise<void> {
+  await page.goto(path);
+  await page.getByLabel(authLabel("username")).fill(user);
+  await page.getByLabel(authLabel("password")).fill(PASSWORD);
+  await page.locator("form button[type=submit]").click();
+  await expect(page.locator("header.header")).toBeVisible();
+}
+
+/** Save a user's language preference before the page loads, through the API. */
+export async function prefer(page: Page, locale: string, user = "owner"): Promise<void> {
+  await page.goto("/");
+  const r = await page.request.post("/api/v1/auth/login", { data: { username: user, password: PASSWORD } });
+  const { csrf } = (await r.json()) as { csrf: string };
+  await page.request.patch("/api/v1/me", { data: { locale, theme: "system" }, headers: { "x-rubban-csrf": csrf } });
+  await page.request.post("/api/v1/auth/logout", { headers: { "x-rubban-csrf": csrf } });
+}
+
+/** No horizontal scroll at this width (Constitution XII). */
+export async function noOverflow(page: Page): Promise<void> {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+/** No WCAG 2.1 AA violations on the page as it stands. */
+export async function axeClean(page: Page): Promise<void> {
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map((v) => [v.id, v.nodes[0]?.target]))).toEqual([]);
 }

@@ -1,4 +1,19 @@
 <!--
+## Sync Impact Report (v1.5.0, approved by the maintainer 2026-10-20)
+
+**Version Change:** 1.4.0 → 1.5.0 (MINOR: Principle VI gains the plan exception; Principle II
+clarified)
+**Modified principles:**
+- VI — "the plan exception": the board MAY show plan documents that a session in plan mode writes
+  to a Rubban-owned plans folder for its conversation, labelled as plans, under the conversation's
+  retention and clear action. No other tool input or output is kept.
+- II — clarification: a launch option that makes Claude Code itself create or change files inside
+  a member (e.g. a separate working copy) counts as a write by Rubban and needs the recorded,
+  shown, per-member opt-in. Rubban itself never creates, cleans, merges or deletes working copies.
+Approved by the maintainer ("Show plan docs", "Opt-in per member") during /speckit-specify for
+002-spaces-and-history (spec FR-045, FR-070–FR-073; decisions D-24, D-25).
+**Templates:** none edited.
+
 ## Sync Impact Report (v1.4.0, approved by the maintainer 2026-10-19)
 
 **Version Change:** 1.3.0 → 1.4.0 (MINOR: Principle VI widened for pending permission requests)
@@ -103,6 +118,11 @@ parties from routing or intermediating those credentials
   (`~/.claude/settings.json`, `~/.claude/CLAUDE.md`) without the same explicit
   opt-in.
 
+- A launch option that makes Claude Code itself create or change files inside a
+  member (for example, starting a session in a separate working copy) counts as
+  a write by Rubban: it needs the same recorded, shown, per-member opt-in.
+  Rubban itself MUST NOT create, clean, merge or delete working copies.
+
 The agents themselves work in their repos. That is the user's business, under
 each member's own rules, and is outside this principle.
 
@@ -179,6 +199,12 @@ each member's own rules, and is outside this principle.
   session, not from the board). No
   other tool input is kept. It is kept only while that request
   is pending, never spooled to disk, and deleted as soon as it is not.
+- **The plan exception.** For a conversation started in plan mode, the board
+  MAY show the plan documents that session writes to a Rubban-owned plans
+  folder for that conversation (never a member folder), labelled as plans,
+  with the real session one action away. They follow the conversation's
+  retention and clear action. Approving a plan stays in the session
+  (Principle IV).
 - The user MUST always be able to reach every session without Rubban
   (e.g. `tmux attach` from a terminal). Stopping Rubban's board MUST NOT stop
   the agents.
@@ -393,4 +419,4 @@ and Arabic (`ar`), but nothing in code may assume that set or its size.
 - Every plan and review MUST check compliance. Unjustified violations block
   completion.
 
-**Version**: 1.4.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-19
+**Version**: 1.5.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-20

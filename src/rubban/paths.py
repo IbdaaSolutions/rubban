@@ -13,7 +13,7 @@ import contextlib
 import os
 import stat
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -71,6 +71,23 @@ class Locations:
 
     def workspace_state(self, workspace: str) -> Path:
         return self.state / "workspaces" / workspace
+
+    def lead_dir(self, workspace: str) -> Path:
+        """The lead's own working folder: Rubban's, never a project's (Constitution III)."""
+        return self.workspace_state(workspace) / "lead"
+
+    def brief_source(self, workspace: str) -> Path:
+        """A project's editable brief: ``instructions.md`` and ``docs/`` (FR-050)."""
+        return self.config / "briefs" / workspace
+
+    def brief_snapshots(self, workspace: str) -> Path:
+        """Immutable copies of each brief revision, one folder per revision (R8)."""
+        return self.state / "briefs" / workspace
+
+    @property
+    def plan_versions(self) -> Path:
+        """Copies of captured plan documents, one folder per conversation (FR-045)."""
+        return self.state / "plans" / "versions"
 
 
 def _default_runtime() -> Path:
@@ -195,3 +212,83 @@ def prepare(locs: Locations, forbidden_roots: Iterable[Path] = ()) -> Locations:
     for d in (locs.config, locs.state, locs.runtime):
         ensure_private_dir(d)
     return locs
+
+
+# --- descriptor-anchored access below one of Rubban's own folders (Codex G008-1, -2) ----------
+
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+@contextlib.contextmanager
+def dir_at(root: Path | int, *parts: str, create: bool = False) -> Generator[int]:
+    """A descriptor of ``root/parts…``, each step opened relative to the previous one without
+    following a link, so no step can be redirected or swapped after it was checked; work is
+    then done through that descriptor (``dir_fd=``). ``root`` is one of Rubban's validated
+    folders (or a descriptor of one). With ``create`` missing steps are made owner-only.
+    FileNotFoundError when a step is missing; UnsafeLocationError for a link, anything that is
+    not a directory, or a step owned by someone else.
+
+    ``ensure_private_dir`` keeps checking only its final component on purpose: its paths may
+    legitimately pass through system links (macOS ``/tmp`` is one); paths below Rubban's own
+    folders have no reason to, so here every step is checked."""
+    try:
+        fd = os.dup(root) if isinstance(root, int) else os.open(root, _DIR_FLAGS)
+    except OSError as exc:
+        if isinstance(exc, FileNotFoundError):
+            raise
+        raise UnsafeLocationError("not_a_real_directory", Path(str(root))) from exc
+    try:
+        for part in parts:
+            if not part or part in (".", "..") or "/" in part:
+                raise UnsafeLocationError("not_a_real_directory", Path(part))
+            if create:
+                with contextlib.suppress(FileExistsError):
+                    os.mkdir(part, DIR_MODE, dir_fd=fd)
+            try:
+                nxt = os.open(part, _DIR_FLAGS, dir_fd=fd)
+            except FileNotFoundError:
+                raise
+            except OSError as exc:  # a link (ELOOP) or not a directory
+                raise UnsafeLocationError("not_a_real_directory", Path(part)) from exc
+            os.close(fd)
+            fd = nxt
+            if os.fstat(fd).st_uid != os.getuid():
+                raise UnsafeLocationError("wrong_owner", Path(part))
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def write_at(dir_fd: int, name: str, data: bytes) -> None:
+    """An owner-only file in the directory ``dir_fd``, written aside and swapped in."""
+    tmp = f".{name}.{os.urandom(6).hex()}.tmp"
+    fd = os.open(
+        tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, FILE_MODE, dir_fd=dir_fd
+    )
+    try:
+        view = memoryview(data)
+        while view:
+            view = view[os.write(fd, view) :]
+        os.fsync(fd)
+    except BaseException:
+        os.close(fd)
+        os.unlink(tmp, dir_fd=dir_fd)
+        raise
+    os.close(fd)
+    os.replace(tmp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+
+
+def read_at(dir_fd: int, name: str, limit: int) -> bytes | None:
+    """A regular file in ``dir_fd``, never through a link: None when missing, at most
+    ``limit + 1`` bytes (the caller tells "too large" by the length). UnsafeLocationError for a
+    link or anything that is not a regular file."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise UnsafeLocationError("not_a_real_file", Path(name)) from exc
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise UnsafeLocationError("not_a_real_file", Path(name))
+        return f.read(limit + 1)

@@ -2,18 +2,19 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, type Me } from "../api";
-import { Ltr } from "../components/Ltr";
 import { Menu } from "../components/Menu";
 import { locales, setLanguage } from "../i18n";
 import { needsYou, ROOM, useLive } from "./live";
-import { go } from "./router";
+import { PaletteButton } from "./CommandPalette";
+import { ProjectSwitcher } from "./ProjectSwitcher";
+import { go, threadHref } from "./router";
 import { applyTheme, type Theme } from "./theme";
 
-// One compact row (FR-095, SC-011): the name, the workspace, how many sessions need you, the
-// connection, and an account menu holding every setting.
+// One compact row (FR-095, SC-011): the name (Home), the project switcher, how many sessions of
+// this project need you, the connection, and an account menu holding every setting.
 export function Header({ me }: { me: Me }) {
   const { t, i18n } = useTranslation();
-  const { cards, workspace, online } = useLive();
+  const { cards, online, project } = useLive();
   const [theme, setTheme] = useState<Theme>(me.theme);
   // A choice that was not saved says so: it applies now, but would be lost on the next visit.
   const [unsaved, setUnsaved] = useState(false);
@@ -54,12 +55,9 @@ export function Header({ me }: { me: Me }) {
       <a className="wordmark" href="#/">
         {t("app.name")}
       </a>
-      {workspace?.workspace && (
-        <span className="header-workspace">
-          <Ltr value={workspace.workspace} />
-        </span>
-      )}
+      <ProjectSwitcher />
       <div className="header-end">
+        <PaletteButton />
         {!online && (
           <span className="pill pill-warn" role="status">
             {t("header.reconnecting")}
@@ -68,9 +66,13 @@ export function Header({ me }: { me: Me }) {
         {!online ? null : waiting.length > 0 && first ? (
           <a
             className="pill pill-attention"
-            href={`#/t/${encodeURIComponent(first.kind === "lead_session" ? ROOM : first.name)}`}
+            href={threadHref(project, first.kind === "lead_session" ? ROOM : first.name)}
           >
-            {t("header.needs_you", { count: waiting.length })}
+            {/* Phones show the count alone (room for the switcher); the sentence is always read. */}
+            <span className="pill-count" aria-hidden="true">
+              {new Intl.NumberFormat(i18n.language).format(waiting.length)}
+            </span>
+            <span className="pill-text">{t("header.needs_you", { count: waiting.length })}</span>
           </a>
         ) : (
           cards && <span className="pill">{t("header.all_clear")}</span>
@@ -140,6 +142,18 @@ export function Header({ me }: { me: Me }) {
                   }}
                 >
                   {t("users.title")}
+                </button>
+              )}
+              {me.is_owner && (
+                <button
+                  type="button"
+                  className="menu-item"
+                  onClick={() => {
+                    close();
+                    go({ name: "spaces" });
+                  }}
+                >
+                  {t("spaces.title")}
                 </button>
               )}
               <button

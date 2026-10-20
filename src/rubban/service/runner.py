@@ -26,7 +26,7 @@ from rubban.service.app import Board, broadcast, create_app
 from rubban.service.ingest import Ingest
 from rubban.service.reconcile import Reconciler
 from rubban.service.terminal import TerminalProxy
-from rubban.store import db
+from rubban.store import db, repo
 
 log = logging.getLogger("rubban.service")
 RECONCILE_EVERY = 2.0
@@ -130,15 +130,25 @@ async def serve(locs: paths.Locations, workspace: str, sockets: list[socket.sock
     conn = db.connect(locs.database)
     service_cfg = cfg.load_service(locs.service_config)
     board = Board(conn=conn, locs=locs, service=service_cfg)
+    await asyncio.to_thread(board.claude_version)  # primed off the loop (Codex review G004-3)
     changed = asyncio.Event()
-    ingest = Ingest(conn, on_change=lambda _lid: changed.set())
+
+    def project_history(name: str) -> cfg.History | None:  # each project's retention (FR-006)
+        try:
+            return cfg.load_workspace(locs.workspaces / f"{name}.toml").history
+        except cfg.ConfigError:
+            return None  # unreadable config: prune nothing rather than guess (Codex G002)
+
+    ingest = Ingest(
+        conn, on_change=lambda _lid: changed.set(), history=project_history, locs=locs,
+        remote=board.remote,  # Remote Control from hooks, shown on the board (research F-rc)
+    )  # fmt: skip
     replayed = ingest.replay_spool(locs.spool)
     if replayed:
         log.info("replayed %d spooled events", replayed)
     server = await ingest.serve(locs.ingest_socket)
     del workspace  # one service per host: it watches every workspace with running launches
-    reconciler = Reconciler(conn, "*", on_change=lambda _lid: changed.set())
-    board.reconciler = reconciler
+    reconciler = Reconciler(conn, "*", on_change=lambda _lid: changed.set(), locs=locs)
     if service_cfg.terminal.enabled:
         board.terminal = TerminalProxy(locs.runtime, service_cfg.terminal.idle_minutes)
     web = uvicorn.Server(
@@ -161,7 +171,8 @@ async def serve(locs: paths.Locations, workspace: str, sockets: list[socket.sock
             # Hooks that ran while the socket was not yet open (or briefly busy) spooled their
             # events; draining every tick means nothing waits for the next restart.
             ingest.replay_spool(locs.spool)
-            reconciler.tick()
+            await reconciler.tick_async()  # tmux reads in a worker thread (W2)
+            board.remote.keep_only(repo.live_launch_ids(conn))  # ended: its link is forgotten
             if board.terminal is not None:
                 await board.terminal.stop_idle()
             # Push on every change, and at least every BROADCAST_EVERY: time alone moves lanes

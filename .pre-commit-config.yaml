@@ -1,5 +1,7 @@
-# Run with: uvx pre-commit install   (once), then hooks run on every commit.
+# Run with: uvx pre-commit install --hook-type pre-commit --hook-type commit-msg   (once), then
+# hooks run on every commit, and the message itself is scanned too.
 # Every hook here is a gate proven to fail on known-bad input (tests/safety/test_gates_fail_on_bad_input.py).
+default_stages: [pre-commit]  # the message hook below names its own stage
 repos:
   - repo: local
     hooks:
@@ -13,6 +15,11 @@ repos:
         entry: uv run python scripts/check_private_data.py
         language: system
         pass_filenames: false
+      - id: private-data-message
+        name: private-data scan of the commit message (Constitution X)
+        entry: uv run python scripts/check_private_data.py
+        language: system
+        stages: [commit-msg]
       - id: i18n-parity
         name: i18n key parity (Constitution XI)
         entry: uv run python scripts/check_i18n_parity.py

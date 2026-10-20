@@ -17,8 +17,9 @@ BOARD = "http://testserver"  # the test client addresses WebSockets to host "tes
 
 
 def snapshot(ws: WebSocketTestSession) -> dict[str, dict[str, object]]:
-    """The hello + workspace + cards + threads messages every live connection starts with."""
-    return {m["type"]: m for m in (ws.receive_json() for _ in range(4))}
+    """The hello + summary + workspace + cards + threads messages every live connection starts
+    with (002 added the summary of every project)."""
+    return {m["type"]: m for m in (ws.receive_json() for _ in range(5))}
 
 
 def test_live_refuses_foreign_origin(env: Env) -> None:
@@ -44,12 +45,14 @@ def test_live_sends_cards_with_source_and_age(env: Env) -> None:
     env.login()
     with env.client.websocket_connect("/api/v1/live", headers={"origin": BOARD}) as ws:
         msgs = snapshot(ws)
-        assert set(msgs) == {"hello", "workspace", "cards", "threads"}
+        assert set(msgs) == {"hello", "summary", "workspace", "cards", "threads"}
         assert msgs["workspace"]["workspace"] == "demo"
         (card,) = msgs["cards"]["cards"]  # type: ignore[misc]
         assert card["name"] == "api"
         assert {"lane", "reason", "source", "age_seconds", "remote_control"} <= set(card)
-        assert card["remote_control"]["kind"] == "generic"  # no link seen: never invented
+        # Started without Remote Control (the default, D-27): no link at all, not even the
+        # Claude app's list, since the app cannot reach this session.
+        assert card["remote_control"] is None
 
 
 def test_allowed_origins_accepted(locs: paths.Locations, tmp_path: Path) -> None:
@@ -205,7 +208,7 @@ def test_a_failed_live_update_closes_the_feed_instead_of_going_quiet(
     """akhiq T090 cycle 4 W7: a broadcast that fails never leaves the board looking live."""
     from fastapi.testclient import TestClient
 
-    from rubban.service import app as app_mod
+    from rubban.service import live as app_mod  # the live feed (002 T028)
 
     owner = TestClient(env.client.app, base_url="http://testserver")  # type: ignore[arg-type]
     csrf = env.login("owner", client=owner)
@@ -228,7 +231,7 @@ def test_a_failed_live_connect_is_a_server_error_not_a_sign_out(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """akhiq T090 cycle 5: 4401 means "signed out" to the board; a failure on connect is 1011."""
-    from rubban.service import app as app_mod
+    from rubban.service import live as app_mod  # the live feed (002 T028)
 
     env.login("brother")
 

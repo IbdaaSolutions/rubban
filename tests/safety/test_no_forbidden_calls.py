@@ -23,7 +23,9 @@ FORBIDDEN_TEXT = [
     re.compile(r"\bsecurity\s+find-generic-password\b"),
     re.compile(r"dangerously-skip-permissions"),
     re.compile(r"bypassPermissions"),
-    re.compile(r"--permission-mode"),
+    # 002 (Constitution IV, FR-040): the one mode Rubban may pass is plan mode, written exactly
+    # as the literal "--permission-mode=plan"; any other spelling or value is refused.
+    re.compile(r'--permission-mode(?!=plan")'),
     re.compile(r"permissionDecision"),  # a hook must never decide a permission (IV)
 ]
 GIT_WRITE_VERBS = {
@@ -144,6 +146,17 @@ def test_scanners_catch_known_bad() -> None:
     assert len(scan_git_writes(BAD)) >= 10
 
 
+def test_only_the_exact_plan_mode_literal_is_allowed() -> None:
+    assert scan_text('argv.append("--permission-mode=plan")') == []
+    for bad in (
+        'argv.append("--permission-mode=auto")',
+        'argv.append(f"--permission-mode={mode}")',
+        'argv += ["--permission-mode", "plan"]',
+        'argv.append("--permission-mode=planx")',
+    ):
+        assert scan_text(bad), bad
+
+
 def test_scanners_allow_read_only_git() -> None:
     assert scan_git_writes('subprocess.run(["git", "rev-parse", "--show-toplevel"])') == []
 
@@ -162,3 +175,63 @@ def test_src_has_no_forbidden_calls() -> None:
 def test_dependencies_have_no_anthropic_sdk() -> None:
     lock = (SRC.parents[1] / "uv.lock").read_text("utf-8")
     assert not re.search(r'^name = "(anthropic|claude-agent-sdk|claude-code-sdk)"$', lock, re.M)
+
+
+# --- FR-041: only a user's board or CLI action starts, resumes or stops a conversation --------
+
+# What hooks and messages reach: the hook forwarder, ingest (and the plan capture it runs), and
+# the composer that delivers messages. None may load or call the launch module.
+MESSAGE_PATH = ("rubban.hookfwd", "rubban.service.ingest", "rubban.service.composer",
+                "rubban.service.plans")  # fmt: skip
+LAUNCHERS = ("rubban.launch.conversation", "rubban.launch.lead", "rubban.launch.project",
+             "rubban.service.runner", "rubban.cli")  # fmt: skip
+LAUNCH_CALLS = {
+    "start", "resume", "branch", "related", "implement", "start_lead_plan", "stop",
+    "create_session", "add_window", "add_window_argv", "kill_window", "kill_session",
+    "start_detached",
+}  # fmt: skip
+# The board routes that carry a user's message or answer into a session.
+MESSAGE_ROUTES = {"room_send", "compose", "conversation_compose", "permission"}
+
+
+def launch_calls(tree: ast.AST) -> list[str]:
+    out: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            f = node.func
+            name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
+            if name in LAUNCH_CALLS:
+                out.append(f"{name}()")
+    return out
+
+
+def test_launch_call_scanner_catches_known_bad() -> None:
+    bad = "conv.start(locs, conn, ws, member='api')\ntmux.kill_window(s, 'claude', ws)\n"
+    assert launch_calls(ast.parse(bad)) == ["start()", "kill_window()"]
+
+
+def test_the_message_path_never_loads_the_launch_module() -> None:
+    import subprocess
+    import sys
+
+    code = (
+        f"import sys\nimport {', '.join(MESSAGE_PATH)}\n"
+        f"print(','.join(m for m in sys.modules if m.startswith({LAUNCHERS!r})))"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert r.stdout.strip() == ""
+
+
+def test_the_message_path_never_starts_resumes_or_stops() -> None:
+    problems: list[str] = []
+    for mod in MESSAGE_PATH:
+        f = SRC.joinpath(*mod.split(".")[1:]).with_suffix(".py")
+        problems += [f"{mod}: {x}" for x in launch_calls(ast.parse(f.read_text("utf-8")))]
+    app = ast.parse((SRC / "service" / "app.py").read_text("utf-8"))
+    routes = [
+        n for n in ast.walk(app)
+        if isinstance(n, ast.AsyncFunctionDef | ast.FunctionDef) and n.name in MESSAGE_ROUTES
+    ]  # fmt: skip
+    assert {r.name for r in routes} == MESSAGE_ROUTES  # the scan really looked at each route
+    problems += [f"app.{r.name}: {x}" for r in routes for x in launch_calls(r)]
+    assert problems == []

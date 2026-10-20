@@ -47,3 +47,13 @@ def test_auth_status_reads_only_logged_in() -> None:
 @pytest.mark.parametrize("out", ["", "not json", "[]", '{"loggedIn": "yes"}', "{}"])
 def test_auth_status_unknown_when_unclear(out: str) -> None:
     assert vc.parse_auth_status(out) is vc.SignIn.UNKNOWN
+
+
+@pytest.mark.parametrize("capability", sorted(vc.CAPABILITIES))
+def test_each_capability_refuses_an_older_or_unknown_cli(capability: str) -> None:
+    required = vc.CAPABILITIES[capability]
+    older = (*required[:-1], required[-1] - 1)
+    assert vc.supports(capability, required)
+    assert vc.supports(capability, (*required[:-1], required[-1] + 1))
+    assert not vc.supports(capability, older)
+    assert not vc.supports(capability, None)

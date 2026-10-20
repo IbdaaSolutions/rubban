@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from rubban import paths
+from rubban.config import models as cfg
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -26,6 +27,8 @@ def locs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[paths.Loca
     monkeypatch.setenv("RUBBAN_CONFIG_DIR", str(loc.config))
     monkeypatch.setenv("RUBBAN_STATE_DIR", str(loc.state))
     monkeypatch.setenv("RUBBAN_RUNTIME_DIR", str(loc.runtime))
+    # Never the user's own ~/.claude: resumability checks (and the stand-in claude) use this.
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-config"))
     prepared = paths.prepare(loc)
     # A free port per test, so the service under test never clashes with a real board.
     import socket
@@ -60,3 +63,21 @@ def tmux_socket(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     monkeypatch.setenv("RUBBAN_TMUX_CONF", os.devnull)  # never run the user's tmux.conf
     yield name
     subprocess.run(["tmux", "-L", name, "kill-server"], capture_output=True)
+
+
+@pytest.fixture
+def ws(locs: paths.Locations, tmp_path: Path, fake_claude_bin: Path, tmux_socket: str,
+       monkeypatch: pytest.MonkeyPatch) -> cfg.Workspace:  # fmt: skip
+    del fake_claude_bin, tmux_socket
+    root = tmp_path / "root"
+    for m in ("api", "web"):
+        (root / m / ".git").mkdir(parents=True)
+    monkeypatch.setenv("FAKE_CLAUDE_ARGV_LOG", str(tmp_path / "argv.jsonl"))
+    monkeypatch.setenv("FAKE_CLAUDE_SCRIPT", "")
+    w = cfg.Workspace.model_validate({
+        "name": "demo", "root": str(root),
+        "members": [{"name": "api", "path": str(root / "api")},
+                    {"name": "web", "path": str(root / "web")}],
+    })  # fmt: skip
+    cfg.save_workspace(locs, w)
+    return w

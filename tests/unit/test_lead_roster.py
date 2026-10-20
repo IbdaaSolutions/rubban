@@ -29,6 +29,14 @@ def test_roster_lists_members_and_messaging(tmp_path: Path) -> None:
     assert "{{" not in text
 
 
+def test_a_role_is_never_read_for_placeholders(tmp_path: Path) -> None:
+    """A member's role is text: one written as "{{plan}}" stays as written (review I10)."""
+    base = ws(tmp_path)
+    api = base.members[0].model_copy(update={"role": "Keeps {{plan}} and {{brief}} literally"})
+    w = base.model_copy(update={"members": (api, *base.members[1:])})
+    assert "**api** — Keeps {{plan}} and {{brief}} literally" in lead.roster(w)
+
+
 def test_roster_contains_no_member_instructions(tmp_path: Path) -> None:
     w = ws(tmp_path)
     for m in w.members:

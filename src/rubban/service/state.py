@@ -35,6 +35,10 @@ REQUESTS = frozenset(
 # session waits at its input prompt (research E27).
 BOARD_ALLOWED = "permission_answered"
 BOARD_DENIED = "permission_denied_by_board"
+# The board's Interrupt, observed by Rubban itself: the screen showed the turn stopped and the
+# input prompt back. Claude Code runs no Stop hook on an interrupt (hooks docs, INFERRED for this
+# path: research F-esc), so without it the card would stay Working.
+BOARD_INTERRUPTED = "turn_interrupted_by_board"
 RESUMED = frozenset(
     {"tool_started", "tool_completed", "permission_denied", BOARD_ALLOWED, BOARD_DENIED}
 )
@@ -42,7 +46,7 @@ TURN_ACTIVITY = frozenset(
     {"prompt_submitted", "tool_started", "tool_completed", BOARD_ALLOWED, "permission_denied",
      "subagent_started", "subagent_stopped"}
 )  # fmt: skip
-TURN_END = frozenset({"turn_ended", "turn_failed", BOARD_DENIED})
+TURN_END = frozenset({"turn_ended", "turn_failed", BOARD_DENIED, BOARD_INTERRUPTED})
 
 NO_SIGNAL_GRACE = timedelta(seconds=20)
 STALE_WORKING = timedelta(minutes=30)

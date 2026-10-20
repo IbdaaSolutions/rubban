@@ -28,6 +28,7 @@ _SHELL_QUOTING = re.compile(r"[\"'\\]")
 _BYPASS = re.compile(r"dangerously[-_]skip[-_]permissions|bypass[-_]?permissions", re.IGNORECASE)
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")  # private-data: allow (overlay VPN range)
 Slug = Annotated[str, Field(pattern=SLUG)]
+SLUG_RE = re.compile(SLUG)
 Signal = Literal["git", "claude_md", "agents_md", "claude_dir", "specify"]
 
 
@@ -54,9 +55,21 @@ WindowName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,31}$")]  # never n
 # would read a numeric name as a window index.
 
 
+COPY_WINDOW_PREFIX = "wt-"  # windows of conversations in separate copies (US8): wt-<slug>
+
+
 class StartCommand(_Strict):
     name: WindowName
     command: str = Field(min_length=1)
+
+    @field_validator("name")
+    @classmethod
+    def _not_a_copy_window(cls, v: str) -> str:
+        # A side window named like a copy conversation's window would be taken for it (and a
+        # copy start would refuse or replace it): the prefix is Rubban's (Codex G010-3).
+        if v.startswith(COPY_WINDOW_PREFIX):
+            raise ValueError("start_command_name_reserved")
+        return v
 
     @field_validator("command")
     @classmethod
@@ -80,6 +93,13 @@ class Member(_Strict):
     inherit: tuple[Path, ...] = ()
     detected: tuple[Signal, ...] = ()
     bypass_permissions: bool = False
+    # Give this member's conversations the project brief (FR-051), and allow conversations in
+    # Claude Code's own separate working copies inside this folder (US8, Constitution II v1.5.0).
+    brief: bool = False
+    worktrees: bool = False
+    # Claude Code's own Remote Control for this member's sessions (D-27): None follows the
+    # project's ``remote_control``; True or False overrides it.
+    remote_control: bool | None = None
 
     _abs_path = field_validator("path")(_absolute)
 
@@ -106,6 +126,29 @@ class Member(_Strict):
 class Lead(_Strict):
     enabled: bool = True
     model: str | None = None
+    remote_control: bool | None = None  # None: the project's ``remote_control`` (D-27)
+
+
+class History(_Strict):
+    """How long each conversation's record is kept (FR-006, D-23)."""
+
+    max_age_days: int = Field(default=365, ge=1, le=3650)
+    max_messages: int = Field(default=2000, ge=50, le=20000)
+
+
+class BoardCfg(_Strict):
+    # False: conversations start, resume and branch only from the CLI (FR-018).
+    start_conversations: bool = True
+
+
+class Preset(_Strict):
+    """Saved start settings (FR-019). There is deliberately no permission field."""
+
+    name: Slug
+    mode: Literal["normal", "plan"] = "normal"
+    model: str | None = None
+    brief: bool = False
+    side_windows: bool = True
 
 
 class Workspace(_Strict):
@@ -113,6 +156,13 @@ class Workspace(_Strict):
     name: Slug
     root: Path
     lead: Lead = Lead()
+    # Launch every session with Claude Code's Remote Control (D-27). Off by default: a session
+    # reachable from claude.ai and the Claude app is the owner's choice, per project, per member
+    # (``Member.remote_control``, ``Lead.remote_control``) or per launch.
+    remote_control: bool = False
+    history: History = History()
+    board: BoardCfg = BoardCfg()
+    presets: tuple[Preset, ...] = ()
     members: tuple[Member, ...] = Field(min_length=1)
 
     _abs_root = field_validator("root")(_absolute)
@@ -128,10 +178,23 @@ class Workspace(_Strict):
         if any(m.bypass_permissions for m in self.members):
             # Constitution IV: the field exists so this refusal is explicit and testable.
             raise ValueError("bypass_permissions_not_supported")
+        preset_names = [p.name for p in self.presets]
+        if len(preset_names) != len(set(preset_names)):
+            raise ValueError("preset_names_not_unique")
         return self
 
     def member(self, name: str) -> Member | None:
         return next((m for m in self.members if m.name == name), None)
+
+    def remote_control_for(self, member: str | None) -> tuple[bool, str]:
+        """Whether a new session of ``member`` (None: the lead) gets Remote Control, and which
+        setting decided it: ``"member"``, ``"lead"`` or ``"project"`` (D-27). A one-off launch
+        choice overrides both and is the caller's."""
+        m = self.member(member) if member is not None else None
+        own = self.lead.remote_control if member is None else (m.remote_control if m else None)
+        if own is not None:
+            return own, "lead" if member is None else "member"
+        return self.remote_control, "project"
 
     def protected_roots(self) -> list[Path]:
         return [self.root, *(m.path for m in self.members)]
@@ -260,8 +323,16 @@ def dump_workspace(ws: Workspace) -> str:
     data = ws.model_dump(mode="json", by_alias=True, exclude_none=True)
     # Keep the file tidy: drop default-valued member flags.
     for m in data["members"]:
-        if not m.get("bypass_permissions"):
-            m.pop("bypass_permissions", None)
+        for flag in ("bypass_permissions", "brief", "worktrees"):
+            if not m.get(flag):
+                m.pop(flag, None)
+    if not data.get("remote_control"):
+        data.pop("remote_control", None)
+    for section, default in (("history", History()), ("board", BoardCfg())):
+        if data.get(section) == default.model_dump(mode="json"):
+            data.pop(section)
+    if not data.get("presets"):
+        data.pop("presets", None)
     return tomli_w.dumps(data)
 
 

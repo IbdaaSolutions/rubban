@@ -65,6 +65,21 @@ def main() -> None:
         RUBBAN_TMUX_SOCKET=sock,
         RUBBAN_TMUX_CONF=os.devnull,  # a private server that never runs the user's tmux.conf
     )
+    # 002: the board can start conversations, which runs `claude` from PATH. The demo must never
+    # start the real one: a stand-in (fake_claude.py) answers every message with a canned reply.
+    stand_in = base / "bin"
+    stand_in.mkdir(parents=True)
+    exe = stand_in / "claude"
+    exe.write_text(
+        f"#!/bin/sh\nexec {shlex.quote(sys.executable)} "
+        f'{shlex.quote(str(Path(__file__).with_name("fake_claude.py")))} "$@"\n'
+    )
+    exe.chmod(0o755)
+    os.environ.update(
+        PATH=f"{stand_in}{os.pathsep}{os.environ['PATH']}",
+        CLAUDE_CONFIG_DIR=str(base / "claude-config"),  # never the user's own ~/.claude
+        FAKE_CLAUDE_REPLY="1", FAKE_CLAUDE_SCRIPT="start", FAKE_CLAUDE_VERSION="2.1.304",
+    )  # fmt: skip
 
     def cleanup() -> None:
         subprocess.run(["tmux", "-L", sock, "kill-server"], capture_output=True, check=False)
@@ -98,7 +113,14 @@ def main() -> None:
         {
             "name": "harbour",
             "root": str(root),
-            "members": [{"name": n, "path": str(root / n), "role": f"{n} repo"} for n in names],
+            # Remote Control on for the project (D-27), and off by docs' own choice, so the demo
+            # shows both a session the Claude app can open and one it cannot.
+            "remote_control": True,
+            "members": [
+                {"name": n, "path": str(root / n), "role": f"{n} repo"}
+                | ({"remote_control": False} if n == "docs" else {})
+                for n in names
+            ],
         }
     )
     cfg.save_workspace(locs, ws)
@@ -137,11 +159,13 @@ def main() -> None:
         s = tmux.session_name("harbour", n)
         tmux.create_session(
             name=s, workspace="harbour", member=n, cwd=root / n, window="claude",
-            argv=agent_argv(n, "dialog:Bash") if n == "site" else agent_argv(n),
+            argv=agent_argv(n, "dialog:Bash") if n == "site"
+            else agent_argv(n, "norc") if n == "docs" else agent_argv(n),
         )  # fmt: skip
         lid = repo.record_launch(
             conn, workspace="harbour", member=n, kind="member_session", tmux_session=s,
-            tmux_window="claude", argv=["claude", f"--name={n}"], settings_path=None,
+            tmux_window="claude", settings_path=None,
+            argv=["claude", f"--name={n}", *([] if n == "docs" else [f"--remote-control={n}"])],
             cwd=str(root / n), hook_token_hash=settings.token_hash(tokens[n]),
         )  # fmt: skip
         launch_ids[n] = lid
@@ -169,15 +193,92 @@ def main() -> None:
     lead_token = tokens["lead"]
     lead_id = repo.record_launch(
         conn, workspace="harbour", member=None, kind="lead_session", tmux_session=lead,
-        tmux_window="claude", argv=["claude", "--name=lead"], settings_path=None,
+        tmux_window="claude", argv=["claude", "--name=lead", "--remote-control=lead"],
+        settings_path=None,
         cwd=str(base / "lead"), hook_token_hash=settings.token_hash(lead_token),
     )  # fmt: skip
     repo.bind_claude_session(conn, lead_id, "demo-lead")
     repo.add_observation(
         conn, launch_id=lead_id, source="hook:demo", kind="session_started", received_at=ts(300)
     )
+    # 002: each running session is the current conversation of its member (or the lead).
+    for n, lid in [*launch_ids.items(), ("lead", lead_id)]:
+        member = None if n == "lead" else n
+        cid = repo.create_conversation(
+            conn, workspace="harbour", member=member, folder=str(base / "lead" if member is None
+            else root / n), claude_session_id=f"demo-{n}", bound_source="hook", at=ts(2000),
+        )  # fmt: skip
+        repo.link_launch(conn, lid, cid, f"demo-{n}", at=ts(2000))
+        # As `rub up` records it, so the board can say where "running" came from (Constitution V).
+        repo.add_lifecycle_event(conn, cid, "started", "cli", at=ts(2000))
+        repo.claim_folder(conn, folder=str(base / "lead" if member is None else root / n),
+                          conversation_id=cid, launch_id=lid)  # fmt: skip
     owner = auth.create_user(conn, "owner", DEMO_PASSWORD)
     auth.create_user(conn, "brother", DEMO_PASSWORD)
+    # 002: past conversations on earlier days, so history shows its date groups (invented text).
+    day = 86_400
+    past: list[tuple[str | None, str, int, list[tuple[str, str]]]] = [
+        ("app", "Rate limiting for the public API", day + 3_600, [
+            ("user", "Add rate limiting to the public API, 60 requests a minute."),
+            ("agent", "(Demo app) Added a token bucket per client key; tests cover the limit.")]),
+        ("app", "Fix the flaky login test", 3 * day, [
+            ("user", "The login test fails one run in ten. Find out why."),
+            ("agent", "(Demo app) A clock race in the session fixture; fixed and repeated 200 "
+                      "times without a failure.")]),
+        ("app", "Upgrade the database driver", 40 * day, [
+            ("user", "Upgrade the database driver to the latest release."),
+            ("agent", "(Demo app) Upgraded; one deprecated call replaced.")]),
+        ("site", "Pricing page copy in Arabic", 2 * day, [
+            ("user", "راجع نص صفحة الأسعار باللغة العربية."),
+            ("agent", "(Demo site) The Arabic pricing copy is updated; two headings were "
+                      "shortened to fit on phones.")]),
+        ("infra", "Staging certificate renewal", 75 * day, [
+            ("user", "Renew the staging certificate before it expires."),
+            ("agent", "(Demo infra) Renewed; it now expires in 90 days.")]),
+        (None, "Release plan for version 2", 6 * day, [
+            ("user", "Plan the release of version 2 across app, site and infra."),
+            ("lead", "(Demo lead) app ships first behind a flag, site follows the same day, "
+                     "infra changes nothing.")]),
+    ]  # fmt: skip
+    past.append(("retired", "Old export tool", 20 * day, [  # a member no longer configured
+        ("user", "Retire the old CSV export tool."),
+        ("agent", "(Demo retired) Removed; the new export covers every report.")]))  # fmt: skip
+    past += [  # enough conversations to need "Show older" (pages of 50)
+        ("docs", f"Docs fix {i + 1}", 9 * day + i * 3_600, [("user", f"Fix typo number {i + 1}.")])
+        for i in range(55)
+    ]
+    # A conversation Rubban never bound to a Claude session (shows the never_bound reason).
+    unbound = repo.create_conversation(
+        conn, workspace="harbour", member="site", state="stopped", title="Header colours",
+        title_source="user", folder=str(root / "site"), at=ts(4 * day),
+    )  # fmt: skip
+    repo.add_conversation_message(
+        conn, conversation_id=unbound, author="user", text="Try darker header colours.",
+        user_id=owner.id, created_at=ts(4 * day), max_age_days=None, max_messages=None,
+    )  # fmt: skip
+    for member, title, ago, messages in past:
+        cid = repo.create_conversation(
+            conn, workspace="harbour", member=member, state="stopped", title=title,
+            title_source="user", folder=str(base / "lead" if member is None else root / member),
+            claude_session_id=f"demo-past-{member or 'lead'}-{ago}", bound_source="hook",
+            at=ts(ago + 600),
+        )  # fmt: skip
+        repo.add_lifecycle_event(conn, cid, "started", "cli", at=ts(ago + 600))
+        repo.add_lifecycle_event(conn, cid, "stopped", "cli", at=ts(ago - 1_800))
+        for i, (author, text) in enumerate(messages):
+            repo.add_conversation_message(
+                conn, conversation_id=cid, author=author, text=text,
+                user_id=owner.id if author == "user" else None, created_at=ts(ago - i * 300),
+                max_age_days=None, max_messages=None,
+            )  # fmt: skip
+        if title == "Rate limiting for the public API":  # resumable: Claude Code still has it
+            from rubban.launch import resumable
+
+            kept = resumable.transcript_path(root / "app", f"demo-past-app-{ago}")
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_text('{"type": "stand-in"}\n')
+        if title == "Staging certificate renewal":  # shortened by retention (FR-006 notice)
+            conn.execute("UPDATE conversation SET pruned_at = ? WHERE id = ?", (ts(day), cid))
     # A little history, so threads are not empty on first look (invented demo text).
     history: list[tuple[str, str, str, int, str | None, tuple[str, ...]]] = [
         ("room", "user", "Where are we with the pricing page?", 1500, None, ("app", "site")),
@@ -195,6 +296,164 @@ def main() -> None:
             user_id=owner.id if author == "user" else None, text=text, origin=origin,
             mentions=mentions, created_at=ts(sec),
         )  # fmt: skip
+        if author == "user":  # titled by the first thing the user sent (FR-032)
+            lid = lead_id if thread == "room" else launch_ids[thread]
+            repo.title_from_first_message(
+                conn, repo.thread_conversation(conn, "harbour", thread, lid), text
+            )
+    # 002 US3: a second project running at the same time, under the same service (D-26).
+    # "mobile" waits on you (a permission dialog), so Home's combined "Needs you" spans projects.
+    atlas_root = base / "atlas"
+    atlas_members = ["mobile", "backend"]
+    for n in atlas_members:
+        (atlas_root / n).mkdir(parents=True, exist_ok=True)
+    cfg.save_workspace(locs, cfg.Workspace.model_validate({
+        "name": "atlas", "root": str(atlas_root),
+        "lead": {"enabled": False},
+        "members": [{"name": n, "path": str(atlas_root / n), "role": f"{n} repo"}
+                    for n in atlas_members],
+    }))  # fmt: skip
+    lock.acquire(locs, "atlas")
+    for n in atlas_members:
+        token = settings.new_token()
+        s_name = tmux.session_name("atlas", n)
+        extra = ["dialog:Bash"] if n == "mobile" else ["norc"] if n == "docs" else []
+        tmux.create_session(
+            name=s_name, workspace="atlas", member=n, cwd=atlas_root / n, window="claude",
+            argv=["sh", "-c", "exec " + shlex.join([
+                sys.executable, str(Path(__file__).with_name("demo_agent.py")), "atlas", n,
+                str(locs.ingest_socket), str(locs.spool / "atlas.jsonl"), token, *extra,
+            ])],
+        )  # fmt: skip
+        lid = repo.record_launch(
+            conn, workspace="atlas", member=n, kind="member_session", tmux_session=s_name,
+            tmux_window="claude", settings_path=None,
+            argv=["claude", f"--name={n}", *([] if n == "docs" else [f"--remote-control={n}"])],
+            cwd=str(atlas_root / n), hook_token_hash=settings.token_hash(token),
+        )  # fmt: skip
+        tokens[f"atlas/{n}"] = token
+        repo.bind_claude_session(conn, lid, f"demo-atlas-{n}")
+        cid = repo.create_conversation(
+            conn, workspace="atlas", member=n, folder=str(atlas_root / n),
+            claude_session_id=f"demo-atlas-{n}", bound_source="hook", at=ts(1500),
+        )  # fmt: skip
+        repo.link_launch(conn, lid, cid, f"demo-atlas-{n}", at=ts(1500))
+        repo.add_lifecycle_event(conn, cid, "started", "cli", at=ts(1500))
+        repo.claim_folder(conn, folder=str(atlas_root / n), conversation_id=cid, launch_id=lid)
+        repo.add_observation(conn, launch_id=lid, source="hook:demo", kind="session_started",
+                             received_at=ts(1500))  # fmt: skip
+        if n == "mobile":
+            repo.add_observation(
+                conn, launch_id=lid, source="hook:demo", kind="prompt_submitted",
+                received_at=ts(400), prompt_id="a1",
+            )  # fmt: skip
+            oid = repo.add_observation(
+                conn, launch_id=lid, source="hook:demo", kind="permission_requested",
+                received_at=ts(200), prompt_id="a1", detail={"tool_name": "Bash"},
+            )  # fmt: skip
+            if oid:
+                repo.remember_command(conn, lid, oid, DEMO_COMMAND)
+    # --- 002 US5 (board T078): plan first, then build. Invented demo text. ---------------------
+    # The lead's stopped plan conversation has a plan reply and a captured plan document; app's
+    # stopped plan conversation, linked to it, has its plan in its reply only (members have no plan
+    # documents). docs' running conversation is a plan conversation of it too, whose session
+    # reported plan mode 45 s ago (the mode badge; "Start implementation" stops it first).
+    import hashlib
+
+    repo.set_permission_mode(conn, launch_ids["docs"], "plan", ts(45))
+    lead_plan = repo.create_conversation(
+        conn, workspace="harbour", member=None, state="stopped", start_mode="plan",
+        title="Checkout redesign plan", title_source="user", folder=str(base / "lead"),
+        claude_session_id="demo-plan-lead", bound_source="hook", at=ts(3_000),
+    )  # fmt: skip
+    conn.execute(
+        "UPDATE conversation SET start_mode = 'plan', origin = 'plan_member', origin_id = ?"
+        " WHERE workspace = 'harbour' AND member = 'docs' AND state = 'running'",
+        (lead_plan,),
+    )
+    app_plan = repo.create_conversation(
+        conn, workspace="harbour", member="app", state="stopped", start_mode="plan",
+        origin="plan_member", origin_id=lead_plan, title="Checkout redesign: app",
+        title_source="user", folder=str(root / "app"), claude_session_id="demo-plan-app",
+        bound_source="hook", at=ts(2_900),
+    )  # fmt: skip
+    for cid, author, text, sec in [
+        (lead_plan, "user", "Plan the checkout redesign across app and docs.", 2_950),
+        (lead_plan, "lead", "(Demo lead) Plan: app adds the new checkout endpoint behind a flag; "
+                            "docs describes it once it ships.", 2_500),
+        (app_plan, "user", "Investigate what the checkout endpoint needs in app.", 2_850),
+        (app_plan, "agent", "(Demo app) Plan: one new route, one migration, tests for both.",
+         2_600),
+    ]:  # fmt: skip
+        repo.add_conversation_message(
+            conn, conversation_id=cid, author=author, text=text,
+            user_id=owner.id if author == "user" else None, created_at=ts(sec),
+            max_age_days=None, max_messages=None,
+        )  # fmt: skip
+    for cid, sec in [(lead_plan, 3_000), (app_plan, 2_900)]:
+        repo.add_lifecycle_event(conn, cid, "started", "board", at=ts(sec))
+        repo.add_lifecycle_event(conn, cid, "stopped", "board", at=ts(2_400))
+    plan_doc = (
+        b"# Checkout redesign\n\n1. app: add POST /checkout behind the `new_checkout` flag.\n"
+        b"2. docs: describe the new checkout once it ships.\n"
+    )  # fmt: skip
+    sha = hashlib.sha256(plan_doc).hexdigest()
+    paths.write_private_file(locs.plan_versions / lead_plan / f"{sha}.md", plan_doc)
+    repo.add_plan_version(
+        conn, lead_plan, sha256=sha, name="checkout-redesign.md", size=len(plan_doc),
+        truncated=False, captured_at=ts(2_500),
+    )  # fmt: skip
+    # --- 002 US6 (board T084): the project brief. Invented demo text. ---------------------------
+    # harbour's brief is at revision 2; infra's stopped "Brief walkthrough" started with revision 1,
+    # so it shows "started with an older brief".
+    from rubban.config import brief as project_brief
+
+    project_brief.save_instructions(
+        locs, conn, "harbour", "Harbour sells ferry tickets. Say 'crossing', never 'trip'.\n",
+        base_revision=None, user_id=owner.id,
+    )  # fmt: skip
+    walkthrough = repo.create_conversation(
+        conn, workspace="harbour", member="infra", state="stopped", title="Brief walkthrough",
+        title_source="user", folder=str(root / "infra"), claude_session_id="demo-brief-infra",
+        bound_source="hook", brief_revision_started=1, at=ts(5_000),
+    )  # fmt: skip
+    repo.add_conversation_message(
+        conn, conversation_id=walkthrough, author="user", text="Read the brief and sum it up.",
+        user_id=owner.id, created_at=ts(5_000), max_age_days=None, max_messages=None,
+    )  # fmt: skip
+    repo.add_lifecycle_event(conn, walkthrough, "started", "cli", at=ts(5_000))
+    repo.add_lifecycle_event(conn, walkthrough, "stopped", "cli", at=ts(4_200))
+    project_brief.save_instructions(
+        locs, conn, "harbour",
+        "Harbour sells ferry tickets. Say 'crossing', never 'trip'. Prices include port fees.\n",
+        base_revision=1, user_id=owner.id,
+    )  # fmt: skip
+    # --- 002 US7 (board T087): spaces. One space, "Client work", holds atlas; harbour is in no
+    # space, so Home and the switcher show both a space and "No space". No conversations seeded.
+    from rubban.config import spaces as project_spaces
+
+    project_spaces.add(locs, "client-work", "Client work")
+    project_spaces.set_projects(locs, "client-work", ["atlas"])
+    # --- 002 US8 (board T090): separate copies. studio's copies are allowed (its opt-in on);
+    # infra's stopped "Certificate check" ran in its own copy "cert-check", so its row is labelled
+    # and its record says the copy is the user's. Invented demo text.
+    harbour = cfg.load_workspace(locs.workspaces / "harbour.toml")
+    cfg.save_workspace(locs, harbour.model_copy(update={"members": [
+        m.model_copy(update={"worktrees": True}) if m.name == "studio" else m
+        for m in harbour.members
+    ]}))  # fmt: skip
+    in_copy = repo.create_conversation(
+        conn, workspace="harbour", member="infra", state="stopped", title="Certificate check",
+        title_source="user", folder=str(root / "infra"),
+        worktree="cert-check", claude_session_id="demo-copy-infra", bound_source="hook",
+        at=ts(7_000),
+    )  # fmt: skip
+    repo.add_conversation_message(
+        conn, conversation_id=in_copy, author="user", text="Check the certificate dates.",
+        user_id=owner.id, created_at=ts(7_000), max_age_days=None, max_messages=None,
+    )  # fmt: skip
+    repo.add_lifecycle_event(conn, in_copy, "started", "board", at=ts(7_000))
+    repo.add_lifecycle_event(conn, in_copy, "stopped", "board", at=ts(6_400))
     conn.close()
     info = os.environ.get("RUBBAN_E2E_INFO")
     if info:

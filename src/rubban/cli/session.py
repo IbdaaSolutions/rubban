@@ -19,16 +19,21 @@ from rubban.cli.common import (
     load_workspace,
     locations,
     ready,
+    ready_all,
+    resolve_workspace_name,
     say,
     warn,
     workspace_file,
 )
+from rubban.cli.conversation import short_ids
 from rubban.cli.init import opened_before
+from rubban.cli.project import owner_id, show_projects
 from rubban.config import models as cfg
-from rubban.discovery import inheritance as inh
 from rubban.launch import argv as argv_mod
+from rubban.launch import conversation as conv
 from rubban.launch import lead as lead_mod
-from rubban.launch import lock, settings, tmux
+from rubban.launch import lock, tmux
+from rubban.launch import project as project_mod
 from rubban.messages import MissingMessageError, msg
 from rubban.service import runner
 from rubban.service.reconcile import Reconciler
@@ -57,62 +62,6 @@ def _check_tools() -> None:
         warn("cli:up.sign_in_unknown")
 
 
-def _excludes(member: cfg.Member) -> list[paths.Path]:
-    return inh.excludes_for(inh.scan(member.path), set(member.inherit))
-
-
-def start_member(
-    locs: paths.Locations, conn: sqlite3.Connection, ws: cfg.Workspace, member: cfg.Member
-) -> str:
-    """Start (or keep) one member's session and its side windows. Returns an outcome key."""
-    name = tmux.session_name(ws.name, member.name)
-    if not member.path.is_dir():
-        return "missing_path"
-    existing = tmux.find(name)
-    if existing is not None and not existing.owned:
-        return "clash"
-    if existing is not None and tmux.claude_dead(name):
-        # Our session is still there but its claude has exited: a missing piece (FR-013).
-        tmux.kill_session(name, ws.name)
-        existing = None
-    settings_file = locs.workspace_state(ws.name) / "launch" / f"{member.name}.settings.json"
-    argv = argv_mod.build(name=member.name, settings_file=settings_file, model=member.model)
-    outcome = "running"
-    token_hash: str | None = None  # unknown for a session that was already running
-    if existing is None:
-        # A new process gets a new hook secret; a running one keeps the settings it loaded.
-        token = settings.new_token()
-        token_hash = settings.token_hash(token)
-        settings.write(
-            locs, workspace=ws.name, member=member.name, excludes=_excludes(member), token=token
-        )
-        # A new process: any launch still recorded for this member describes a process that is
-        # gone (e.g. its tmux session was killed by hand). Close it so nothing old carries over.
-        for old in repo.active_launches(conn, ws.name):
-            if old.member == member.name:
-                repo.end_launch(conn, old.id)
-        tmux.create_session(
-            name=name, workspace=ws.name, member=member.name, cwd=member.path,
-            window=tmux.CLAUDE_WINDOW, argv=argv,
-        )  # fmt: skip
-        outcome = "started"
-    if repo.find_session_launch(conn, ws.name, member.name, "member_session") is None:
-        repo.record_launch(
-            conn, workspace=ws.name, member=member.name, kind="member_session",
-            tmux_session=name, tmux_window=tmux.CLAUDE_WINDOW, argv=argv,
-            settings_path=str(settings_file), cwd=str(member.path), hook_token_hash=token_hash,
-        )  # fmt: skip
-    present = {w.name for w in tmux.windows(name)}
-    for cmd in member.start_commands:
-        if cmd.name not in present:
-            tmux.add_window(session=name, window=cmd.name, cwd=member.path, command=cmd.command)
-            repo.record_launch(
-                conn, workspace=ws.name, member=member.name, kind="aux_window",
-                tmux_session=name, tmux_window=cmd.name, argv=[cmd.command], settings_path=None,
-            )  # fmt: skip
-    return outcome
-
-
 def aux_state(conn: sqlite3.Connection, launch: repo.Launch) -> tuple[str, int | None]:
     """Side windows send no hooks: their state is running / exited (with code) / unknown."""
     live = repo.liveness(conn, launch.id)
@@ -125,7 +74,9 @@ def aux_state(conn: sqlite3.Connection, launch: repo.Launch) -> tuple[str, int |
     return "exited", code if isinstance(code, int) else None
 
 
-def up(workspace: str | None, no_lead: bool, only: list[str] | None) -> None:
+def up(
+    workspace: str | None, no_lead: bool, only: list[str] | None, resume_last: bool = False
+) -> None:
     locs = locations()
     ws = load_workspace(locs, workspace)
     locs = ready(locs, ws)
@@ -138,9 +89,14 @@ def up(workspace: str | None, no_lead: bool, only: list[str] | None) -> None:
     try:
         with lock.hold(locs, ws.name):
             conn = db.connect(locs.database)
+            version = conv.claude_version() if resume_last else None
             for m in members:
+                cid = project_mod.last_resumable(conn, ws, m.name, version) if resume_last else None
+                detail: dict[str, object] = {}
                 try:
-                    outcome = start_member(locs, conn, ws, m)
+                    started = project_mod.start_member(locs, conn, ws, m, resume=cid)
+                    outcome = project_mod.resume_outcome(started.outcome, resume_last, cid)
+                    detail = started.detail
                 except argv_mod.ClaudeMissingError:
                     fail(
                         Exit.PRECONDITION,
@@ -151,24 +107,40 @@ def up(workspace: str | None, no_lead: bool, only: list[str] | None) -> None:
                     )
                 except tmux.TmuxError as exc:
                     outcome = "clash" if exc.code == "name_clash" else "tmux_failed"
-                say(f"cli:up.member.{outcome}", name=m.name, path=m.path)
-                if outcome == "clash":
-                    worst = Exit.CONFLICT
-                elif outcome in ("missing_path", "tmux_failed") and worst is Exit.OK:
-                    worst = Exit.PARTIAL
+                holder = detail.get("conversation")
+                if outcome == "folder_held" and isinstance(holder, str):
+                    # Name the holder (contracts/cli.md exit 4), even one in another project.
+                    shorts = short_ids(repo.conversation_ids(conn, cfg.list_workspaces(locs)))
+                    say(
+                        "cli:up.member.folder_held_by",
+                        name=m.name,
+                        conversation=shorts.get(holder, holder),
+                        project=detail.get("project"),
+                    )
+                elif outcome.startswith(f"{project_mod.FAILED}:"):  # the real refusal (E2)
+                    say("cli:up.member.failed", name=m.name, code=outcome.split(":", 1)[1])
+                else:
+                    say(f"cli:up.member.{outcome}", name=m.name, path=m.path)
+                worst = _worse(worst, outcome)
             if ws.lead.enabled and not no_lead and not only:
-                outcome = lead_mod.start(locs, conn, ws)
-                say(f"cli:up.lead.{outcome}")
-                if outcome == "clash":
-                    worst = Exit.CONFLICT
-                elif not opened_before(lead_mod.lead_dir(locs, ws.name)):
+                cid = project_mod.last_resumable(conn, ws, None, version) if resume_last else None
+                lead = lead_mod.start(locs, conn, ws, resume=cid)
+                outcome = project_mod.resume_outcome(lead.outcome, resume_last, cid)
+                _say_lead(locs, conn, outcome, lead.detail)
+                worst = _worse(worst, outcome)
+                if outcome in ("started", "resumed", "started_new", "running") and not (
+                    opened_before(lead_mod.lead_dir(locs, ws.name))
+                ):
                     warn("cli:up.lead_trust", name=ws.name)
             else:
                 say("cli:up.lead.skipped")
             conn.close()
             # Still under the lock: no race with `down`.
-            if runner.running_pid(locs) is None and not _start_service(locs, ws.name):
-                worst = Exit.CONFLICT if worst is Exit.OK else worst
+            with lock.service(locs):
+                if runner.running_pid(locs) is not None:
+                    say("cli:up.service_running")
+                elif not _start_service(locs, ws.name):
+                    worst = Exit.CONFLICT if worst is Exit.OK else worst
     except lock.WorkspaceLockedError as exc:
         fail(Exit.CONFLICT, "cli:up.locked", name=exc.holder)
     say("cli:up.attach_hint", name=ws.name)
@@ -187,11 +159,6 @@ def excluded_paths(settings_path: str | None) -> list[str]:
         return []
     excluded = cast(dict[str, object], data).get("claudeMdExcludes")
     return [str(p) for p in cast(list[object], excluded)] if isinstance(excluded, list) else []
-
-
-def _owner_id(conn: sqlite3.Connection) -> str | None:
-    r = conn.execute("SELECT id FROM board_user WHERE is_owner = 1").fetchone()
-    return r["id"] if r else None
 
 
 def cards(
@@ -223,14 +190,22 @@ def _reason(code: str | None) -> str:
         return code
 
 
-def status(workspace: str | None, show_config: bool, as_json: bool) -> None:
+def status(
+    workspace: str | None, show_config: bool, as_json: bool, all_projects: bool = False
+) -> None:
+    if all_projects:
+        if workspace:
+            fail(Exit.USAGE, "cli:status.all_or_workspace")
+        show_projects(as_json, with_service=True)
+        return
     locs = locations()
     ws = load_workspace(locs, workspace)
     locs = ready(locs, ws)
     conn = db.connect(locs.database)
-    Reconciler(conn, ws.name).tick()  # fresh liveness, so a crash never reads as "working"
+    # Fresh liveness (a crash never reads "working"); a read never sweeps retention (W5).
+    Reconciler(conn, ws.name, locs=locs, sweep=False).tick()
     service = "running" if runner.running_pid(locs) else "stopped"
-    rows = cards(conn, ws.name, _owner_id(conn))
+    rows = cards(conn, ws.name, owner_id(conn))
     now = datetime.now(UTC)
     sessions = [(lch, c) for lch, c in rows if lch.kind != "aux_window"]
     lead_row = next(((lch, c) for lch, c in sessions if lch.kind == "lead_session"), None)
@@ -257,13 +232,17 @@ def status(workspace: str | None, show_config: bool, as_json: bool) -> None:
                         if a.kind == "aux_window" and a.tmux_session == lch.tmux_session
                         for st, code in [aux_state(conn, a)]
                     ],
-                    **({"argv": lch.argv, "settings": lch.settings_path} if show_config else {}),
+                    **(_config_json(ws, lch) if show_config else {}),
                 }
                 for lch, c in sessions
                 if lch.kind == "member_session"
             ],
             "lead": (
-                {"state": "running", "lane": lead_row[1].lane.value}
+                {
+                    "state": "running",
+                    "lane": lead_row[1].lane.value,
+                    **(_config_json(ws, lead_row[0]) if show_config else {}),
+                }
                 if lead_row
                 else {"state": "not_running", "lane": None}
             ),
@@ -294,14 +273,82 @@ def status(workspace: str | None, show_config: bool, as_json: bool) -> None:
                 )
         if show_config:
             say("cli:status.argv", argv=" ".join(lch.argv))
+            # This session's Remote Control as launched, and what the next launch gets (D-27).
+            # Whether it is on now comes from its hooks, which only the service sees (002
+            # research F-rc): `rub status` never claims it.
+            rc_on, rc_source = ws.remote_control_for(lch.member)
+            say(f"cli:status.remote_control.{rc_source}", state=_rc_text(lch),
+                next=msg("cli:status.on" if rc_on else "cli:status.off"))  # fmt: skip
+            if lch.ended_at is None:
+                say("cli:status.rc_live")
             for p in excluded_paths(lch.settings_path):
                 say("cli:status.excluded", path=p)
             member = ws.member(lch.member) if lch.member else None
             for p in member.inherit if member else ():
                 say("cli:status.included", path=p)
+            if member is not None:  # FR-051: the brief choice beside the inheritance choices
+                state = msg("cli:status.on" if member.brief else "cli:status.off")
+                given = "-" if lch.brief_revision is None else lch.brief_revision
+                say("cli:status.brief", state=state, revision=given)
+                copies = msg("cli:status.on" if member.worktrees else "cli:status.off")
+                say("cli:status.worktrees", state=copies)
     if lead_row is None:
         say("cli:status.no_lead")
     conn.close()
+
+
+PARTIAL_OUTCOMES = ("missing_path", "tmux_failed", "brief_invalid")
+
+
+def _worse(worst: Exit, outcome: str) -> Exit:
+    """`rub up`'s exit code after one more outcome: a held folder or a name clash is a conflict
+    (4); any other failure, members' and the lead's alike, a partial start (5) (E3)."""
+    if outcome in ("clash", "folder_held"):
+        return Exit.CONFLICT
+    failed = outcome in PARTIAL_OUTCOMES or outcome.startswith(f"{project_mod.FAILED}:")
+    return Exit.PARTIAL if failed and worst is Exit.OK else worst
+
+
+def _say_lead(
+    locs: paths.Locations, conn: sqlite3.Connection, outcome: str, detail: dict[str, object]
+) -> None:
+    holder = detail.get("conversation")
+    if outcome == "folder_held" and isinstance(holder, str):
+        shorts = short_ids(repo.conversation_ids(conn, cfg.list_workspaces(locs)))
+        say("cli:up.lead.folder_held_by", conversation=shorts.get(holder, holder),
+            project=detail.get("project"))  # fmt: skip
+    elif outcome.startswith(f"{project_mod.FAILED}:"):
+        say("cli:up.lead.failed", code=outcome.split(":", 1)[1])
+    else:
+        say(f"cli:up.lead.{outcome}")
+
+
+def _rc_text(lch: repo.Launch) -> str:
+    """What the session's command line started it with (D-27): never a claim about now."""
+    if lch.remote_control and lch.remote_control_name:
+        return msg("cli:status.rc_started_on_named", name=lch.remote_control_name)
+    # On without a title: a launch recorded before titles existed (001's bare --remote-control).
+    return msg("cli:status.rc_started_on" if lch.remote_control else "cli:status.rc_started_off")
+
+
+def _config_json(ws: cfg.Workspace, lch: repo.Launch) -> dict[str, object]:
+    """What a session was configured with (``--show-config``): its command line, settings,
+    and the brief choice with the revision this launch was given (FR-051)."""
+    m = ws.member(lch.member) if lch.member else None
+    return {
+        "argv": lch.argv,
+        "settings": lch.settings_path,
+        "brief": m.brief if m is not None else None,
+        "brief_revision": lch.brief_revision,
+        "worktrees": m.worktrees if m is not None else None,
+        # What its command line started it with (D-27); whether it is on now is the board's to
+        # say, from the session's hooks (002 research F-rc).
+        "remote_control": lch.remote_control,
+        "remote_control_name": lch.remote_control_name if lch.remote_control else None,
+        "remote_control_reading": "argv",
+        "remote_control_next": ws.remote_control_for(lch.member)[0],
+        "remote_control_source": ws.remote_control_for(lch.member)[1],
+    }
 
 
 def attach(name: str, workspace: str | None) -> None:
@@ -313,35 +360,93 @@ def attach(name: str, workspace: str | None) -> None:
     found = tmux.find(session)
     if found is None or not found.owned:
         fail(Exit.PRECONDITION, "cli:attach.not_running", name=name)
-    argv = tmux.attach_argv(session)
-    os.execv(argv[0], argv)  # noqa: S606 — replace this process with tmux attach
+    argv = tmux.view_argv(session)  # this member's own-folder conversation (window "claude")
+    os.execv(argv[0], argv)  # noqa: S606 — replace this process with tmux
 
 
-def down(workspace: str | None, keep_service: bool) -> None:
-    locs = locations()
-    ws = load_workspace(locs, workspace)
-    locs = ready(locs, ws)
-    service_stopped = False
-    try:
-        with lock.hold(locs, ws.name, release=True):
-            try:
-                killed = tmux.kill_owned(ws.name)
-            except tmux.TmuxError:
-                fail(Exit.PARTIAL, "cli:down.tmux_failed")
-            conn = db.connect(locs.database)
-            for launch in repo.active_launches(conn, ws.name):
-                repo.end_launch(conn, launch.id)
+class _StopFailedError(RuntimeError):
+    pass
+
+
+def _stop_one(locs: paths.Locations, name: str) -> project_mod.ProjectStop:
+    """Stop one project by name under its lock. Raises WorkspaceLockedError or
+    _StopFailedError."""
+    with lock.hold(locs, name, release=True):
+        conn = db.connect(locs.database)
+        try:
+            return project_mod.stop_project(conn, name, locs=locs)
+        except tmux.TmuxError as exc:
+            raise _StopFailedError from exc
+        finally:
             conn.close()
-            if not keep_service:
+
+
+def _readable(locs: paths.Locations, name: str) -> bool:
+    try:
+        cfg.load_workspace(workspace_file(locs, name))
+    except cfg.ConfigError:
+        return False
+    return True
+
+
+def down(workspace: str | None, keep_service: bool, all_projects: bool = False) -> None:
+    if all_projects and workspace:
+        fail(Exit.USAGE, "cli:down.all_or_workspace")
+    locs = locations()
+    worst = Exit.OK
+    killed: list[str] = []
+    copies: list[dict[str, object]] = []
+    if all_projects:
+        locs, _names = ready_all(locs, skip_unreadable=True)
+        running = lock.running(locs)
+        if not running:
+            say("cli:down.nothing_running")
+        for name in running:
+            if not _readable(locs, name):
+                warn("cli:down.definition_missing", name=name)
+            try:
+                stopped = _stop_one(locs, name)
+                killed += stopped.killed
+                copies += stopped.copies
+            except lock.WorkspaceLockedError as exc:
+                warn("cli:up.locked", name=exc.holder)
+                worst = Exit.CONFLICT
+            except _StopFailedError:
+                warn("cli:down.tmux_failed_project", name=name)
+                worst = Exit.PARTIAL if worst is Exit.OK else worst
+    else:
+        name = resolve_workspace_name(locs, workspace)
+        if workspace and not _readable(locs, name) and name in lock.running(locs):
+            # Started, then its definition was removed or broke: stop it by name.
+            warn("cli:down.definition_missing", name=name)
+            locs, _names = ready_all(locs, skip_unreadable=True)
+        else:
+            ws = load_workspace(locs, workspace)
+            locs = ready(locs, ws)
+        try:
+            stopped = _stop_one(locs, name)
+            killed, copies = stopped.killed, stopped.copies
+        except lock.WorkspaceLockedError as exc:
+            fail(Exit.CONFLICT, "cli:up.locked", name=exc.holder)
+        except _StopFailedError:
+            fail(Exit.PARTIAL, "cli:down.tmux_failed")
+    # One service serves every project (D-26): it stops with the last one. Decided after this
+    # project's record is gone and under the service lock, so concurrent ups and downs agree.
+    service_stopped = False
+    if not keep_service:
+        with lock.service(locs):
+            if not lock.running(locs):
                 service_stopped = runner.stop(locs)
-    except lock.WorkspaceLockedError as exc:
-        fail(Exit.CONFLICT, "cli:up.locked", name=exc.holder)
     for name in killed:
         say("cli:down.stopped", name=name)
+    for c in copies:  # FR-072: a stopped copy conversation's copy stays, the user's (E4)
+        say("cli:conv.copy_is_yours", path=c["copy_path"])
     if service_stopped:
         say("cli:down.service_stopped")
     elif not keep_service and runner.running_pid(locs) is not None:
         warn("cli:down.service_still_running")
+    if worst is not Exit.OK:
+        raise typer.Exit(int(worst))
 
 
 def serve(workspace: str | None, detach: bool) -> None:
@@ -375,16 +480,21 @@ def lead_start(workspace: str | None) -> None:
     try:
         with lock.hold(locs, ws.name):
             conn = db.connect(locs.database)
-            outcome = lead_mod.start(locs, conn, ws)
+            lead = lead_mod.start(locs, conn, ws)
+            outcome = lead.outcome
+            _say_lead(locs, conn, outcome, lead.detail)
             conn.close()
-            say(f"cli:up.lead.{outcome}")
             started = True
-            if outcome != "clash" and runner.running_pid(locs) is None:  # under the lock
-                started = _start_service(locs, ws.name)
+            if outcome in ("started", "running"):
+                with lock.service(locs):
+                    if runner.running_pid(locs) is None:
+                        started = _start_service(locs, ws.name)
     except lock.WorkspaceLockedError as exc:
         fail(Exit.CONFLICT, "cli:up.locked", name=exc.holder)
-    if outcome == "clash" or not started:
+    if not started:
         raise typer.Exit(int(Exit.CONFLICT))
+    if (code := _worse(Exit.OK, outcome)) is not Exit.OK:
+        raise typer.Exit(int(code))
 
 
 def lead_stop(workspace: str | None) -> None:
@@ -394,7 +504,7 @@ def lead_stop(workspace: str | None) -> None:
     try:
         with lock.hold(locs, ws.name):
             conn = db.connect(locs.database)
-            stopped = lead_mod.stop(conn, ws)
+            stopped = lead_mod.stop(conn, ws, locs)
             conn.close()
     except lock.WorkspaceLockedError as exc:
         fail(Exit.CONFLICT, "cli:up.locked", name=exc.holder)

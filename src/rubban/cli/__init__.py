@@ -8,8 +8,12 @@ import typer
 
 from rubban.cli import init as _init
 from rubban.cli import session as _session
+from rubban.cli.brief import brief_app
 from rubban.cli.common import JSON_OPTION, WORKSPACE_OPTION
+from rubban.cli.conversation import conv_app
 from rubban.cli.member import config_app, member_app, workspace_app
+from rubban.cli.project import project_app
+from rubban.cli.space import space_app
 from rubban.messages import msg
 
 HELP = {"help_option_names": ["-h", "--help"]}
@@ -20,6 +24,10 @@ app = typer.Typer(
 app.add_typer(member_app, name="member")
 app.add_typer(workspace_app, name="workspace")
 app.add_typer(config_app, name="config")
+app.add_typer(conv_app, name="conv")
+app.add_typer(project_app, name="project")
+app.add_typer(brief_app, name="brief")
+app.add_typer(space_app, name="space")
 lead_app = typer.Typer(context_settings=HELP, no_args_is_help=True, help=msg("cli:help.lead"))
 app.add_typer(lead_app, name="lead")
 user_app = typer.Typer(context_settings=HELP, no_args_is_help=True, help=msg("cli:help.user"))
@@ -41,8 +49,11 @@ def up(
     workspace: str | None = WORKSPACE_OPTION,
     no_lead: bool = typer.Option(False, "--no-lead", help=msg("cli:help.option_no_lead")),
     only: list[str] | None = typer.Option(None, "--only", help=msg("cli:help.option_only")),
+    resume_last: bool = typer.Option(
+        False, "--resume-last", help=msg("cli:help.option_resume_last")
+    ),
 ) -> None:
-    _session.up(workspace, no_lead, only)
+    _session.up(workspace, no_lead, only, resume_last)
 
 
 @app.command("status", help=msg("cli:help.status"))
@@ -52,8 +63,9 @@ def status(
         False, "--show-config", help=msg("cli:help.option_show_config")
     ),
     as_json: bool = JSON_OPTION,
+    all_projects: bool = typer.Option(False, "--all", help=msg("cli:help.option_status_all")),
 ) -> None:
-    _session.status(workspace, show_config, as_json)
+    _session.status(workspace, show_config, as_json, all_projects)
 
 
 @app.command("attach", help=msg("cli:help.attach"))
@@ -70,8 +82,9 @@ def down(
     keep_service: bool = typer.Option(
         False, "--keep-service", help=msg("cli:help.option_keep_service")
     ),
+    all_projects: bool = typer.Option(False, "--all", help=msg("cli:help.option_down_all")),
 ) -> None:
-    _session.down(workspace, keep_service)
+    _session.down(workspace, keep_service, all_projects)
 
 
 @app.command("serve", help=msg("cli:help.serve"))

@@ -11,21 +11,24 @@ from pathlib import Path
 
 import typer
 
+from rubban.cli import picker
 from rubban.cli.common import Exit, fail, locations, save, say, warn, workspace_file
 from rubban.config import models as cfg
 from rubban.discovery import candidates as disc
 from rubban.discovery import inheritance as inh
+from rubban.launch import resumable
 from rubban.messages import msg
 
 
-def opened_before(path: Path, home: Path | None = None) -> bool:
-    """Has Claude Code ever run in ``path``? Only checks that its project folder exists.
+def opened_before(path: Path, claude_dir: Path | None = None) -> bool:
+    """Has Claude Code ever run in ``path``? Only checks that its project folder exists, in the
+    same Claude Code folder resume looks in (``CLAUDE_CONFIG_DIR`` when set, review W11).
 
     (A never-opened folder shows the trust dialog on first launch; research E8, R6.) Nothing in
     Claude's own files is read.
     """
     encoded = re.sub(r"[^A-Za-z0-9]", "-", str(path.resolve()))
-    return ((home or Path.home()) / ".claude" / "projects" / encoded).is_dir()
+    return ((claude_dir or resumable.claude_home()) / "projects" / encoded).is_dir()
 
 
 def _parse_numbers(raw: str, upper: int) -> list[int] | None:
@@ -62,16 +65,18 @@ def inheritance_checklist(member_path: Path) -> tuple[Path, ...]:
         say("cli:init.inherit.none")
         return ()
     say("cli:init.inherit.header", path=member_path)
-    for i, s in enumerate(excludable, 1):
-        say(
-            "cli:init.inherit.item",
-            n=i,
-            kind=msg(f"cli:kinds.{s.kind}"),
-            path=s.path,
-            origin=_origin(s),
-        )
-        for e in s.effects:
-            warn(f"cli:init.inherit.effect.{e}")
+    ticking = bool(excludable) and picker.interactive()
+    if not ticking:
+        for i, s in enumerate(excludable, 1):
+            say(
+                "cli:init.inherit.item",
+                n=i,
+                kind=msg(f"cli:kinds.{s.kind}"),
+                path=s.path,
+                origin=_origin(s),
+            )
+            for e in s.effects:
+                warn(f"cli:init.inherit.effect.{e}")
     for s in sources:
         if not s.excludable:
             why = "user_rules" if s.kind is inh.Kind.RULES else s.kind
@@ -84,7 +89,25 @@ def inheritance_checklist(member_path: Path) -> tuple[Path, ...]:
             )
     if not excludable:
         return ()
-    keep = _ask_numbers("cli:init.inherit.ask", len(excludable))
+    if ticking:
+        say("cli:init.inherit.tick")
+        labels = [
+            "\n".join(
+                [
+                    msg(
+                        "cli:init.inherit.tick_item",
+                        kind=msg(f"cli:kinds.{s.kind}"),
+                        path=s.path,
+                        origin=_origin(s),
+                    )
+                ]
+                + [msg(f"cli:init.inherit.effect.{e}") for e in s.effects]
+            )
+            for s in excludable
+        ]
+        keep = picker.tick(labels, msg("cli:init.tick_hint"))
+    else:
+        keep = _ask_numbers("cli:init.inherit.ask", len(excludable))
     return tuple(excludable[i].path for i in keep)
 
 
@@ -168,14 +191,23 @@ def run_init(
         fail(Exit.PRECONDITION, "cli:init.no_candidates", root=root)
     found = [c for c in everything if show_all or c.inside is None]
     say("cli:init.candidates_header", root=root)
-    for i, c in enumerate(found, 1):
+    shown: list[tuple[str, str]] = []
+    for c in found:
         rel = c.path.relative_to(root).as_posix() if c.path != root else "."
-        signals = ", ".join(msg(f"cli:signals.{s}") for s in c.signals)
-        say("cli:init.candidate", n=i, path=rel, signals=signals)
+        shown.append((rel, ", ".join(msg(f"cli:signals.{s}") for s in c.signals)))
+    ticking = picker.interactive()
+    if not ticking:
+        for i, (rel, signals) in enumerate(shown, 1):
+            say("cli:init.candidate", n=i, path=rel, signals=signals)
     folded = len(everything) - len(found)
     if folded:
         say("cli:init.folded", count=folded)
-    picked = _ask_numbers("cli:init.pick", len(found))
+    if ticking:
+        say("cli:init.pick_tick")
+        labels = [msg("cli:init.candidate_tick", path=r, signals=sg) for r, sg in shown]
+        picked = picker.tick(labels, msg("cli:init.tick_hint"))
+    else:
+        picked = _ask_numbers("cli:init.pick", len(found))
 
     members: list[cfg.Member] = []
     for i in picked:

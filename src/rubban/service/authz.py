@@ -23,9 +23,30 @@ class Action(StrEnum):
     ROOM_CLEAR = "room.clear"
     SESSION_ANSWER = "session.answer"  # answer a permission request (Constitution IV exception)
     USERS_MANAGE = "users.manage"
+    # 002: conversations, projects, plans, briefs and spaces (contracts/service-api.md).
+    CONVERSATION_START = "conversation.start"
+    CONVERSATION_RESUME = "conversation.resume"
+    CONVERSATION_BRANCH = "conversation.branch"
+    CONVERSATION_STOP = "conversation.stop"
+    CONVERSATION_RENAME = "conversation.rename"
+    CONVERSATION_ARCHIVE = "conversation.archive"
+    CONVERSATION_CLEAR = "conversation.clear"
+    CONVERSATION_PIN = "conversation.pin"
+    # From a reviewed plan (FR-044): stops plan conversations and starts normal ones, so a role
+    # given this must hold both conversation.start and conversation.stop.
+    CONVERSATION_IMPLEMENT = "conversation.implement"
+    PROJECT_START = "project.start"
+    PROJECT_STOP = "project.stop"
+    PROJECT_SETTINGS = "project.settings"
+    PLAN_REVIEW = "plan.review"
+    BRIEF_EDIT = "brief.edit"
+    SPACE_EDIT = "space.edit"
 
 
-OWNER_ONLY = frozenset({Action.USERS_MANAGE})
+# What changes Rubban's own configuration is the owner's (D-11 keeps everything else open).
+OWNER_ONLY = frozenset(
+    {Action.USERS_MANAGE, Action.PROJECT_SETTINGS, Action.BRIEF_EDIT, Action.SPACE_EDIT}
+)
 
 
 def authorize(user: User, action: Action, target: str | None = None) -> bool:

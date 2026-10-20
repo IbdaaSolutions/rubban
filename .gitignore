@@ -19,6 +19,7 @@ src/rubban/service/static/
 /state/
 .env
 .env.*
+!.env.example
 *.sqlite
 *.sqlite-*
 *.db

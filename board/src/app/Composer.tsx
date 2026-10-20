@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type CardData } from "../api";
 import { Ltr } from "../components/Ltr";
+import { errorText } from "./ConversationList";
 import { cardFor, ROOM, useLive } from "./live";
 
 // Writing into a thread (FR-091, FR-094). Text goes exactly as typed. Each send has an honest
@@ -17,7 +18,7 @@ const MAX_CHARS = 8000; // the service's limit (composer.MAX_CHARS)
 export function Composer({ thread, card, members }: { thread: string; card: CardData | null; members: string[] }) {
   const { t } = useTranslation();
   const id = useId();
-  const { drafts, cards } = useLive();
+  const { drafts, cards, project } = useLive();
   const room = thread === ROOM;
   const saved = drafts.get(thread);
   const [text, setText] = useState(saved?.text ?? "");
@@ -75,7 +76,10 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
     setState({ kind: "sending" });
     const sent = { text, mentions };
     try {
-      if (room) await api.roomSend(sent.mentions, sent.text);
+      if (room) {
+        if (!project) throw new ApiError(0, "unknown_error"); // never sent to a guessed project
+        await api.roomSend(project, sent.mentions, sent.text);
+      }
       else if (card) await api.compose(card.id, sent.text);
       // Clear only what was sent: anything typed meanwhile stays (the box is read-only while
       // sending, so this is the same text; the check keeps it that way if that ever changes).
@@ -83,9 +87,7 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
       setMentions([]);
       setState({ kind: "sent" });
     } catch (err) {
-      const code = err instanceof ApiError ? err.code : "unknown_error";
-      const why = t(`composer.result.${code}`, { defaultValue: t(`errors.${code}`, { defaultValue: t("errors.unknown_error") }) });
-      setState({ kind: "failed", note: why }); // the draft stays in the box
+      setState({ kind: "failed", note: errorText(t, err, ["composer.result", "errors"]) }); // the draft stays in the box
     } finally {
       inFlight.current = false;
     }
@@ -117,7 +119,7 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
     }
   };
 
-  if (disabled) return <p className="composer-off">{t("room.disabled")}</p>;
+  if (disabled) return <ComposerOff thread={thread} name={name} app={card?.remote_control != null} />;
 
   const reason = blocked !== null ? t(`composer.blocked.${blocked}`, { defaultValue: t("composer.blocked.unknown") }) : null;
   const status =
@@ -221,5 +223,30 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
         {status ?? <span className="composer-hint">{t("composer.hint")}</span>}
       </p>
     </form>
+  );
+}
+
+// Code islands, never translated: the owner's setting and the command, as typed (Constitution XI).
+const CONFIG_FILE = "rubban.toml";
+const ENABLE = "[composer]\nenabled = true";
+
+/** Writing from the board is off: said where the box would be, with how the owner turns it on
+ * (the setting in Rubban's config file, by name only, never its path) and the ways to write now. */
+function ComposerOff({ thread, name, app }: { thread: string; name: string; app: boolean }) {
+  const { t } = useTranslation();
+  const title = useId();
+  const attach = `rub attach ${thread === ROOM ? "lead" : thread}`;
+  return (
+    <section className="composer-off" aria-labelledby={title}>
+      <p id={title} className="composer-off-title">
+        {t("composer.blocked.composer_disabled")}
+      </p>
+      <p>{t("composer.off.how", { file: CONFIG_FILE })}</p>
+      <pre className="composer-off-code" dir="ltr">
+        <code>{ENABLE}</code>
+      </pre>
+      {/* The Claude app only when this session can be reached there (D-27). */}
+      <p>{t(app ? "composer.off.meanwhile" : "composer.off.meanwhile_no_app", { name, command: attach })}</p>
+    </section>
   );
 }

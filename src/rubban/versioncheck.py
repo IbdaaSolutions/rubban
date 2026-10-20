@@ -21,6 +21,22 @@ MINIMUMS: dict[str, tuple[int, ...]] = {
 }
 OPTIONAL = frozenset({"ttyd"})  # without it the web terminal is unavailable, nothing else
 
+# Claude Code capabilities 002 relies on, each with the version it was measured on (research
+# "Spike outcomes", 2026-10-20). An action needing one refuses on an older CLI (FR-083); `rub up`
+# itself still needs only MINIMUMS["claude"].
+CAPABILITIES: dict[str, tuple[int, ...]] = {
+    "session_id_flag": (2, 1, 304),  # --session-id (S1)
+    "resume": (2, 1, 304),  # --resume <id> (S1, S2)
+    "fork_session": (2, 1, 304),  # --resume … --fork-session --session-id (S1)
+    "plan_mode": (2, 1, 304),  # plan mode at launch, plansDirectory (S3)
+    "append_prompt_file": (2, 1, 304),  # --append-system-prompt-file, --add-dir (S4)
+    "worktree": (2, 1, 304),  # --worktree <slug> (S5)
+    "agents_json": (2, 1, 304),  # claude agents --json --cwd (research F11)
+    # CLAUDE_CODE_BRIDGE_SESSION_ID in hook commands while Remote Control is connected, so a hook
+    # without it means "off" (research F-rc). Older or unknown: a hook's silence says nothing.
+    "bridge_env": (2, 1, 304),
+}
+
 _VERSION = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
 _TIMEOUT = 15
 
@@ -81,6 +97,16 @@ def _version_output(tool: str) -> str | None:
 
 def check_tool(tool: str) -> ToolCheck:
     return evaluate(tool, _version_output(tool))
+
+
+def supports(capability: str, claude_version: tuple[int, ...] | None) -> bool:
+    """True only when the installed Claude Code is known and at least the measured minimum.
+
+    An unknown version never counts as support (Constitution V, VII)."""
+    if claude_version is None:
+        return False
+    required = CAPABILITIES[capability]
+    return claude_version + (0,) * (len(required) - len(claude_version)) >= required
 
 
 class SignIn(StrEnum):

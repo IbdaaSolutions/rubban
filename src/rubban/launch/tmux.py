@@ -12,9 +12,13 @@ import os
 import shlex
 import shutil
 import subprocess
+import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+
+from rubban.hookfwd import BRIDGE_ENV
 
 TAG_WS = "@rubban_workspace"
 TAG_MEMBER = "@rubban_member"
@@ -115,6 +119,18 @@ def owned_sessions(workspace: str) -> list[Session]:
     return [s for s in list_sessions() if s.workspace == workspace]
 
 
+# Measured (002 research F-rc): Claude Code tells hooks a session's Remote Control connection
+# through BRIDGE_ENV, and a session started from inside another Claude Code session (or from a
+# tmux server started there) inherits that session's value. Every Claude window Rubban starts
+# runs without it, so only its own connection ever sets it.
+
+
+def _fresh(argv: list[str]) -> str:
+    """``argv`` as a tmux command that starts without an inherited Remote Control id. ``env``
+    replaces itself with the program, so the pane's process id stays the program's own."""
+    return shlex.join(["env", "-u", BRIDGE_ENV, *argv])
+
+
 def create_session(
     *, name: str, workspace: str, member: str, cwd: Path, window: str, argv: list[str]
 ) -> None:
@@ -131,13 +147,16 @@ def create_session(
     # an immediate exit is then observed, never hidden (FR-011).
     _run(
         "new-session", "-d", "-s", name, "-n", window, "-c", str(cwd),
-        "-x", "200", "-y", "50", shlex.join(argv),
+        "-x", "200", "-y", "50", _fresh(argv),
         ";", "set-option", "-w", "-t", f"={name}:={window}", "remain-on-exit", "on",
         # Session options reject the "=" exact-match prefix (measured); a just-created name
         # resolves exactly anyway.
         ";", "set-option", "-t", name, TAG_WS, workspace,
         ";", "set-option", "-t", name, TAG_MEMBER, member,
         ";", "set-option", "-w", "-t", f"={name}:={window}", "window-size", "latest",
+        # Claude Code's tmux advice (docs: terminal-config): its notifications and progress bar
+        # reach whoever attaches. This window only: the user's tmux settings stay as they are.
+        ";", "set-option", "-w", "-t", f"={name}:={window}", "allow-passthrough", "on",
     )  # fmt: skip
 
 
@@ -148,6 +167,42 @@ def add_window(*, session: str, window: str, cwd: Path, command: str) -> None:
         "new-window", "-d", "-t", f"={session}:", "-n", window, "-c", str(cwd), command,
         ";", "set-option", "-w", "-t", f"={session}:={window}", "remain-on-exit", "on",
     )  # fmt: skip
+
+
+def add_window_argv(*, session: str, window: str, cwd: Path, argv: list[str]) -> None:
+    """A conversation's window in an existing member session (002 research R3)."""
+    _run(
+        "new-window", "-d", "-t", f"={session}:", "-n", window, "-c", str(cwd), _fresh(argv),
+        ";", "set-option", "-w", "-t", f"={session}:={window}", "remain-on-exit", "on",
+        ";", "set-option", "-w", "-t", f"={session}:={window}", "window-size", "latest",
+        ";", "set-option", "-w", "-t", f"={session}:={window}", "allow-passthrough", "on",
+    )  # fmt: skip
+
+
+def kill_window(session: str, window: str, workspace: str) -> bool:
+    """End one window of a session Rubban started for ``workspace`` (never anyone else's)."""
+    s = find(session)
+    if s is None or s.workspace != workspace:
+        return False
+    names = {w.name for w in windows(session)}
+    if window not in names:
+        return False
+    if names == {window}:
+        _run("kill-session", "-t", f"={session}")  # the last window: end the session itself
+        _wait_gone(lambda: find(session) is not None)
+    else:
+        _run("kill-window", "-t", f"={session}:={window}")
+        _wait_gone(lambda: window in {w.name for w in windows(session)})
+    return True
+
+
+def _wait_gone(still_there: Callable[[], bool], timeout: float = 3.0) -> None:
+    """tmux replies before it has removed a killed session or window (measured: a new-session
+    right after can still fail with "duplicate session"). Wait until it is really gone, so a
+    start that follows never mistakes the old one for its own."""
+    end = time.monotonic() + timeout
+    while still_there() and time.monotonic() < end:
+        time.sleep(0.02)
 
 
 def windows(session: str) -> list[Window]:
@@ -188,6 +243,7 @@ def kill_session(name: str, workspace: str) -> bool:
     if s is None or s.workspace != workspace:
         return False
     _run("kill-session", "-t", f"={name}")
+    _wait_gone(lambda: find(name) is not None)
     return True
 
 
@@ -221,11 +277,28 @@ def press_escape(session: str, window: str = CLAUDE_WINDOW) -> None:
     _run("send-keys", "-t", f"={session}:={window}", "Escape")
 
 
-def attach_argv(session: str) -> list[str]:
-    return [*_base(), "attach", "-t", f"={session}"]
+def press_up(session: str, window: str = CLAUDE_WINDOW) -> None:
+    """Moves the cursor up in a picker. Only the composer's Remote Control "Turn off" calls this,
+    and only in Claude Code's Remote Control panel, verified on screen first
+    (tests/safety/test_launch_modes.py)."""
+    _run("send-keys", "-t", f"={session}:={window}", "Up")
 
 
-def claude_dead(session: str) -> bool:
-    """True when the session's claude window is gone or its process has exited."""
-    w = next((w for w in windows(session) if w.name == CLAUDE_WINDOW), None)
+def view_argv(session: str, window: str = CLAUDE_WINDOW) -> list[str]:
+    """Open one viewer on one window of ``session`` (002 research R3).
+
+    Each viewer gets its own short-lived session grouped with ``session``: it shares the windows
+    but has its own current window, so two viewers never switch each other, and tmux removes it
+    when the viewer leaves (``destroy-unattached``). The grouped session carries no Rubban tags,
+    so it is never mistaken for one Rubban started."""
+    return [
+        *_base(), "new-session", "-t", f"={session}",
+        ";", "set-option", "destroy-unattached", "on",
+        ";", "select-window", "-t", f":={window}",
+    ]  # fmt: skip
+
+
+def claude_dead(session: str, window: str = CLAUDE_WINDOW) -> bool:
+    """True when the session's claude window (or ``window``) is gone or its process exited."""
+    w = next((w for w in windows(session) if w.name == window), None)
     return w is None or w.dead

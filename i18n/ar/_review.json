@@ -1,426 +1,4028 @@
 {
-  "_doc": "Arabic entries not yet confirmed by a native reader (Constitution XI-b). Keys listed here are composed from the concept but unconfirmed.",
-  "unconfirmed": [
-    "board:account.menu",
-    "board:action.cancel",
-    "board:action_card.answer_elsewhere",
-    "board:action_card.answer_in_claude",
-    "board:action_card.failed_body",
-    "board:action_card.send_again",
-    "board:action_card.sent_again",
-    "board:action_card.wants",
-    "board:answer.allow_once",
-    "board:answer.deny",
-    "board:answer.done_allow",
-    "board:answer.done_deny",
-    "board:answer.result.already_answered",
-    "board:answer.result.answering_disabled",
-    "board:answer.result.bad_request",
-    "board:answer.result.dialog_unclear",
-    "board:answer.result.dialog_unseen",
-    "board:answer.result.not_waiting",
-    "board:answer.result.request_changed",
-    "board:answer.result.unverified_session",
-    "board:answer.uncertain_only",
-    "board:app.name",
-    "board:auth.intro",
-    "board:auth.password",
-    "board:auth.sign_in",
-    "board:auth.sign_out",
-    "board:auth.signing_in",
-    "board:auth.username",
-    "board:board.loading",
-    "board:board.no_workspace_body",
-    "board:board.no_workspace_title",
-    "board:card.observed",
-    "board:card.open_remote",
-    "board:card.open_remote_generic",
-    "board:composer.blocked.composer_disabled",
-    "board:composer.blocked.offline",
-    "board:composer.blocked.unknown",
-    "board:composer.blocked.waiting_on_me",
-    "board:composer.blocked.working",
-    "board:composer.everyone_note_few",
-    "board:composer.everyone_note_many",
-    "board:composer.everyone_note_one",
-    "board:composer.everyone_note_other",
-    "board:composer.everyone_note_two",
-    "board:composer.everyone_note_zero",
-    "board:composer.hint",
-    "board:composer.label_agent",
-    "board:composer.mention",
-    "board:composer.placeholder_agent",
-    "board:composer.placeholder_room",
-    "board:composer.remove_recipient",
-    "board:composer.result.composer_disabled",
-    "board:composer.result.control_characters",
-    "board:composer.result.delivered",
-    "board:composer.result.empty_text",
-    "board:composer.result.not_submitted_dialog",
-    "board:composer.result.not_submitted_state_changed",
-    "board:composer.result.offline",
-    "board:composer.result.text_too_long",
-    "board:composer.result.tmux_failed",
-    "board:composer.result.unknown",
-    "board:composer.result.waiting_on_me",
-    "board:composer.result.working",
-    "board:composer.send",
-    "board:composer.sending",
-    "board:composer.sent",
-    "board:composer.sent_room",
-    "board:composer.to",
-    "board:errors.bad_credentials",
-    "board:errors.bad_mention",
-    "board:errors.board_not_built",
-    "board:errors.cannot_remove",
-    "board:errors.control_characters",
-    "board:errors.csrf",
-    "board:errors.forbidden",
-    "board:errors.network",
-    "board:errors.no_lead",
-    "board:errors.not_found",
-    "board:errors.password_too_short_few",
-    "board:errors.password_too_short_many",
-    "board:errors.password_too_short_one",
-    "board:errors.password_too_short_other",
-    "board:errors.password_too_short_two",
-    "board:errors.password_too_short_zero",
-    "board:errors.signed_out",
-    "board:errors.throttled_few",
-    "board:errors.throttled_many",
-    "board:errors.throttled_one",
-    "board:errors.throttled_other",
-    "board:errors.throttled_two",
-    "board:errors.throttled_zero",
-    "board:errors.unknown_error",
-    "board:errors.user_exists",
-    "board:filter.all",
-    "board:filter.idle",
-    "board:filter.offline",
-    "board:filter.working",
-    "board:header.all_clear",
-    "board:header.needs_you_few",
-    "board:header.needs_you_many",
-    "board:header.needs_you_one",
-    "board:header.needs_you_other",
-    "board:header.needs_you_two",
-    "board:header.needs_you_zero",
-    "board:header.reconnecting",
-    "board:header.title_count",
-    "board:lanes.idle",
-    "board:lanes.offline",
-    "board:lanes.ready_to_review",
-    "board:lanes.unknown",
-    "board:lanes.waiting_on_me",
-    "board:lanes.working",
-    "board:nav.agents",
-    "board:nav.failed",
-    "board:nav.filter",
-    "board:nav.lead",
-    "board:nav.needs_you",
-    "board:nav.not_running",
-    "board:nav.skip_to_message",
-    "board:nav.threads",
-    "board:nav.unread",
-    "board:nav.wants_tool",
-    "board:reasons.agent_needs_input",
-    "board:reasons.clear",
-    "board:reasons.conflict",
-    "board:reasons.elicitation_dialog",
-    "board:reasons.logout",
-    "board:reasons.no_signal",
-    "board:reasons.no_turn_yet",
-    "board:reasons.other",
-    "board:reasons.pane_not_running",
-    "board:reasons.permission_prompt",
-    "board:reasons.permission_requested",
-    "board:reasons.prompt_input_exit",
-    "board:reasons.session_ended",
-    "board:reasons.stale",
-    "board:reasons.starting",
-    "board:reasons.stopped",
-    "board:reasons.tool_running",
-    "board:reasons.trust_dialog",
-    "board:reasons.turn_failed",
-    "board:room.disabled",
-    "board:room.empty",
-    "board:room.everyone",
-    "board:room.lead",
-    "board:room.message_label",
-    "board:room.missed",
-    "board:room.removed_user",
-    "board:room.send",
-    "board:room.someone",
-    "board:room.truncated",
-    "board:room.you",
-    "board:settings.language",
-    "board:settings.not_saved",
-    "board:settings.theme",
-    "board:settings.theme_dark",
-    "board:settings.theme_light",
-    "board:settings.theme_system",
-    "board:source.board",
-    "board:source.hook",
-    "board:source.pane_text",
-    "board:source.rubban",
-    "board:source.tmux",
-    "board:status.failed",
-    "board:terminal.back",
-    "board:terminal.close",
-    "board:terminal.frame_title",
-    "board:terminal.key.ctrl_c",
-    "board:terminal.key.down",
-    "board:terminal.key.enter",
-    "board:terminal.key.esc",
-    "board:terminal.key.tab",
-    "board:terminal.key.up",
-    "board:terminal.keys",
-    "board:terminal.leave_hint",
-    "board:terminal.missing",
-    "board:terminal.off",
-    "board:terminal.opening",
-    "board:terminal.title",
-    "board:terminal.unavailable",
-    "board:thread.back",
-    "board:thread.clear",
-    "board:thread.clear_failed",
-    "board:thread.confirm_clear",
-    "board:thread.empty_agent",
-    "board:thread.failed",
-    "board:thread.log_label",
-    "board:thread.missed_agent",
-    "board:thread.more",
-    "board:thread.new_messages",
-    "board:thread.not_running",
-    "board:thread.origin_message",
-    "board:thread.record_agent",
-    "board:thread.record_room",
-    "board:thread.terminal",
-    "board:thread.unknown",
-    "board:thread.waiting",
-    "board:thread.working",
-    "board:turn_errors.account_on_hold",
-    "board:turn_errors.authentication_failed",
-    "board:turn_errors.billing_error",
-    "board:turn_errors.cloud_credential_error",
-    "board:turn_errors.invalid_request",
-    "board:turn_errors.max_output_tokens",
-    "board:turn_errors.model_not_found",
-    "board:turn_errors.oauth_org_not_allowed",
-    "board:turn_errors.overloaded",
-    "board:turn_errors.rate_limit",
-    "board:turn_errors.server_error",
-    "board:users.actions",
-    "board:users.add",
-    "board:users.add_title",
-    "board:users.added",
-    "board:users.confirm_remove",
-    "board:users.owner_badge",
-    "board:users.remove",
-    "board:users.removed",
-    "board:users.revoke",
-    "board:users.revoked",
-    "board:users.title",
-    "cli:attach.not_running",
-    "cli:down.service_still_running",
-    "cli:down.service_stopped",
-    "cli:down.stopped",
-    "cli:down.tmux_failed",
-    "cli:errors.choose_workspace",
-    "cli:errors.config_invalid",
-    "cli:errors.location.location_inside_protected_tree",
-    "cli:errors.location.not_a_real_directory",
-    "cli:errors.location.not_a_real_file",
-    "cli:errors.location.unsafe_parent",
-    "cli:errors.location.wrong_mode",
-    "cli:errors.location.wrong_owner",
-    "cli:errors.no_workspaces",
-    "cli:errors.path_missing",
-    "cli:errors.unknown_member",
-    "cli:export.cancelled",
-    "cli:export.confirm",
-    "cli:export.done",
-    "cli:export.keep_out_of_vcs",
-    "cli:export.overwrite",
-    "cli:export.symlink",
-    "cli:export.target",
-    "cli:help.app",
-    "cli:help.arg_member",
-    "cli:help.arg_root",
-    "cli:help.attach",
-    "cli:help.config",
-    "cli:help.config_export",
-    "cli:help.down",
-    "cli:help.init",
-    "cli:help.lead",
-    "cli:help.lead_start",
-    "cli:help.lead_stop",
-    "cli:help.member",
-    "cli:help.member_add",
-    "cli:help.member_edit",
-    "cli:help.member_rescan",
-    "cli:help.member_rm",
-    "cli:help.option_all_candidates",
-    "cli:help.option_detach",
-    "cli:help.option_export_to",
-    "cli:help.option_from",
-    "cli:help.option_json",
-    "cli:help.option_keep_service",
-    "cli:help.option_name",
-    "cli:help.option_no_lead",
-    "cli:help.option_only",
-    "cli:help.option_show_config",
-    "cli:help.option_workspace",
-    "cli:help.option_yes",
-    "cli:help.serve",
-    "cli:help.status",
-    "cli:help.up",
-    "cli:help.user",
-    "cli:help.user_add",
-    "cli:help.user_list",
-    "cli:help.user_passwd",
-    "cli:help.user_revoke",
-    "cli:help.user_rm",
-    "cli:help.workspace",
-    "cli:help.workspace_list",
-    "cli:help.workspace_show",
-    "cli:init.add_outside",
-    "cli:init.bad_numbers",
-    "cli:init.candidate",
-    "cli:init.candidates_header",
-    "cli:init.exists",
-    "cli:init.folded_few",
-    "cli:init.folded_many",
-    "cli:init.folded_one",
-    "cli:init.folded_other",
-    "cli:init.folded_two",
-    "cli:init.folded_zero",
-    "cli:init.inherit.ask",
-    "cli:init.inherit.effect.fallback_only",
-    "cli:init.inherit.effect.hides_member_agents_md",
-    "cli:init.inherit.fixed",
-    "cli:init.inherit.header",
-    "cli:init.inherit.item",
-    "cli:init.inherit.none",
-    "cli:init.inherit.origin_parent",
-    "cli:init.inherit.origin_user",
-    "cli:init.inherit.why.import",
-    "cli:init.inherit.why.user_rules",
-    "cli:init.member.add_command",
-    "cli:init.member.bad_command_name",
-    "cli:init.member.bad_name",
-    "cli:init.member.command",
-    "cli:init.member.command_bypass",
-    "cli:init.member.command_name",
-    "cli:init.member.model",
-    "cli:init.member.name",
-    "cli:init.member.never_opened",
-    "cli:init.member.role",
-    "cli:init.member.role_too_long",
-    "cli:init.no_candidates",
-    "cli:init.nothing_picked",
-    "cli:init.outside_path",
-    "cli:init.pick",
-    "cli:init.root_lazy_loading",
-    "cli:init.saved",
-    "cli:kinds.agents_md",
-    "cli:kinds.claude_local_md",
-    "cli:kinds.claude_md",
-    "cli:kinds.import",
-    "cli:kinds.rules",
-    "cli:lanes.idle",
-    "cli:lanes.offline",
-    "cli:lanes.ready_to_review",
-    "cli:lanes.unknown",
-    "cli:lanes.waiting_on_me",
-    "cli:lanes.working",
-    "cli:lead.not_running",
-    "cli:lead.stopped",
-    "cli:member.added",
-    "cli:member.last_member",
-    "cli:member.path_taken",
-    "cli:member.redo_commands",
-    "cli:member.removed",
-    "cli:member.rescanned",
-    "cli:member.updated",
-    "cli:reasons.agent_needs_input",
-    "cli:reasons.clear",
-    "cli:reasons.conflict",
-    "cli:reasons.elicitation_dialog",
-    "cli:reasons.logout",
-    "cli:reasons.no_signal",
-    "cli:reasons.no_turn_yet",
-    "cli:reasons.other",
-    "cli:reasons.pane_not_running",
-    "cli:reasons.permission_prompt",
-    "cli:reasons.permission_requested",
-    "cli:reasons.prompt_input_exit",
-    "cli:reasons.session_ended",
-    "cli:reasons.stale",
-    "cli:reasons.starting",
-    "cli:reasons.stopped",
-    "cli:reasons.tool_running",
-    "cli:reasons.trust_dialog",
-    "cli:reasons.turn_failed",
-    "cli:serve.already_running",
-    "cli:signals.agents_md",
-    "cli:signals.claude_dir",
-    "cli:signals.claude_md",
-    "cli:signals.git",
-    "cli:signals.specify",
-    "cli:status.age",
-    "cli:status.age_unknown",
-    "cli:status.argv",
-    "cli:status.excluded",
-    "cli:status.header",
-    "cli:status.included",
-    "cli:status.no_lead",
-    "cli:status.row",
-    "cli:status.service_running",
-    "cli:status.service_stopped",
-    "cli:status.window_exited",
-    "cli:status.window_running",
-    "cli:status.window_unknown",
-    "cli:up.attach_hint",
-    "cli:up.lead.clash",
-    "cli:up.lead.not_implemented",
-    "cli:up.lead.running",
-    "cli:up.lead.skipped",
-    "cli:up.lead.started",
-    "cli:up.lead_trust",
-    "cli:up.locked",
-    "cli:up.member.clash",
-    "cli:up.member.missing_path",
-    "cli:up.member.running",
-    "cli:up.member.started",
-    "cli:up.member.tmux_failed",
-    "cli:up.service_failed",
-    "cli:up.service_started",
-    "cli:up.sign_in_unknown",
-    "cli:up.signed_out",
-    "cli:up.tool_missing",
-    "cli:up.tool_too_old",
-    "cli:up.tool_unparseable",
-    "cli:up.ttyd_unavailable",
-    "cli:user.added",
-    "cli:user.added_owner",
-    "cli:user.cannot_remove_owner",
-    "cli:user.exists",
-    "cli:user.password",
-    "cli:user.password_changed",
-    "cli:user.password_too_short",
-    "cli:user.removed",
-    "cli:user.revoked",
-    "cli:user.row",
-    "cli:user.row_owner",
-    "cli:user.unknown",
-    "cli:workspace.command",
-    "cli:workspace.header",
-    "cli:workspace.inherit_excluded",
-    "cli:workspace.inherit_kept",
-    "cli:workspace.lead",
-    "cli:workspace.lead_off",
-    "cli:workspace.lead_on",
-    "cli:workspace.member"
-  ]
+  "_doc": "Arabic review list (Constitution XI-b). Every Arabic entry here is composed in Arabic from the concept but NOT yet confirmed by a native reader; only the maintainer can confirm. 'areas' holds every ar key added or changed on branch 002, grouped for review, with the current Arabic, the English source and a note where relevant. 'carried_from_001' lists keys unchanged since 001 that are still unconfirmed. To confirm an entry, delete it from this file.",
+  "status": "unconfirmed: nothing in this file has been confirmed by the maintainer (T092, 2026-10-20).",
+  "terms": {
+    "_doc": "One concept, one term (XI-b). Enforced across the 002 keys; reuse these when adding keys. Entries marked open are listed under open_questions.",
+    "lead": "القائدة (feminine; CLI status lines from 001 say الجلسة القائدة for the lead's session)",
+    "member": "عضو",
+    "project": "مشروع",
+    "workspace (CLI/config word for a project)": "مساحة العمل (from 001; open, see open_questions)",
+    "space": "مساحة / المساحات",
+    "conversation": "محادثة (feminine agreement: تعمل، متوقفة، مؤرشفة)",
+    "session": "جلسة",
+    "agent": "الوكيل",
+    "turn": "جولة",
+    "record (Rubban's kept messages)": "سجلّ (open, see open_questions)",
+    "History (board list of conversations)": "سجلّ المحادثات (open)",
+    "Claude Code's own history": "سجلّ Claude Code الخاص (open)",
+    "archive / archived / unarchive": "أرشِف / مؤرشفة / أخرِج من الأرشيف",
+    "pin / pinned / unpin": "ثبّت / المثبّتة / ألغِ التثبيت",
+    "rename": "أعد التسمية",
+    "clear the record": "امسح السجلّ (CLI help says delete: احذف, following the English)",
+    "resume / resumable": "استأنف، استئناف / قابلة للاستئناف",
+    "branch (a conversation)": "تفرّع، تفريع",
+    "branch (git)": "فرع",
+    "related conversation": "محادثة مرتبطة",
+    "plan mode": "وضع التخطيط",
+    "Plan first (start mode)": "التخطيط أولًا",
+    "Normal (start mode)": "عادية (عادي in the CLI mode column, agreeing with وضع)",
+    "plan document": "وثيقة الخطة",
+    "mark reviewed / reviewed": "علِّمها بأنها رُوجعت / رُوجعت (open)",
+    "implementation": "التنفيذ",
+    "brief / project brief": "الموجز / موجز المشروع",
+    "revision (of the brief)": "المراجعة {{revision}} (open)",
+    "instructions": "التعليمات",
+    "reference documents": "الوثائق المرجعية",
+    "copy / separate working copy (worktree)": "نسخة / نسخة عمل منفصلة / النسخ المنفصلة",
+    "copy name": "اسم النسخة",
+    "short name (slug)": "الاسم المختصر",
+    "preset / launch presets": "إعداد محفوظ / إعدادات البدء المحفوظة",
+    "retention": "مدة الاحتفاظ",
+    "host": "الجهاز المضيف",
+    "board": "اللوحة",
+    "CLI": "سطر الأوامر",
+    "Latin letters (name rules)": "حروف لاتينية",
+    "character (length limits)": "حرف / محرف (open)",
+    "Rubban": "ربّان"
+  },
+  "open_questions": [
+    {
+      "topic": "workspace vs space",
+      "note": "001 renders 'workspace' as مساحة العمل (24 strings). 002 adds 'space' (a group of projects) as مساحة. A reader can take مساحة العمل for a kind of space. Options: keep both; or move workspace to المشروع where the English concept is the project (the board already says project); or pick another word for space such as مجموعة. Affects board:history.former_note and cli:up.locked on this branch. The English board:history.former_note also says 'workspace' where the rest of the board says 'project'."
+    },
+    {
+      "topic": "revision vs review",
+      "note": "Brief revision is المراجعة {{revision}}, and plan review (mark reviewed, ready to review from 001) also uses مراجعة. board:plan.implement.held_plan says مراجعاتها meaning reviews, next to brief keys where مراجعة means revision. Options for revision: الإصدار {{revision}} (but إصدار already means the Claude Code version), or التعديل رقم {{revision}}. Left as is."
+    },
+    {
+      "topic": "record vs history",
+      "note": "سجلّ is used for Rubban's record, for the History list (سجلّ المحادثات), and for Claude Code's own history (سجلّ Claude Code الخاص). The owner phrase disambiguates, but the clear-record confirmations rely on the difference. Option: History list as المحادثات السابقة, and Claude Code's history as تاريخ الجلسة في Claude Code."
+    },
+    {
+      "topic": "character: حرف or محرف",
+      "note": "Length limits use both: حرف in 001 keys and some 002 keys (board:errors.bad_title, cli:conv.bad_title, cli:help.arg_title, cli:help.arg_query, cli:help.arg_conv, cli:conv.id_too_short, board:errors.query_too_short), محرف in others (slug, copy name, file name, space title rules). Both read naturally; pick one."
+    },
+    {
+      "topic": "button form",
+      "note": "board:plan.implement.next / back / close use verbal nouns (متابعة، رجوع، إغلاق) while most 002 buttons are imperatives (ابدأ، احفظ). Both are common in Arabic UIs; check against 001 dialogs before aligning."
+    }
+  ],
+  "fixes_t092": [
+    {
+      "key": "board:presets.name_hint",
+      "kind": "inconsistent term",
+      "change": "إنجليزية -> لاتينية, matching every other name rule"
+    },
+    {
+      "key": "cli:conv.refused.archived",
+      "kind": "inconsistent term",
+      "change": "unarchive was ألغِ أرشفتها; now أخرِجها من الأرشيف like board:organise.unarchive and the timeline"
+    },
+    {
+      "key": "cli:project.history",
+      "kind": "number agreement",
+      "change": "{{days}} يومًا was wrong for 1-10 and 100+ days (and the message count likewise); reworded as label: value so no noun follows the number"
+    },
+    {
+      "key": "board:copy.tag",
+      "kind": "gender agreement",
+      "change": "نسخته -> نسختها: the tag labels a conversation (feminine)"
+    },
+    {
+      "key": "board:copy.in_copy_hint",
+      "kind": "unidiomatic",
+      "change": "'others in this member' rendered literally (في هذا العضو); now من محادثات هذا العضو في الوقت نفسه"
+    }
+  ],
+  "areas": {
+    "history": [
+      {
+        "key": "board:source.board_action",
+        "ar": "إجراء من اللوحة",
+        "en": "board action"
+      },
+      {
+        "key": "board:source.cli",
+        "ar": "أمر rub",
+        "en": "rub command"
+      },
+      {
+        "key": "board:source.unknown",
+        "ar": "المصدر غير معروف",
+        "en": "source unknown"
+      },
+      {
+        "key": "board:source.hook_unnamed",
+        "ar": "Claude Code",
+        "en": "Claude Code"
+      },
+      {
+        "key": "board:errors.board_start_disabled",
+        "ar": "بدء المحادثات من اللوحة معطّل في هذا المشروع. استخدم rub على الجهاز المضيف.",
+        "en": "Starting conversations from the board is turned off for this project. Use rub on the host."
+      },
+      {
+        "key": "board:errors.unknown_member",
+        "ar": "لا يوجد عضو بهذا الاسم في هذا المشروع.",
+        "en": "This project has no such member."
+      },
+      {
+        "key": "board:errors.folder_held",
+        "ar": "تعمل محادثة أخرى في هذا المجلد، ولا تعمل فيه إلا محادثة واحدة في كل مرة.",
+        "en": "Another conversation is running in this folder, and only one can run there at a time."
+      },
+      {
+        "key": "board:errors.running",
+        "ar": "هذه المحادثة تعمل بالفعل.",
+        "en": "This conversation is already running."
+      },
+      {
+        "key": "board:errors.unsupported",
+        "ar": "إصدار Claude Code المثبّت على الجهاز المضيف لا يدعم هذا ({{capability}}). حدّثه ثم حاول مجددًا.",
+        "en": "The Claude Code installed on the host can't do this ({{capability}}). Update Claude Code, then try again."
+      },
+      {
+        "key": "board:errors.launch_busy",
+        "ar": "يجري بدء هذه الجلسة بالفعل. حاول مجددًا بعد لحظة.",
+        "en": "This session is already being started. Try again in a moment."
+      },
+      {
+        "key": "board:errors.missing_path",
+        "ar": "لم يعد مجلد هذا العضو موجودًا على الجهاز المضيف.",
+        "en": "This member's folder isn't on the host any more."
+      },
+      {
+        "key": "board:errors.archived",
+        "ar": "هذه المحادثة مؤرشفة. ابدأ محادثة مرتبطة بها بدلًا من ذلك.",
+        "en": "This conversation is archived. Start a related conversation instead."
+      },
+      {
+        "key": "board:errors.name_clash",
+        "ar": "توجد جلسة tmux بالاسم الذي يحتاجه ربّان، ولم يبدأها ربّان. أغلقها على الجهاز المضيف ثم حاول مجددًا.",
+        "en": "A tmux session with the name Rubban needs already exists, and Rubban didn't start it. Close it on the host, then try again."
+      },
+      {
+        "key": "board:errors.tmux_failed",
+        "ar": "تعذّر على tmux بدء الجلسة على الجهاز المضيف، فلم يبدأ شيء.",
+        "en": "tmux couldn't start the session on the host. Nothing was started."
+      },
+      {
+        "key": "board:errors.claude_missing",
+        "ar": "Claude Code غير مثبّت على الجهاز المضيف (لم يُعثر على الأمر claude).",
+        "en": "Claude Code isn't installed on the host (no claude command was found)."
+      },
+      {
+        "key": "board:errors.not_running",
+        "ar": "هذه المحادثة لا تعمل.",
+        "en": "This conversation isn't running."
+      },
+      {
+        "key": "board:errors.project_busy",
+        "ar": "يجري تشغيل هذا المشروع أو إيقافه بالفعل. حاول مجددًا بعد لحظة.",
+        "en": "This project is already being started or stopped. Try again in a moment."
+      },
+      {
+        "key": "board:errors.start_failed",
+        "ar": "تعذّر بدء الجلسة على الجهاز المضيف.",
+        "en": "The session couldn't be started on the host."
+      },
+      {
+        "key": "board:errors.bad_cursor",
+        "ar": "تغيّرت القائمة. ابحث مجددًا.",
+        "en": "The list changed. Search again."
+      },
+      {
+        "key": "board:errors.bad_request",
+        "ar": "هذا الطلب غير ممكن.",
+        "en": "That request isn't possible."
+      },
+      {
+        "key": "board:errors.holder_changed",
+        "ar": "تغيّر ما يعمل في مجلد هذا العضو منذ أن تحقّقت، فلم يُوقَف فيه شيء. انظر إلى ما يعمل فيه الآن ثم أكّد مجددًا.",
+        "en": "What runs in this member's folder changed since you checked, so nothing there was stopped. Look at what runs there now, then confirm again."
+      },
+      {
+        "key": "board:dates.running",
+        "ar": "تعمل الآن",
+        "en": "Running now"
+      },
+      {
+        "key": "board:dates.pinned",
+        "ar": "المثبّتة",
+        "en": "Pinned",
+        "note": "Group heading for pinned conversations: feminine plural adjective (المثبّتة)."
+      },
+      {
+        "key": "board:dates.today",
+        "ar": "اليوم",
+        "en": "Today"
+      },
+      {
+        "key": "board:dates.yesterday",
+        "ar": "أمس",
+        "en": "Yesterday"
+      },
+      {
+        "key": "board:dates.previous_7_days",
+        "ar": "الأيام السبعة الماضية",
+        "en": "Previous 7 days"
+      },
+      {
+        "key": "board:dates.previous_30_days",
+        "ar": "الأيام الثلاثون الماضية",
+        "en": "Previous 30 days"
+      },
+      {
+        "key": "board:history.open",
+        "ar": "سجلّ المحادثات",
+        "en": "History",
+        "note": "سجلّ المحادثات; alternative المحادثات السابقة, see open_questions 'record vs history'."
+      },
+      {
+        "key": "board:history.title_all",
+        "ar": "كل المحادثات",
+        "en": "All conversations"
+      },
+      {
+        "key": "board:history.title_room",
+        "ar": "المحادثات مع القائدة",
+        "en": "Conversations with the lead"
+      },
+      {
+        "key": "board:history.title_agent",
+        "ar": "المحادثات مع {{name}}",
+        "en": "Conversations with {{name}}"
+      },
+      {
+        "key": "board:history.untitled",
+        "ar": "محادثة بلا عنوان",
+        "en": "Untitled conversation"
+      },
+      {
+        "key": "board:history.empty",
+        "ar": "لا محادثات بعد.",
+        "en": "No conversations yet."
+      },
+      {
+        "key": "board:history.show_older",
+        "ar": "اعرض محادثات أقدم",
+        "en": "Show older conversations"
+      },
+      {
+        "key": "board:history.former_members",
+        "ar": "أعضاء سابقون",
+        "en": "Former members"
+      },
+      {
+        "key": "board:history.former_member",
+        "ar": "عضو سابق",
+        "en": "Former member"
+      },
+      {
+        "key": "board:history.former_note",
+        "ar": "لم يعد {{name}} عضوًا في مساحة العمل هذه، وتبقى محادثاته هنا.",
+        "en": "{{name}} is no longer a member of this workspace. Its conversations stay here.",
+        "note": "Says مساحة العمل for workspace; see open_questions 'workspace vs space'. The English says workspace where the board otherwise says project."
+      },
+      {
+        "key": "board:history.state.running",
+        "ar": "تعمل",
+        "en": "Running"
+      },
+      {
+        "key": "board:history.state.stopped",
+        "ar": "متوقفة",
+        "en": "Stopped"
+      },
+      {
+        "key": "board:history.state.archived",
+        "ar": "مؤرشفة",
+        "en": "Archived"
+      },
+      {
+        "key": "board:history.state.starting",
+        "ar": "قيد البدء",
+        "en": "Starting"
+      },
+      {
+        "key": "board:history.not_refreshed",
+        "ar": "تعذّر التحديث: آخر تحديث لما تراه هنا كان {{age}}.",
+        "en": "Couldn't refresh: what is shown was last updated {{age}}."
+      },
+      {
+        "key": "board:conversation.record",
+        "ar": "سجلّ الردود: رسائلك وآخر ردّ للجلسة على كلٍّ منها، كما أبلغ عنها Claude Code.",
+        "en": "A record of replies: your messages and the session's final reply to each, as Claude Code reported them."
+      },
+      {
+        "key": "board:conversation.pruned",
+        "ar": "حُذفت الرسائل الأقدم بحسب إعداد مدة الاحتفاظ.",
+        "en": "Older messages were removed by the retention setting."
+      },
+      {
+        "key": "board:conversation.show_earlier",
+        "ar": "اعرض رسائل أسبق",
+        "en": "Show earlier messages"
+      },
+      {
+        "key": "board:conversation.empty",
+        "ar": "لا رسائل بعد: لم يكتب أحد في هذه المحادثة.",
+        "en": "No messages yet: nobody has written to this conversation."
+      },
+      {
+        "key": "board:conversation.go_live",
+        "ar": "انتقل إلى المحادثة الجارية",
+        "en": "Go to the live conversation"
+      },
+      {
+        "key": "board:conversation.last_activity",
+        "ar": "آخر نشاط {{time}}",
+        "en": "Last activity {{time}}"
+      },
+      {
+        "key": "board:conversation.state_note.stopped",
+        "ar": "هذه المحادثة متوقفة: لا جلسة تعمل لها.",
+        "en": "This conversation is stopped: no session is running for it."
+      },
+      {
+        "key": "board:conversation.state_note.archived",
+        "ar": "هذه المحادثة مؤرشفة: لا جلسة تعمل لها.",
+        "en": "This conversation is archived: no session is running for it."
+      },
+      {
+        "key": "board:conversation.state_note.not_live",
+        "ar": "كانت هذه المحادثة تعمل، لكن ربّان لا يرى لها جلسة حيّة الآن.",
+        "en": "This conversation was running, but Rubban sees no live session for it now."
+      },
+      {
+        "key": "board:conversation.state_note.starting",
+        "ar": "جلسة Claude Code الخاصة بها قيد البدء، ولم يرها ربّان تعمل بعد.",
+        "en": "Its Claude Code session is starting; Rubban hasn't seen it running yet."
+      },
+      {
+        "key": "board:conversation.resume",
+        "ar": "استأنف",
+        "en": "Resume"
+      },
+      {
+        "key": "board:conversation.branch",
+        "ar": "تفرّع إلى محادثة جديدة",
+        "en": "Branch into a new conversation"
+      },
+      {
+        "key": "board:conversation.related",
+        "ar": "ابدأ محادثة مرتبطة بها",
+        "en": "Start a related conversation"
+      },
+      {
+        "key": "board:conversation.stop",
+        "ar": "أوقف المحادثة",
+        "en": "Stop the conversation"
+      },
+      {
+        "key": "board:conversation.confirm_stop",
+        "ar": "أتريد إيقاف هذه المحادثة؟ ستنتهي جلسة Claude Code الخاصة بها، ويبقى سجلّها هنا.",
+        "en": "Stop this conversation? Its Claude Code session ends; its record stays here."
+      },
+      {
+        "key": "board:conversation.busy",
+        "ar": "جارٍ التنفيذ… قد يستغرق البدء بضع ثوانٍ.",
+        "en": "Working on it… starting can take a few seconds."
+      },
+      {
+        "key": "board:conversation.open_holder",
+        "ar": "افتح تلك المحادثة",
+        "en": "Open that conversation"
+      },
+      {
+        "key": "board:conversation.stop_holder",
+        "ar": "أوقفها أولًا",
+        "en": "Stop it first"
+      },
+      {
+        "key": "board:conversation.confirm_stop_holder",
+        "ar": "أتريد إيقاف المحادثة التي تعمل في هذا المجلد ثم المحاولة مجددًا؟ ستنتهي جلستها ويبقى سجلّها.",
+        "en": "Stop the conversation running in this folder, then try again? Its session ends; its record stays."
+      },
+      {
+        "key": "board:conversation.stop_holder_confirm",
+        "ar": "أوقفها وحاول مجددًا",
+        "en": "Stop it and try again"
+      },
+      {
+        "key": "board:conversation.resumable.available",
+        "ar": "يُرجَّح أنه يمكن استئنافها: ما زال Claude Code يحتفظ بهذه المحادثة.",
+        "en": "Can probably be resumed: Claude Code still keeps this conversation."
+      },
+      {
+        "key": "board:conversation.resumable.unknown",
+        "ar": "لا يستطيع ربّان معرفة ما إذا كان يمكن استئناف هذه المحادثة.",
+        "en": "Rubban can't tell whether this conversation can be resumed."
+      },
+      {
+        "key": "board:conversation.resumable.no",
+        "ar": "لا يمكن استئناف هذه المحادثة.",
+        "en": "This conversation can't be resumed."
+      },
+      {
+        "key": "board:conversation.resumable.no_never_bound",
+        "ar": "لا يمكن استئنافها: لم يعرف ربّان قطّ أيّ جلسة Claude Code كانت.",
+        "en": "Can't be resumed: Rubban never learned which Claude Code session it was."
+      },
+      {
+        "key": "board:conversation.resumable.no_expired",
+        "ar": "لا يمكن استئنافها: لم يعد Claude Code يحتفظ بهذه المحادثة.",
+        "en": "Can't be resumed: Claude Code no longer keeps this conversation."
+      },
+      {
+        "key": "board:conversation.resumable.no_version",
+        "ar": "لا يمكن استئنافها: إصدار Claude Code المثبّت على الجهاز المضيف أقدم من أن يستأنف المحادثات.",
+        "en": "Can't be resumed: the Claude Code installed on the host is too old to resume conversations."
+      },
+      {
+        "key": "board:conversation.resumable.no_failed",
+        "ar": "لا يمكن استئنافها: فشلت آخر محاولة لاستئنافها.",
+        "en": "Can't be resumed: the last attempt to resume it failed."
+      },
+      {
+        "key": "board:conversation.resumable.no_unknown",
+        "ar": "لم تُستأنف: لا يستطيع ربّان معرفة ما إذا كان Claude Code ما زال يحتفظ بهذه المحادثة، لذا يطلب تأكيدك أولًا.",
+        "en": "Not resumed: Rubban can't tell whether Claude Code still has this conversation, so it asks you to confirm first."
+      },
+      {
+        "key": "board:conversation.resume_anyway",
+        "ar": "حاول الاستئناف رغم ذلك",
+        "en": "Try to resume anyway"
+      },
+      {
+        "key": "board:conversation.resume_anyway_confirm",
+        "ar": "حاول الاستئناف",
+        "en": "Try to resume"
+      },
+      {
+        "key": "board:conversation.confirm_resume_unknown",
+        "ar": "لا يستطيع ربّان معرفة ما إذا كان Claude Code ما زال يحتفظ بهذه المحادثة. أتريد محاولة استئنافها رغم ذلك؟ إن لم يعد يحتفظ بها فستفشل المحاولة وسيخبرك ربّان بذلك.",
+        "en": "Rubban can't tell whether Claude Code still has this conversation. Try to resume it anyway? If Claude Code no longer has it, the attempt fails and Rubban says so."
+      },
+      {
+        "key": "board:new.open",
+        "ar": "محادثة جديدة",
+        "en": "New conversation"
+      },
+      {
+        "key": "board:new.title_agent",
+        "ar": "محادثة جديدة مع {{name}}",
+        "en": "New conversation with {{name}}"
+      },
+      {
+        "key": "board:new.title_room",
+        "ar": "محادثة جديدة مع القائدة",
+        "en": "New conversation with the lead"
+      },
+      {
+        "key": "board:new.start",
+        "ar": "ابدأ",
+        "en": "Start"
+      },
+      {
+        "key": "board:new.warning_another_session",
+        "ar": "بدأت المحادثة. ويرى ربّان أيضًا جلسة Claude Code أخرى لم يبدأها هو تعمل في هذا المجلد.",
+        "en": "Started. Rubban also sees another Claude Code session, not started by Rubban, working in this folder."
+      },
+      {
+        "key": "board:new.go",
+        "ar": "افتح المحادثة",
+        "en": "Open the conversation"
+      },
+      {
+        "key": "board:timeline.title",
+        "ar": "النشاط",
+        "en": "Activity"
+      },
+      {
+        "key": "board:timeline.scope",
+        "ar": "ما رآه ربّان يحدث لهذه المحادثة، مع مصدره ووقته، دون أيّ شيء مما قيل فيها.",
+        "en": "What Rubban observed happen to this conversation, with its source and time. Never what was said."
+      },
+      {
+        "key": "board:timeline.empty",
+        "ar": "لم يُرصد شيء بعد.",
+        "en": "Nothing observed yet."
+      },
+      {
+        "key": "board:timeline.notified",
+        "ar": "إشعار ({{type}})",
+        "en": "Notification ({{type}})"
+      },
+      {
+        "key": "board:timeline.other",
+        "ar": "حدث آخر ({{kind}})",
+        "en": "Other event ({{kind}})"
+      },
+      {
+        "key": "board:timeline.kind.started",
+        "ar": "بدأت",
+        "en": "Started"
+      },
+      {
+        "key": "board:timeline.kind.resumed",
+        "ar": "استُؤنفت",
+        "en": "Resumed"
+      },
+      {
+        "key": "board:timeline.kind.branched",
+        "ar": "تفرّعت",
+        "en": "Branched"
+      },
+      {
+        "key": "board:timeline.kind.stopped",
+        "ar": "أُوقفت",
+        "en": "Stopped"
+      },
+      {
+        "key": "board:timeline.kind.ended",
+        "ar": "انتهت",
+        "en": "Ended"
+      },
+      {
+        "key": "board:timeline.kind.archived",
+        "ar": "أُرشفت",
+        "en": "Archived"
+      },
+      {
+        "key": "board:timeline.kind.unarchived",
+        "ar": "أُخرجت من الأرشيف",
+        "en": "Unarchived"
+      },
+      {
+        "key": "board:timeline.kind.renamed",
+        "ar": "أُعيدت تسميتها",
+        "en": "Renamed"
+      },
+      {
+        "key": "board:timeline.kind.cleared",
+        "ar": "مُسح السجلّ",
+        "en": "Record cleared"
+      },
+      {
+        "key": "board:timeline.kind.resume_failed",
+        "ar": "فشل الاستئناف",
+        "en": "Resuming failed"
+      },
+      {
+        "key": "board:timeline.kind.start_refused",
+        "ar": "رُفض البدء",
+        "en": "Start refused"
+      },
+      {
+        "key": "board:timeline.kind.plan_reviewed",
+        "ar": "عُلّمت الخطة بأنها رُوجعت",
+        "en": "Plan marked reviewed"
+      },
+      {
+        "key": "board:timeline.kind.brief_changed",
+        "ar": "تغيّر الموجز",
+        "en": "Brief changed"
+      },
+      {
+        "key": "board:timeline.kind.implementation_started",
+        "ar": "بدأ التنفيذ",
+        "en": "Implementation started"
+      },
+      {
+        "key": "board:timeline.kind.session_started",
+        "ar": "بدأت الجلسة",
+        "en": "Session started"
+      },
+      {
+        "key": "board:timeline.kind.prompt_submitted",
+        "ar": "بدأت جولة",
+        "en": "Turn began"
+      },
+      {
+        "key": "board:timeline.kind.permission_requested",
+        "ar": "طُلب إذن",
+        "en": "Asked for permission"
+      },
+      {
+        "key": "board:timeline.kind.permission_denied",
+        "ar": "رُفض الإذن",
+        "en": "Permission denied"
+      },
+      {
+        "key": "board:timeline.kind.turn_ended",
+        "ar": "انتهت الجولة",
+        "en": "Turn finished"
+      },
+      {
+        "key": "board:timeline.kind.turn_failed",
+        "ar": "فشلت الجولة",
+        "en": "Turn failed"
+      },
+      {
+        "key": "board:timeline.kind.tool_started",
+        "ar": "بدأت أداة",
+        "en": "Tool started"
+      },
+      {
+        "key": "board:timeline.kind.tool_completed",
+        "ar": "انتهت أداة",
+        "en": "Tool finished"
+      },
+      {
+        "key": "board:timeline.kind.subagent_started",
+        "ar": "بدأ وكيل فرعي",
+        "en": "Subagent started"
+      },
+      {
+        "key": "board:timeline.kind.subagent_stopped",
+        "ar": "توقف وكيل فرعي",
+        "en": "Subagent stopped"
+      },
+      {
+        "key": "board:timeline.kind.session_ended",
+        "ar": "انتهت الجلسة",
+        "en": "Session ended"
+      },
+      {
+        "key": "board:timeline.kind.pane_alive",
+        "ar": "رُئيت الجلسة تعمل",
+        "en": "Session seen running"
+      },
+      {
+        "key": "board:timeline.kind.pane_dead",
+        "ar": "رُئيت الجلسة وقد انتهت",
+        "en": "Session seen gone"
+      },
+      {
+        "key": "board:timeline.kind.trust_dialog",
+        "ar": "طُلب تأكيد الثقة بالمجلد داخل الجلسة",
+        "en": "Folder trust asked in the session"
+      },
+      {
+        "key": "board:timeline.kind.other",
+        "ar": "حدث آخر",
+        "en": "Other event"
+      },
+      {
+        "key": "board:timeline.kind.permission_answered",
+        "ar": "سُمح بالإذن من اللوحة",
+        "en": "Permission allowed from the board"
+      },
+      {
+        "key": "board:timeline.kind.permission_denied_by_board",
+        "ar": "رُفض الإذن من اللوحة",
+        "en": "Permission denied from the board"
+      },
+      {
+        "key": "board:thread.confirm_clear",
+        "ar": "أتريد مسح كل الرسائل هنا؟ يحذفها ربّان من اللوحة ومن البحث، مع وثائق الخطط وعلامات المراجعة لهذه المحادثة، ولا يتأثر سجلّ Claude Code الخاص بالجلسة.",
+        "en": "Clear every message here? Rubban removes them, and this conversation's plan documents and review marks, from the board and from search. Claude Code's own history of the session is not affected."
+      }
+    ],
+    "organise": [
+      {
+        "key": "board:errors.bad_title",
+        "ar": "لا يصلح هذا العنوان: اكتب نصًا بلا محارف تحكم، بحدّ أقصى 200 حرف.",
+        "en": "That title can't be used: write some text, without control characters, up to 200 characters."
+      },
+      {
+        "key": "board:organise.menu",
+        "ar": "نظّم «{{title}}»",
+        "en": "Organise “{{title}}”"
+      },
+      {
+        "key": "board:organise.rename",
+        "ar": "أعد التسمية",
+        "en": "Rename"
+      },
+      {
+        "key": "board:organise.title_label",
+        "ar": "العنوان",
+        "en": "Title"
+      },
+      {
+        "key": "board:organise.save",
+        "ar": "احفظ",
+        "en": "Save"
+      },
+      {
+        "key": "board:organise.pin",
+        "ar": "ثبّت",
+        "en": "Pin"
+      },
+      {
+        "key": "board:organise.unpin",
+        "ar": "ألغِ التثبيت",
+        "en": "Unpin"
+      },
+      {
+        "key": "board:organise.archive",
+        "ar": "أرشِف",
+        "en": "Archive"
+      },
+      {
+        "key": "board:organise.unarchive",
+        "ar": "أخرِج من الأرشيف",
+        "en": "Unarchive"
+      },
+      {
+        "key": "board:organise.clear",
+        "ar": "امسح السجلّ",
+        "en": "Clear the record"
+      },
+      {
+        "key": "board:organise.confirm_clear",
+        "ar": "أتريد مسح سجلّ هذه المحادثة؟ ستُحذف رسائلها ووثائق خططها وعلامات مراجعتها من ربّان ومن البحث، ولا يتأثر سجلّ Claude Code الخاص بالجلسة.",
+        "en": "Clear this conversation's record? Its messages, plan documents and review marks are removed from Rubban and from search. Claude Code's own history of the session is not affected."
+      },
+      {
+        "key": "board:organise.confirm_archive_running",
+        "ar": "هذه المحادثة تعمل. أتريد إيقاف جلستها وأرشفتها؟ يبقى سجلّها.",
+        "en": "This conversation is running. Stop its session and archive it? Its record stays."
+      },
+      {
+        "key": "board:organise.stop_and_archive",
+        "ar": "أوقفها وأرشِفها",
+        "en": "Stop and archive"
+      },
+      {
+        "key": "board:organise.show_archived",
+        "ar": "اعرض المؤرشفة",
+        "en": "Show archived"
+      }
+    ],
+    "search": [
+      {
+        "key": "board:errors.query_too_short",
+        "ar": "اكتب حرفين على الأقل للبحث.",
+        "en": "Type at least 2 characters to search."
+      },
+      {
+        "key": "board:search.title",
+        "ar": "البحث",
+        "en": "Search"
+      },
+      {
+        "key": "board:search.label",
+        "ar": "ابحث في المحادثات",
+        "en": "Search conversations"
+      },
+      {
+        "key": "board:search.placeholder",
+        "ar": "كلمات أو عبارة",
+        "en": "Words or a phrase"
+      },
+      {
+        "key": "board:search.submit",
+        "ar": "ابحث",
+        "en": "Search"
+      },
+      {
+        "key": "board:search.scope",
+        "ar": "يبحث في عناوين المحادثات وفي سجلّات ربّان لرسائلك والردود الأخيرة فقط، لا فيما كُتب في الطرفية، ولا في نشاط أدوات الوكلاء.",
+        "en": "Searches conversation titles and Rubban's records of your messages and the final replies only — not what was typed in a terminal, and not the agents' tool activity."
+      },
+      {
+        "key": "board:search.project",
+        "ar": "المشروع",
+        "en": "Project"
+      },
+      {
+        "key": "board:search.all_projects",
+        "ar": "كل المشاريع",
+        "en": "All projects"
+      },
+      {
+        "key": "board:search.member",
+        "ar": "العضو",
+        "en": "Member"
+      },
+      {
+        "key": "board:search.anyone",
+        "ar": "أيّ أحد",
+        "en": "Anyone"
+      },
+      {
+        "key": "board:search.author",
+        "ar": "الكاتب",
+        "en": "Written by"
+      },
+      {
+        "key": "board:search.author_me",
+        "ar": "أنا",
+        "en": "Me"
+      },
+      {
+        "key": "board:search.author_agent",
+        "ar": "الوكيل أو القائدة",
+        "en": "The agent or lead"
+      },
+      {
+        "key": "board:search.since",
+        "ar": "من",
+        "en": "From"
+      },
+      {
+        "key": "board:search.until",
+        "ar": "إلى",
+        "en": "To"
+      },
+      {
+        "key": "board:search.none",
+        "ar": "لم يُعثر على شيء.",
+        "en": "Nothing found."
+      },
+      {
+        "key": "board:search.results",
+        "ar": "نتائج البحث",
+        "en": "Search results"
+      },
+      {
+        "key": "board:search.in_title",
+        "ar": "في العنوان",
+        "en": "In the title"
+      },
+      {
+        "key": "board:search.from_message",
+        "ar": "رسالة",
+        "en": "A message"
+      },
+      {
+        "key": "board:search.from_reply",
+        "ar": "ردّ",
+        "en": "A reply"
+      },
+      {
+        "key": "board:search.more",
+        "ar": "اعرض نتائج أخرى",
+        "en": "Show more results"
+      },
+      {
+        "key": "board:palette.title",
+        "ar": "الأوامر",
+        "en": "Commands"
+      },
+      {
+        "key": "board:palette.open",
+        "ar": "البحث والأوامر (Ctrl+K)",
+        "en": "Search and commands (Ctrl+K)"
+      },
+      {
+        "key": "board:palette.label",
+        "ar": "اكتب أمرًا أو كلمات للبحث",
+        "en": "Type a command or a search"
+      },
+      {
+        "key": "board:palette.placeholder",
+        "ar": "ابحث، أو انتقل إلى…",
+        "en": "Search, or go to…"
+      },
+      {
+        "key": "board:palette.search",
+        "ar": "ابحث عن «{{q}}»",
+        "en": "Search for “{{q}}”"
+      },
+      {
+        "key": "board:palette.go",
+        "ar": "انتقل إلى",
+        "en": "Go to"
+      },
+      {
+        "key": "board:palette.go_project",
+        "ar": "مشروع {{name}}",
+        "en": "Project {{name}}"
+      },
+      {
+        "key": "board:palette.open_needs",
+        "ar": "{{name}} في {{project}}",
+        "en": "{{name}} in {{project}}"
+      },
+      {
+        "key": "board:palette.none",
+        "ar": "لا أمر يطابق ما كتبت.",
+        "en": "No command matches."
+      }
+    ],
+    "projects": [
+      {
+        "key": "board:errors.out_of_range",
+        "ar": "هذه القيمة خارج النطاق المسموح.",
+        "en": "That value is outside the allowed range."
+      },
+      {
+        "key": "board:errors.unknown_preset",
+        "ar": "لم يعد هذا الإعداد المحفوظ موجودًا. اختر غيره.",
+        "en": "That preset no longer exists. Choose another one."
+      },
+      {
+        "key": "board:home.title",
+        "ar": "المشاريع",
+        "en": "Projects"
+      },
+      {
+        "key": "board:home.state.running",
+        "ar": "يعمل",
+        "en": "Running"
+      },
+      {
+        "key": "board:home.state.partly",
+        "ar": "يعمل جزئيًا",
+        "en": "Partly running"
+      },
+      {
+        "key": "board:home.state.stopped",
+        "ar": "متوقف",
+        "en": "Stopped"
+      },
+      {
+        "key": "board:home.no_activity",
+        "ar": "لا نشاط بعد",
+        "en": "No activity yet"
+      },
+      {
+        "key": "board:home.not_configured",
+        "ar": "لا يستطيع ربّان قراءة إعدادات هذا المشروع، فلا يمكن تشغيله من هنا.",
+        "en": "Rubban can't read this project's configuration, so it can't be started from here."
+      },
+      {
+        "key": "board:home.start",
+        "ar": "شغّل المشروع",
+        "en": "Start project"
+      },
+      {
+        "key": "board:home.stop",
+        "ar": "أوقف المشروع",
+        "en": "Stop project"
+      },
+      {
+        "key": "board:home.confirm_start",
+        "ar": "أتريد تشغيل كل جلسات {{name}}؟",
+        "en": "Start every session of {{name}}?"
+      },
+      {
+        "key": "board:home.confirm_stop",
+        "ar": "أتريد إيقاف كل جلسات {{name}}؟ تبقى سجلّاتها.",
+        "en": "Stop every session of {{name}}? Their records stay."
+      },
+      {
+        "key": "board:home.unknown_project",
+        "ar": "لا يوجد مشروع بهذا الاسم.",
+        "en": "There is no project with this name."
+      },
+      {
+        "key": "board:home.not_started",
+        "ar": "لم تبدأ هذه الجلسات:",
+        "en": "These did not start:"
+      },
+      {
+        "key": "board:switcher.label",
+        "ar": "المشروع: {{name}}. بدّل المشروع",
+        "en": "Project: {{name}}. Switch project"
+      },
+      {
+        "key": "board:switcher.label_none",
+        "ar": "بدّل المشروع",
+        "en": "Switch project"
+      },
+      {
+        "key": "board:presets.title",
+        "ar": "إعدادات البدء المحفوظة",
+        "en": "Launch presets"
+      },
+      {
+        "key": "board:presets.note",
+        "ar": "طرق محفوظة لبدء محادثة. لا يستطيع الإعداد المحفوظ تغيير الأذونات، فلا خيار لذلك أصلًا.",
+        "en": "Saved ways to start a conversation. A preset can't change permissions: there is no such setting."
+      },
+      {
+        "key": "board:presets.empty",
+        "ar": "لا إعدادات محفوظة بعد.",
+        "en": "No presets yet."
+      },
+      {
+        "key": "board:presets.choose",
+        "ar": "إعداد محفوظ",
+        "en": "Preset"
+      },
+      {
+        "key": "board:presets.none",
+        "ar": "بلا إعداد محفوظ",
+        "en": "No preset"
+      },
+      {
+        "key": "board:presets.details",
+        "ar": "ما يفعله الإعداد المحفوظ {{name}}",
+        "en": "What preset {{name}} does"
+      },
+      {
+        "key": "board:presets.mode",
+        "ar": "طريقة البدء",
+        "en": "Start mode"
+      },
+      {
+        "key": "board:presets.model",
+        "ar": "النموذج",
+        "en": "Model"
+      },
+      {
+        "key": "board:presets.model_default",
+        "ar": "النموذج الافتراضي في Claude Code",
+        "en": "Claude Code's default"
+      },
+      {
+        "key": "board:presets.brief",
+        "ar": "أرفق موجز المشروع",
+        "en": "Include the project brief"
+      },
+      {
+        "key": "board:presets.side_windows",
+        "ar": "افتح النوافذ الجانبية للعضو",
+        "en": "Open the member's side windows"
+      },
+      {
+        "key": "board:presets.on",
+        "ar": "نعم",
+        "en": "Yes"
+      },
+      {
+        "key": "board:presets.off",
+        "ar": "لا",
+        "en": "No"
+      },
+      {
+        "key": "board:presets.name",
+        "ar": "الاسم",
+        "en": "Name"
+      },
+      {
+        "key": "board:presets.name_hint",
+        "ar": "حروف لاتينية صغيرة وأرقام و - و _.",
+        "en": "Lowercase letters, digits, - and _.",
+        "fix": "T092: term aligned (Latin letters)."
+      },
+      {
+        "key": "board:presets.add",
+        "ar": "أضف إعدادًا محفوظًا",
+        "en": "Add a preset"
+      },
+      {
+        "key": "board:presets.edit",
+        "ar": "عدّل",
+        "en": "Edit"
+      },
+      {
+        "key": "board:presets.delete",
+        "ar": "احذف",
+        "en": "Delete"
+      },
+      {
+        "key": "board:presets.confirm_delete",
+        "ar": "أتريد حذف الإعداد المحفوظ {{name}}؟",
+        "en": "Delete preset {{name}}?"
+      },
+      {
+        "key": "board:settings_project.title",
+        "ar": "إعدادات المشروع",
+        "en": "Project settings"
+      },
+      {
+        "key": "board:settings_project.saved",
+        "ar": "حُفظ.",
+        "en": "Saved."
+      },
+      {
+        "key": "board:settings_project.retention",
+        "ar": "مدة الاحتفاظ بالسجلّات",
+        "en": "How long records are kept"
+      },
+      {
+        "key": "board:settings_project.retention_note",
+        "ar": "تُحذف الرسائل الأقدم من سجلّ كل محادثة ومن البحث، ولا يتأثر سجلّ Claude Code الخاص.",
+        "en": "Older messages are removed from each conversation's record, and from search. Claude Code's own history is not affected.",
+        "note": "See open_questions 'record vs history'."
+      },
+      {
+        "key": "board:settings_project.max_age_days",
+        "ar": "احتفظ بالرسائل لمدة (بالأيام، من 1 إلى 3650)",
+        "en": "Keep messages for (days, 1–3650)"
+      },
+      {
+        "key": "board:settings_project.max_messages",
+        "ar": "احتفظ بهذا العدد من الرسائل على الأكثر في كل محادثة (من 50 إلى 20000)",
+        "en": "Keep at most this many messages per conversation (50–20000)"
+      },
+      {
+        "key": "board:settings_project.board_start",
+        "ar": "البدء من اللوحة",
+        "en": "Starting from the board"
+      },
+      {
+        "key": "board:settings_project.board_start_label",
+        "ar": "اسمح ببدء المحادثات واستئنافها وتفريعها من اللوحة",
+        "en": "Allow starting, resuming and branching conversations from the board"
+      },
+      {
+        "key": "board:settings_project.board_start_note",
+        "ar": "عند تعطيله لا تبدأ الجلسات إلا بالأمر rub على الجهاز المضيف.",
+        "en": "When off, sessions start only with rub on the host."
+      },
+      {
+        "key": "board:settings_project.members",
+        "ar": "الأعضاء",
+        "en": "Members"
+      },
+      {
+        "key": "board:errors.not_resumable",
+        "ar": "لا يستطيع Claude Code استئناف هذه المحادثة.",
+        "en": "Claude Code can't resume this conversation."
+      },
+      {
+        "key": "board:errors.unsupported_any",
+        "ar": "لا يستطيع Claude Code المثبّت على الجهاز المضيف فعل هذا. حدّث Claude Code ثم حاول مجددًا.",
+        "en": "The Claude Code installed on the host can't do this. Update Claude Code, then try again."
+      }
+    ],
+    "plan": [
+      {
+        "key": "board:errors.stale_target",
+        "ar": "تغيّرت هذه الخطة منذ فتحتها. اقرأها كما هي الآن ثم علِّمها مجددًا.",
+        "en": "That plan changed since you opened it. Read it as it is now, then mark it again."
+      },
+      {
+        "key": "board:errors.not_reviewed",
+        "ar": "علِّم الخطة بأنها رُوجعت أولًا، فلا يبدأ التنفيذ إلا من خطة مُراجَعة.",
+        "en": "Mark the plan reviewed first: only a reviewed plan starts implementation."
+      },
+      {
+        "key": "board:errors.with_needs_lead_plan",
+        "ar": "لا ينضمّ الأعضاء إلا حين تبدأ محادثة مع القائدة في وضع التخطيط.",
+        "en": "Members can join only when you start the lead in plan mode."
+      },
+      {
+        "key": "board:new.mode",
+        "ar": "كيف تبدأ المحادثة؟",
+        "en": "How should it start?"
+      },
+      {
+        "key": "board:new.mode_normal",
+        "ar": "عادية",
+        "en": "Normal"
+      },
+      {
+        "key": "board:new.mode_normal_hint",
+        "ar": "تبدأ كأي جلسة، وتسري إعدادات الأذونات لديك كالمعتاد.",
+        "en": "Starts like any session: your permission settings apply as usual."
+      },
+      {
+        "key": "board:new.mode_plan",
+        "ar": "التخطيط أولًا",
+        "en": "Plan first"
+      },
+      {
+        "key": "board:new.mode_plan_hint",
+        "ar": "تبدأ في وضع التخطيط: يستكشف Claude Code ويقترح خطة قبل أن يغيّر أي شيء.",
+        "en": "Starts in plan mode: Claude Code looks around and proposes a plan before changing anything."
+      },
+      {
+        "key": "board:new.with_legend",
+        "ar": "أعضاء يشاركون في التخطيط",
+        "en": "Members to plan with"
+      },
+      {
+        "key": "board:new.with_hint",
+        "ar": "كل عضو تختاره تبدأ له محادثة تخطيط خاصة به، مرتبطة بهذه المحادثة. لا تختر أحدًا إن أردت التخطيط مع القائدة وحدها.",
+        "en": "Each one you tick starts its own plan conversation, linked to this one. Tick none to plan with the lead alone."
+      },
+      {
+        "key": "board:new.with_results",
+        "ar": "محادثات التخطيط للأعضاء",
+        "en": "Members' plan conversations"
+      },
+      {
+        "key": "board:new.with_started",
+        "ar": "بدأت محادثة التخطيط الخاصة به.",
+        "en": "Its plan conversation started."
+      },
+      {
+        "key": "board:new.with_failed",
+        "ar": "لم تبدأ محادثة التخطيط الخاصة به.",
+        "en": "Its plan conversation didn't start."
+      },
+      {
+        "key": "board:new.with_open",
+        "ar": "افتح محادثته",
+        "en": "Open its conversation"
+      },
+      {
+        "key": "board:plan.title",
+        "ar": "الخطة",
+        "en": "Plan"
+      },
+      {
+        "key": "board:plan.started_in_plan",
+        "ar": "بدأت هذه المحادثة في وضع التخطيط (التخطيط أولًا).",
+        "en": "This conversation started in plan mode (Plan first)."
+      },
+      {
+        "key": "board:plan.in_session_only",
+        "ar": "الموافقة على الخطة أو تغيير الوضع تتمّ داخل الجلسة نفسها فقط، ولا يفعل ربّان أيًّا منهما.",
+        "en": "Approving a plan or changing the mode happens only in the session itself. Rubban never does either."
+      },
+      {
+        "key": "board:plan.mode.unknown",
+        "ar": "لم يُبلَغ عن الوضع",
+        "en": "Mode not reported"
+      },
+      {
+        "key": "board:plan.mode.other",
+        "ar": "الوضع: {{mode}}",
+        "en": "Mode: {{mode}}"
+      },
+      {
+        "key": "board:plan.mode.value.plan",
+        "ar": "وضع التخطيط",
+        "en": "Plan mode"
+      },
+      {
+        "key": "board:plan.mode.value.default",
+        "ar": "الوضع الافتراضي",
+        "en": "Default mode"
+      },
+      {
+        "key": "board:plan.mode.value.acceptEdits",
+        "ar": "قبول التعديلات",
+        "en": "Accepting edits"
+      },
+      {
+        "key": "board:plan.mode.value.bypassPermissions",
+        "ar": "تجاوز الأذونات",
+        "en": "Bypassing permissions"
+      },
+      {
+        "key": "board:plan.mode.value.dontAsk",
+        "ar": "دون طلب إذن",
+        "en": "Not asking for permission"
+      },
+      {
+        "key": "board:plan.mode.value.auto",
+        "ar": "الوضع التلقائي",
+        "en": "Auto mode"
+      },
+      {
+        "key": "board:plan.reply_label",
+        "ar": "خطة",
+        "en": "Plan"
+      },
+      {
+        "key": "board:plan.not_reviewed",
+        "ar": "لم تُراجَع بعد",
+        "en": "Not reviewed yet"
+      },
+      {
+        "key": "board:plan.reviewed",
+        "ar": "رُوجعت {{time}}",
+        "en": "Reviewed {{time}}"
+      },
+      {
+        "key": "board:plan.reviewed_by",
+        "ar": "راجعها {{user}}، {{time}}",
+        "en": "Reviewed by {{user}}, {{time}}"
+      },
+      {
+        "key": "board:plan.mark_reviewed",
+        "ar": "علِّمها بأنها رُوجعت",
+        "en": "Mark reviewed",
+        "note": "See open_questions 'revision vs review'. Alternative wording for the action: علِّم أنك راجعتها."
+      },
+      {
+        "key": "board:plan.marking",
+        "ar": "جارٍ التعليم…",
+        "en": "Marking…"
+      },
+      {
+        "key": "board:plan.document.label",
+        "ar": "وثيقة الخطة",
+        "en": "Plan document"
+      },
+      {
+        "key": "board:plan.document.saved",
+        "ar": "حُفظت {{time}}",
+        "en": "saved {{time}}"
+      },
+      {
+        "key": "board:plan.document.scope",
+        "ar": "نسخة يحتفظ بها ربّان من الخطة التي كتبها Claude Code، وتُحذف بحسب مدة الاحتفاظ في هذا المشروع أو عند مسح سجلّ هذه المحادثة.",
+        "en": "A copy Rubban keeps of the plan Claude Code wrote. This project's retention removes it, and so does clearing this conversation's record."
+      },
+      {
+        "key": "board:plan.document.text_label",
+        "ar": "نص الخطة",
+        "en": "Plan text"
+      },
+      {
+        "key": "board:plan.document.truncated",
+        "ar": "هذه الخطة أطول مما يحتفظ به ربّان، فلا يظهر منها إلا أولها.",
+        "en": "This plan is longer than Rubban keeps: only its beginning is shown."
+      },
+      {
+        "key": "board:plan.document.none_lead",
+        "ar": "لا توجد وثيقة خطة بعد. حين تكتب القائدة خطتها يحتفظ ربّان بنسخة منها هنا.",
+        "en": "No plan document yet. When the lead writes its plan, Rubban keeps a copy here."
+      },
+      {
+        "key": "board:plan.document.none_member",
+        "ar": "خطة العضو موجودة في ردوده أدناه؛ إذ لا يحتفظ ربّان بوثائق الخطط إلا لمحادثات التخطيط مع القائدة.",
+        "en": "A member's plan is in its replies below; Rubban keeps plan documents only for the lead's plan conversations."
+      },
+      {
+        "key": "board:plan.implement.open",
+        "ar": "ابدأ التنفيذ",
+        "en": "Start implementation"
+      },
+      {
+        "key": "board:plan.implement.needs_review",
+        "ar": "علِّم الخطة بأنها رُوجعت لتبدأ تنفيذها.",
+        "en": "Mark the plan reviewed to start implementing it."
+      },
+      {
+        "key": "board:plan.implement.title",
+        "ar": "بدء التنفيذ",
+        "en": "Start implementation"
+      },
+      {
+        "key": "board:plan.implement.intro",
+        "ar": "اختر الأعضاء الذين سينفّذون هذه الخطة. يحصل كلٌّ منهم على محادثة عادية جديدة، ويُملأ صندوق رسالتها بنص الخطة دون إرسال أي شيء.",
+        "en": "Pick the members who will build this plan. Each gets a new normal conversation, and its message box is filled with the plan text. Nothing is sent."
+      },
+      {
+        "key": "board:plan.implement.members",
+        "ar": "الأعضاء",
+        "en": "Members"
+      },
+      {
+        "key": "board:plan.implement.no_members",
+        "ar": "لا أعضاء في هذا المشروع.",
+        "en": "This project has no members."
+      },
+      {
+        "key": "board:plan.implement.next",
+        "ar": "متابعة",
+        "en": "Continue"
+      },
+      {
+        "key": "board:plan.implement.back",
+        "ar": "رجوع",
+        "en": "Back"
+      },
+      {
+        "key": "board:plan.implement.free",
+        "ar": "لا تعمل أي محادثة في مجلده.",
+        "en": "No conversation is running in its folder."
+      },
+      {
+        "key": "board:plan.implement.held_plan",
+        "ar": "محادثة التخطيط الخاصة به تعمل في مجلده، وستُوقَف أولًا ويبقى سجلّها وخططها ومراجعاتها.",
+        "en": "Its plan conversation is running in its folder. It will be stopped first; its record, plans and reviews stay.",
+        "note": "مراجعاتها means the plan reviews here; see open_questions 'revision vs review'."
+      },
+      {
+        "key": "board:plan.implement.held_normal",
+        "ar": "تعمل محادثة عادية في مجلده. لا تُوقَف هنا إلا محادثات التخطيط، فلن يبدأ هذا العضو حتى توقف تلك المحادثة بنفسك.",
+        "en": "A normal conversation is running in its folder. Only plan conversations are stopped here, so this member won't start until you stop that one yourself."
+      },
+      {
+        "key": "board:plan.implement.confirm",
+        "ar": "ابدأ",
+        "en": "Start"
+      },
+      {
+        "key": "board:plan.implement.confirm_stop",
+        "ar": "أوقفها وابدأ",
+        "en": "Stop them and start"
+      },
+      {
+        "key": "board:plan.implement.outcome.started",
+        "ar": "بدأت. في صندوق رسالتها نص الخطة، ولم يُرسَل.",
+        "en": "Started. Its message box holds the plan, not sent."
+      },
+      {
+        "key": "board:plan.implement.outcome.stop_failed",
+        "ar": "لم تبدأ: تعذّر إيقاف المحادثة التي تعمل في مجلده.",
+        "en": "Not started: the conversation running in its folder couldn't be stopped."
+      },
+      {
+        "key": "board:plan.implement.outcome.start_failed",
+        "ar": "لم تبدأ: تعذّر بدء المحادثة الجديدة.",
+        "en": "Not started: the new conversation couldn't be started."
+      },
+      {
+        "key": "board:plan.implement.open_member",
+        "ar": "افتح صندوق رسالتها",
+        "en": "Open its message box"
+      },
+      {
+        "key": "board:plan.implement.draft_note",
+        "ar": "لم يُرسَل شيء. اقرأ الخطة في كل صندوق رسالة، وعدّلها إن شئت، ثم أرسلها بنفسك.",
+        "en": "Nothing was sent. Read the plan in each message box, change it if you like, and send it yourself."
+      },
+      {
+        "key": "board:plan.implement.close",
+        "ar": "إغلاق",
+        "en": "Close"
+      },
+      {
+        "key": "board:plan.member_of_lead",
+        "ar": "جزء من محادثة التخطيط مع القائدة: افتحها",
+        "en": "Part of the lead's plan conversation: open it"
+      }
+    ],
+    "brief": [
+      {
+        "key": "board:errors.stale_revision",
+        "ar": "حفظ شخص آخر الموجز بعد أن فتحته. نصك ما زال هنا، فاختر أيّهما تُبقي.",
+        "en": "Someone saved the brief after you opened it. Your text is still here; choose which to keep."
+      },
+      {
+        "key": "board:errors.too_many_docs",
+        "ar": "في الموجز 50 وثيقة بالفعل. احذف واحدة أولًا.",
+        "en": "The brief already has 50 documents. Remove one first."
+      },
+      {
+        "key": "board:errors.instructions_too_long",
+        "ar": "التعليمات طويلة جدًا: اجعلها أقل من 16 كيلوبايت.",
+        "en": "The instructions are too long: keep them under 16 KB."
+      },
+      {
+        "key": "board:errors.docs_too_large",
+        "ar": "الوثائق المرجعية كبيرة جدًا: اجعلها أقل من 10 ميغابايت إجمالًا.",
+        "en": "The reference documents are too large: keep them under 10 MB in all."
+      },
+      {
+        "key": "board:errors.bad_name",
+        "ar": "لا يمكن استخدام اسم هذا الملف: استخدم حروفًا لاتينية وأرقامًا ونقطة وشرطة وشرطة سفلية، حتى 100 محرف.",
+        "en": "That file name can't be used: use letters, digits, dot, dash and underscore, up to 100 characters."
+      },
+      {
+        "key": "board:errors.bad_text",
+        "ar": "في التعليمات محرف لا يمكن حفظه. احذفه وحاول مجددًا.",
+        "en": "The instructions contain a character that can't be saved. Remove it and try again."
+      },
+      {
+        "key": "board:errors.unknown_doc",
+        "ar": "لم تعد هذه الوثيقة في الموجز.",
+        "en": "That document is no longer in the brief."
+      },
+      {
+        "key": "board:errors.brief_unreadable",
+        "ar": "لن يقرأ ربّان موجز هذا المشروع: في مجلده ضمن إعدادات ربّان رابط أو اسم ملف لا يمكن استخدامه. أصلحه على الجهاز المضيف بالأمر rub brief.",
+        "en": "Rubban won't read this project's brief: its folder in Rubban's settings holds a link or a file name it can't use. Fix it on the host with rub brief."
+      },
+      {
+        "key": "board:errors.brief_invalid",
+        "ar": "لم تبدأ: لا يمكن إعطاء موجز هذا المشروع للجلسة على حاله. أصلح الموجز ثم حاول مجددًا.",
+        "en": "Not started: this project's brief can't be given to the session as it is. Fix the brief, then try again."
+      },
+      {
+        "key": "board:settings_project.member_brief",
+        "ar": "أعطه موجز المشروع",
+        "en": "Give it the project brief"
+      },
+      {
+        "key": "board:brief.title",
+        "ar": "موجز المشروع",
+        "en": "Project brief"
+      },
+      {
+        "key": "board:brief.note",
+        "ar": "تعليمات ووثائق مرجعية مشتركة لهذا المشروع. تحصل القائدة على الموجز دائمًا، ولا يحصل عليه العضو إلا إذا اخترته له في قسم الأعضاء. يحفظه ربّان في إعداداته هو، لا في مجلد أي عضو.",
+        "en": "Shared instructions and reference documents for this project. The lead always gets the brief; a member gets it only when ticked under Members. Rubban keeps it in its own settings, never in a member's folder."
+      },
+      {
+        "key": "board:brief.none",
+        "ar": "لا يوجد موجز بعد. كل حفظ يصبح مراجعة جديدة.",
+        "en": "No brief yet. Each save becomes a new revision."
+      },
+      {
+        "key": "board:brief.revision",
+        "ar": "المراجعة {{revision}}",
+        "en": "Revision {{revision}}",
+        "note": "See open_questions 'revision vs review'."
+      },
+      {
+        "key": "board:brief.revision_at",
+        "ar": "المراجعة {{revision}}، حُفظت {{time}}",
+        "en": "Revision {{revision}}, saved {{time}}"
+      },
+      {
+        "key": "board:brief.revision_by",
+        "ar": "المراجعة {{revision}}، حفظها {{user}} {{time}}",
+        "en": "Revision {{revision}}, saved {{time}} by {{user}}"
+      },
+      {
+        "key": "board:brief.instructions",
+        "ar": "التعليمات",
+        "en": "Instructions"
+      },
+      {
+        "key": "board:brief.instructions_hint",
+        "ar": "نص حتى 16 كيلوبايت. تحصل المحادثات الجديدة على المراجعة المحفوظة، وتبقى المحادثات الجارية على ما بدأت به.",
+        "en": "Up to 16 KB of text. New conversations get the saved revision; running ones keep what they started with."
+      },
+      {
+        "key": "board:brief.save",
+        "ar": "احفظ الموجز",
+        "en": "Save the brief"
+      },
+      {
+        "key": "board:brief.saving",
+        "ar": "جارٍ الحفظ…",
+        "en": "Saving…"
+      },
+      {
+        "key": "board:brief.newer_title",
+        "ar": "حفظ شخص آخر الموجز بعد أن فتحته",
+        "en": "Someone saved the brief after you opened it"
+      },
+      {
+        "key": "board:brief.newer_text",
+        "ar": "الموجز كما هو محفوظ الآن",
+        "en": "The brief as saved now"
+      },
+      {
+        "key": "board:brief.keep_mine",
+        "ar": "احفظ نصي بدلًا منه",
+        "en": "Save mine over it"
+      },
+      {
+        "key": "board:brief.use_saved",
+        "ar": "استخدم المحفوظ",
+        "en": "Use the saved one"
+      },
+      {
+        "key": "board:brief.docs",
+        "ar": "الوثائق المرجعية",
+        "en": "Reference documents"
+      },
+      {
+        "key": "board:brief.docs_hint",
+        "ar": "تستطيع الجلسات التي تحصل على الموجز قراءة هذه الوثائق. حتى 50 ملفًا و10 ميغابايت إجمالًا، وتتكوّن الأسماء من حروف لاتينية وأرقام ونقطة وشرطة وشرطة سفلية. والملف الذي يحمل اسم وثيقة موجودة يحلّ محلّها.",
+        "en": "Sessions that get the brief can read these. Up to 50 files and 10 MB in all; names may use letters, digits, dot, dash and underscore. A file with a name already listed replaces that document."
+      },
+      {
+        "key": "board:brief.docs_empty",
+        "ar": "لا وثائق مرجعية.",
+        "en": "No reference documents."
+      },
+      {
+        "key": "board:brief.add_doc",
+        "ar": "أضف وثيقة مرجعية",
+        "en": "Add a reference document"
+      },
+      {
+        "key": "board:brief.remove",
+        "ar": "احذف",
+        "en": "Remove"
+      },
+      {
+        "key": "board:brief.remove_named",
+        "ar": "احذف {{name}}",
+        "en": "Remove {{name}}"
+      },
+      {
+        "key": "board:brief.confirm_remove",
+        "ar": "أتريد حذف {{name}} من الموجز؟ لن تحصل عليها المحادثات التي تبدأ من الآن.",
+        "en": "Remove {{name}} from the brief? Conversations started from now on won't get it."
+      },
+      {
+        "key": "board:brief.members_note",
+        "ar": "اختيار الموجز لعضو يعطيه لمحادثاته الجديدة فقط، ولا يعطيه قواعد أي عضو آخر.",
+        "en": "Ticking the brief gives it to this member's new conversations, never another member's rules."
+      },
+      {
+        "key": "board:brief.started_with",
+        "ar": "بدأت بالمراجعة {{revision}} من الموجز.",
+        "en": "Started with brief revision {{revision}}."
+      },
+      {
+        "key": "board:brief.outdated",
+        "ar": "بدأت بموجز أقدم: المراجعة {{started}}. الموجز الآن في المراجعة {{current}}.",
+        "en": "Started with an older brief: revision {{started}}. The brief is now at revision {{current}}."
+      },
+      {
+        "key": "board:brief.outdated_unknown",
+        "ar": "بدأت بموجز أقدم: المراجعة {{started}}. وقد تغيّر الموجز منذ ذلك الحين.",
+        "en": "Started with an older brief: revision {{started}}. The brief has changed since."
+      },
+      {
+        "key": "board:brief.outdated_resume",
+        "ar": "تحصل المحادثات الجديدة على الموجز الحالي. أما المحادثة المستأنَفة فقد تواصل اتباع تعليماتها الأولى حتى تضغط الجلسة سياقها، ولا يستطيع ربّان معرفة التعليمات التي تتبعها الآن.",
+        "en": "New conversations get the current brief. A resumed conversation may keep following its first instructions until the session compacts its context; Rubban can't tell which instructions it follows now."
+      }
+    ],
+    "spaces": [
+      {
+        "key": "board:errors.bad_slug",
+        "ar": "لا يمكن استخدام هذا الاسم المختصر: حروف لاتينية صغيرة وأرقام وشرطات، حتى 32 محرفًا.",
+        "en": "That short name can't be used: lowercase letters, digits and dashes, up to 32 characters."
+      },
+      {
+        "key": "board:errors.title_too_long",
+        "ar": "هذا العنوان طويل جدًا: حتى 60 محرفًا.",
+        "en": "That title is too long: up to 60 characters."
+      },
+      {
+        "key": "board:errors.space_exists",
+        "ar": "توجد مساحة بهذا الاسم المختصر بالفعل.",
+        "en": "A space with that short name already exists."
+      },
+      {
+        "key": "board:errors.unknown_space",
+        "ar": "لم تعد هذه المساحة موجودة.",
+        "en": "That space no longer exists."
+      },
+      {
+        "key": "board:errors.project_in_two_spaces",
+        "ar": "لا يكون المشروع إلا في مساحة واحدة. أصلح الملف spaces.toml على الجهاز المضيف بالأمر rub space ثم حاول مجددًا.",
+        "en": "A project can be in only one space. Fix spaces.toml on the host with rub space, then try again."
+      },
+      {
+        "key": "board:errors.spaces_invalid",
+        "ar": "لا يستطيع ربّان قراءة ملف المساحات (spaces.toml) في إعداداته. أصلحه على الجهاز المضيف بالأمر rub space ثم حاول مجددًا.",
+        "en": "Rubban can't read the spaces file (spaces.toml) in its settings. Fix it on the host with rub space, then try again."
+      },
+      {
+        "key": "board:errors.spaces_too_large",
+        "ar": "سيتجاوز ملف المساحات الحجم الذي يحتفظ به ربّان (256 كيلوبايت)، فلم يُحفظ شيء. اختصر العناوين أو احذف مساحة.",
+        "en": "The spaces file would grow past what Rubban keeps (256 KB). Nothing was saved; shorten titles or remove a space."
+      },
+      {
+        "key": "board:spaces.title",
+        "ar": "المساحات",
+        "en": "Spaces"
+      },
+      {
+        "key": "board:spaces.note",
+        "ar": "تجمع المساحات المشاريع في الصفحة الرئيسية وفي مبدّل المشاريع وفي البحث. يكون المشروع في مساحة واحدة على الأكثر، ولا تتشارك مشاريع المساحة الواحدة شيئًا: لكل مشروع موجزه وسجلّاته وجلساته.",
+        "en": "Spaces group projects on Home, in the project switcher and in search. A project is in at most one space, and nothing is shared between the projects of a space: each keeps its own brief, records and sessions."
+      },
+      {
+        "key": "board:spaces.manage",
+        "ar": "إدارة المساحات",
+        "en": "Manage spaces"
+      },
+      {
+        "key": "board:spaces.filter",
+        "ar": "المساحة",
+        "en": "Space"
+      },
+      {
+        "key": "board:spaces.all",
+        "ar": "كل المساحات",
+        "en": "Every space"
+      },
+      {
+        "key": "board:spaces.none",
+        "ar": "بلا مساحة",
+        "en": "No space"
+      },
+      {
+        "key": "board:spaces.none_empty",
+        "ar": "كل المشاريع في مساحات.",
+        "en": "Every project is in a space."
+      },
+      {
+        "key": "board:spaces.empty",
+        "ar": "لا توجد مساحات بعد.",
+        "en": "No spaces yet."
+      },
+      {
+        "key": "board:spaces.filter_empty",
+        "ar": "لا مشروع في هذه المساحة.",
+        "en": "No project is in this space."
+      },
+      {
+        "key": "board:spaces.showing",
+        "ar": "تُعرض {{space}} وحدها: اعرض كل المساحات",
+        "en": "Showing {{space}} only: show every space"
+      },
+      {
+        "key": "board:spaces.showing_none",
+        "ar": "تُعرض المشاريع التي بلا مساحة وحدها: اعرض كل المساحات",
+        "en": "Showing projects in no space only: show every space"
+      },
+      {
+        "key": "board:spaces.add",
+        "ar": "مساحة جديدة",
+        "en": "New space"
+      },
+      {
+        "key": "board:spaces.space_title",
+        "ar": "العنوان",
+        "en": "Title"
+      },
+      {
+        "key": "board:spaces.name",
+        "ar": "الاسم المختصر",
+        "en": "Short name"
+      },
+      {
+        "key": "board:spaces.name_hint",
+        "ar": "حروف لاتينية صغيرة وأرقام وشرطات، حتى 32 محرفًا. لا يمكن تغييره لاحقًا.",
+        "en": "Lowercase letters, digits and dashes, up to 32 characters. It can't be changed later."
+      },
+      {
+        "key": "board:spaces.create",
+        "ar": "أنشئ المساحة",
+        "en": "Create the space"
+      },
+      {
+        "key": "board:spaces.rename",
+        "ar": "احفظ العنوان",
+        "en": "Save the title"
+      },
+      {
+        "key": "board:spaces.up",
+        "ar": "لأعلى",
+        "en": "Up"
+      },
+      {
+        "key": "board:spaces.down",
+        "ar": "لأسفل",
+        "en": "Down"
+      },
+      {
+        "key": "board:spaces.move_up",
+        "ar": "انقل {{name}} لأعلى",
+        "en": "Move {{name}} up"
+      },
+      {
+        "key": "board:spaces.move_down",
+        "ar": "انقل {{name}} لأسفل",
+        "en": "Move {{name}} down"
+      },
+      {
+        "key": "board:spaces.projects",
+        "ar": "المشاريع في هذه المساحة",
+        "en": "Projects in this space"
+      },
+      {
+        "key": "board:spaces.elsewhere",
+        "ar": "هو الآن في {{space}}، واختياره ينقله إلى هنا.",
+        "en": "Now in {{space}}; ticking moves it here."
+      },
+      {
+        "key": "board:spaces.missing",
+        "ar": "مذكورة أيضًا في هذه المساحة لكنها ليست مشاريع الآن: {{names}}.",
+        "en": "Also named in this space, but not a project now: {{names}}."
+      },
+      {
+        "key": "board:spaces.delete",
+        "ar": "احذف المساحة",
+        "en": "Delete the space"
+      },
+      {
+        "key": "board:spaces.confirm_delete",
+        "ar": "أتريد حذف المساحة {{name}}؟ تبقى مشاريعها وتنتقل إلى «بلا مساحة»، ولا يتغيّر شيء آخر.",
+        "en": "Delete the space {{name}}? Its projects are kept: they move to No space. Nothing else changes."
+      }
+    ],
+    "copies": [
+      {
+        "key": "board:errors.worktrees_not_enabled",
+        "ar": "النسخ المنفصلة غير مسموح بها لهذا العضو. يستطيع المالك السماح بها من إعدادات المشروع.",
+        "en": "Separate copies aren't allowed for this member. The owner can allow them in the project's settings."
+      },
+      {
+        "key": "board:errors.bad_worktree",
+        "ar": "لا يمكن استخدام اسم النسخة هذا: حروف لاتينية صغيرة وأرقام وشرطات، حتى 32 محرفًا، يبدأ بحرف أو رقم.",
+        "en": "That copy name can't be used: lowercase letters, digits and dashes, up to 32 characters, starting with a letter or digit."
+      },
+      {
+        "key": "board:errors.worktree_created_inside_member",
+        "ar": "سيُنشئ Claude Code نسخة جديدة داخل مجلد العضو. انظر إلى مكانها ثم أكّد لتبدأ.",
+        "en": "Claude Code would create a new copy inside the member's folder. Look at where, then confirm to start."
+      },
+      {
+        "key": "board:settings_project.member_worktrees",
+        "ar": "اسمح بنسخ عمل منفصلة",
+        "en": "Allow separate working copies"
+      },
+      {
+        "key": "board:settings_project.worktrees_notice",
+        "ar": "تجعل نسخ العمل المنفصلة Claude Code ينشئ مجلدات داخل مستودع هذا العضو. لا ينشئها ربّان ولا ينظّفها ولا يحذفها أبدًا. أتسمح بذلك؟",
+        "en": "Separate working copies make Claude Code create folders inside this member's repository. Rubban never creates, cleans or removes them. Allow it?"
+      },
+      {
+        "key": "board:settings_project.worktrees_confirm",
+        "ar": "اسمح بالنسخ المنفصلة",
+        "en": "Allow separate copies"
+      },
+      {
+        "key": "board:copy.tag",
+        "ar": "في نسختها الخاصة: {{slug}}",
+        "en": "In its own copy: {{slug}}",
+        "fix": "T092: feminine agreement with the conversation."
+      },
+      {
+        "key": "board:copy.yours",
+        "ar": "جرت هذه المحادثة في نسختها الخاصة {{slug}}. النسخة ملكك: لا يحذفها ربّان ولا يدمجها ولا ينظّفها أبدًا، فأبقِها أو احذفها بنفسك.",
+        "en": "This conversation ran in its own copy, {{slug}}. The copy is yours: Rubban never deletes, merges or cleans it. Keep it or remove it yourself."
+      },
+      {
+        "key": "board:copy.where",
+        "ar": "أين تعمل",
+        "en": "Where it runs"
+      },
+      {
+        "key": "board:copy.own_folder",
+        "ar": "في مجلد العضو نفسه",
+        "en": "In the member's own folder"
+      },
+      {
+        "key": "board:copy.in_copy",
+        "ar": "في نسخة خاصة بها",
+        "en": "In its own copy"
+      },
+      {
+        "key": "board:copy.in_copy_hint",
+        "ar": "يُنشئ Claude Code نسخة عمل منفصلة، فتعمل هذه المحادثة وغيرها من محادثات هذا العضو في الوقت نفسه دون أن تكتب إحداها فوق عمل الأخرى.",
+        "en": "Claude Code makes a separate working copy, so this conversation and others in this member can work at once without overwriting each other.",
+        "fix": "T092: idiom."
+      },
+      {
+        "key": "board:copy.slug",
+        "ar": "اسم النسخة",
+        "en": "Copy name"
+      },
+      {
+        "key": "board:copy.slug_hint",
+        "ar": "حروف لاتينية صغيرة وأرقام وشرطات، حتى 32 محرفًا، تبدأ بحرف أو رقم. محادثة واحدة في كل نسخة في الوقت نفسه.",
+        "en": "Lowercase letters, digits and dashes, up to 32 characters, starting with a letter or digit. One conversation at a time per copy."
+      },
+      {
+        "key": "board:copy.where_title",
+        "ar": "سيُنشئ Claude Code النسخة هنا، داخل مجلد العضو:",
+        "en": "Claude Code will create the copy here, inside the member's folder:"
+      },
+      {
+        "key": "board:copy.where_body",
+        "ar": "يُنشئها Claude Code لا ربّان. لا يُنشئ ربّان النسخ ولا يدمجها ولا ينظّفها ولا يحذفها أبدًا: بعد إنشائها تصبح النسخة ملكك.",
+        "en": "Claude Code creates it, not Rubban. Rubban never creates, merges, cleans or deletes copies: once made, the copy is yours."
+      },
+      {
+        "key": "board:copy.where_next",
+        "ar": "إن لم تكن هذه النسخة موجودة بعد، يعرض ربّان المكان الذي سيُنشئها فيه Claude Code بالضبط قبل أن يبدأ أي شيء.",
+        "en": "If this copy doesn't exist yet, Rubban shows exactly where Claude Code will create it before anything starts."
+      },
+      {
+        "key": "board:copy.create_and_start",
+        "ar": "دع Claude Code يُنشئها وابدأ",
+        "en": "Let Claude Code create it and start"
+      },
+      {
+        "key": "board:copy.stopped_yours",
+        "ar": "جرت هذه المحادثات في نسخها الخاصة. النسخ ملكك: لا يحذفها ربّان ولا يدمجها ولا ينظّفها أبدًا، فأبقِها أو احذفها بنفسك.",
+        "en": "These conversations ran in their own copies. The copies are yours: Rubban never deletes, merges or cleans them. Keep them or remove them yourself."
+      }
+    ],
+    "cli": [
+      {
+        "key": "cli:help.conv",
+        "ar": "ابدأ المحادثات واستأنفها وفرّعها وأوقفها وافتحها.",
+        "en": "Start, resume, branch, stop and open conversations."
+      },
+      {
+        "key": "cli:help.conv_list",
+        "ar": "اعرض المحادثات، الأحدث نشاطًا أولًا.",
+        "en": "List conversations, most recent activity first."
+      },
+      {
+        "key": "cli:help.conv_new",
+        "ar": "ابدأ محادثة جديدة مع عضو، أو مع القائدة، أو مرتبطة بمحادثة سابقة.",
+        "en": "Start a new conversation with a member, with the lead, or linked to an earlier conversation."
+      },
+      {
+        "key": "cli:help.conv_resume",
+        "ar": "تابع محادثة متوقفة من حيث توقفت.",
+        "en": "Continue a stopped conversation where it left off."
+      },
+      {
+        "key": "cli:help.conv_branch",
+        "ar": "ابدأ محادثة جديدة تكمل من نسخة من هذه المحادثة، وتبقى الأصلية كما هي.",
+        "en": "Start a new conversation that carries on from a copy of this one; the original stays as it is."
+      },
+      {
+        "key": "cli:help.conv_stop",
+        "ar": "أوقف الجلسة العاملة في هذه المحادثة، ويبقى سجلّها محفوظًا.",
+        "en": "Stop the session working in this conversation. Its record stays."
+      },
+      {
+        "key": "cli:help.conv_attach",
+        "ar": "افتح في هذه الطرفية الجلسة العاملة في هذه المحادثة.",
+        "en": "Open the session working in this conversation in this terminal."
+      },
+      {
+        "key": "cli:help.arg_conv",
+        "ar": "معرّف المحادثة، أو أول 8 أحرف منه على الأقل.",
+        "en": "Conversation id, or at least its first 8 characters."
+      },
+      {
+        "key": "cli:help.arg_conv_member",
+        "ar": "العضو الذي تريد محادثته.",
+        "en": "The member to talk to."
+      },
+      {
+        "key": "cli:help.option_conv_member",
+        "ar": "محادثات هذا العضو فقط.",
+        "en": "Only conversations with this member."
+      },
+      {
+        "key": "cli:help.option_conv_lead",
+        "ar": "محادثات القائدة فقط.",
+        "en": "Only conversations with the lead."
+      },
+      {
+        "key": "cli:help.option_conv_state",
+        "ar": "المحادثات التي في هذه الحالة فقط: running أو stopped أو archived.",
+        "en": "Only conversations in this state: running, stopped or archived."
+      },
+      {
+        "key": "cli:help.option_since",
+        "ar": "المحادثات التي نشطت منذ هذا التاريخ فقط (مثل 2026-10-01).",
+        "en": "Only conversations active since this date (for example 2026-10-01)."
+      },
+      {
+        "key": "cli:help.option_conv_new_lead",
+        "ar": "ابدأها مع القائدة بدلًا من عضو.",
+        "en": "Start it with the lead instead of a member."
+      },
+      {
+        "key": "cli:help.option_related",
+        "ar": "ابدأها مع عضو تلك المحادثة السابقة نفسه، مرتبطةً بها.",
+        "en": "Start it with the same member as this earlier conversation, linked to it."
+      },
+      {
+        "key": "cli:help.option_plan",
+        "ar": "ابدأ في وضع التخطيط: يقترح Claude Code خطة قبل أن يغيّر أي شيء.",
+        "en": "Start in plan mode: Claude Code proposes a plan before it changes anything."
+      },
+      {
+        "key": "cli:help.option_resume_yes",
+        "ar": "استأنف حتى إن لم يستطع ربّان معرفة ما إذا كان Claude Code لا يزال يحتفظ بالمحادثة.",
+        "en": "Resume even when Rubban cannot tell whether Claude Code still keeps the conversation."
+      },
+      {
+        "key": "cli:help.project",
+        "ar": "اعرض كل المشاريع معًا.",
+        "en": "See every project at once."
+      },
+      {
+        "key": "cli:help.project_list",
+        "ar": "اعرض كل مشروع: هل يعمل، وكم جلسة تعمل فيه، وكم منها ينتظرك، ومتى كان آخر نشاط فيه.",
+        "en": "List every project: whether it runs, how many sessions are up, how many need you, and its last activity."
+      },
+      {
+        "key": "cli:help.option_resume_last",
+        "ar": "استأنف أحدث محادثة قابلة للاستئناف لكل عضو (وللقائدة) بدلًا من بدء محادثة جديدة.",
+        "en": "Resume each member's (and the lead's) most recent resumable conversation instead of starting a new one."
+      },
+      {
+        "key": "cli:help.option_status_all",
+        "ar": "اعرض كل المشاريع: يعمل أو يعمل جزئيًا أو متوقف، وكم جلسة تنتظرك.",
+        "en": "Show every project: running, partly running or stopped, and how many sessions need you."
+      },
+      {
+        "key": "cli:help.option_down_all",
+        "ar": "أوقف كل المشاريع العاملة.",
+        "en": "Stop every running project."
+      },
+      {
+        "key": "cli:help.conv_rename",
+        "ar": "اختر عنوانًا خاصًا بك لمحادثة.",
+        "en": "Give a conversation your own title."
+      },
+      {
+        "key": "cli:help.conv_archive",
+        "ar": "أرشِف محادثة متوقفة: تختفي من القائمة ويبقى سجلّها.",
+        "en": "Archive a stopped conversation: it leaves the list but its record stays."
+      },
+      {
+        "key": "cli:help.conv_unarchive",
+        "ar": "أعد محادثة مؤرشفة إلى القائمة.",
+        "en": "Bring an archived conversation back to the list."
+      },
+      {
+        "key": "cli:help.conv_clear",
+        "ar": "احذف سجلّ ربّان لمحادثة. لا يُمسّ سجلّ Claude Code الخاص بها.",
+        "en": "Delete Rubban's record of a conversation. Claude Code's own history is not touched.",
+        "note": "See open_questions 'record vs history'."
+      },
+      {
+        "key": "cli:help.conv_search",
+        "ar": "ابحث في عناوين المحادثات وفي سجلّات ربّان لها.",
+        "en": "Search conversation titles and Rubban's records of them."
+      },
+      {
+        "key": "cli:help.arg_title",
+        "ar": "العنوان الجديد (من حرف واحد إلى 200 حرف).",
+        "en": "The new title (1 to 200 characters)."
+      },
+      {
+        "key": "cli:help.arg_query",
+        "ar": "الكلمات المطلوبة (حرفان على الأقل).",
+        "en": "Words to look for (at least 2 characters)."
+      },
+      {
+        "key": "cli:help.option_search_since",
+        "ar": "ما كُتب ابتداءً من هذا التاريخ فقط (مثل 2026-10-01).",
+        "en": "Only what was written from this date on (for example 2026-10-01)."
+      },
+      {
+        "key": "cli:help.option_search_until",
+        "ar": "ما كُتب قبل هذا التاريخ فقط.",
+        "en": "Only what was written before this date."
+      },
+      {
+        "key": "cli:help.option_author",
+        "ar": "ما كتبتَه أنت فقط (me) أو ما كتبته الجلسات فقط (agent).",
+        "en": "Only what you wrote (me) or what the sessions wrote (agent)."
+      },
+      {
+        "key": "cli:help.option_preset",
+        "ar": "ابدأ بإعداد محفوظ لهذا المشروع (وضعه ونموذجه ونوافذه الجانبية).",
+        "en": "Start with a saved preset of this project (its mode, model and side windows)."
+      },
+      {
+        "key": "cli:help.project_set",
+        "ar": "غيّر إعدادات مشروع: مدة حفظ السجلّات، وهل يحق للوحة بدء المحادثات.",
+        "en": "Change a project's settings: how long records are kept and whether the board may start conversations."
+      },
+      {
+        "key": "cli:help.option_max_age_days",
+        "ar": "احفظ سجلّ كل محادثة هذا العدد من الأيام (من 1 إلى 3650).",
+        "en": "Keep each conversation's record this many days (1 to 3650)."
+      },
+      {
+        "key": "cli:help.option_max_messages",
+        "ar": "احفظ لكل محادثة هذا العدد من الرسائل على الأكثر (من 50 إلى 20000).",
+        "en": "Keep at most this many messages per conversation (50 to 20000)."
+      },
+      {
+        "key": "cli:help.option_board_start",
+        "ar": "on: يحق للوحة بدء المحادثات واستئنافها وتفريعها؛ off: لا يحق ذلك إلا لسطر الأوامر.",
+        "en": "on: the board may start, resume and branch conversations; off: only the CLI may."
+      },
+      {
+        "key": "cli:help.option_with",
+        "ar": "مع --lead و--plan: ابدأ أيضًا محادثة في وضع التخطيط مع كل عضو تذكره، مرتبطةً بمحادثة القائدة.",
+        "en": "With --lead --plan: also start a plan conversation with each named member, linked to the lead's."
+      },
+      {
+        "key": "cli:help.brief",
+        "ar": "اعرض موجز المشروع وغيّره: تعليمات ووثائق مرجعية للقائدة وللأعضاء الذين تختارهم.",
+        "en": "Show and change the project brief: instructions and reference documents for the lead and for the members you choose."
+      },
+      {
+        "key": "cli:help.brief_show",
+        "ar": "اعرض موجز المشروع: مراجعته وتعليماته ووثائقه المرجعية.",
+        "en": "Show the project brief: its revision, instructions and reference documents."
+      },
+      {
+        "key": "cli:help.brief_edit",
+        "ar": "عدّل تعليمات الموجز في محرّرك ($VISUAL أو $EDITOR)؛ كل حفظ يصنع مراجعة جديدة.",
+        "en": "Edit the brief's instructions in your editor ($VISUAL or $EDITOR); saving makes a new revision."
+      },
+      {
+        "key": "cli:help.brief_add_doc",
+        "ar": "أضف وثيقة مرجعية إلى الموجز، أو استبدل وثيقة بالاسم نفسه. لا يُحفظ إلا محتوى الملف.",
+        "en": "Add a reference document to the brief, or replace one with the same name. Only the file's contents are kept."
+      },
+      {
+        "key": "cli:help.brief_rm_doc",
+        "ar": "احذف وثيقة مرجعية من الموجز.",
+        "en": "Remove a reference document from the brief."
+      },
+      {
+        "key": "cli:help.option_brief_from",
+        "ar": "خذ التعليمات الجديدة من هذا الملف (والقيمة - تقرأ من الدخل القياسي) بدلًا من فتح محرّر.",
+        "en": "Take the new instructions from this file (- reads standard input) instead of opening an editor."
+      },
+      {
+        "key": "cli:help.arg_brief_doc",
+        "ar": "الملف المراد إضافته.",
+        "en": "The file to add."
+      },
+      {
+        "key": "cli:help.option_brief_doc_name",
+        "ar": "الاسم الذي تُحفظ به (افتراضيًا: اسم الملف نفسه).",
+        "en": "The name to keep it under (default: the file's own name)."
+      },
+      {
+        "key": "cli:help.arg_brief_doc_name",
+        "ar": "اسم الوثيقة في الموجز.",
+        "en": "The document's name in the brief."
+      },
+      {
+        "key": "cli:help.member_set",
+        "ar": "غيّر اختيارات عضو واحد، مثل حصول محادثاته على موجز المشروع.",
+        "en": "Change one member's choices, such as whether its conversations get the project brief."
+      },
+      {
+        "key": "cli:help.option_member_brief",
+        "ar": "on: تحصل محادثات هذا العضو الجديدة على موجز المشروع؛ off: لا تحصل منه على شيء.",
+        "en": "on: this member's new conversations get the project brief; off: they get nothing from it."
+      },
+      {
+        "key": "cli:help.space",
+        "ar": "اجمع المشاريع في مساحات على اللوحة. المساحات للتنظيم فقط، ولا تُشارك شيئًا بين المشاريع.",
+        "en": "Group projects into spaces on the board. Spaces only organise; they never share anything between projects."
+      },
+      {
+        "key": "cli:help.space_list",
+        "ar": "اعرض المساحات ومشاريعها، والمشاريع التي ليست في أي مساحة.",
+        "en": "List the spaces, their projects, and the projects in no space."
+      },
+      {
+        "key": "cli:help.space_add",
+        "ar": "أنشئ مساحة.",
+        "en": "Create a space."
+      },
+      {
+        "key": "cli:help.space_rename",
+        "ar": "غيّر عنوان مساحة.",
+        "en": "Change a space's title."
+      },
+      {
+        "key": "cli:help.space_rm",
+        "ar": "احذف مساحة. تبقى مشاريعها كما هي، خارج أي مساحة.",
+        "en": "Delete a space. Its projects stay as they are, in no space."
+      },
+      {
+        "key": "cli:help.space_move",
+        "ar": "ضع مشروعًا في مساحة (فيخرج من أي مساحة أخرى)، أو أخرجه من كل المساحات بـ --none.",
+        "en": "Put a project in a space (it leaves any other), or in none with --none."
+      },
+      {
+        "key": "cli:help.arg_space",
+        "ar": "اسم المساحة: حروف لاتينية صغيرة وأرقام و-، حتى 32 محرفًا.",
+        "en": "The space's name: a-z, 0-9 and -, up to 32 characters."
+      },
+      {
+        "key": "cli:help.arg_space_title",
+        "ar": "العنوان الظاهر على اللوحة، حتى 60 محرفًا.",
+        "en": "The title shown on the board, up to 60 characters."
+      },
+      {
+        "key": "cli:help.option_space_title",
+        "ar": "العنوان الظاهر على اللوحة (افتراضيًا: الاسم)، حتى 60 محرفًا.",
+        "en": "The title shown on the board (default: the name), up to 60 characters."
+      },
+      {
+        "key": "cli:help.option_space_none",
+        "ar": "أخرج المشروع من كل المساحات.",
+        "en": "Take the project out of every space."
+      },
+      {
+        "key": "cli:help.arg_project",
+        "ar": "اسم المشروع.",
+        "en": "The project's name."
+      },
+      {
+        "key": "cli:help.option_worktree",
+        "ar": "شغّلها في نسخة Claude Code المنفصلة المسمّاة SLUG داخل مجلد العضو (للأعضاء الذين فعّلوا النسخ المنفصلة فقط).",
+        "en": "Run it in Claude Code's own separate copy named SLUG, inside the member's folder (only for members with separate copies turned on)."
+      },
+      {
+        "key": "cli:help.option_worktree_yes",
+        "ar": "لا تسأل قبل أن ينشئ Claude Code نسخة جديدة.",
+        "en": "Don't ask before Claude Code creates a new copy."
+      },
+      {
+        "key": "cli:help.option_member_worktrees",
+        "ar": "on: يجوز أن تعمل المحادثات في نسخ Claude Code المنفصلة التي ينشئها داخل مجلد هذا العضو؛ off: لا يجوز.",
+        "en": "on: conversations may run in Claude Code's own separate copies, which it creates inside this member's folder; off: they may not."
+      },
+      {
+        "key": "cli:member.set_nothing",
+        "ar": "لا شيء لتغييره: حدّد --brief on|off أو --worktrees on|off.",
+        "en": "Nothing to change: give --brief on|off or --worktrees on|off."
+      },
+      {
+        "key": "cli:member.brief_on",
+        "ar": "{{name}}: تحصل المحادثات الجديدة على موجز المشروع.",
+        "en": "{{name}}: new conversations get the project brief."
+      },
+      {
+        "key": "cli:member.brief_off",
+        "ar": "{{name}}: لا تحصل المحادثات الجديدة على شيء من موجز المشروع.",
+        "en": "{{name}}: new conversations get nothing from the project brief."
+      },
+      {
+        "key": "cli:member.worktrees_on",
+        "ar": "{{name}}: يجوز الآن أن تعمل المحادثات في نسخ منفصلة. ينشئ Claude Code كل نسخة تحت {{path}} داخل مجلد العضو، على فرع خاص بها؛ ولا يحذفها ربّان ولا ينظّفها ولا يدمجها أبدًا.",
+        "en": "{{name}}: conversations may now run in separate copies. Claude Code creates each one under {{path}}, inside the member's folder, on its own branch; Rubban never deletes, cleans or merges them."
+      },
+      {
+        "key": "cli:member.worktrees_off",
+        "ar": "{{name}}: لن تعمل أي محادثة جديدة في نسخة منفصلة. تبقى النسخ الموجودة في مكانها.",
+        "en": "{{name}}: no new conversation will run in a separate copy. Existing copies stay where they are."
+      },
+      {
+        "key": "cli:up.member.folder_held",
+        "ar": "تم التخطي {{name}}: مجلده مستخدم الآن في محادثة أخرى قيد التشغيل",
+        "en": "skipped   {{name}}: its folder is in use by another running conversation"
+      },
+      {
+        "key": "cli:up.member.resumed",
+        "ar": "استُؤنف    {{name}}  (أحدث محادثاته)",
+        "en": "resumed   {{name}}  (its most recent conversation)"
+      },
+      {
+        "key": "cli:up.member.started_new",
+        "ar": "بدأ        {{name}}  (محادثة جديدة: لا محادثة قابلة للاستئناف)",
+        "en": "started   {{name}}  (a new conversation: none could be resumed)"
+      },
+      {
+        "key": "cli:up.member.folder_held_by",
+        "ar": "تم التخطي {{name}}: مجلده مستخدم الآن في المحادثة الجارية {{conversation}} من المشروع {{project}} (افتحها بالأمر: rub conv attach {{conversation}})",
+        "en": "skipped   {{name}}: its folder is in use by running conversation {{conversation}} of project {{project}} (open it with: rub conv attach {{conversation}})"
+      },
+      {
+        "key": "cli:up.member.brief_invalid",
+        "ar": "تم التخطي {{name}}: تعذّرت قراءة موجز المشروع (انظر rub brief show)",
+        "en": "skipped   {{name}}: the project brief can't be read (see rub brief show)"
+      },
+      {
+        "key": "cli:up.lead.failed",
+        "ar": "لم تُشغَّل الجلسة القائدة: رُفض التشغيل ({{code}})",
+        "en": "lead not started: refused ({{code}})"
+      },
+      {
+        "key": "cli:up.lead.resumed",
+        "ar": "استُؤنفت الجلسة القائدة (أحدث محادثاتها)",
+        "en": "resumed   lead  (its most recent conversation)"
+      },
+      {
+        "key": "cli:up.lead.started_new",
+        "ar": "بدأت الجلسة القائدة (محادثة جديدة: لا محادثة قابلة للاستئناف)",
+        "en": "started   lead  (a new conversation: none could be resumed)"
+      },
+      {
+        "key": "cli:up.locked",
+        "ar": "يجري الآن تشغيل مساحة العمل {{name}} أو إيقافها بأمر آخر. أعد المحاولة بعد انتهائه.",
+        "en": "Workspace {{name}} is being started or stopped by another command. Try again when it finishes.",
+        "note": "Changed on 002. Uses مساحة العمل; see open_questions 'workspace vs space'."
+      },
+      {
+        "key": "cli:status.all_or_workspace",
+        "ar": "استخدم --all أو --workspace، لا كليهما.",
+        "en": "Use --all or --workspace, not both."
+      },
+      {
+        "key": "cli:status.on",
+        "ar": "مفعّل",
+        "en": "on"
+      },
+      {
+        "key": "cli:status.off",
+        "ar": "معطّل",
+        "en": "off"
+      },
+      {
+        "key": "cli:status.brief",
+        "ar": "    الموجز: {{state}} (حصلت هذه الجلسة على المراجعة {{revision}})",
+        "en": "    brief: {{state}} (this session got revision {{revision}})"
+      },
+      {
+        "key": "cli:status.worktrees",
+        "ar": "    النسخ المنفصلة: {{state}}",
+        "en": "    separate copies: {{state}}"
+      },
+      {
+        "key": "cli:down.all_or_workspace",
+        "ar": "استخدم --all أو --workspace، لا كليهما.",
+        "en": "Use --all or --workspace, not both."
+      },
+      {
+        "key": "cli:down.nothing_running",
+        "ar": "لا يعمل أي مشروع.",
+        "en": "No project is running."
+      },
+      {
+        "key": "cli:down.tmux_failed_project",
+        "ar": "أبلغ tmux عن خطأ أثناء إيقاف {{name}}؛ ربما ما زالت بعض جلساته تعمل. تحقّق بالأمر: rub status --all",
+        "en": "tmux reported an error while stopping {{name}}; some of its sessions may still be running. Check with: rub status --all"
+      },
+      {
+        "key": "cli:down.definition_missing",
+        "ar": "تعذّرت قراءة تعريف المشروع {{name}}، فتُوقَف جلساته باسمه.",
+        "en": "The definition of project {{name}} cannot be read; its sessions are stopped by name."
+      },
+      {
+        "key": "cli:conv.lead",
+        "ar": "القائدة",
+        "en": "lead"
+      },
+      {
+        "key": "cli:conv.untitled",
+        "ar": "(بلا عنوان)",
+        "en": "(untitled)"
+      },
+      {
+        "key": "cli:conv.none",
+        "ar": "لا محادثات مطابقة في {{name}}.",
+        "en": "No conversations in {{name}} match."
+      },
+      {
+        "key": "cli:conv.row",
+        "ar": "{{id}}  {{state}}  {{who}}  {{mode}}  {{resumable}}  {{last}}  {{title}}",
+        "en": "{{id}}  {{state}}  {{who}}  {{mode}}  {{resumable}}  {{last}}  {{title}}"
+      },
+      {
+        "key": "cli:conv.state.running",
+        "ar": "تعمل",
+        "en": "running"
+      },
+      {
+        "key": "cli:conv.state.stopped",
+        "ar": "متوقفة",
+        "en": "stopped"
+      },
+      {
+        "key": "cli:conv.state.archived",
+        "ar": "مؤرشفة",
+        "en": "archived"
+      },
+      {
+        "key": "cli:conv.state.not_live",
+        "ar": "بلا جلسة حيّة",
+        "en": "no live session"
+      },
+      {
+        "key": "cli:conv.state.unknown",
+        "ar": "حالتها غير معروفة",
+        "en": "state unknown"
+      },
+      {
+        "key": "cli:conv.mode.normal",
+        "ar": "عادي",
+        "en": "normal",
+        "note": "Masculine (عادي) agreeing with وضع in the CLI mode column; the board uses عادية for the conversation."
+      },
+      {
+        "key": "cli:conv.mode.plan",
+        "ar": "التخطيط أولًا",
+        "en": "plan first"
+      },
+      {
+        "key": "cli:conv.resumable.available",
+        "ar": "قابلة للاستئناف",
+        "en": "resumable"
+      },
+      {
+        "key": "cli:conv.resumable.unknown",
+        "ar": "قابلية الاستئناف غير معروفة",
+        "en": "resumable: unknown"
+      },
+      {
+        "key": "cli:conv.resumable.no.never_bound",
+        "ar": "غير قابلة للاستئناف (لم يُبلغ Claude Code عن جلستها قط)",
+        "en": "not resumable (Claude Code never reported its session)"
+      },
+      {
+        "key": "cli:conv.resumable.no.expired",
+        "ar": "غير قابلة للاستئناف (لم يعد Claude Code يحتفظ بها)",
+        "en": "not resumable (Claude Code no longer keeps it)"
+      },
+      {
+        "key": "cli:conv.resumable.no.version",
+        "ar": "غير قابلة للاستئناف (إصدار Claude Code قديم)",
+        "en": "not resumable (Claude Code too old)"
+      },
+      {
+        "key": "cli:conv.resumable.no.failed",
+        "ar": "غير قابلة للاستئناف (فشلت آخر محاولة لاستئنافها)",
+        "en": "not resumable (the last resume failed)"
+      },
+      {
+        "key": "cli:conv.resumable.no.other",
+        "ar": "غير قابلة للاستئناف",
+        "en": "not resumable"
+      },
+      {
+        "key": "cli:conv.started",
+        "ar": "بدأت المحادثة {{id}} مع {{who}}.",
+        "en": "Started conversation {{id}} with {{who}}."
+      },
+      {
+        "key": "cli:conv.resumed",
+        "ar": "استُؤنفت المحادثة {{id}} مع {{who}}.",
+        "en": "Resumed conversation {{id}} with {{who}}."
+      },
+      {
+        "key": "cli:conv.branched",
+        "ar": "تفرّعت من المحادثة {{origin}} محادثة جديدة {{id}} مع {{who}}.",
+        "en": "Branched conversation {{origin}} into a new conversation {{id}} with {{who}}."
+      },
+      {
+        "key": "cli:conv.attach_hint",
+        "ar": "افتحها بالأمر: rub conv attach {{id}}",
+        "en": "Open it with: rub conv attach {{id}}"
+      },
+      {
+        "key": "cli:conv.stopped",
+        "ar": "أُوقفت المحادثة {{id}}، ويبقى سجلّها محفوظًا.",
+        "en": "Stopped conversation {{id}}. Its record stays."
+      },
+      {
+        "key": "cli:conv.not_running",
+        "ar": "المحادثة {{id}} لا تعمل.",
+        "en": "Conversation {{id}} is not running."
+      },
+      {
+        "key": "cli:conv.stop_confirm",
+        "ar": "هل تريد إيقاف المحادثة {{id}} مع {{who}}؟",
+        "en": "Stop conversation {{id}} with {{who}}?"
+      },
+      {
+        "key": "cli:conv.stop_cancelled",
+        "ar": "لم يُوقَف شيء.",
+        "en": "Nothing was stopped."
+      },
+      {
+        "key": "cli:conv.attach_not_running",
+        "ar": "لا تعمل للمحادثة {{id}} أي جلسة. استأنفها بالأمر: rub conv resume {{id}}",
+        "en": "Conversation {{id}} has no running session. Resume it with: rub conv resume {{id}}"
+      },
+      {
+        "key": "cli:conv.resume_unknown",
+        "ar": "لا يستطيع ربّان معرفة ما إذا كان Claude Code لا يزال يحتفظ بالمحادثة {{id}}. للمحاولة رغم ذلك: rub conv resume {{id}} --yes",
+        "en": "Rubban cannot tell whether Claude Code still keeps conversation {{id}}. To try anyway: rub conv resume {{id}} --yes"
+      },
+      {
+        "key": "cli:conv.id_too_short",
+        "ar": "اكتب {{min}} أحرف على الأقل من معرّف المحادثة؛ {{id}} أقصر من ذلك.",
+        "en": "Give at least {{min}} characters of the conversation id; {{id}} is shorter."
+      },
+      {
+        "key": "cli:conv.not_found",
+        "ar": "لا توجد محادثة تطابق {{id}}.",
+        "en": "No conversation matches {{id}}."
+      },
+      {
+        "key": "cli:conv.ambiguous",
+        "ar": "{{id}} يطابق أكثر من محادثة ({{matches}}). اكتب أحرفًا أكثر.",
+        "en": "{{id}} matches more than one conversation ({{matches}}). Give more characters."
+      },
+      {
+        "key": "cli:conv.choose_target",
+        "ar": "حدّد واحدًا فقط: عضوًا (MEMBER) أو --lead أو --related CONV.",
+        "en": "Name exactly one: a MEMBER, --lead, or --related CONV."
+      },
+      {
+        "key": "cli:conv.member_or_lead",
+        "ar": "استخدم --member أو --lead، لا كليهما.",
+        "en": "Use --member or --lead, not both."
+      },
+      {
+        "key": "cli:conv.bad_state",
+        "ar": "الحالة {{state}} غير معروفة. استخدم إحدى الحالات: {{states}}.",
+        "en": "Unknown state {{state}}. Use one of: {{states}}."
+      },
+      {
+        "key": "cli:conv.bad_date",
+        "ar": "ليس تاريخًا: {{value}}. اكتبه بصيغة مثل 2026-10-01.",
+        "en": "Not a date: {{value}}. Write it like 2026-10-01."
+      },
+      {
+        "key": "cli:conv.refused.folder_held",
+        "ar": "المجلد {{folder}} مستخدم الآن في المحادثة الجارية {{conversation}}. أوقفها أولًا، أو افتحها: rub conv attach {{conversation}}",
+        "en": "The folder {{folder}} is in use by running conversation {{conversation}}. Stop that one first, or open it: rub conv attach {{conversation}}"
+      },
+      {
+        "key": "cli:conv.refused.folder_held_unknown",
+        "ar": "المجلد {{folder}} مستخدم الآن في جلسة أخرى تعمل.",
+        "en": "The folder {{folder}} is in use by another running session."
+      },
+      {
+        "key": "cli:conv.refused.launch_busy",
+        "ar": "يشغّل أمر آخر جلسة لهذا العضو الآن. أعد المحاولة بعد انتهائه.",
+        "en": "Another command is starting a session for this member right now. Try again when it finishes."
+      },
+      {
+        "key": "cli:conv.refused.name_clash",
+        "ar": "توجد جلسة tmux باسم {{session}} لم يشغّلها ربّان، ولم تُمسّ.",
+        "en": "A tmux session named {{session}} exists and was not started by Rubban; it was not touched."
+      },
+      {
+        "key": "cli:conv.refused.running",
+        "ar": "هذه المحادثة تعمل بالفعل.",
+        "en": "This conversation is already running."
+      },
+      {
+        "key": "cli:conv.refused.unsupported",
+        "ar": "إصدار Claude Code المثبّت أقدم من أن يدعم هذا ({{capability}}). حدّث Claude Code وأعد المحاولة.",
+        "en": "The installed Claude Code is too old for this ({{capability}}). Update Claude Code and try again."
+      },
+      {
+        "key": "cli:conv.refused.not_resumable.never_bound",
+        "ar": "لا يمكن استئناف هذه المحادثة: لم يُبلغ Claude Code عن جلستها قط.",
+        "en": "This conversation cannot be resumed: Claude Code never reported its session."
+      },
+      {
+        "key": "cli:conv.refused.not_resumable.expired",
+        "ar": "لا يمكن استئناف هذه المحادثة: لم يعد Claude Code يحتفظ بها.",
+        "en": "This conversation cannot be resumed: Claude Code no longer keeps it."
+      },
+      {
+        "key": "cli:conv.refused.not_resumable.version",
+        "ar": "لا يمكن استئناف هذه المحادثة: إصدار Claude Code المثبّت أقدم من أن يستأنف.",
+        "en": "This conversation cannot be resumed: the installed Claude Code is too old to resume."
+      },
+      {
+        "key": "cli:conv.refused.not_resumable.failed",
+        "ar": "لا يمكن استئناف هذه المحادثة: فشلت آخر محاولة لاستئنافها.",
+        "en": "This conversation cannot be resumed: its last resume failed."
+      },
+      {
+        "key": "cli:conv.refused.not_resumable.other",
+        "ar": "لا يمكن استئناف هذه المحادثة.",
+        "en": "This conversation cannot be resumed."
+      },
+      {
+        "key": "cli:conv.refused.missing_path",
+        "ar": "مجلد {{member}} غير موجود.",
+        "en": "The folder of {{member}} was not found."
+      },
+      {
+        "key": "cli:conv.refused.claude_missing",
+        "ar": "لم يُعثر على claude. ثبّت Claude Code وأعد المحاولة.",
+        "en": "claude was not found. Install Claude Code and try again."
+      },
+      {
+        "key": "cli:conv.refused.archived",
+        "ar": "هذه المحادثة مؤرشفة. أخرِجها من الأرشيف قبل استئنافها.",
+        "en": "This conversation is archived. Unarchive it before resuming it.",
+        "fix": "T092: unarchive term aligned."
+      },
+      {
+        "key": "cli:conv.refused.board_start_disabled",
+        "ar": "بدء المحادثات معطّل في هذا المشروع.",
+        "en": "Starting conversations is turned off for this project."
+      },
+      {
+        "key": "cli:conv.refused.unknown_member",
+        "ar": "لا يوجد عضو باسم {{member}}.",
+        "en": "No member named {{member}}."
+      },
+      {
+        "key": "cli:conv.refused.not_found",
+        "ar": "لم يُعثر على المحادثة في مشروعها.",
+        "en": "The conversation was not found in its project."
+      },
+      {
+        "key": "cli:conv.refused.tmux_failed",
+        "ar": "أبلغ tmux عن خطأ.",
+        "en": "tmux reported an error."
+      },
+      {
+        "key": "cli:conv.refused.other",
+        "ar": "رُفض التشغيل ({{code}}).",
+        "en": "The launch was refused ({{code}})."
+      },
+      {
+        "key": "cli:conv.refused.unknown_preset",
+        "ar": "لا يوجد في هذا المشروع إعداد محفوظ باسم {{preset}}.",
+        "en": "This project has no preset named {{preset}}."
+      },
+      {
+        "key": "cli:conv.refused.brief_invalid",
+        "ar": "لم يبدأ شيء: تعذّرت قراءة موجز المشروع. انظر: rub brief show",
+        "en": "Nothing was started: the project brief can't be read. See: rub brief show"
+      },
+      {
+        "key": "cli:conv.refused.worktrees_not_enabled",
+        "ar": "النسخ المنفصلة معطّلة لـ {{member}}. فعّلها أولًا: rub member set {{member}} --worktrees on",
+        "en": "Separate copies are off for {{member}}. Turn them on first: rub member set {{member}} --worktrees on"
+      },
+      {
+        "key": "cli:conv.refused.bad_worktree",
+        "ar": "لا يصلح {{worktree}} اسمًا لنسخة: استخدم حروفًا لاتينية صغيرة وأرقامًا و-، حتى 32 محرفًا، ولا يبدأ بـ -.",
+        "en": "{{worktree}} can't be a copy name: use a-z, 0-9 and -, up to 32 characters, not starting with -."
+      },
+      {
+        "key": "cli:conv.bad_title",
+        "ar": "يجب أن يتكون العنوان من حرف واحد إلى {{max}} حرف، دون محارف تحكّم.",
+        "en": "A title must have 1 to {{max}} characters and no control characters."
+      },
+      {
+        "key": "cli:conv.renamed",
+        "ar": "غُيّر عنوان المحادثة {{id}}.",
+        "en": "Renamed conversation {{id}}."
+      },
+      {
+        "key": "cli:conv.archived",
+        "ar": "أُرشفت المحادثة {{id}}، ويبقى سجلّها. أعدها بالأمر: rub conv unarchive {{id}}",
+        "en": "Archived conversation {{id}}. Its record stays; bring it back with: rub conv unarchive {{id}}"
+      },
+      {
+        "key": "cli:conv.unarchived",
+        "ar": "عادت المحادثة {{id}} إلى القائمة.",
+        "en": "Conversation {{id}} is back in the list."
+      },
+      {
+        "key": "cli:conv.archive_running",
+        "ar": "المحادثة {{id}} تعمل. أوقفها أولًا: rub conv stop {{id}}",
+        "en": "Conversation {{id}} is running. Stop it first: rub conv stop {{id}}"
+      },
+      {
+        "key": "cli:conv.clear_confirm",
+        "ar": "هل تريد حذف سجلّ ربّان للمحادثة {{id}}؟ لا يمكن التراجع عن ذلك.",
+        "en": "Delete Rubban's record of conversation {{id}}? This cannot be undone."
+      },
+      {
+        "key": "cli:conv.clear_cancelled",
+        "ar": "لم يُحذف شيء.",
+        "en": "Nothing was deleted."
+      },
+      {
+        "key": "cli:conv.cleared",
+        "ar": "حُذف سجلّ ربّان للمحادثة {{id}} (عدد الرسائل: {{removed}}).",
+        "en": "Deleted Rubban's record of conversation {{id}} ({{removed}} messages)."
+      },
+      {
+        "key": "cli:conv.cleared_claude_untouched",
+        "ar": "لم يُمسّ سجلّ Claude Code الخاص بها.",
+        "en": "Claude Code's own history of it was not touched.",
+        "note": "See open_questions 'record vs history'."
+      },
+      {
+        "key": "cli:conv.search_too_short",
+        "ar": "ابحث عن حرفين على الأقل.",
+        "en": "Search for at least 2 characters."
+      },
+      {
+        "key": "cli:conv.bad_author",
+        "ar": "الكاتب {{author}} غير معروف. استخدم me أو agent.",
+        "en": "Unknown author {{author}}. Use me or agent."
+      },
+      {
+        "key": "cli:conv.search_no_owner",
+        "ar": "لا يوجد مالك للوحة بعد، فلا يطابق --author me شيئًا. أنشئه بالأمر: rub user add",
+        "en": "No board owner exists yet, so --author me matches nothing. Create one with: rub user add"
+      },
+      {
+        "key": "cli:conv.search_scope",
+        "ar": "شمل البحث عناوين المحادثات وسجلّات ربّان فقط، لا سجلّ Claude Code الخاص.",
+        "en": "Searched conversation titles and Rubban's records only, not Claude Code's own history.",
+        "note": "See open_questions 'record vs history'."
+      },
+      {
+        "key": "cli:conv.search_none",
+        "ar": "لم يُعثر على شيء.",
+        "en": "Nothing found."
+      },
+      {
+        "key": "cli:conv.search_row",
+        "ar": "{{id}}  {{project}}  {{who}}  {{at}}  {{title}}",
+        "en": "{{id}}  {{project}}  {{who}}  {{at}}  {{title}}"
+      },
+      {
+        "key": "cli:conv.search_excerpt",
+        "ar": "    {{text}}",
+        "en": "    {{text}}"
+      },
+      {
+        "key": "cli:conv.with_needs_lead_plan",
+        "ar": "لا يعمل --with إلا مع --lead و--plan معًا.",
+        "en": "--with works only together with --lead and --plan."
+      },
+      {
+        "key": "cli:conv.plan_member_started",
+        "ar": "بدأت محادثة التخطيط {{id}} مع {{who}}، مرتبطةً بخطة القائدة.",
+        "en": "Started plan conversation {{id}} with {{who}}, linked to the lead's plan."
+      },
+      {
+        "key": "cli:conv.plan_member_failed",
+        "ar": "تعذّر بدء محادثة تخطيط مع {{who}}:",
+        "en": "Could not start a plan conversation with {{who}}:"
+      },
+      {
+        "key": "cli:conv.worktree_needs_member",
+        "ar": "يحتاج --worktree إلى عضو (MEMBER): تُنشأ النسخ داخل مجلد عضو.",
+        "en": "--worktree needs a MEMBER: copies are made inside a member's folder."
+      },
+      {
+        "key": "cli:conv.worktree_where",
+        "ar": "سينشئ Claude Code النسخة في {{path}} داخل مجلد {{member}}. لا يحذفها ربّان ولا ينظّفها ولا يدمجها أبدًا؛ لك أن تُبقيها أو تزيلها.",
+        "en": "Claude Code will create the copy at {{path}}, inside {{member}}'s folder. Rubban never deletes, cleans or merges it; it is yours to keep or remove."
+      },
+      {
+        "key": "cli:conv.worktree_confirm",
+        "ar": "أتبدأ المحادثة هناك؟",
+        "en": "Start the conversation there?"
+      },
+      {
+        "key": "cli:conv.worktree_cancelled",
+        "ar": "لم يبدأ شيء.",
+        "en": "Nothing was started."
+      },
+      {
+        "key": "cli:conv.copy_is_yours",
+        "ar": "تبقى نسختها في {{path}}: لك أن تُبقيها أو تزيلها. لا يحذفها ربّان ولا ينظّفها ولا يدمجها أبدًا.",
+        "en": "Its copy stays at {{path}}: it is yours to keep or remove. Rubban never deletes, cleans or merges it."
+      },
+      {
+        "key": "cli:project.service",
+        "ar": "خدمة ربّان: {{service}}",
+        "en": "Rubban service: {{service}}"
+      },
+      {
+        "key": "cli:project.none",
+        "ar": "لم يُعرَّف أي مشروع بعد. نفّذ: rub init",
+        "en": "No project is defined yet. Run: rub init"
+      },
+      {
+        "key": "cli:project.row",
+        "ar": "{{name}}  المساحة {{space}}  {{state}}  الجلسات {{running}}/{{expected}}  تنتظرك {{needs}}  آخر نشاط {{last}}",
+        "en": "{{name}}  space {{space}}  {{state}}  sessions {{running}}/{{expected}}  needs you {{needs}}  last activity {{last}}"
+      },
+      {
+        "key": "cli:project.no_activity",
+        "ar": "لا نشاط بعد",
+        "en": "none yet"
+      },
+      {
+        "key": "cli:project.state.running",
+        "ar": "يعمل",
+        "en": "running"
+      },
+      {
+        "key": "cli:project.state.partly",
+        "ar": "يعمل جزئيًا",
+        "en": "partly running"
+      },
+      {
+        "key": "cli:project.state.stopped",
+        "ar": "متوقف",
+        "en": "stopped"
+      },
+      {
+        "key": "cli:project.set_nothing",
+        "ar": "لا شيء لتغييره: حدّد --max-age-days أو --max-messages أو --board-start.",
+        "en": "Nothing to change: give --max-age-days, --max-messages or --board-start."
+      },
+      {
+        "key": "cli:project.bad_on_off",
+        "ar": "استخدم on أو off، لا {{value}}.",
+        "en": "Use on or off, not {{value}}."
+      },
+      {
+        "key": "cli:project.out_of_range",
+        "ar": "قيمة خارج المدى: تُحفظ السجلّات من 1 إلى 3650 يومًا ومن 50 إلى 20000 رسالة. لم يتغيّر شيء.",
+        "en": "Out of range: records are kept 1 to 3650 days and 50 to 20000 messages. Nothing was changed."
+      },
+      {
+        "key": "cli:project.history",
+        "ar": "{{name}}: مدة حفظ سجلّ كل محادثة بالأيام: {{days}}، والحد الأقصى لعدد رسائله: {{messages}}.",
+        "en": "{{name}}: each conversation's record is kept {{days}} days, at most {{messages}} messages.",
+        "fix": "T092: reworded to avoid number agreement on {{days}} and {{messages}}."
+      },
+      {
+        "key": "cli:project.board_start_on",
+        "ar": "يحق للوحة بدء المحادثات واستئنافها وتفريعها.",
+        "en": "The board may start, resume and branch conversations."
+      },
+      {
+        "key": "cli:project.board_start_off",
+        "ar": "لا تبدأ المحادثات ولا تُستأنف ولا تُفرَّع إلا من سطر الأوامر.",
+        "en": "Conversations start, resume and branch only from the CLI."
+      },
+      {
+        "key": "cli:project.no_space",
+        "ar": "-",
+        "en": "-"
+      },
+      {
+        "key": "cli:brief.none",
+        "ar": "لا موجز لـ {{name}} بعد. اكتبه بالأمر: rub brief edit",
+        "en": "{{name}} has no brief yet. Write one with: rub brief edit"
+      },
+      {
+        "key": "cli:brief.header",
+        "ar": "موجز {{name}}، المراجعة {{revision}} (حُفظت {{at}})",
+        "en": "Brief of {{name}}, revision {{revision}} (saved {{at}})"
+      },
+      {
+        "key": "cli:brief.no_instructions",
+        "ar": "(لا تعليمات)",
+        "en": "(no instructions)"
+      },
+      {
+        "key": "cli:brief.docs_header",
+        "ar": "الوثائق المرجعية: {{count}}",
+        "en": "Reference documents: {{count}}"
+      },
+      {
+        "key": "cli:brief.doc",
+        "ar": "  {{name}}  ({{size}} بايت)",
+        "en": "  {{name}}  ({{size}} bytes)"
+      },
+      {
+        "key": "cli:brief.saved",
+        "ar": "حُفظ موجز {{name}} في المراجعة {{revision}}. تحصل عليه المحادثات الجديدة، وتبقى الجارية على ما بدأت به.",
+        "en": "Saved the brief of {{name}} as revision {{revision}}. New conversations get it; running ones keep what they started with."
+      },
+      {
+        "key": "cli:brief.unchanged",
+        "ar": "لم يتغيّر شيء، فلا مراجعة جديدة.",
+        "en": "Nothing changed; no new revision."
+      },
+      {
+        "key": "cli:brief.no_editor",
+        "ar": "لم يُعثر على محرّر. اضبط $VISUAL أو $EDITOR، أو استخدم --from FILE.",
+        "en": "No editor found. Set $VISUAL or $EDITOR, or use --from FILE."
+      },
+      {
+        "key": "cli:brief.editor_failed",
+        "ar": "خرج المحرّر بالرمز {{code}}، ولم يتغيّر الموجز.",
+        "en": "The editor exited with code {{code}}; the brief was not changed."
+      },
+      {
+        "key": "cli:brief.unreadable",
+        "ar": "تعذّرت قراءة {{path}} ملفًّا نصيًّا.",
+        "en": "Can't read {{path}} as a text file.",
+        "note": "ملفًّا نصيًّا as a ḥāl reads stiffly; alternative: تعذّرت قراءة {{path}} بوصفه ملفًا نصيًا."
+      },
+      {
+        "key": "cli:brief.error.instructions_too_long",
+        "ar": "التعليمات أطول من اللازم: اجعلها دون {{max}} بايت. لم يُحفظ شيء.",
+        "en": "The instructions are too long: keep them under {{max}} bytes. Nothing was saved."
+      },
+      {
+        "key": "cli:brief.error.bad_text",
+        "ar": "في التعليمات محرف لا يمكن حفظه (NUL). لم يُحفظ شيء.",
+        "en": "The instructions contain a character that can't be saved (NUL). Nothing was saved."
+      },
+      {
+        "key": "cli:brief.error.bad_name",
+        "ar": "لا يصلح {{name}} اسمًا لوثيقة: استخدم حروفًا لاتينية وأرقامًا ونقطة وشرطة وشرطة سفلية، حتى 100 محرف.",
+        "en": "{{name}} can't be a document name: use letters, digits, dot, dash and underscore, up to 100 characters."
+      },
+      {
+        "key": "cli:brief.error.too_many_docs",
+        "ar": "في الموجز 50 وثيقة بالفعل. احذف واحدة أولًا.",
+        "en": "The brief already has 50 documents. Remove one first."
+      },
+      {
+        "key": "cli:brief.error.docs_too_large",
+        "ar": "سيتجاوز مجموع الوثائق المرجعية 10 ميغابايت. لم يُحفظ شيء.",
+        "en": "The reference documents would be larger than 10 MB in all. Nothing was saved."
+      },
+      {
+        "key": "cli:brief.error.symlink",
+        "ar": "في مجلد الموجز رابط أو شيء غير ملف عادي ({{name}})، ولا يقرأ ربّان عبره أبدًا. أزله من مجلد إعدادات ربّان.",
+        "en": "The brief's folder holds a link or something other than a plain file ({{name}}); Rubban never reads through it. Remove it from Rubban's config folder."
+      },
+      {
+        "key": "cli:brief.error.unknown_doc",
+        "ar": "لا وثيقة باسم {{name}} في الموجز.",
+        "en": "The brief has no document named {{name}}."
+      },
+      {
+        "key": "cli:brief.error.stale_revision",
+        "ar": "حفظ شخص آخر الموجز في الأثناء (صار في المراجعة {{revision}}). لم يُحفظ شيء؛ عدّله من جديد.",
+        "en": "The brief was saved by someone else meanwhile (now revision {{revision}}). Nothing was saved; edit it again."
+      },
+      {
+        "key": "cli:space.none",
+        "ar": "لا مساحات بعد. أنشئ واحدة بالأمر: rub space add NAME",
+        "en": "No spaces yet. Create one with: rub space add NAME"
+      },
+      {
+        "key": "cli:space.empty",
+        "ar": "(لا مشاريع)",
+        "en": "(no projects)"
+      },
+      {
+        "key": "cli:space.row",
+        "ar": "{{name}}  {{title}}: {{projects}}",
+        "en": "{{name}}  {{title}}: {{projects}}"
+      },
+      {
+        "key": "cli:space.missing",
+        "ar": "    لم تعد مشاريع: {{projects}}",
+        "en": "    no longer projects: {{projects}}"
+      },
+      {
+        "key": "cli:space.unassigned",
+        "ar": "خارج أي مساحة: {{projects}}",
+        "en": "In no space: {{projects}}"
+      },
+      {
+        "key": "cli:space.added",
+        "ar": "أُنشئت المساحة {{name}} ({{title}}).",
+        "en": "Created space {{name}} ({{title}})."
+      },
+      {
+        "key": "cli:space.renamed",
+        "ar": "صار عنوان المساحة {{name}}: {{title}}.",
+        "en": "Space {{name}} is now titled {{title}}."
+      },
+      {
+        "key": "cli:space.removed",
+        "ar": "حُذفت المساحة {{name}}. لم تتغيّر مشاريعها، وصارت خارج أي مساحة.",
+        "en": "Deleted space {{name}}. Its projects are unchanged and now in no space."
+      },
+      {
+        "key": "cli:space.moved",
+        "ar": "صار المشروع {{project}} في المساحة {{name}}.",
+        "en": "Project {{project}} is now in space {{name}}."
+      },
+      {
+        "key": "cli:space.moved_out",
+        "ar": "صار المشروع {{project}} خارج أي مساحة.",
+        "en": "Project {{project}} is now in no space."
+      },
+      {
+        "key": "cli:space.choose_space",
+        "ar": "حدّد مساحة (SPACE) أو استخدم --none، لا الاثنين معًا.",
+        "en": "Name a SPACE, or give --none, not both."
+      },
+      {
+        "key": "cli:space.unknown_project",
+        "ar": "لا مشروع باسم {{project}}. انظر: rub project list",
+        "en": "No project is named {{project}}. See: rub project list"
+      },
+      {
+        "key": "cli:space.error.bad_slug",
+        "ar": "لا يصلح {{name}} اسمًا لمساحة: استخدم حروفًا لاتينية صغيرة وأرقامًا و-، حتى 32 محرفًا، ولا يبدأ بـ -.",
+        "en": "{{name}} can't be a space name: use a-z, 0-9 and -, up to 32 characters, not starting with -."
+      },
+      {
+        "key": "cli:space.error.title_too_long",
+        "ar": "العنوان أطول من اللازم: حتى {{max}} محرفًا.",
+        "en": "The title is too long: up to {{max}} characters."
+      },
+      {
+        "key": "cli:space.error.bad_request",
+        "ar": "لا يمكن حفظ ذلك: يحتاج العنوان إلى نص، بلا محارف تحكّم.",
+        "en": "That can't be saved: a title needs some text and no control characters."
+      },
+      {
+        "key": "cli:space.error.space_exists",
+        "ar": "توجد مساحة باسم {{name}} بالفعل.",
+        "en": "There is already a space named {{name}}."
+      },
+      {
+        "key": "cli:space.error.unknown_space",
+        "ar": "لا مساحة باسم {{name}}. انظر: rub space list",
+        "en": "There is no space named {{name}}. See: rub space list"
+      },
+      {
+        "key": "cli:space.error.project_in_two_spaces",
+        "ar": "يضع الملف spaces.toml المشروع {{project}} في أكثر من مساحة ({{spaces}}). أصلح الملف في مجلد إعدادات ربّان.",
+        "en": "spaces.toml puts {{project}} in more than one space ({{spaces}}). Fix the file in Rubban's config folder."
+      },
+      {
+        "key": "cli:space.error.spaces_invalid",
+        "ar": "لا يمكن استخدام الملف spaces.toml في مجلد إعدادات ربّان (غير صالح، أو ليس ملفًّا عاديًّا). أصلحه أو احذفه.",
+        "en": "spaces.toml in Rubban's config folder can't be used (not valid, or not a plain file). Fix or remove it."
+      },
+      {
+        "key": "cli:space.error.spaces_too_large",
+        "ar": "سيتجاوز الملف spaces.toml حجم 256 كيلوبايت، فلم يُحفظ شيء. احذف مساحة أو اختصر العناوين أولًا.",
+        "en": "spaces.toml would grow past 256 KB; nothing was saved. Remove a space or shorten titles first."
+      },
+      {
+        "key": "cli:up.lead.folder_held_by",
+        "ar": "لم تُشغَّل الجلسة القائدة: مجلدها مستخدم الآن في المحادثة الجارية {{conversation}} من المشروع {{project}} (افتحها بالأمر: rub conv attach {{conversation}})",
+        "en": "lead not started: its folder is in use by running conversation {{conversation}} of project {{project}} (open it with: rub conv attach {{conversation}})"
+      },
+      {
+        "key": "cli:up.member.failed",
+        "ar": "فشل       {{name}}: رُفض التشغيل ({{code}})",
+        "en": "failed    {{name}}: refused ({{code}})"
+      },
+      {
+        "key": "cli:up.lead.folder_held",
+        "ar": "لم تُشغَّل الجلسة القائدة: مجلدها مستخدم الآن في محادثة أخرى قيد التشغيل",
+        "en": "lead not started: its folder is in use by another running conversation"
+      }
+    ],
+    "init_picker": [
+      {
+        "key": "cli:init.pick_tick",
+        "ar": "حدّد المجلدات التي تريدها أعضاءً:",
+        "en": "Tick the folders to make members:"
+      },
+      {
+        "key": "cli:init.tick_hint",
+        "ar": "↑/↓ للتنقّل · مفتاح المسافة للتحديد · a للكل أو لا شيء · Enter للإنهاء",
+        "en": "↑/↓ move · space tick · a all or none · Enter done"
+      },
+      {
+        "key": "cli:init.inherit.tick",
+        "ar": "حدّد الملفات التي تريد الإبقاء عليها (كل ملف آخر في هذه القائمة يُستبعد عند التشغيل):",
+        "en": "Tick the files to KEEP (every other file in this list is excluded at launch):"
+      },
+      {
+        "key": "cli:up.service_running",
+        "ar": "خدمة ربّان تعمل من قبل (تُركت كما هي).",
+        "en": "Rubban service already running (left as it was)."
+      }
+    ],
+    "empty_states": [
+      {
+        "key": "board:thread.empty_title",
+        "ar": "لا رسائل بعد.",
+        "en": "No messages yet."
+      },
+      {
+        "key": "board:thread.empty_write",
+        "ar": "اكتب في المربع أدناه لتبدأ.",
+        "en": "Write below to start."
+      },
+      {
+        "key": "board:thread.empty_off",
+        "ar": "الكتابة من اللوحة معطّلة، وتجد أدناه كيف يفعّلها المالك.",
+        "en": "Writing from the board is turned off. How the owner turns it on is below."
+      },
+      {
+        "key": "board:composer.off.how",
+        "ar": "لتفعيلها، يضبط المالك هذا الإعداد في ملف إعدادات ربّان {{file}}، ثم يعيد تشغيل ربّان:",
+        "en": "To turn it on, the owner sets this in Rubban's config file, {{file}}, then restarts Rubban:"
+      },
+      {
+        "key": "board:composer.off.meanwhile",
+        "ar": "وحتى ذلك الحين، تحدّث إلى {{name}} في تطبيق Claude، أو شغّل {{command}} على الجهاز المضيف.",
+        "en": "Until then, talk to {{name}} in the Claude app, or run {{command}} on the host."
+      },
+      {
+        "key": "board:errors.folder_held_by",
+        "ar": "تعمل المحادثة «{{title}}» في هذا المجلد، ولا تعمل فيه إلا محادثة واحدة في كل مرة.",
+        "en": "The conversation “{{title}}” is running in this folder, and only one can run there at a time."
+      }
+    ],
+    "interrupt_and_turn_origin": [
+      {
+        "key": "board:thread.interrupt",
+        "ar": "أوقف الجولة",
+        "en": "Interrupt",
+        "note": "Interrupt stops the current turn (جولة, the agreed term); the button names that rather than a bare verb."
+      },
+      {
+        "key": "board:thread.interrupt_hint",
+        "ar": "يوقف ما يجري لدى {{name}} الآن، كما لو ضغطت Esc في جلسته.",
+        "en": "Stops what {{name}} is doing now, like pressing Esc in its session."
+      },
+      {
+        "key": "board:thread.interrupt_waiting",
+        "ar": "لا يمكن إيقاف الجولة ما دام {{name}} ينتظر جوابك: فالضغط على Esc يجيب عن سؤاله.",
+        "en": "Interrupt is unavailable while {{name}} waits for your answer: Esc would answer its question."
+      },
+      {
+        "key": "board:thread.interrupted",
+        "ar": "أُرسل Esc إلى جلسة {{name}} لإيقاف ما يجري فيها.",
+        "en": "Esc sent to {{name}}'s session to stop what it is doing.",
+        "note": "Reworded (review W1): says what was sent (Esc), never that the turn stopped, which the board did not observe."
+      },
+      {
+        "key": "board:thread.interrupt_failed.waiting_on_me",
+        "ar": "ينتظر {{name}} جوابك، فلم يُرسل شيء: فالضغط على Esc يجيب عن سؤاله.",
+        "en": "{{name}} is waiting for your answer, so nothing was sent: Esc would answer its question."
+      },
+      {
+        "key": "board:thread.interrupt_failed.not_working",
+        "ar": "كانت الجولة لدى {{name}} قد انتهت، فلم يُرسل شيء.",
+        "en": "{{name}} had already finished, so nothing was sent."
+      },
+      {
+        "key": "board:composer.result.dialog_showing",
+        "ar": "يظهر سؤال في الجلسة، فلم يُرسل شيء. أجب عنه هناك.",
+        "en": "A question is showing in the session, so nothing was sent. Answer it there."
+      },
+      {
+        "key": "board:thread.interrupt_failed.composer_disabled",
+        "ar": "الكتابة من اللوحة معطّلة، فلم يُرسل شيء.",
+        "en": "Writing from the board is turned off, so nothing was sent."
+      },
+      {
+        "key": "board:card.open_remote",
+        "ar": "افتح في تطبيق Claude",
+        "en": "Open in Claude app",
+        "note": "Changed: was افتح في Claude; now names the app, as the link opens this session in the Claude app."
+      },
+      {
+        "key": "board:thread.working_from.board",
+        "ar": "العمل جارٍ لدى {{name}} على رسالتك من اللوحة…",
+        "en": "{{name}} is working on your message from the board…"
+      },
+      {
+        "key": "board:thread.working_from.session",
+        "ar": "العمل جارٍ لدى {{name}} على رسالة كُتبت في جلسته…",
+        "en": "{{name}} is working on a message typed in its session…"
+      },
+      {
+        "key": "board:thread.working_from.lead",
+        "ar": "العمل جارٍ لدى {{name}} على طلب من القائدة…",
+        "en": "{{name}} is working on a request from the lead…"
+      },
+      {
+        "key": "board:thread.working_from.member",
+        "ar": "العمل جارٍ لدى {{name}} على طلب من {{sender}}…",
+        "en": "{{name}} is working on a request from {{sender}}…"
+      },
+      {
+        "key": "board:thread.working_from.other",
+        "ar": "العمل جارٍ لدى {{name}} على طلب من جلسة أخرى…",
+        "en": "{{name}} is working on a request from another session…"
+      },
+      {
+        "key": "board:thread.empty_working",
+        "ar": "سيظهر الردّ هنا حين تنتهي الجولة. وتعرض الطرفية وتطبيق Claude العمل أثناء جريانه.",
+        "en": "Its reply will appear here when it finishes. The terminal and the Claude app show the work as it happens."
+      },
+      {
+        "key": "board:thread.origin_lead",
+        "ar": "ردّ على القائدة",
+        "en": "Reply to the lead"
+      },
+      {
+        "key": "board:thread.origin_member",
+        "ar": "ردّ على {{name}}",
+        "en": "Reply to {{name}}"
+      },
+      {
+        "key": "board:nav.turn.board",
+        "ar": "على رسالتك من اللوحة",
+        "en": "on your message from the board"
+      },
+      {
+        "key": "board:nav.turn.session",
+        "ar": "على رسالة كُتبت في الجلسة",
+        "en": "on a message typed in the session"
+      },
+      {
+        "key": "board:nav.turn.lead",
+        "ar": "على طلب من القائدة",
+        "en": "on a request from the lead"
+      },
+      {
+        "key": "board:nav.turn.member",
+        "ar": "على طلب من {{name}}",
+        "en": "on a request from {{name}}"
+      },
+      {
+        "key": "board:nav.turn.other",
+        "ar": "على طلب من جلسة أخرى",
+        "en": "on a request from another session"
+      },
+      {
+        "key": "board:thread.interrupt_uncertain",
+        "ar": "أُرسل Esc إلى جلسة {{name}}، لكن ربّان لم يتمكّن من التأكّد من أنها توقّفت. تحقّق من ذلك في الطرفية.",
+        "en": "Esc was sent to {{name}}'s session, but Rubban couldn't confirm that it stopped. Check the terminal.",
+        "note": "New (review W1): the service sent Esc but could not confirm the session stopped."
+      },
+      {
+        "key": "board:thread.interrupt_failed.already_interrupting",
+        "ar": "ضغط ربّان Esc في هذه الجلسة قبل لحظات، فلم يُرسل شيء: ضغطة ثانية فورًا تفتح قائمة الرجوع في Claude Code. انتظر بضع ثوانٍ ثم أعد المحاولة.",
+        "en": "Rubban pressed Esc in this session a moment ago, so nothing was sent: a second Esc straight away would open Claude Code's rewind list. Wait a few seconds and try again."
+      },
+      {
+        "key": "board:thread.interrupt_failed.no_working_line",
+        "ar": "لا تُظهر جلسة {{name}} جولةً جارية الآن، فلم يُرسل شيء: لعلّها تسألك عن شيء هناك. انظر في الطرفية.",
+        "en": "{{name}}'s session doesn't show a running turn right now, so nothing was sent: it may be asking you something there. Look in the terminal.",
+        "note": "Review W-B: the card says Working but the screen shows no running turn; never says it had finished (Principle V). جولة as agreed."
+      }
+    ],
+    "remote_control_opt_in": [
+      {
+        "key": "cli:help.option_remote_control_launch",
+        "ar": "ابدأ هذه المحادثة وميزة Remote Control في Claude Code مفعّلة (أو معطّلة) أيًّا كانت الإعدادات. لهذا التشغيل وحده.",
+        "en": "Start this one with Claude Code's Remote Control on (or off), whatever the settings say. This launch only."
+      },
+      {
+        "key": "cli:help.option_member_remote_control",
+        "ar": "on أو off: ميزة Remote Control لجلسات هذا العضو الجديدة؛ project: اتبع إعداد المشروع.",
+        "en": "on or off: Remote Control for this member's new sessions; project: follow the project's setting."
+      },
+      {
+        "key": "cli:help.option_project_remote_control",
+        "ar": "on: تبدأ جلسات المشروع الجديدة وميزة Remote Control في Claude Code مفعّلة، فيمكن فتحها من claude.ai ومن تطبيق Claude؛ off: لا تُفعَّل (وهو الأصل).",
+        "en": "on: the project's new sessions start with Claude Code's Remote Control, so claude.ai and the Claude app can open them; off: they don't (the default)."
+      },
+      {
+        "key": "cli:help.option_lead_remote_control",
+        "ar": "on أو off: ميزة Remote Control لجلسات القائدة الجديدة؛ project: اتبع إعداد المشروع.",
+        "en": "on or off: Remote Control for the lead's new sessions; project: follow the project's setting."
+      },
+      {
+        "key": "cli:conv.remote_control_with",
+        "ar": "لا يُستعمل ‎--remote-control‎ ولا ‎--no-remote-control‎ ولا ‎--remote-control-name‎ مع ‎--with‎: يتبع كل عضو إعداده الخاص.",
+        "en": "--remote-control, --no-remote-control and --remote-control-name can't be used with --with: each member follows its own setting."
+      },
+      {
+        "key": "cli:project.bad_on_off_project",
+        "ar": "استخدم on أو off أو project، لا {{value}}.",
+        "en": "Use on, off or project, not {{value}}."
+      },
+      {
+        "key": "cli:project.remote_control_on",
+        "ar": "تبدأ الجلسات الجديدة وميزة Remote Control مفعّلة، ما لم يكن للعضو أو للقائدة إعداد خاص.",
+        "en": "New sessions start with Remote Control, unless a member or the lead has its own setting."
+      },
+      {
+        "key": "cli:project.remote_control_off",
+        "ar": "تبدأ الجلسات الجديدة دون ميزة Remote Control، ما لم يكن للعضو أو للقائدة إعداد خاص.",
+        "en": "New sessions start without Remote Control, unless a member or the lead has its own setting."
+      },
+      {
+        "key": "cli:project.set_nothing",
+        "ar": "لا شيء لتغييره: حدّد --max-age-days أو --max-messages أو --board-start أو --remote-control أو --lead-remote-control.",
+        "en": "Nothing to change: give --max-age-days, --max-messages, --board-start, --remote-control or --lead-remote-control."
+      },
+      {
+        "key": "cli:member.set_nothing",
+        "ar": "لا شيء لتغييره: حدّد --brief on|off أو --worktrees on|off أو --remote-control on|off|project.",
+        "en": "Nothing to change: give --brief on|off, --worktrees on|off or --remote-control on|off|project."
+      },
+      {
+        "key": "cli:remote_control.on_member",
+        "ar": "{{name}}: تبدأ الجلسات الجديدة وميزة Remote Control مفعّلة (بإعداد العضو الخاص).",
+        "en": "{{name}}: new sessions start with Remote Control (its own setting).",
+        "note": "Neutral 'الجلسات الجديدة' rather than جلساته, so the line agrees whether {{name}} is a member or the feminine القائدة."
+      },
+      {
+        "key": "cli:remote_control.off_member",
+        "ar": "{{name}}: تبدأ الجلسات الجديدة دون ميزة Remote Control (بإعداد العضو الخاص).",
+        "en": "{{name}}: new sessions start without Remote Control (its own setting)."
+      },
+      {
+        "key": "cli:remote_control.on_lead",
+        "ar": "{{name}}: تبدأ الجلسات الجديدة وميزة Remote Control مفعّلة (بإعداد القائدة الخاص).",
+        "en": "{{name}}: new sessions start with Remote Control (the lead's own setting)."
+      },
+      {
+        "key": "cli:remote_control.off_lead",
+        "ar": "{{name}}: تبدأ الجلسات الجديدة دون ميزة Remote Control (بإعداد القائدة الخاص).",
+        "en": "{{name}}: new sessions start without Remote Control (the lead's own setting)."
+      },
+      {
+        "key": "cli:remote_control.on_project",
+        "ar": "{{name}}: تبدأ الجلسات الجديدة وميزة Remote Control مفعّلة، كسائر جلسات المشروع.",
+        "en": "{{name}}: new sessions start with Remote Control, as the project's do."
+      },
+      {
+        "key": "cli:remote_control.off_project",
+        "ar": "{{name}}: تبدأ الجلسات الجديدة دون ميزة Remote Control، كسائر جلسات المشروع.",
+        "en": "{{name}}: new sessions start without Remote Control, as the project's do."
+      },
+      {
+        "key": "cli:remote_control.new_sessions_only",
+        "ar": "تحتفظ الجلسات العاملة بما بدأت به، ويسري التغيير عليها من تشغيلها التالي.",
+        "en": "Running sessions keep what they started with; the change applies from their next start."
+      },
+      {
+        "key": "cli:status.remote_control.member",
+        "ar": "    ميزة Remote Control: {{state}} (في التشغيل التالي: {{next}}، بإعداد العضو الخاص)",
+        "en": "    Remote Control: {{state}} (next start: {{next}}, by the member's own setting)"
+      },
+      {
+        "key": "cli:status.remote_control.lead",
+        "ar": "    ميزة Remote Control: {{state}} (في التشغيل التالي: {{next}}، بإعداد القائدة الخاص)",
+        "en": "    Remote Control: {{state}} (next start: {{next}}, by the lead's own setting)"
+      },
+      {
+        "key": "cli:status.remote_control.project",
+        "ar": "    ميزة Remote Control: {{state}} (في التشغيل التالي: {{next}}، بحسب إعداد المشروع)",
+        "en": "    Remote Control: {{state}} (next start: {{next}}, as the project's setting)"
+      },
+      {
+        "key": "board:settings_project.remote_control",
+        "ar": "الوصول من تطبيق Claude ‏(Remote Control)",
+        "en": "Claude app access (Remote Control)",
+        "note": "Remote Control is kept as Claude Code's own feature name (untranslated, like Claude Code); the Arabic heading names what it gives: access from the Claude app."
+      },
+      {
+        "key": "board:settings_project.remote_control_label",
+        "ar": "ابدأ جلسات هذا المشروع وميزة Remote Control مفعّلة، ليمكن فتحها من claude.ai ومن تطبيق Claude",
+        "en": "Start this project's sessions with Remote Control, so they can be opened on claude.ai and in the Claude app"
+      },
+      {
+        "key": "board:settings_project.remote_control_note",
+        "ar": "معطّلة ما لم تفعّلها. لا يسري هذا إلا على الجلسات الجديدة، وتحتفظ الجلسات العاملة بما بدأت به. ولكل عضو أن يتبع هذا الإعداد أو أن يكون له إعداده الخاص أدناه.",
+        "en": "Off unless you turn it on. Applies to new sessions only: running ones keep what they started with. Each member can follow this or have its own setting below."
+      },
+      {
+        "key": "board:settings_project.member_remote_control",
+        "ar": "ميزة Remote Control",
+        "en": "Remote Control"
+      },
+      {
+        "key": "board:settings_project.member_rc_project_on",
+        "ar": "كالمشروع: مفعّلة",
+        "en": "As the project: on"
+      },
+      {
+        "key": "board:settings_project.member_rc_project_off",
+        "ar": "كالمشروع: معطّلة",
+        "en": "As the project: off"
+      },
+      {
+        "key": "board:settings_project.member_rc_on",
+        "ar": "مفعّلة",
+        "en": "On",
+        "note": "Feminine مفعّلة/معطّلة agrees with ميزة Remote Control."
+      },
+      {
+        "key": "board:settings_project.member_rc_off",
+        "ar": "معطّلة",
+        "en": "Off"
+      },
+      {
+        "key": "board:new.remote_control",
+        "ar": "متاحة من تطبيق Claude",
+        "en": "Reachable from the Claude app"
+      },
+      {
+        "key": "board:new.remote_control_hint",
+        "ar": "تبدأ وميزة Remote Control في Claude Code مفعّلة، فيمكن فتحها من claude.ai ومن تطبيق Claude. لهذه المحادثة وحدها.",
+        "en": "Starts it with Claude Code's Remote Control, so claude.ai and the Claude app can open it. For this conversation only."
+      },
+      {
+        "key": "board:thread.empty_working_no_app",
+        "ar": "سيظهر الردّ هنا حين تنتهي الجولة. وتعرض الطرفية العمل أثناء جريانه.",
+        "en": "Its reply will appear here when it finishes. The terminal shows the work as it happens."
+      },
+      {
+        "key": "board:action_card.answer_elsewhere_no_app",
+        "ar": "أجب داخل الجلسة: افتح الطرفية.",
+        "en": "Answer it in the session: open the terminal."
+      },
+      {
+        "key": "board:composer.off.meanwhile_no_app",
+        "ar": "وحتى ذلك الحين، تحدّث إلى {{name}} بتشغيل {{command}} على الجهاز المضيف.",
+        "en": "Until then, talk to {{name}} with {{command}} on the host."
+      }
+    ],
+    "remote_control_per_conversation": [
+      {
+        "key": "board:thread.remote_control.on",
+        "ar": "متاحة من تطبيق Claude",
+        "en": "Remote Control on"
+      },
+      {
+        "key": "board:thread.remote_control.turn_on",
+        "ar": "تفعيل ميزة Remote Control",
+        "en": "Turn on Remote Control"
+      },
+      {
+        "key": "board:thread.remote_control.turn_on_hint",
+        "ar": "يكتب أمر Claude Code ‏/remote-control في جلسة {{name}} كما كنت ستكتبه فيها بنفسك، فيمكن فتحها من claude.ai ومن تطبيق Claude. لهذه المحادثة وحدها.",
+        "en": "Types Claude Code's /remote-control command into {{name}}'s session, as you would there, so claude.ai and the Claude app can open it. For this conversation only."
+      },
+      {
+        "key": "board:thread.remote_control.confirm_in_session",
+        "ar": "يسأل Claude Code مرة واحدة قبل تفعيل ميزة Remote Control. أجب عن سؤاله في جلسة {{name}} من الطرفية.",
+        "en": "Claude Code asks once before turning on Remote Control. Answer it in {{name}}'s session: open the terminal."
+      },
+      {
+        "key": "board:thread.remote_control.off_how",
+        "ar": "ميزة Remote Control مفعّلة لهذه المحادثة. لإيقافها شغّل الأمر ‏/remote-control في الجلسة واقطع الاتصال من هناك، أو أوقف المحادثة ثم استأنفها من دون الميزة.",
+        "en": "Remote Control is on for this conversation. To turn it off, run /remote-control in the session and disconnect there, or stop the conversation and resume it without Remote Control."
+      },
+      {
+        "key": "board:thread.remote_control.failed.already_on",
+        "ar": "ميزة Remote Control مفعّلة أصلًا لدى {{name}}.",
+        "en": "Remote Control is already on for {{name}}."
+      },
+      {
+        "key": "board:thread.remote_control.failed.not_submitted_dialog",
+        "ar": "ظهر سؤال في الجلسة، فلم يُرسل الأمر. وهو ينتظر في خانة الإدخال داخل الجلسة.",
+        "en": "A question appeared in the session, so the command was not sent. It is waiting in the session's input box."
+      },
+      {
+        "key": "board:thread.remote_control.failed.not_submitted_state_changed",
+        "ar": "بدأت الجلسة العمل، فلم يُرسل الأمر. وهو ينتظر في خانة الإدخال داخل الجلسة.",
+        "en": "The session started working, so the command was not sent. It is waiting in the session's input box."
+      }
+    ],
+    "remote_control_off_and_name": [
+      {
+        "key": "board:thread.remote_control.dialog_title",
+        "ar": "تفعيل ميزة Remote Control",
+        "en": "Turn on Remote Control",
+        "note": "Remote Control kept as Claude Code's own product name; \"Disconnect this session\" quoted as Claude Code shows it (its panel is in English). {{name}} lines use لدى/جلسة so they agree for a member and for the feminine القائدة. مفعّلة/موقوفة agree with ميزة."
+      },
+      {
+        "key": "board:thread.remote_control.name_hint",
+        "ar": "عنوانها في قائمة الجلسات على claude.ai وفي تطبيق Claude. سطر واحد، حتى {{max}} حرفًا.",
+        "en": "Its title in the session list on claude.ai and in the Claude app. One line, up to {{max}} characters."
+      },
+      {
+        "key": "board:thread.remote_control.confirm",
+        "ar": "فعّلها",
+        "en": "Turn on"
+      },
+      {
+        "key": "board:thread.remote_control.turn_off",
+        "ar": "إيقاف ميزة Remote Control",
+        "en": "Turn off Remote Control"
+      },
+      {
+        "key": "board:thread.remote_control.turn_off_hint",
+        "ar": "يقطع اتصال جلسة {{name}} بـ claude.ai وتطبيق Claude، باختيار «Disconnect this session» في لوحة Remote Control التي يعرضها Claude Code نفسه. يمكنك تفعيلها من جديد.",
+        "en": "Disconnects {{name}}'s session from claude.ai and the Claude app by choosing \"Disconnect this session\" in Claude Code's own Remote Control panel. You can turn it on again."
+      },
+      {
+        "key": "board:thread.remote_control.failed.not_on",
+        "ar": "ميزة Remote Control موقوفة أصلًا لدى {{name}}.",
+        "en": "Remote Control is already off for {{name}}."
+      },
+      {
+        "key": "board:thread.remote_control.failed.rc_unknown",
+        "ar": "لا يستطيع ربّان أن يعرف هل ميزة Remote Control مفعّلة لدى {{name}}، فلم يُرسل شيء.",
+        "en": "Rubban can't tell whether Remote Control is on for {{name}}, so nothing was sent.",
+        "note": "Review W3: Rubban now written ربّان, the agreed term."
+      },
+      {
+        "key": "board:thread.remote_control.name_problem.rc_name_empty",
+        "ar": "اكتب اسمًا.",
+        "en": "Give it a name."
+      },
+      {
+        "key": "board:thread.remote_control.name_problem.rc_name_too_long",
+        "ar": "اكتفِ بـ {{max}} حرفًا أو أقل.",
+        "en": "Use {{max}} characters or fewer."
+      },
+      {
+        "key": "board:thread.remote_control.name_problem.rc_name_invalid",
+        "ar": "اكتب سطرًا واحدًا من نص ظاهر، بلا فواصل أسطر ولا مسافات جدولة ولا محارف تحكّم، ولا تبدأه بالشرطة «-».",
+        "en": "Use one line of visible text: no line breaks, tabs or control characters, and don't start with \"-\"."
+      },
+      {
+        "key": "board:new.remote_control_name",
+        "ar": "الاسم على claude.ai وفي تطبيق Claude",
+        "en": "Name on claude.ai and in the Claude app"
+      },
+      {
+        "key": "board:new.remote_control_name_hint",
+        "ar": "اختياري. إن تُرك فارغًا فاسمها {{name}}.",
+        "en": "Optional. Left empty, it's named {{name}}."
+      },
+      {
+        "key": "board:errors.rc_name_empty",
+        "ar": "اسم Remote Control فارغ.",
+        "en": "The Remote Control name is empty."
+      },
+      {
+        "key": "board:errors.rc_name_too_long",
+        "ar": "اسم Remote Control طويل جدًّا.",
+        "en": "The Remote Control name is too long."
+      },
+      {
+        "key": "board:errors.rc_name_invalid",
+        "ar": "يجب أن يكون اسم Remote Control سطرًا واحدًا من نص ظاهر، لا يبدأ بالشرطة «-».",
+        "en": "The Remote Control name must be one line of visible text, not starting with \"-\"."
+      },
+      {
+        "key": "board:errors.rc_name_without_remote_control",
+        "ar": "اسم Remote Control يفعّل الميزة، فلا يُستعمل وهي معطّلة.",
+        "en": "A Remote Control name turns it on, so it can't be used with Remote Control off."
+      },
+      {
+        "key": "cli:help.option_remote_control_name",
+        "ar": "ابدأ هذه المحادثة وRemote Control مفعّلة، بالاسم NAME الذي يظهر في claude.ai وفي تطبيق Claude. لهذا التشغيل وحده.",
+        "en": "Start this one with Remote Control on, titled NAME on claude.ai and in the Claude app. This launch only."
+      },
+      {
+        "key": "cli:conv.rc_name_without_remote_control",
+        "ar": "الخيار ‎--remote-control-name‎ يفعّل Remote Control، فلا يُستعمل مع ‎--no-remote-control‎.",
+        "en": "--remote-control-name turns Remote Control on, so it can't be used with --no-remote-control."
+      },
+      {
+        "key": "cli:conv.rc_name_empty",
+        "ar": "اسم Remote Control فارغ.",
+        "en": "The Remote Control name is empty."
+      },
+      {
+        "key": "cli:conv.rc_name_too_long",
+        "ar": "اسم Remote Control أطول من {{max}} حرفًا.",
+        "en": "The Remote Control name is longer than {{max}} characters."
+      },
+      {
+        "key": "cli:conv.rc_name_invalid",
+        "ar": "اسم Remote Control يجب أن يكون سطرًا واحدًا من نص ظاهر، بلا فواصل أسطر ولا مسافات جدولة ولا محارف تحكّم، ولا يبدأ بالشرطة «-».",
+        "en": "The Remote Control name must be one line of visible text: no line breaks, tabs or control characters, and it can't start with \"-\"."
+      },
+      {
+        "key": "cli:status.rc_started_on",
+        "ar": "مفعّلة عند بدء الجلسة",
+        "en": "started with Remote Control on",
+        "note": "What the session's command line started it with, never a claim about now (whether it is on now is the board's, from its hooks). Fills {{state}} in cli:status.remote_control.*; feminine, agreeing with ميزة there."
+      },
+      {
+        "key": "cli:status.rc_started_on_named",
+        "ar": "مفعّلة عند بدء الجلسة، باسم {{name}}",
+        "en": "started with Remote Control on, titled {{name}}",
+        "note": "What the session's command line started it with, never a claim about now (whether it is on now is the board's, from its hooks). Fills {{state}} in cli:status.remote_control.*; feminine, agreeing with ميزة there."
+      },
+      {
+        "key": "cli:status.rc_started_off",
+        "ar": "معطّلة عند بدء الجلسة",
+        "en": "started with Remote Control off",
+        "note": "What the session's command line started it with, never a claim about now (whether it is on now is the board's, from its hooks). Fills {{state}} in cli:status.remote_control.*; feminine, agreeing with ميزة there."
+      },
+      {
+        "key": "board:thread.remote_control.on_named",
+        "ar": "متاحة من تطبيق Claude، واسمها على claude.ai وفي التطبيق: {{name}}",
+        "en": "Remote Control on. Its name on claude.ai and in the Claude app: {{name}}",
+        "note": "New (review E3/I3): read by screen readers and shown on hover beside the header's \"متاحة من تطبيق Claude\"; replaces name_title, which only said what the name is in a tooltip."
+      }
+    ],
+    "remote_control_from_hooks": [
+      {
+        "key": "board:thread.remote_control.requested",
+        "ar": "كُتب الأمر ‏/remote-control في جلسة {{name}}. تُظهر اللوحة ميزة Remote Control مفعّلةً مع زرّ «افتح في تطبيق Claude» حين يُبلغ Claude Code عن الجلسة في المرة القادمة، وغالبًا يكون ذلك في جولتها التالية.",
+        "en": "Typed /remote-control in {{name}}'s session. The board shows Remote Control on, with \"Open in Claude app\", once Claude Code next reports on the session, usually at its next turn.",
+        "note": "Rewritten: Remote Control is now read from Claude Code's hooks, so the board shows it on at the session's next hook, not from its screen."
+      },
+      {
+        "key": "board:thread.remote_control.requested_off",
+        "ar": "اختار ربّان «Disconnect this session» في لوحة Remote Control لدى {{name}}. تُظهر اللوحة الميزة موقوفةً حين يُبلغ Claude Code عن الجلسة في المرة القادمة، وغالبًا يكون ذلك في جولتها التالية.",
+        "en": "Chose \"Disconnect this session\" in {{name}}'s Remote Control panel. The board shows it off once Claude Code next reports on the session, usually at its next turn."
+      },
+      {
+        "key": "board:thread.remote_control.pending_on",
+        "ar": "ميزة Remote Control: طُلب تفعيلها، بانتظار Claude Code",
+        "en": "Remote Control: asked to turn on, waiting for Claude Code",
+        "note": "Header status while a board request has no later hook."
+      },
+      {
+        "key": "board:thread.remote_control.pending_off",
+        "ar": "ميزة Remote Control: طُلب إيقافها، بانتظار Claude Code",
+        "en": "Remote Control: asked to turn off, waiting for Claude Code"
+      },
+      {
+        "key": "board:thread.remote_control.failed.rc_requested",
+        "ar": "ما زال ربّان ينتظر أن يُبلغ Claude Code عن آخر تغيير في ميزة Remote Control لدى {{name}}، فلم يُرسل شيء.",
+        "en": "Rubban is still waiting for Claude Code to report the last Remote Control change for {{name}}, so nothing was sent."
+      },
+      {
+        "key": "board:thread.remote_control.failed.rc_panel_unexpected",
+        "ar": "لم تظهر لوحة Remote Control لدى {{name}} كما يتوقّعها ربّان، فلم يختر فيها شيئًا. وإن كانت الميزة قد أُوقفت في الجلسة من قبل، فلعلّ كتابة ‏/remote-control أعادت تفعيلها. تحقّق داخل الجلسة بتشغيل ‏/remote-control فيها.",
+        "en": "{{name}}'s Remote Control panel didn't show as Rubban expects, so it chose nothing there. If Remote Control had already been turned off in the session, typing /remote-control may have turned it on again. Check in the session: run /remote-control there.",
+        "note": "Rewritten: now also covers /remote-control typed while it may have been off since the last hook."
+      },
+      {
+        "key": "board:thread.remote_control.unknown",
+        "ar": "لا يعرف ربّان بعدُ هل ميزة Remote Control مفعّلة لدى {{name}}: فـ Claude Code يُبلغ عنها مع كل حدث من الجلسة، وسيُخبر بها الحدث التالي.",
+        "en": "Rubban doesn't know yet whether Remote Control is on for {{name}}: Claude Code reports it with each event from the session, and the next one will say.",
+        "note": "Reworded: it also shows after Rubban typed something that may have changed the connection, when hooks did come before; it is no longer shown for a stopped session (review W1)."
+      },
+      {
+        "key": "cli:status.rc_live",
+        "ar": "    هل ميزة Remote Control مفعّلة الآن: انظر اللوحة (يُبلغ Claude Code عنها مع كل حدث من الجلسة).",
+        "en": "    Whether Remote Control is on now: see the board (Claude Code reports it with each event from the session).",
+        "note": "rub status says what a session started with; whether it is on now only the board knows."
+      }
+    ],
+    "review_fixes_2026_10_20": [
+      {
+        "key": "board:thread.remote_control.failed.not_submitted_draft",
+        "ar": "كان في خانة إدخال جلسة {{name}} نصٌّ مكتوب من قبل، فلم يُرسل الأمر. وهو ينتظر فيها بعد ذلك النص.",
+        "en": "Something was already typed in {{name}}'s input box, so the command was not sent. It is waiting there after that text.",
+        "note": "New: a Remote Control command is never sent on top of text already in the session's input box (review W4)."
+      },
+      {
+        "key": "board:timeline.kind.turn_interrupted_by_board",
+        "ar": "أُوقفت الجولة من اللوحة",
+        "en": "Turn interrupted from the board",
+        "note": "New: the board's Interrupt, once Rubban saw the turn stop, ends the turn (review E1). Same verb as the Interrupt button's result."
+      }
+    ]
+  },
+  "carried_from_001": {
+    "_doc": "Keys from 001 still awaiting a native reader. Unchanged on branch 002, so not re-reviewed by T092.",
+    "keys": [
+      "board:account.menu",
+      "board:action.cancel",
+      "board:action_card.answer_elsewhere",
+      "board:action_card.answer_in_claude",
+      "board:action_card.failed_body",
+      "board:action_card.send_again",
+      "board:action_card.sent_again",
+      "board:action_card.wants",
+      "board:answer.allow_once",
+      "board:answer.deny",
+      "board:answer.done_allow",
+      "board:answer.done_deny",
+      "board:answer.result.already_answered",
+      "board:answer.result.answering_disabled",
+      "board:answer.result.bad_request",
+      "board:answer.result.dialog_unclear",
+      "board:answer.result.dialog_unseen",
+      "board:answer.result.not_waiting",
+      "board:answer.result.request_changed",
+      "board:answer.result.unverified_session",
+      "board:answer.uncertain_only",
+      "board:app.name",
+      "board:auth.intro",
+      "board:auth.password",
+      "board:auth.sign_in",
+      "board:auth.sign_out",
+      "board:auth.signing_in",
+      "board:auth.username",
+      "board:board.loading",
+      "board:board.no_workspace_body",
+      "board:board.no_workspace_title",
+      "board:card.observed",
+      "board:card.open_remote",
+      "board:composer.blocked.composer_disabled",
+      "board:composer.blocked.offline",
+      "board:composer.blocked.unknown",
+      "board:composer.blocked.waiting_on_me",
+      "board:composer.blocked.working",
+      "board:composer.everyone_note_few",
+      "board:composer.everyone_note_many",
+      "board:composer.everyone_note_one",
+      "board:composer.everyone_note_other",
+      "board:composer.everyone_note_two",
+      "board:composer.everyone_note_zero",
+      "board:composer.hint",
+      "board:composer.label_agent",
+      "board:composer.mention",
+      "board:composer.placeholder_agent",
+      "board:composer.placeholder_room",
+      "board:composer.remove_recipient",
+      "board:composer.result.composer_disabled",
+      "board:composer.result.control_characters",
+      "board:composer.result.delivered",
+      "board:composer.result.empty_text",
+      "board:composer.result.not_submitted_dialog",
+      "board:composer.result.not_submitted_state_changed",
+      "board:composer.result.offline",
+      "board:composer.result.text_too_long",
+      "board:composer.result.tmux_failed",
+      "board:composer.result.unknown",
+      "board:composer.result.waiting_on_me",
+      "board:composer.result.working",
+      "board:composer.send",
+      "board:composer.sending",
+      "board:composer.sent",
+      "board:composer.sent_room",
+      "board:composer.to",
+      "board:errors.bad_credentials",
+      "board:errors.bad_mention",
+      "board:errors.board_not_built",
+      "board:errors.cannot_remove",
+      "board:errors.control_characters",
+      "board:errors.csrf",
+      "board:errors.forbidden",
+      "board:errors.network",
+      "board:errors.no_lead",
+      "board:errors.not_found",
+      "board:errors.password_too_short_few",
+      "board:errors.password_too_short_many",
+      "board:errors.password_too_short_one",
+      "board:errors.password_too_short_other",
+      "board:errors.password_too_short_two",
+      "board:errors.password_too_short_zero",
+      "board:errors.signed_out",
+      "board:errors.throttled_few",
+      "board:errors.throttled_many",
+      "board:errors.throttled_one",
+      "board:errors.throttled_other",
+      "board:errors.throttled_two",
+      "board:errors.throttled_zero",
+      "board:errors.unknown_error",
+      "board:errors.user_exists",
+      "board:filter.all",
+      "board:filter.idle",
+      "board:filter.offline",
+      "board:filter.working",
+      "board:header.all_clear",
+      "board:header.needs_you_few",
+      "board:header.needs_you_many",
+      "board:header.needs_you_one",
+      "board:header.needs_you_other",
+      "board:header.needs_you_two",
+      "board:header.needs_you_zero",
+      "board:header.reconnecting",
+      "board:header.title_count",
+      "board:lanes.idle",
+      "board:lanes.offline",
+      "board:lanes.ready_to_review",
+      "board:lanes.unknown",
+      "board:lanes.waiting_on_me",
+      "board:lanes.working",
+      "board:nav.agents",
+      "board:nav.failed",
+      "board:nav.filter",
+      "board:nav.lead",
+      "board:nav.needs_you",
+      "board:nav.not_running",
+      "board:nav.skip_to_message",
+      "board:nav.threads",
+      "board:nav.unread",
+      "board:nav.wants_tool",
+      "board:reasons.agent_needs_input",
+      "board:reasons.clear",
+      "board:reasons.conflict",
+      "board:reasons.elicitation_dialog",
+      "board:reasons.logout",
+      "board:reasons.no_signal",
+      "board:reasons.no_turn_yet",
+      "board:reasons.other",
+      "board:reasons.pane_not_running",
+      "board:reasons.permission_prompt",
+      "board:reasons.permission_requested",
+      "board:reasons.prompt_input_exit",
+      "board:reasons.session_ended",
+      "board:reasons.stale",
+      "board:reasons.starting",
+      "board:reasons.stopped",
+      "board:reasons.tool_running",
+      "board:reasons.trust_dialog",
+      "board:reasons.turn_failed",
+      "board:room.everyone",
+      "board:room.lead",
+      "board:room.message_label",
+      "board:room.missed",
+      "board:room.removed_user",
+      "board:room.send",
+      "board:room.someone",
+      "board:room.truncated",
+      "board:room.you",
+      "board:settings.language",
+      "board:settings.not_saved",
+      "board:settings.theme",
+      "board:settings.theme_dark",
+      "board:settings.theme_light",
+      "board:settings.theme_system",
+      "board:source.board",
+      "board:source.hook",
+      "board:source.pane_text",
+      "board:source.rubban",
+      "board:source.tmux",
+      "board:status.failed",
+      "board:terminal.back",
+      "board:terminal.close",
+      "board:terminal.frame_title",
+      "board:terminal.key.ctrl_c",
+      "board:terminal.key.down",
+      "board:terminal.key.enter",
+      "board:terminal.key.esc",
+      "board:terminal.key.tab",
+      "board:terminal.key.up",
+      "board:terminal.keys",
+      "board:terminal.leave_hint",
+      "board:terminal.missing",
+      "board:terminal.off",
+      "board:terminal.opening",
+      "board:terminal.title",
+      "board:terminal.unavailable",
+      "board:thread.back",
+      "board:thread.clear",
+      "board:thread.clear_failed",
+      "board:thread.confirm_clear",
+      "board:thread.failed",
+      "board:thread.log_label",
+      "board:thread.missed_agent",
+      "board:thread.more",
+      "board:thread.new_messages",
+      "board:thread.not_running",
+      "board:thread.origin_message",
+      "board:thread.record_agent",
+      "board:thread.record_room",
+      "board:thread.terminal",
+      "board:thread.unknown",
+      "board:thread.waiting",
+      "board:thread.working",
+      "board:turn_errors.account_on_hold",
+      "board:turn_errors.authentication_failed",
+      "board:turn_errors.billing_error",
+      "board:turn_errors.cloud_credential_error",
+      "board:turn_errors.invalid_request",
+      "board:turn_errors.max_output_tokens",
+      "board:turn_errors.model_not_found",
+      "board:turn_errors.oauth_org_not_allowed",
+      "board:turn_errors.overloaded",
+      "board:turn_errors.rate_limit",
+      "board:turn_errors.server_error",
+      "board:users.actions",
+      "board:users.add",
+      "board:users.add_title",
+      "board:users.added",
+      "board:users.confirm_remove",
+      "board:users.owner_badge",
+      "board:users.remove",
+      "board:users.removed",
+      "board:users.revoke",
+      "board:users.revoked",
+      "board:users.title",
+      "cli:attach.not_running",
+      "cli:down.service_still_running",
+      "cli:down.service_stopped",
+      "cli:down.stopped",
+      "cli:down.tmux_failed",
+      "cli:errors.choose_workspace",
+      "cli:errors.config_invalid",
+      "cli:errors.location.location_inside_protected_tree",
+      "cli:errors.location.not_a_real_directory",
+      "cli:errors.location.not_a_real_file",
+      "cli:errors.location.unsafe_parent",
+      "cli:errors.location.wrong_mode",
+      "cli:errors.location.wrong_owner",
+      "cli:errors.no_workspaces",
+      "cli:errors.path_missing",
+      "cli:errors.unknown_member",
+      "cli:export.cancelled",
+      "cli:export.confirm",
+      "cli:export.done",
+      "cli:export.keep_out_of_vcs",
+      "cli:export.overwrite",
+      "cli:export.symlink",
+      "cli:export.target",
+      "cli:help.app",
+      "cli:help.arg_member",
+      "cli:help.arg_root",
+      "cli:help.attach",
+      "cli:help.config",
+      "cli:help.config_export",
+      "cli:help.down",
+      "cli:help.init",
+      "cli:help.lead",
+      "cli:help.lead_start",
+      "cli:help.lead_stop",
+      "cli:help.member",
+      "cli:help.member_add",
+      "cli:help.member_edit",
+      "cli:help.member_rescan",
+      "cli:help.member_rm",
+      "cli:help.option_all_candidates",
+      "cli:help.option_detach",
+      "cli:help.option_export_to",
+      "cli:help.option_from",
+      "cli:help.option_json",
+      "cli:help.option_keep_service",
+      "cli:help.option_name",
+      "cli:help.option_no_lead",
+      "cli:help.option_only",
+      "cli:help.option_show_config",
+      "cli:help.option_workspace",
+      "cli:help.option_yes",
+      "cli:help.serve",
+      "cli:help.status",
+      "cli:help.up",
+      "cli:help.user",
+      "cli:help.user_add",
+      "cli:help.user_list",
+      "cli:help.user_passwd",
+      "cli:help.user_revoke",
+      "cli:help.user_rm",
+      "cli:help.workspace",
+      "cli:help.workspace_list",
+      "cli:help.workspace_show",
+      "cli:init.add_outside",
+      "cli:init.bad_numbers",
+      "cli:init.candidate",
+      "cli:init.candidates_header",
+      "cli:init.exists",
+      "cli:init.folded_few",
+      "cli:init.folded_many",
+      "cli:init.folded_one",
+      "cli:init.folded_other",
+      "cli:init.folded_two",
+      "cli:init.folded_zero",
+      "cli:init.inherit.ask",
+      "cli:init.inherit.effect.fallback_only",
+      "cli:init.inherit.effect.hides_member_agents_md",
+      "cli:init.inherit.fixed",
+      "cli:init.inherit.header",
+      "cli:init.inherit.item",
+      "cli:init.inherit.none",
+      "cli:init.inherit.origin_parent",
+      "cli:init.inherit.origin_user",
+      "cli:init.inherit.why.import",
+      "cli:init.inherit.why.user_rules",
+      "cli:init.member.add_command",
+      "cli:init.member.bad_command_name",
+      "cli:init.member.bad_name",
+      "cli:init.member.command",
+      "cli:init.member.command_bypass",
+      "cli:init.member.command_name",
+      "cli:init.member.model",
+      "cli:init.member.name",
+      "cli:init.member.never_opened",
+      "cli:init.member.role",
+      "cli:init.member.role_too_long",
+      "cli:init.no_candidates",
+      "cli:init.nothing_picked",
+      "cli:init.outside_path",
+      "cli:init.pick",
+      "cli:init.root_lazy_loading",
+      "cli:init.saved",
+      "cli:kinds.agents_md",
+      "cli:kinds.claude_local_md",
+      "cli:kinds.claude_md",
+      "cli:kinds.import",
+      "cli:kinds.rules",
+      "cli:lanes.idle",
+      "cli:lanes.offline",
+      "cli:lanes.ready_to_review",
+      "cli:lanes.unknown",
+      "cli:lanes.waiting_on_me",
+      "cli:lanes.working",
+      "cli:lead.not_running",
+      "cli:lead.stopped",
+      "cli:member.added",
+      "cli:member.last_member",
+      "cli:member.path_taken",
+      "cli:member.redo_commands",
+      "cli:member.removed",
+      "cli:member.rescanned",
+      "cli:member.updated",
+      "cli:reasons.agent_needs_input",
+      "cli:reasons.clear",
+      "cli:reasons.conflict",
+      "cli:reasons.elicitation_dialog",
+      "cli:reasons.logout",
+      "cli:reasons.no_signal",
+      "cli:reasons.no_turn_yet",
+      "cli:reasons.other",
+      "cli:reasons.pane_not_running",
+      "cli:reasons.permission_prompt",
+      "cli:reasons.permission_requested",
+      "cli:reasons.prompt_input_exit",
+      "cli:reasons.session_ended",
+      "cli:reasons.stale",
+      "cli:reasons.starting",
+      "cli:reasons.stopped",
+      "cli:reasons.tool_running",
+      "cli:reasons.trust_dialog",
+      "cli:reasons.turn_failed",
+      "cli:serve.already_running",
+      "cli:signals.agents_md",
+      "cli:signals.claude_dir",
+      "cli:signals.claude_md",
+      "cli:signals.git",
+      "cli:signals.specify",
+      "cli:status.age",
+      "cli:status.age_unknown",
+      "cli:status.argv",
+      "cli:status.excluded",
+      "cli:status.header",
+      "cli:status.included",
+      "cli:status.no_lead",
+      "cli:status.row",
+      "cli:status.service_running",
+      "cli:status.service_stopped",
+      "cli:status.window_exited",
+      "cli:status.window_running",
+      "cli:status.window_unknown",
+      "cli:up.attach_hint",
+      "cli:up.lead.clash",
+      "cli:up.lead.not_implemented",
+      "cli:up.lead.running",
+      "cli:up.lead.skipped",
+      "cli:up.lead.started",
+      "cli:up.lead_trust",
+      "cli:up.member.clash",
+      "cli:up.member.missing_path",
+      "cli:up.member.running",
+      "cli:up.member.started",
+      "cli:up.member.tmux_failed",
+      "cli:up.service_failed",
+      "cli:up.service_started",
+      "cli:up.sign_in_unknown",
+      "cli:up.signed_out",
+      "cli:up.tool_missing",
+      "cli:up.tool_too_old",
+      "cli:up.tool_unparseable",
+      "cli:up.ttyd_unavailable",
+      "cli:user.added",
+      "cli:user.added_owner",
+      "cli:user.cannot_remove_owner",
+      "cli:user.exists",
+      "cli:user.password",
+      "cli:user.password_changed",
+      "cli:user.password_too_short",
+      "cli:user.removed",
+      "cli:user.revoked",
+      "cli:user.row",
+      "cli:user.row_owner",
+      "cli:user.unknown",
+      "cli:workspace.command",
+      "cli:workspace.header",
+      "cli:workspace.inherit_excluded",
+      "cli:workspace.inherit_kept",
+      "cli:workspace.lead",
+      "cli:workspace.lead_off",
+      "cli:workspace.lead_on",
+      "cli:workspace.member"
+    ]
+  }
 }

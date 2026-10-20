@@ -7,6 +7,7 @@ import subprocess
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from typer.testing import CliRunner
@@ -14,6 +15,7 @@ from typer.testing import CliRunner
 from rubban import paths
 from rubban.cli import app
 from rubban.launch import tmux
+from rubban.messages import msg
 from rubban.service import runner as svc
 from tests.safety.test_no_member_writes import snapshot
 
@@ -74,6 +76,7 @@ def test_up_status_down_cycle(env: paths.Locations, tmp_path: Path, tmux_socket:
     code, out = invoke("up")
     assert code == 0, out
     assert {s.name for s in tmux.owned_sessions("demo")} == names
+    assert msg("cli:up.service_running") in out  # says so, instead of saying nothing
 
     # The fake claude fired SessionStart through rub-hook: the card becomes Idle (no turn yet).
     def lanes() -> dict[str, str]:
@@ -123,8 +126,12 @@ def test_clash_missing_path_and_second_workspace(
     _other_root, f2 = write_ws(tmp_path, "other")
     assert invoke("init", "--from", str(f2))[0] == 0
     code, out = invoke("up", "--workspace", "other")
-    assert code == 4, out  # one workspace at a time
+    assert code == 0, out  # several projects run at once (002, D-26)
+    assert tmux.find("rub_other_api") is not None and tmux.find("rub_demo_api") is not None
+    invoke("down", "--workspace", "other")
+    assert svc.running_pid(env) is not None  # the service stays for the project still running
     invoke("down", "--workspace", "demo")
+    assert wait(lambda: svc.running_pid(env) is None)  # and stops with the last one
 
     subprocess.run(["tmux", "-L", tmux_socket, "kill-session", "-t", "rub_demo_web"], check=True)
     import shutil
@@ -178,3 +185,333 @@ def test_a_running_session_keeps_its_hook_secret(env: paths.Locations, tmp_path:
     assert {p.name: p.read_text() for p in settings_files} == before  # lead and members
     assert secrets() == hashes and set(hashes) == {"api", "web", "lead"} and all(hashes.values())
     conn.close()
+
+
+# --- 002 US3: several projects at once (T053) ---------------------------------------------------
+
+
+def projects(*args: str) -> dict[str, dict[str, object]]:
+    code, out = invoke(*args, "--json")
+    assert code == 0, out
+    return {str(p["project"]): p for p in json.loads(out)["projects"]}
+
+
+def test_status_all_project_list_and_down_all(env: paths.Locations, tmp_path: Path) -> None:
+    _root, f = write_ws(tmp_path)
+    _other, f2 = write_ws(tmp_path, "other")
+    assert invoke("init", "--from", str(f))[0] == 0
+    assert invoke("init", "--from", str(f2))[0] == 0
+    assert invoke("project", "list", "--json")[0] == 0
+    assert {p["state"] for p in projects("project", "list").values()} == {"stopped"}
+
+    assert invoke("up", "-w", "demo")[0] == 0
+    assert invoke("up", "-w", "other", "--only", "api")[0] == 0
+    seen = projects("status", "--all")
+    assert seen["demo"]["state"] == "running" and seen["other"]["state"] == "partly"
+    assert (seen["demo"]["running_sessions"], seen["demo"]["expected_sessions"]) == (3, 3)
+    assert (seen["other"]["running_sessions"], seen["other"]["expected_sessions"]) == (1, 3)
+    assert all(isinstance(p["needs_you"], int) for p in seen.values())
+    code, out = invoke("status", "--all", "--json")
+    assert json.loads(out)["service"] == "running"
+    assert projects("project", "list") == seen  # one computation for both
+    code, out = invoke("project", "list")
+    assert code == 0 and "demo" in out and "other" in out and "3/3" in out and "1/3" in out
+    assert invoke("status", "--all", "-w", "demo")[0] == 2
+    assert invoke("down", "--all", "-w", "demo")[0] == 2
+
+    code, out = invoke("down", "--all")
+    assert code == 0, out
+    assert tmux.owned_sessions("demo") == [] and tmux.owned_sessions("other") == []
+    assert {p["state"] for p in projects("project", "list").values()} == {"stopped"}
+    assert wait(lambda: svc.running_pid(env) is None)  # the service stops with the last one
+    code, out = invoke("down", "--all")
+    assert code == 0, out  # nothing running: says so
+
+
+def test_up_resume_last_resumes_what_can_be_resumed(
+    env: paths.Locations, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rubban.launch import resumable
+    from rubban.store import db, repo
+
+    home = tmp_path / "claude-home"
+    (home / "projects").mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    _root, f = write_ws(tmp_path)
+    assert invoke("init", "--from", str(f))[0] == 0
+    assert invoke("up")[0] == 0
+    assert invoke("down")[0] == 0
+    conn = db.connect(env.database)
+    api = repo.latest_conversation(conn, "demo", "api")
+    c = repo.get_conversation(conn, api or "")
+    assert c is not None and c.folder and c.claude_session_id and c.state == "stopped"
+    kept = resumable.transcript_path(Path(c.folder), c.claude_session_id, home)
+    assert wait(kept.exists)  # the fake claude keeps a transcript like the real one
+    for t in (home / "projects").rglob("*.jsonl"):
+        if t != kept:
+            t.unlink()  # only api's conversation is still kept by Claude Code
+
+    code, out = invoke("up", "--resume-last")
+    assert code == 0, out
+    lines = out.splitlines()
+    assert any("resumed" in ln and "api" in ln for ln in lines), out
+    for name in ("web", "lead"):
+        assert any(name in ln and "none could be resumed" in ln for ln in lines), out
+    assert repo.latest_conversation(conn, "demo", "api") == c.id
+    kinds = [e.kind for e in repo.lifecycle_events(conn, c.id)]
+    assert kinds[-1] == "resumed"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM conversation WHERE workspace = 'demo' AND member = 'api'"
+    ).fetchone()[0] == 1  # fmt: skip
+    conn.close()
+    invoke("down")
+
+
+def test_down_stops_a_project_whose_definition_is_gone(
+    env: paths.Locations, tmp_path: Path
+) -> None:
+    from rubban.launch import lock
+    from rubban.store import db, repo
+
+    _root, f = write_ws(tmp_path)
+    _other, f2 = write_ws(tmp_path, "other")
+    assert invoke("init", "--from", str(f))[0] == 0
+    assert invoke("init", "--from", str(f2))[0] == 0
+    assert invoke("up", "-w", "demo")[0] == 0
+    assert invoke("up", "-w", "other")[0] == 0
+
+    # A definition that broke while running: `down -w` stops it by name, and says why.
+    (env.workspaces / "other.toml").write_text("not = [valid")
+    code, out = invoke("down", "-w", "other")
+    assert code == 0, out
+    assert "other" in out and tmux.owned_sessions("other") == []
+    assert lock.running(env) == ["demo"]
+    assert svc.running_pid(env) is not None  # demo still runs
+
+    # A definition that was removed: `down --all` stops it too, and the service with it.
+    assert invoke("up", "-w", "demo")[0] == 0
+    (env.workspaces / "demo.toml").unlink()
+    code, out = invoke("down", "--all")
+    assert code == 0, out
+    assert "demo" in out and tmux.owned_sessions("demo") == []
+    assert lock.running(env) == []
+    conn = db.connect(env.database)
+    assert repo.active_launches(conn, "demo") == []
+    rows = conn.execute("SELECT state FROM conversation WHERE workspace = 'demo'").fetchall()
+    assert rows and {r["state"] for r in rows} == {"stopped"}
+    conn.close()
+    assert wait(lambda: svc.running_pid(env) is None)
+
+
+def test_up_names_the_conversation_holding_a_shared_folder(
+    env: paths.Locations, tmp_path: Path
+) -> None:
+    """contracts/cli.md exit 4: the folder is held by another running conversation, here one
+    of another project sharing the member folder; the output names it and its project."""
+    from rubban.store import db, repo
+
+    root, f = write_ws(tmp_path)
+    assert invoke("init", "--from", str(f))[0] == 0
+    other = tmp_path / "other.toml"
+    (tmp_path / "other-root").mkdir()
+    other.write_text(
+        f'schema = 1\nname = "other"\nroot = "{tmp_path / "other-root"}"\n\n'
+        f'[[members]]\nname = "shared"\npath = "{root / "api"}"\n'
+    )
+    assert invoke("init", "--from", str(other))[0] == 0
+    assert invoke("up", "-w", "demo", "--no-lead")[0] == 0
+    conn = db.connect(env.database)
+    holder = repo.latest_conversation(conn, "demo", "api")
+    conn.close()
+    assert holder
+    code, out = invoke("up", "-w", "other", "--no-lead")
+    assert code == 4, out
+    line = next(ln for ln in out.splitlines() if "shared" in ln)
+    assert holder[:8] in line and "demo" in line
+    invoke("down", "--all")
+
+
+def test_project_set_validates_and_saves(env: paths.Locations, tmp_path: Path) -> None:
+    from rubban.config import models as cfg
+
+    _root, f = write_ws(tmp_path)
+    assert invoke("init", "--from", str(f))[0] == 0
+    assert invoke("project", "set")[0] == 2  # nothing to set
+    saved = env.workspaces / "demo.toml"
+    before = saved.read_text()
+    for args in (("--max-age-days", "0"), ("--max-age-days", "3651"),
+                 ("--max-messages", "49"), ("--max-messages", "20001"),
+                 ("--board-start", "maybe")):  # fmt: skip
+        code, out = invoke("project", "set", *args)
+        assert code == 2, (args, out)
+    assert saved.read_text() == before  # a refused change writes nothing
+    code, out = invoke("project", "set", "--max-age-days", "30", "--max-messages", "50",
+                       "--board-start", "off")  # fmt: skip
+    assert code == 0, out
+    assert saved.read_text() != before
+    ws = cfg.load_workspace(saved)
+    assert (ws.history.max_age_days, ws.history.max_messages) == (30, 50)
+    assert ws.board.start_conversations is False
+    assert invoke("project", "set", "--board-start", "on")[0] == 0
+    ws = cfg.load_workspace(saved)
+    assert ws.board.start_conversations is True and ws.history.max_age_days == 30
+
+
+def test_project_set_waits_for_the_config_lock_and_keeps_other_changes(
+    env: paths.Locations, tmp_path: Path
+) -> None:
+    """A change made while another writer holds the lock is read afresh, never lost."""
+    import threading
+
+    from rubban.config import models as cfg
+    from rubban.launch import lock
+
+    _root, f = write_ws(tmp_path)
+    assert invoke("init", "--from", str(f))[0] == 0
+    saved = env.workspaces / "demo.toml"
+    result: list[int] = []
+    with lock.config(env, "demo"):
+        t = threading.Thread(
+            target=lambda: result.append(invoke("project", "set", "--max-messages", "60")[0])
+        )
+        t.start()
+        time.sleep(0.3)
+        assert result == []  # waiting for the lock
+        ws = cfg.load_workspace(saved)  # the other writer's change, saved under the lock
+        cfg.save_workspace(
+            env, ws.model_copy(update={"board": cfg.BoardCfg(start_conversations=False)})
+        )
+    t.join(10)
+    assert result == [0]
+    ws = cfg.load_workspace(saved)
+    assert ws.history.max_messages == 60 and ws.board.start_conversations is False
+
+
+def show_config() -> dict[str, dict[str, Any]]:
+    """``status --show-config --json``: each running session by name, the lead as "lead"."""
+    code, out = invoke("status", "--show-config", "--json")
+    assert code == 0, out
+    shown = json.loads(out)
+    rows = {s["name"]: s for s in shown["sessions"]}
+    return rows | ({"lead": shown["lead"]} if shown.get("lead") else {})
+
+
+def _written_rc(session: dict[str, Any]) -> bool:
+    """``remoteControlAtStartup`` in the settings file this launch was actually given."""
+    return json.loads(Path(session["settings"]).read_text())["remoteControlAtStartup"]
+
+
+def _rc_args(session: dict[str, Any]) -> list[str]:
+    return [a for a in session["argv"] if a.startswith("--remote-control")]
+
+
+def test_status_shows_each_members_brief_choice(env: paths.Locations, tmp_path: Path) -> None:
+    """US6 scenario 5 (FR-051): `--show-config` lists the brief choice beside the inheritance
+    choices, with the revision each session was given."""
+    _root, f = write_ws(tmp_path)
+    assert invoke("init", "--from", str(f))[0] == 0
+    assert invoke("member", "set", "api", "--brief", "on")[0] == 0
+    r = cli.invoke(app, ["brief", "edit", "--from", "-"], input="# Brief")
+    assert r.exit_code == 0, r.output
+    assert invoke("up", "--no-lead")[0] == 0
+    rows = show_config()
+    assert (rows["api"]["brief"], rows["api"]["brief_revision"]) == (True, 1)
+    assert (rows["web"]["brief"], rows["web"]["brief_revision"]) == (False, None)
+    assert (rows["api"]["worktrees"], rows["web"]["worktrees"]) == (False, False)  # FR-070
+    code, out = invoke("status", "--show-config")
+    assert code == 0, out
+    assert "brief: on (this session got revision 1)" in out
+    assert "brief: off (this session got revision -)" in out
+    assert "separate copies: off" in out
+    invoke("down")
+
+
+def test_remote_control_is_chosen_per_project_member_and_launch(
+    env: paths.Locations, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-27: off by default; `project set`, `member set` and a one-off launch title decide which
+    sessions start with Claude Code's Remote Control, `--show-config` says why, and every
+    launch's own settings file says remoteControlAtStartup exactly as its argv chose. The CLI's
+    argument refusals are in tests/unit/test_cli_conv.py."""
+    from rubban.config import models as cfg
+    from rubban.store import db, repo
+
+    home = tmp_path / "claude-home"
+    (home / "projects").mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    _root, f = write_ws(tmp_path)
+    assert invoke("init", "--from", str(f))[0] == 0
+    saved = env.workspaces / "demo.toml"
+    before = saved.read_text()
+    for args in (("project", "set", "--remote-control", "maybe"),
+                 ("project", "set", "--lead-remote-control", "yes"),
+                 ("member", "set", "api", "--remote-control", "sometimes")):  # fmt: skip
+        assert invoke(*args)[0] == 2, args
+    assert saved.read_text() == before  # a refused change writes nothing
+    assert invoke("project", "set", "--remote-control", "on")[0] == 0
+    code, out = invoke("member", "set", "web", "--remote-control", "off")
+    assert code == 0 and msg("cli:remote_control.new_sessions_only") in out, out
+    assert invoke("project", "set", "--lead-remote-control", "off")[0] == 0
+    ws = cfg.load_workspace(saved)
+    assert ws.remote_control is True and ws.member("web").remote_control is False  # type: ignore[union-attr]
+    assert ws.lead.remote_control is False
+    assert invoke("up", "--no-lead")[0] == 0
+    rows = show_config()
+    assert _rc_args(rows["api"]) == ["--remote-control=api"]
+    assert _rc_args(rows["web"]) == []  # the member's own "off" beats the project's "on"
+    assert (rows["api"]["remote_control_source"], rows["web"]["remote_control_source"]) == (
+        "project", "member",
+    )  # fmt: skip
+    # What each started with (its argv): whether it is on now is the board's, from its hooks,
+    # which `rub status` never sees (002 research F-rc).
+    assert rows["api"]["remote_control_reading"] == rows["web"]["remote_control_reading"] == "argv"
+    assert (rows["api"]["remote_control"], rows["web"]["remote_control"]) == (True, False)
+    assert (rows["api"]["remote_control_name"], rows["web"]["remote_control_name"]) == ("api", None)
+    code, out = invoke("status", "--show-config")
+    assert msg("cli:status.remote_control.project",
+               state=msg("cli:status.rc_started_on_named", name="api"),
+               next=msg("cli:status.on")) in out  # fmt: skip
+    assert out.count(msg("cli:status.rc_live")) == 2  # one per running session
+    # A one-off title turns it on for this launch only, though the lead's own setting is off.
+    code, out = invoke("conv", "new", "--lead", "--remote-control-name", " Reel review ")
+    assert code == 0, out
+    rows = show_config()
+    assert _rc_args(rows["lead"]) == ["--remote-control=Reel review"]
+    assert "--name=lead" in rows["lead"]["argv"] and rows["lead"]["remote_control_next"] is False
+    for s in rows.values():
+        assert _written_rc(s) is bool(_rc_args(s)), s["name"]
+
+    assert invoke("down")[0] == 0
+    conn = db.connect(env.database)
+    web = repo.latest_conversation(conn, "demo", "web") or ""
+    conn.close()
+    assert web
+    # The member is off, but this one resume is titled: argv and settings file both say on.
+    code, out = invoke("conv", "resume", web, "--yes", "--remote-control-name", " Night shift ")
+    assert code == 0, out
+    resumed = show_config()["web"]
+    assert _rc_args(resumed) == ["--remote-control=Night shift"] and _written_rc(resumed) is True
+    assert invoke("conv", "stop", web, "--yes")[0] == 0
+    code, out = invoke("conv", "branch", web, "--remote-control-name", "Fork")
+    assert code == 0, out
+    branched = show_config()["web"]
+    assert _rc_args(branched) == ["--remote-control=Fork"] and _written_rc(branched) is True
+    assert branched["settings"] != resumed["settings"]  # each launch its own file
+    assert invoke("member", "set", "web", "--remote-control", "project")[0] == 0
+    assert cfg.load_workspace(saved).member("web").remote_control is None  # type: ignore[union-attr]
+    invoke("down")
+
+
+def test_cli_reads_never_sweep_retention(  # akhiq review W5
+    env: paths.Locations, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rubban.service import reconcile
+
+    _root, f = write_ws(tmp_path)
+    assert invoke("init", "--from", str(f))[0] == 0
+    swept: list[str] = []
+    monkeypatch.setattr(reconcile, "sweep_retention", lambda *a: swept.append("swept") or 0)
+    assert invoke("project", "list")[0] == 0
+    assert invoke("status")[0] == 0
+    assert invoke("status", "--all")[0] == 0
+    assert swept == []

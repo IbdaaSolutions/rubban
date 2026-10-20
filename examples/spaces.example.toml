@@ -1,0 +1,13 @@
+# Example spaces — groups of projects on the board. Placeholders only.
+# Rubban keeps the real file at <config>/spaces.toml. Spaces only organise the board;
+# they never share context between their projects.
+
+[[space]]
+name = "personal"          # slug: a-z, 0-9 and "-", up to 32 characters
+title = "Personal"         # up to 60 characters, shown as written
+projects = ["example"]
+
+[[space]]
+name = "client-work"
+title = "Client work"
+projects = []

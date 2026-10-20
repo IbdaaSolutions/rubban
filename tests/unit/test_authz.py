@@ -29,3 +29,9 @@ def test_targets_do_not_change_the_mvp_policy() -> None:
         for owner in (True, False):
             u = user(owner=owner)
             assert authorize(u, action, "some-card") == authorize(u, action)
+
+
+def test_002_owner_only_actions_change_rubbans_own_config() -> None:
+    assert {Action.PROJECT_SETTINGS, Action.BRIEF_EDIT, Action.SPACE_EDIT} <= OWNER_ONLY
+    for action in (Action.CONVERSATION_START, Action.CONVERSATION_RESUME, Action.PROJECT_START):
+        assert authorize(user(owner=False), action)  # D-11: trusted users start and resume

@@ -2,11 +2,13 @@
 
 Scans content for information that must never enter this public-ready repository:
 absolute home paths, email addresses, non-documentation IP addresses (v4 and v6),
-tailnet hostnames, and names from an untracked, per-user denylist.
+tailnet hostnames, Claude Code session links, and names from an untracked, per-user denylist.
 
 Usage:
   python scripts/check_private_data.py                 # repo: working tree AND staged blobs
-  python scripts/check_private_data.py PATH [PATH...]  # explicit files (used by tests)
+  python scripts/check_private_data.py PATH [PATH...]  # explicit files (used by tests, and by
+                                                       # the commit-msg hook on the message file)
+  python scripts/check_private_data.py --commits RANGE # commit messages, e.g. main..HEAD
 
 The denylist lives at <config>/private-denylist.txt (one name per line, '#' comments)
 and is never committed. A file with no names must say so explicitly with the line
@@ -21,8 +23,10 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
+import struct
 import subprocess
 import sys
+import zlib
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -37,6 +41,10 @@ IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 # Candidate IPv6: hex groups with at least two colons; validated by ipaddress below.
 IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])")
 TAILNET = re.compile(r"[A-Za-z0-9-]+\.[A-Za-z0-9-]+\.ts\.net\b")
+# A Claude Code session's own link (Remote Control, or a "Claude-Session:" commit trailer): a
+# captured session URL, runtime data that never enters the repo (Constitution X). Test fixtures
+# use the placeholder ids "session_demo…" and "session_example…".
+SESSION_URL = re.compile(r"claude\.ai/code/session_(?!demo|example)[A-Za-z0-9]{8,}")
 # A dotted number is a version, not an address, only when a version token sits right before it:
 # "version 1.2.3.4", "python3.14.0.1", "v1.2.3.4", a range pin (">=3.14.0.0"), or an exact pin
 # glued to a package ("pkg==1.2.3.4"). A spaced "server == <ip>" is NOT a version.
@@ -151,9 +159,84 @@ def scan_text(text: str, denylist: list[str]) -> list[str]:
             for m in TAILNET.finditer(line)
             if not m.group(0).startswith("example.")
         )
+        findings.extend(f"{n}: Claude Code session link" for _ in SESSION_URL.finditer(line))
         low = line.lower()
         findings.extend(f"{n}: denylisted private name" for name in denylist if name.lower() in low)
     return findings
+
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_PIXELS = {b"IDAT", b"fdAT"}  # compressed pixels (and APNG frames): bytes, never text
+
+
+# Inflated text per FILE, all compressed chunks together (a running total, not per chunk): many
+# large zTXt/iTXt chunks cannot make the scan use unbounded memory. Past it the file is scanned
+# whole as bytes. The environment variable exists so the gate's proof can use a small cap.
+INFLATE_CAP = int(os.environ.get("RUBBAN_SCAN_INFLATE_CAP", str(64 << 20)))
+
+
+class _OverCap(Exception):
+    pass
+
+
+def _inflate(data: bytes, budget: list[int]) -> bytes:
+    """Inflate ``data``, charging ``budget[0]``; raises _OverCap once the file's total passes it.
+    Data that is not zlib is returned as it is (scanned raw)."""
+    try:
+        out = zlib.decompressobj().decompress(data, budget[0] + 1)
+    except zlib.error:
+        return data
+    if len(out) > budget[0]:
+        raise _OverCap
+    budget[0] -= len(out)
+    return out
+
+
+def _png_text(raw: bytes) -> bytes | None:
+    """Everything in a PNG except its compressed pixels: text chunks (compressed ones inflated),
+    metadata such as eXIf, and anything after IEND. None when it is not a well-formed PNG, so the
+    caller scans the whole file instead (never less than before); also None once the file's
+    inflated text passes INFLATE_CAP."""
+    if not raw.startswith(PNG_SIGNATURE):
+        return None
+    try:
+        return _png_chunks(raw, [INFLATE_CAP])
+    except _OverCap:
+        return None
+
+
+def _png_chunks(raw: bytes, budget: list[int]) -> bytes | None:
+    out: list[bytes] = []
+    at = len(PNG_SIGNATURE)
+    while at + 8 <= len(raw):
+        (size,) = struct.unpack(">I", raw[at : at + 4])
+        kind, data = raw[at + 4 : at + 8], raw[at + 8 : at + 8 + size]
+        if len(data) != size or not kind.isalpha():
+            return None
+        at += 12 + size
+        if kind == b"zTXt":  # keyword, NUL, method, compressed text
+            key, _, rest = data.partition(b"\x00")
+            out += [key, _inflate(rest[1:], budget)]
+        elif kind == b"iTXt":  # keyword, NUL, flag, method, language, NUL, keyword, NUL, text
+            key, _, rest = data.partition(b"\x00")
+            flag, body = rest[:1], rest[2:]
+            lang, _, body = body.partition(b"\x00")
+            tkey, _, text = body.partition(b"\x00")
+            out += [key, lang, tkey, _inflate(text, budget) if flag == b"\x01" else text]
+        elif kind not in PNG_PIXELS:
+            out.append(data)
+        if kind == b"IEND":
+            out.append(raw[at:])  # appended after the image: scanned
+            return b"\n".join(out)
+    return None
+
+
+def _text_of(rel: str, raw: bytes) -> str:
+    # Every file is scanned, binaries included (decoded leniently): a compiled file or an image
+    # can embed paths. Only a PNG's compressed pixels are left out: they are not text.
+    if rel.lower().endswith(".png") and (text := _png_text(raw)) is not None:
+        raw = text
+    return raw.decode("utf-8", errors="replace")
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -164,7 +247,6 @@ def _git(repo: Path, *args: str) -> str:
 
 def _skip(rel: str) -> bool:
     p = Path(rel)
-    # Every file is scanned, binaries included (decoded leniently): images can embed paths.
     return bool(SKIP_PARTS & set(p.parts))
 
 
@@ -178,8 +260,7 @@ def repo_sources(repo: Path) -> Iterator[tuple[str, str]]:
         f = repo / rel
         if not rel or _skip(rel) or not f.is_file():
             continue
-        # Non-UTF-8 files are decoded leniently, never skipped: a compiled file can embed paths.
-        yield rel, f.read_bytes().decode("utf-8", errors="replace")
+        yield rel, _text_of(rel, f.read_bytes())
     staged = _git(repo, "diff", "--cached", "--name-only", "--diff-filter=ACMR").splitlines()
     for rel in staged:
         if not rel or _skip(rel):
@@ -187,19 +268,33 @@ def repo_sources(repo: Path) -> Iterator[tuple[str, str]]:
         blob = subprocess.run(["git", "show", f":{rel}"], cwd=repo, capture_output=True)
         if blob.returncode != 0:
             continue
-        yield f"{rel} (staged)", blob.stdout.decode("utf-8", errors="replace")
+        yield f"{rel} (staged)", _text_of(rel, blob.stdout)
 
 
 def file_sources(paths: list[Path]) -> Iterator[tuple[str, str]]:
     for f in paths:
         if _skip(str(f)) or not f.is_file():
             continue
-        yield str(f), f.read_bytes().decode("utf-8", errors="replace")
+        yield str(f), _text_of(str(f), f.read_bytes())
+
+
+def commit_sources(repo: Path, revs: str) -> Iterator[tuple[str, str]]:
+    """Yield (label, message) for every commit in ``revs`` (a range such as ``main..HEAD``)."""
+    for rev in _git(repo, "rev-list", revs).split():
+        yield f"commit {rev[:12]}", _git(repo, "log", "-1", "--format=%B", rev)
 
 
 def main(argv: list[str]) -> int:
     repo = Path(__file__).resolve().parent.parent
-    sources = file_sources([Path(a) for a in argv[1:]]) if len(argv) > 1 else repo_sources(repo)
+    if argv[1:2] == ["--commits"]:
+        if len(argv) != 3:
+            print("usage: check_private_data.py --commits RANGE")
+            return EXIT_SCANNED_NOTHING
+        sources = commit_sources(repo, argv[2])
+    elif len(argv) > 1:
+        sources = file_sources([Path(a) for a in argv[1:]])
+    else:
+        sources = repo_sources(repo)
     denylist = load_denylist()
     total = 0
     scanned = 0

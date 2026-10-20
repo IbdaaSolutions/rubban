@@ -10,9 +10,31 @@ schema = 1
 name = "example"
 root = "/path/to/workspace-root"
 
+# Start sessions with Claude Code's Remote Control, so claude.ai and the Claude app can open them.
+# Off unless you turn it on; a member or the lead can override it, and `rub conv new
+# --remote-control` turns it on for one conversation. New sessions only.
+remote_control = false
+
 [lead]
 enabled = true
 # model = "opus"
+# remote_control = true   # the lead's own choice; unset follows the project
+
+# How long the board keeps each conversation's record (your messages and the final replies).
+[history]
+max_age_days = 365      # 1..3650
+max_messages = 2000     # per conversation, 50..20000
+
+[board]
+start_conversations = true   # false: start, resume and branch only from the CLI
+
+# Saved start settings, shown in full before use. There is no permission setting.
+# [[presets]]
+# name = "review"
+# mode = "plan"          # normal | plan
+# model = "opus"
+# brief = true
+# side_windows = false
 
 [[members]]
 name = "api"
@@ -23,6 +45,10 @@ role = "Backend service: owns the HTTP API and database schema."
 # excludable inherited source is excluded at launch.
 inherit = []
 detected = ["git", "claude_md"]
+brief = false        # give this member the project brief
+worktrees = false    # allow conversations in separate working copies (Claude Code creates them
+                     # inside this folder, under .claude/worktrees/)
+# remote_control = true   # this member's own Remote Control choice; unset follows the project
 
   [[members.start_commands]]
   name = "dev"

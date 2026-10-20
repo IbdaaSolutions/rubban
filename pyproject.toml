@@ -28,6 +28,7 @@ dev = [
     "ruff==0.17.1",
     "pyright==1.1.414",
     "pytest-timeout==2.4.0",
+    "pytest-xdist==3.8.0",
 ]
 
 [build-system]
@@ -66,8 +67,12 @@ typeCheckingMode = "strict"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 timeout = 120  # a hung socket test fails instead of blocking the gate
-addopts = "-m 'not host'"
+addopts = "-m 'not host and not perf' -n auto"  # parallel (pytest-xdist); -n0 to debug one test
 markers = [
     "host: runs real claude/tmux on the maintainer's machine; excluded by default",
+    "perf: scale and timing tests (SC-004); excluded by default, run with -m perf",
 ]
 asyncio_mode = "auto"
+# A model dumped with the wrong value type (e.g. a list where the field is a tuple, left by
+# model_copy(update=...)) is a bug, not noise: fail the test that hits it.
+filterwarnings = ["error:Pydantic serializer warnings:UserWarning"]

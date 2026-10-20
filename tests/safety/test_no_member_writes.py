@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import time
 from pathlib import Path
 
 import pytest
@@ -157,3 +158,96 @@ def test_init_from_a_file_works_from_any_folder(
     monkeypatch.chdir(locs.config.parent)
     r = runner.invoke(app, ["init", "--from", str(src)])
     assert r.exit_code == 0, r.output
+
+
+def test_the_brief_writes_nothing_in_members_or_the_root(  # T082: FR-053, SC-008
+    tmp_path: Path, locs: paths.Locations, fake_claude_bin: Path, tmux_socket: str
+) -> None:
+    from rubban.service import runner as svc
+
+    del fake_claude_bin, tmux_socket
+    root, api, _tools = make_workspace(tmp_path)
+    src = tmp_path / "filled.toml"
+    src.write_text(
+        f'schema = 1\nname = "demo"\nroot = "{root}"\n\n[[members]]\nname = "api"\npath = "{api}"\n'
+    )
+    doc = tmp_path / "glossary.md"
+    doc.write_text("terms")
+    assert runner.invoke(app, ["init", "--from", str(src)]).exit_code == 0
+    before = snapshot(root)
+    try:
+        for args, inp in (
+            (["member", "set", "api", "--brief", "on"], None),
+            (["brief", "edit", "--from", "-"], "# Brief\n"),
+            (["brief", "add-doc", str(doc)], None),
+            (["brief", "rm-doc", "glossary.md"], None),
+            (["brief", "add-doc", str(doc)], None),
+            (["up"], None),  # the lead and api start with the brief (snapshot, lead copy)
+            (["brief", "show"], None),
+            (["down"], None),
+        ):
+            r = runner.invoke(app, args, input=inp)
+            assert r.exit_code == 0, (args, r.output)
+    finally:
+        svc.stop(locs)
+    assert snapshot(root) == before
+    assert (locs.brief_source("demo") / "instructions.md").is_file()
+    assert any(locs.brief_snapshots("demo").iterdir())
+
+
+def test_only_claude_codes_own_copy_appears_and_only_with_the_opt_in(  # T088, Constitution II
+    tmp_path: Path, locs: paths.Locations, fake_claude_bin: Path, tmux_socket: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """Without the opt-in nothing starts in a copy and nothing appears; with it, the only new
+    path in the member is Claude Code's copy (``.claude/worktrees/<slug>``), which stays after
+    stop and archive: Rubban never deletes, cleans or merges it (FR-072)."""
+    import json as _json
+
+    from rubban.service import runner as svc
+
+    del fake_claude_bin, tmux_socket
+    argv_log = tmp_path / "argv.jsonl"
+    monkeypatch.setenv("FAKE_CLAUDE_ARGV_LOG", str(argv_log))
+    root, api, _tools = make_workspace(tmp_path)
+    src = tmp_path / "filled.toml"
+    src.write_text(
+        f'schema = 1\nname = "demo"\nroot = "{root}"\n\n[[members]]\nname = "api"\npath = "{api}"\n'
+    )
+    assert runner.invoke(app, ["init", "--from", str(src)]).exit_code == 0
+    before = snapshot(root)
+    try:
+        r = runner.invoke(app, ["conv", "new", "api", "--worktree", "fix-1", "--yes"])
+        assert r.exit_code == 2, r.output  # no opt-in: refused, nothing started
+        assert not argv_log.exists()
+        assert snapshot(root) == before
+        r = runner.invoke(app, ["member", "set", "api", "--worktrees", "on"])
+        assert r.exit_code == 0 and ".claude/worktrees" in r.output, r.output  # what it allows
+        r = runner.invoke(app, ["conv", "new", "api", "--worktree", "fix-1"], input="n\n")
+        assert r.exit_code == 2 and "fix-1" in r.output, r.output  # said where; the user said no
+        assert snapshot(root) == before
+        r = runner.invoke(app, ["conv", "new", "api", "--worktree", "fix-1", "--yes"])
+        assert r.exit_code == 0, r.output
+        copy = api / ".claude" / "worktrees" / "fix-1"
+        end = time.monotonic() + 8
+        while not copy.is_dir() and time.monotonic() < end:
+            time.sleep(0.05)
+        launched = [_json.loads(x)["argv"] for x in argv_log.read_text().splitlines()]
+        assert [a for a in launched[0] if a.startswith("--worktree")] == ["--worktree=fix-1"]
+        conv_id = r.output.split("conversation ", 1)[1].split()[0]
+        r = runner.invoke(app, ["conv", "stop", conv_id, "--yes"])
+        assert r.exit_code == 0 and str(copy) in r.output, r.output  # "the copy is yours"
+        r = runner.invoke(app, ["conv", "archive", conv_id])
+        assert r.exit_code == 0 and str(copy) in r.output, r.output
+    finally:
+        runner.invoke(app, ["down"])
+        svc.stop(locs)
+    after = snapshot(root)
+    changed = {p for p in set(before) | set(after) if before.get(p) != after.get(p)}
+    assert after[str(api)][0] == "dir"
+    changed.discard(str(api))  # its listing gained ".claude": a directory's time, no content
+    allowed = str(api / ".claude")
+    assert changed and all(p == allowed or p.startswith(allowed + "/") for p in changed), changed
+    assert all(p.startswith(str(copy)) or p in (allowed, str(api / ".claude" / "worktrees"))
+               for p in changed)  # fmt: skip
+    assert copy.is_dir()  # still there after stop and archive

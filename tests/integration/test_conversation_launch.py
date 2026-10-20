@@ -1,0 +1,857 @@
+"""The shared launch module against a private tmux server and the fake claude (002 T025, R1, R5).
+
+start / resume / branch / stop record what happened, pass the session id Rubban chose, hold the
+member's folder for exactly one running conversation, and refuse cleanly.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sqlite3
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from rubban import paths
+from rubban.config import models as cfg
+from rubban.launch import conversation as conv
+from rubban.launch import tmux
+from rubban.store import db, repo
+
+
+def wait(pred: Callable[[], bool], timeout: float = 8.0) -> bool:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if pred():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def argvs(tmp_path: Path) -> list[list[str]]:
+    log = tmp_path / "argv.jsonl"
+    if not log.exists():
+        return []
+    return [json.loads(line)["argv"] for line in log.read_text().splitlines()]
+
+
+def window_alive(session: str, window: str = "claude") -> bool:
+    return any(w.name == window and not w.dead for w in tmux.windows(session))
+
+
+def started(tmp_path: Path, n: int) -> bool:
+    """The n-th claude process has really started (it logs its argv once it runs): stopping
+    earlier would kill it before it says anything."""
+    return wait(lambda: len(argvs(tmp_path)) >= n)
+
+
+def test_start_passes_the_chosen_session_id_and_claims_the_folder(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    conn = db.connect(locs.database)
+    s = conv.start(locs, conn, ws, member="api", origin="cli")
+    c = repo.get_conversation(conn, s.conversation_id)
+    assert c is not None and c.state == "running" and c.claude_session_id
+    assert repo.folder_holder(conn, str((ws.members[0].path).resolve())) == c.id
+    assert wait(lambda: len(argvs(tmp_path)) == 1)
+    assert f"--session-id={c.claude_session_id}" in argvs(tmp_path)[0]
+    assert window_alive("rub_demo_api")
+    kinds = [e.kind for e in repo.lifecycle_events(conn, c.id)]
+    assert kinds == ["started"]
+
+
+def test_a_second_start_in_the_same_folder_is_refused(
+    locs: paths.Locations, ws: cfg.Workspace
+) -> None:
+    conn = db.connect(locs.database)
+    first = conv.start(locs, conn, ws, member="api")
+    assert wait(lambda: window_alive("rub_demo_api"))
+    with pytest.raises(conv.LaunchRefusedError) as exc:
+        conv.start(locs, conn, ws, member="api")
+    assert exc.value.code == "folder_held"
+    assert exc.value.params["conversation"] == first.conversation_id
+    count = conn.execute("SELECT COUNT(*) FROM conversation").fetchone()[0]
+    assert count == 1  # a refused start leaves nothing behind
+
+
+def test_stop_then_resume_continues_the_same_conversation(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    conn = db.connect(locs.database)
+    s = conv.start(locs, conn, ws, member="api")
+    assert started(tmp_path, 1)
+    assert conv.stop(conn, ws, s.conversation_id)
+    c = repo.get_conversation(conn, s.conversation_id)
+    assert c is not None and c.state == "stopped"
+    assert repo.folder_holder(conn, str(ws.members[0].path.resolve())) is None
+    t0 = time.monotonic()
+    r = conv.resume(locs, conn, ws, s.conversation_id)
+    assert wait(lambda: window_alive("rub_demo_api"))
+    assert time.monotonic() - t0 < 10  # SC-002 with the fake claude
+    assert r.conversation_id == s.conversation_id and r.launch_id != s.launch_id
+    assert wait(lambda: len(argvs(tmp_path)) == 2)
+    assert f"--resume={c.claude_session_id}" in argvs(tmp_path)[1]
+    assert not any(a.startswith("--session-id") for a in argvs(tmp_path)[1])
+    kinds = [e.kind for e in repo.lifecycle_events(conn, s.conversation_id)]
+    assert kinds == ["started", "stopped", "resumed"]
+
+
+def test_branch_forks_into_a_new_linked_conversation(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    conn = db.connect(locs.database)
+    s = conv.start(locs, conn, ws, member="api")
+    assert started(tmp_path, 1)
+    conv.stop(conn, ws, s.conversation_id)
+    b = conv.branch(locs, conn, ws, s.conversation_id)
+    assert b.conversation_id != s.conversation_id
+    new = repo.get_conversation(conn, b.conversation_id)
+    old = repo.get_conversation(conn, s.conversation_id)
+    assert new is not None and old is not None
+    assert new.origin == "branch" and new.origin_id == old.id
+    assert new.claude_session_id != old.claude_session_id
+    assert wait(lambda: len(argvs(tmp_path)) == 2)
+    forked = argvs(tmp_path)[1]
+    assert f"--resume={old.claude_session_id}" in forked and "--fork-session" in forked
+    assert f"--session-id={new.claude_session_id}" in forked
+    assert old.state == "stopped"  # the origin is untouched
+
+
+def test_plan_mode_only_on_a_new_launch(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    conn = db.connect(locs.database)
+    s = conv.start(locs, conn, ws, member="web", mode="plan")
+    assert wait(lambda: len(argvs(tmp_path)) == 1)
+    assert "--permission-mode=plan" in argvs(tmp_path)[0]
+    assert wait(lambda: window_alive("rub_demo_web"))
+    conv.stop(conn, ws, s.conversation_id)
+    conv.resume(locs, conn, ws, s.conversation_id)
+    assert wait(lambda: len(argvs(tmp_path)) == 2)
+    assert not any("permission-mode" in a for a in argvs(tmp_path)[1])  # restored by Claude
+
+
+@pytest.mark.parametrize(
+    ("setup", "code"),
+    [
+        ("too_old", "unsupported"),
+        ("board_off", "board_start_disabled"),
+        ("unknown", "unknown_member"),
+    ],
+)
+def test_refusals(
+    locs: paths.Locations, ws: cfg.Workspace, monkeypatch: pytest.MonkeyPatch, setup: str,
+    code: str,
+) -> None:  # fmt: skip
+    conn = db.connect(locs.database)
+    member, origin, mode = "api", "board", "normal"
+    if setup == "too_old":  # plan mode needs 2.1.304; a normal start degrades instead (R1)
+        monkeypatch.setattr(conv, "claude_version", lambda: (2, 1, 303))
+        mode = "plan"
+    if setup == "board_off":
+        ws = ws.model_copy(update={"board": cfg.BoardCfg(start_conversations=False)})
+    if setup == "unknown":
+        member = "nobody"
+    with pytest.raises(conv.LaunchRefusedError) as exc:
+        conv.start(locs, conn, ws, member=member, origin=origin, mode=mode)
+    assert exc.value.code == code
+    assert conn.execute("SELECT COUNT(*) FROM conversation").fetchone()[0] == 0
+    assert tmux.find("rub_demo_api") is None
+
+
+def test_the_cli_is_not_bound_by_the_board_switch(locs: paths.Locations, ws: cfg.Workspace) -> None:
+    conn = db.connect(locs.database)
+    off = ws.model_copy(update={"board": cfg.BoardCfg(start_conversations=False)})
+    assert conv.start(locs, conn, off, member="api", origin="cli").outcome == "started"
+
+
+def test_lead_conversation_runs_in_rubbans_own_folder(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    conn = db.connect(locs.database)
+    s = conv.start(locs, conn, ws, member=None, mode="plan")
+    c = repo.get_conversation(conn, s.conversation_id)
+    assert c is not None and c.member is None
+    assert wait(lambda: window_alive("rub_demo_lead"))
+    launch = repo.get_launch(conn, s.launch_id)
+    assert launch is not None and launch.cwd == str(conv.lead_dir(locs, "demo"))
+    data = json.loads(Path(str(launch.settings_path)).read_text())
+    assert data["plansDirectory"] == f"./plans/{s.launch_id}"  # inside the lead's folder
+    assert os.path.commonpath([str(locs.state), str(launch.cwd)]) == str(locs.state)
+
+
+def test_an_older_cli_still_starts_and_binds_from_the_hook(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(conv, "claude_version", lambda: (2, 1, 303))
+    conn = db.connect(locs.database)
+    s = conv.start(locs, conn, ws, member="api")
+    c = repo.get_conversation(conn, s.conversation_id)
+    assert c is not None and c.claude_session_id is None  # bound later from SessionStart
+    assert wait(lambda: len(argvs(tmp_path)) == 1)
+    assert not any(a.startswith("--session-id") for a in argvs(tmp_path)[0])
+
+
+# --- G002 review fixes (Codex review findings 1, 2, 4, 5, 6; own review) ---
+
+
+def test_two_concurrent_starts_of_one_member_never_both_run(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    import threading
+
+    results: list[str] = []
+
+    def go() -> None:
+        conn = db.connect(locs.database)
+        try:
+            conv.start(locs, conn, ws, member="api")
+            results.append("started")
+        except conv.LaunchRefusedError as exc:
+            results.append(exc.code)
+        finally:
+            conn.close()
+
+    threads = [threading.Thread(target=go) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert results.count("started") == 1, results
+    assert set(results) <= {"started", "folder_held"}
+    conn = db.connect(locs.database)
+    assert conn.execute("SELECT COUNT(*) FROM folder_claim").fetchone()[0] == 1
+    live = conn.execute(
+        "SELECT COUNT(*) FROM launch_record WHERE ended_at IS NULL AND kind = 'member_session'"
+    ).fetchone()[0]
+    assert live == 1
+
+
+def test_a_session_that_exits_by_itself_can_be_resumed_and_archived(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, tmux_socket: str
+) -> None:
+    import subprocess
+
+    from rubban.service.reconcile import Reconciler
+
+    conn = db.connect(locs.database)
+    s = conv.start(locs, conn, ws, member="api")
+    assert started(tmp_path, 1)
+    subprocess.run(["tmux", "-L", tmux_socket, "kill-session", "-t", "=rub_demo_api"], check=True)
+    Reconciler(conn, "*", locs=locs).tick()  # its start finished: a missing window is death
+    assert not repo.is_live(conn, s.conversation_id)
+    c = repo.get_conversation(conn, s.conversation_id)
+    assert c is not None and c.state == "stopped"
+    r = conv.resume(locs, conn, ws, s.conversation_id)  # not refused as "running"
+    assert r.conversation_id == s.conversation_id
+    assert started(tmp_path, 2)
+    conv.stop(conn, ws, s.conversation_id)
+    repo.archive_conversation(conn, s.conversation_id)
+
+
+def test_the_reconciler_never_frees_a_launch_still_starting(
+    locs: paths.Locations, ws: cfg.Workspace
+) -> None:
+    from rubban.launch import lock
+    from rubban.service.reconcile import Reconciler
+
+    del ws  # the fixture prepares the private tmux server and config
+
+    conn = db.connect(locs.database)
+    with repo.transaction(conn):  # recorded and claimed, window not created yet
+        cid = repo.create_conversation(conn, workspace="demo", member="api", folder="/w/x")
+        lid = repo.record_launch(
+            conn, workspace="demo", member="api", kind="member_session",
+            tmux_session="rub_demo_api", tmux_window="claude", argv=[], settings_path=None,
+        )  # fmt: skip
+        repo.link_launch(conn, lid, cid, "s-start")
+        repo.claim_folder(conn, folder="/w/x", conversation_id=cid, launch_id=lid)
+    with lock.launching(locs, "demo", "api"):  # a start is mid-way: never declared dead
+        Reconciler(conn, "*", locs=locs).tick()
+        assert repo.folder_holder(conn, "/w/x") == cid
+    Reconciler(conn, "*", locs=locs).tick()  # the start is over and no window came: dead
+    assert repo.folder_holder(conn, "/w/x") is None
+
+
+def test_a_side_window_failure_never_undoes_the_running_conversation(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = ws.members[0].path
+    with_aux = ws.model_copy(update={"members": (
+        ws.members[0].model_copy(update={"start_commands": (
+            cfg.StartCommand(name="dev", command="sleep 60"),)}),
+        ws.members[1],
+    )})  # fmt: skip
+
+    def broken(**_kw: object) -> None:
+        raise tmux.TmuxError("tmux_failed", "planted")
+
+    monkeypatch.setattr(tmux, "add_window", broken)
+    conn = db.connect(locs.database)
+    s = conv.start(locs, conn, with_aux, member="api")
+    assert started(tmp_path, 1)
+    assert repo.folder_holder(conn, str(root.resolve())) == s.conversation_id
+    assert repo.is_live(conn, s.conversation_id)
+
+
+def test_resume_and_branch_refuse_another_projects_conversation(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    conn = db.connect(locs.database)
+    s = conv.start(locs, conn, ws, member="api")
+    assert started(tmp_path, 1)
+    conv.stop(conn, ws, s.conversation_id)
+    other = ws.model_copy(update={"name": "other"})
+    for action in (conv.resume, conv.branch):
+        with pytest.raises(conv.LaunchRefusedError) as exc:
+            action(locs, conn, other, s.conversation_id)
+        assert exc.value.code == "not_found"
+
+
+def test_a_folder_reached_through_a_symlink_is_one_claim(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    conn = db.connect(locs.database)
+    real = ws.members[0].path
+    link = tmp_path / "link-to-api"
+    link.symlink_to(real)
+    with repo.transaction(conn):
+        cid = repo.create_conversation(conn, workspace="demo", member="api", folder=str(real))
+        lid = repo.record_launch(
+            conn, workspace="demo", member="api", kind="member_session",
+            tmux_session="rub_demo_api", tmux_window="claude", argv=[], settings_path=None,
+        )  # fmt: skip
+        repo.claim_folder(conn, folder=str(real), conversation_id=cid, launch_id=lid)
+    with pytest.raises(repo.FolderHeld), repo.transaction(conn):
+        repo.claim_folder(conn, folder=str(link), conversation_id=cid, launch_id=lid)
+
+
+def test_a_resume_that_dies_before_starting_is_marked_failed(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FR-013 / SC-007: a resume whose session exits before SessionStart is shown as failed
+    and is not offered again (CLI and board alike, via the reconciler)."""
+    from rubban.launch import resumable
+    from rubban.service.reconcile import Reconciler
+
+    conn = db.connect(locs.database)
+    s = conv.start(locs, conn, ws, member="api")
+    assert started(tmp_path, 1)
+    conv.stop(conn, ws, s.conversation_id)
+    monkeypatch.setenv("FAKE_CLAUDE_SCRIPT", "crash")  # dies at once, no SessionStart
+    conv.resume(locs, conn, ws, s.conversation_id)
+    assert wait(lambda: any(w.dead for w in tmux.windows("rub_demo_api")))
+    Reconciler(conn, "*", locs=locs).tick()
+    c = repo.get_conversation(conn, s.conversation_id)
+    assert c is not None and c.resume_failed == "exited_before_start"
+    assert resumable.check(c, (2, 1, 304)) == resumable.Resumable("no", "failed")
+    assert "resume_failed" in [e.kind for e in repo.lifecycle_events(conn, s.conversation_id)]
+
+
+# --- G004 review fixes (Codex findings 2, 4, 5) ---
+
+
+def test_resume_uses_the_recorded_folder_and_checks_resumability(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+
+    from rubban.launch import resumable
+
+    conn = db.connect(locs.database)
+    s = conv.start(locs, conn, ws, member="api")
+    assert started(tmp_path, 1)
+    conv.stop(conn, ws, s.conversation_id, locs=locs)
+    c = repo.get_conversation(conn, s.conversation_id)
+    assert c is not None and c.folder and c.claude_session_id
+    # The member's configured path changes: the resume still works where it worked (FR-014).
+    moved = tmp_path / "elsewhere"
+    shutil.copytree(c.folder, moved)
+    ws2 = ws.model_copy(update={"members": (
+        ws.members[0].model_copy(update={"path": moved}), ws.members[1])})  # fmt: skip
+    conv.resume(locs, conn, ws2, s.conversation_id)
+    launch = conv.live_launch(conn, s.conversation_id)
+    assert launch is not None and launch.cwd == c.folder
+    conv.stop(conn, ws2, s.conversation_id, locs=locs)
+    # Expired: refused with its reason, nothing launched (FR-013, SC-007).
+    resumable.transcript_path(Path(c.folder), c.claude_session_id).unlink()
+    with pytest.raises(conv.LaunchRefusedError) as exc:
+        conv.resume(locs, conn, ws2, s.conversation_id)
+    assert (exc.value.code, exc.value.params) == ("not_resumable", {"reason": "expired"})
+    # Unknown: refused unless the user explicitly chose to try.
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "unreadable-home"))
+    with pytest.raises(conv.LaunchRefusedError) as exc:
+        conv.resume(locs, conn, ws2, s.conversation_id)
+    assert exc.value.params == {"reason": "unknown"}
+
+
+def test_a_resume_that_cannot_launch_is_marked_failed(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conn = db.connect(locs.database)
+    s = conv.start(locs, conn, ws, member="api")
+    assert started(tmp_path, 1)
+    conv.stop(conn, ws, s.conversation_id, locs=locs)
+
+    def broken(**_kw: object) -> None:
+        raise tmux.TmuxError("tmux_failed", "planted")
+
+    monkeypatch.setattr(tmux, "create_session", broken)
+    with pytest.raises(conv.LaunchRefusedError):
+        conv.resume(locs, conn, ws, s.conversation_id)
+    c = repo.get_conversation(conn, s.conversation_id)
+    assert c is not None and c.resume_failed == "launch_failed" and c.state == "stopped"
+    assert repo.folder_holder(conn, str(ws.members[0].path.resolve())) is None
+
+
+# --- from plan to implementation (US5; T074, FR-044, research R19) ----------------------------
+
+
+def _plan_with_members(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> tuple[sqlite3.Connection, str, dict[str, str]]:
+    conn = db.connect(locs.database)
+    lead, members = conv.start_lead_plan(locs, conn, ws, ["api", "web"])
+    assert [m.outcome for m in members] == ["started", "started"]
+    plan = {m.member: str(m.conversation) for m in members}
+    assert started(tmp_path, 3)
+    for cid in plan.values():  # each member plan conversation keeps a record and a review
+        mid = repo.add_conversation_message(conn, conversation_id=cid, author="agent",
+                                            text="my part of the plan", max_age_days=None,
+                                            max_messages=None)  # fmt: skip
+        repo.mark_reviewed(conn, conversation_id=cid, user_id="u", target_kind="reply",
+                           target_ref=mid)  # fmt: skip
+    return conn, lead.conversation_id, plan
+
+
+def test_a_lead_plan_with_members_reads_the_claude_version_once(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One `claude --version` per operation, not 2 + 2 per member (review W10)."""
+    reads: list[int] = []
+    real = conv.claude_version
+    monkeypatch.setattr(conv, "claude_version", lambda: reads.append(1) or real())
+    _plan_with_members(locs, ws, tmp_path)
+    assert len(reads) == 1
+
+
+def test_implement_stops_the_plan_conversations_and_starts_normal_ones(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    conn, lead, plan = _plan_with_members(locs, ws, tmp_path)
+    results = conv.implement(locs, conn, ws, lead, {"api": plan["api"], "web": plan["web"]})
+    assert [(r.member, r.outcome, r.code) for r in results] == [
+        ("api", "started", None), ("web", "started", None)]  # no folder_held  # fmt: skip
+    for r in results:
+        new = repo.get_conversation(conn, str(r.conversation))
+        assert new is not None and new.start_mode == "normal" and new.state == "running"
+        m = ws.member(r.member)
+        assert m is not None and repo.folder_holder(conn, str(m.path.resolve())) == new.id
+        old = repo.get_conversation(conn, plan[r.member])
+        assert old is not None and old.state == "stopped"  # stopped, never switched
+        assert [x.text for x in repo.conversation_messages(conn, old.id).messages] == [
+            "my part of the plan"]  # its record stays  # fmt: skip
+        assert repo.reviews(conn, old.id)  # and its review
+    assert started(tmp_path, 5)
+    assert not any("permission-mode" in a for a in argvs(tmp_path)[3] + argvs(tmp_path)[4])
+    linked = [e for e in repo.lifecycle_events(conn, lead) if e.kind == "implementation_started"]
+    assert sorted(str(e.detail["conversation"]) for e in linked) == sorted(
+        str(r.conversation) for r in results
+    )
+
+
+def test_one_stop_failure_never_affects_the_other_member(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rubban.launch import lock
+
+    conn, lead, plan = _plan_with_members(locs, ws, tmp_path)
+    monkeypatch.setattr(lock, "LAUNCH_WAIT", 0.2)
+    with lock.launching(locs, "demo", "web"):  # another start holds web's session right now
+        results = conv.implement(locs, conn, ws, lead, {"web": plan["web"], "api": plan["api"]})
+    assert [(r.member, r.outcome, r.code) for r in results] == [
+        ("web", "stop_failed", "launch_busy"), ("api", "started", None)]  # fmt: skip
+    web_plan = repo.get_conversation(conn, plan["web"])
+    assert web_plan is not None and web_plan.state == "running"  # untouched
+    assert window_alive("rub_demo_web")
+    api_new = repo.get_conversation(conn, str(results[1].conversation))
+    assert api_new is not None and api_new.state == "running"
+
+
+def test_implement_stops_only_the_holder_the_user_confirmed(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex G007-1: the user confirmed plan A holding api; A ended and plan B took the folder
+    before the confirm arrived. B is never stopped, and nothing else is stopped either."""
+    conn, lead, plan = _plan_with_members(locs, ws, tmp_path)
+    shown = plan["api"]
+    conv.stop(conn, ws, shown, locs=locs)
+    other = conv.start(locs, conn, ws, member="api", mode="plan").conversation_id
+    with pytest.raises(conv.LaunchRefusedError) as exc:
+        conv.implement(locs, conn, ws, lead, {"web": plan["web"], "api": shown})
+    assert (exc.value.code, exc.value.params) == ("holder_changed", {"member": "api"})
+    assert repo.is_live(conn, other) and repo.is_live(conn, plan["web"])
+    # The same check again under the member's launch lock, right before the stop.
+    seen = iter([plan["web"], "someone-else"])
+    real = conv._holder_id  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(conv, "_holder_id", lambda c, w, m: next(seen, None) or real(c, w, m))
+    results = conv.implement(locs, conn, ws, lead, {"web": plan["web"]})
+    assert [(r.member, r.outcome, r.code) for r in results] == [
+        ("web", "start_failed", "holder_changed")]  # fmt: skip
+    assert repo.is_live(conn, plan["web"])
+
+
+# --- the project brief (US6; T081, FR-051, FR-052, Codex G006-5) -----------------------------
+
+
+def _with_brief(
+    locs: paths.Locations, ws: cfg.Workspace, conn: sqlite3.Connection
+) -> cfg.Workspace:
+    from rubban.config import brief
+
+    brief.save_instructions(locs, conn, "demo", "# Brief\nUse metric units.", base_revision=None)
+    brief.add_doc(locs, conn, "demo", "glossary.md", b"terms")
+    ticked = ws.model_copy(update={"members": tuple(
+        m.model_copy(update={"brief": m.name == "api"}) for m in ws.members)})  # fmt: skip
+    cfg.save_workspace(locs, ticked)
+    return ticked
+
+
+def _flag(argv: list[str], name: str) -> list[str]:
+    return [a.split("=", 1)[1] for a in argv if a.startswith(f"--{name}=")]
+
+
+def test_only_ticked_members_and_the_lead_get_the_brief(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    from rubban.config import brief
+
+    conn = db.connect(locs.database)
+    ws = _with_brief(locs, ws, conn)
+    copies = locs.brief_snapshots("demo") / brief.LAUNCH  # one copy per launch (G008-5)
+    api = conv.start(locs, conn, ws, member="api")
+    web = conv.start(locs, conn, ws, member="web")
+    lead = conv.start(locs, conn, ws, member=None)
+    assert started(tmp_path, 3)
+    by_name = {_flag(a, "name")[0]: a for a in argvs(tmp_path)}
+    snap = copies / api.launch_id
+    assert _flag(by_name["api"], "append-system-prompt-file") == [str(snap / "instructions.md")]
+    assert _flag(by_name["api"], "add-dir") == [str(snap / "docs")]
+    assert (snap / "instructions.md").read_text() == "# Brief\nUse metric units."
+    snap = copies / lead.launch_id
+    assert _flag(by_name["web"], "append-system-prompt-file") == []  # not ticked: nothing
+    assert _flag(by_name["web"], "add-dir") == []
+    assert _flag(by_name["lead"], "append-system-prompt-file") == []  # imported instead
+    assert _flag(by_name["lead"], "add-dir") == [str(snap / "docs")]
+    roster = (conv.lead_dir(locs, "demo") / "CLAUDE.md").read_text()
+    assert "@brief.md" in roster and str(snap / "docs") in roster
+    assert (conv.lead_dir(locs, "demo") / "brief.md").read_text() == "# Brief\nUse metric units."
+    for s, want in ((api, 2), (web, None), (lead, 2)):
+        c = repo.get_conversation(conn, s.conversation_id)
+        launch = repo.get_launch(conn, s.launch_id)
+        assert c is not None and launch is not None
+        assert (c.brief_revision_started, launch.brief_revision) == (want, want)
+
+
+def test_resuming_under_a_newer_brief_keeps_the_started_revision(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """FR-052: started with revision 2, resumed under revision 4: the conversation still says 2
+    (so it shows as outdated); the new launch records 4. Unticked, a resume gets nothing."""
+    from rubban.config import brief
+
+    conn = db.connect(locs.database)
+    ws = _with_brief(locs, ws, conn)
+    s = conv.start(locs, conn, ws, member="api")
+    assert started(tmp_path, 1)
+    conv.stop(conn, ws, s.conversation_id)
+    brief.save_instructions(locs, conn, "demo", "v3", base_revision=2)
+    brief.save_instructions(locs, conn, "demo", "v4", base_revision=3)
+    again = conv.resume(locs, conn, ws, s.conversation_id, allow_unknown=True)
+    assert started(tmp_path, 2)
+    c = repo.get_conversation(conn, s.conversation_id)
+    launch = repo.get_launch(conn, again.launch_id)
+    assert c is not None and c.brief_revision_started == 2
+    assert launch is not None and launch.brief_revision == 4
+    assert _flag(argvs(tmp_path)[1], "append-system-prompt-file") == [
+        str(locs.brief_snapshots("demo") / brief.LAUNCH / again.launch_id / "instructions.md")
+    ]  # fmt: skip
+    assert Path(_flag(argvs(tmp_path)[1], "append-system-prompt-file")[0]).read_text() == "v4"
+    conv.stop(conn, ws, s.conversation_id)
+    unticked = ws.model_copy(update={"members": tuple(
+        m.model_copy(update={"brief": False}) for m in ws.members)})  # fmt: skip
+    # Started with a brief: it keeps getting it although the member is unticked now (W4).
+    third = conv.resume(locs, conn, unticked, s.conversation_id, allow_unknown=True)
+    assert started(tmp_path, 3)
+    assert _flag(argvs(tmp_path)[2], "append-system-prompt-file")
+    launch = repo.get_launch(conn, third.launch_id)
+    assert launch is not None and launch.brief_revision == 4
+    # A conversation that started without one gets nothing when the member is unticked.
+    plain = conv.start(locs, conn, unticked, member="web")
+    assert started(tmp_path, 4)
+    conv.stop(conn, unticked, plain.conversation_id)
+    conv.resume(locs, conn, unticked, plain.conversation_id, allow_unknown=True)
+    assert started(tmp_path, 5)
+    given = ("--append-system-prompt", "--add-dir")
+    assert not any(a.startswith(given) for a in argvs(tmp_path)[4])
+
+
+def test_a_preset_with_brief_gives_it_to_the_launch_it_starts(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """Codex G006-5: `brief = true` in a preset reaches that launch even for an unticked member."""
+    conn = db.connect(locs.database)
+    ws = _with_brief(locs, ws, conn)
+    ws = ws.model_copy(update={"presets": (cfg.Preset(name="briefed", brief=True),)})
+    s = conv.start(locs, conn, ws, member="web", preset="briefed")
+    assert started(tmp_path, 1)
+    assert _flag(argvs(tmp_path)[0], "append-system-prompt-file")
+    c = repo.get_conversation(conn, s.conversation_id)
+    assert c is not None and c.brief_revision_started == 2
+
+
+def test_a_launch_copy_is_its_own_and_goes_when_the_launch_ends(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """Codex G008-5: what one session can write in is never what another launch is given, and
+    a brief that cannot be delivered refuses the launch instead of dropping the brief."""
+    from rubban.config import brief
+    from rubban.service.reconcile import sweep_retention
+
+    conn = db.connect(locs.database)
+    ws = _with_brief(locs, ws, conn)
+    first = conv.start(locs, conn, ws, member="api")
+    assert started(tmp_path, 1)
+    mine = locs.brief_snapshots("demo") / brief.LAUNCH / first.launch_id
+    (mine / "docs" / "glossary.md").write_bytes(b"changed by the first session")
+    lead = conv.start(locs, conn, ws, member=None)
+    theirs = locs.brief_snapshots("demo") / brief.LAUNCH / lead.launch_id
+    assert (theirs / "docs" / "glossary.md").read_bytes() == b"terms"
+    assert (conv.lead_dir(locs, "demo") / "brief.md").read_text() == "# Brief\nUse metric units."
+    conv.stop(conn, ws, first.conversation_id)
+    sweep_retention(conn, locs)
+    assert not mine.exists() and theirs.exists()  # only the ended launch's copy goes
+    conv.stop(conn, ws, lead.conversation_id)
+    copies = locs.brief_snapshots("demo") / brief.LAUNCH
+    shutil.rmtree(copies)
+    copies.symlink_to(tmp_path, target_is_directory=True)  # a planted link on the way
+    with pytest.raises(conv.LaunchRefusedError) as exc:
+        conv.start(locs, conn, ws, member="api")
+    assert exc.value.code == "brief_invalid"
+    assert repo.folder_holder(conn, str(ws.members[0].path.resolve())) is None
+    assert not list(tmp_path.glob("*/instructions.md"))
+
+
+# --- separate copies (US8; T089, FR-070 to FR-073, research F9/S5) -------------------------------
+
+
+def _copies_on(locs: paths.Locations, ws: cfg.Workspace) -> cfg.Workspace:
+    on = ws.model_copy(update={"members": tuple(
+        m.model_copy(update={"worktrees": m.name == "api"}) for m in ws.members)})  # fmt: skip
+    cfg.save_workspace(locs, on)
+    return on
+
+
+def test_copy_conversations_run_beside_the_members_own_folder(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    conn = db.connect(locs.database)
+    ws = _copies_on(locs, ws)
+    api = ws.members[0].path.resolve()
+    own = conv.start(locs, conn, ws, member="api")
+    one = conv.start(locs, conn, ws, member="api", worktree="fix-1")
+    two = conv.start(locs, conn, ws, member="api", worktree="fix-2")
+    assert started(tmp_path, 3)
+    by_name = {_flag(a, "name")[0]: a for a in argvs(tmp_path)}
+    assert set(by_name) == {"api", "api-fix-1", "api-fix-2"}  # its messaging address
+    assert _flag(by_name["api-fix-1"], "worktree") == ["fix-1"]
+    assert _flag(by_name["api"], "worktree") == []
+    for s, slug in ((one, "fix-1"), (two, "fix-2")):
+        launch = repo.get_launch(conn, s.launch_id)
+        c = repo.get_conversation(conn, s.conversation_id)
+        assert launch is not None and launch.tmux_window == f"wt-{slug}"
+        assert c is not None and c.worktree == slug and c.folder == str(api)
+        assert repo.folder_holder(conn, str(api / ".claude" / "worktrees" / slug)) == c.id
+    assert repo.folder_holder(conn, str(api)) == own.conversation_id  # FR-073: its own claim
+    assert wait(lambda: window_alive("rub_demo_api", "wt-fix-1"))
+    with pytest.raises(conv.LaunchRefusedError) as exc:  # one conversation per copy
+        conv.start(locs, conn, ws, member="api", worktree="fix-1")
+    assert exc.value.code == "folder_held"
+    assert exc.value.params["conversation"] == one.conversation_id
+    # Resume in the same copy (S5): --worktree again, with --resume.
+    conv.stop(conn, ws, one.conversation_id)
+    assert (api / ".claude" / "worktrees" / "fix-1").is_dir()  # the copy stays (FR-072)
+    from rubban.launch import resumable
+
+    stopped = repo.get_conversation(conn, one.conversation_id)
+    assert stopped is not None  # kept under the copy's own path by Claude Code (S5)
+    assert resumable.check(stopped, conv.claude_version()).value == "available"
+    again = conv.resume(locs, conn, ws, one.conversation_id, allow_unknown=True)
+    assert started(tmp_path, 4)
+    last = argvs(tmp_path)[-1]
+    assert _flag(last, "worktree") == ["fix-1"] and _flag(last, "resume")
+    launch = repo.get_launch(conn, again.launch_id)
+    assert launch is not None and launch.tmux_window == "wt-fix-1"
+
+
+@pytest.mark.parametrize(
+    ("member", "slug", "code"),
+    [("web", "x", "worktrees_not_enabled"), (None, "x", "worktrees_not_enabled"),
+     ("api", "Bad Slug", "bad_worktree"), ("api", "-x", "bad_worktree"),
+     ("api", "../escape", "bad_worktree")],
+)  # fmt: skip
+def test_copies_only_with_the_opt_in_and_a_plain_name(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, member: str | None, slug: str,
+    code: str,
+) -> None:  # fmt: skip
+    conn = db.connect(locs.database)
+    ws = _copies_on(locs, ws)
+    with pytest.raises(conv.LaunchRefusedError) as exc:
+        conv.start(locs, conn, ws, member=member, worktree=slug)
+    assert exc.value.code == code
+    assert argvs(tmp_path) == []
+    assert conn.execute("SELECT COUNT(*) FROM conversation").fetchone()[0] == 0
+
+
+def test_a_copy_conversation_is_not_resumed_once_the_opt_in_is_off(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    conn = db.connect(locs.database)
+    on = _copies_on(locs, ws)
+    s = conv.start(locs, conn, on, member="api", worktree="fix-1")
+    assert started(tmp_path, 1)
+    conv.stop(conn, on, s.conversation_id)
+    with pytest.raises(conv.LaunchRefusedError) as exc:
+        conv.resume(locs, conn, ws, s.conversation_id, allow_unknown=True)  # opt-in off
+    assert exc.value.code == "worktrees_not_enabled"
+    with pytest.raises(conv.LaunchRefusedError):
+        conv.branch(locs, conn, ws, s.conversation_id, allow_unknown=True)
+    assert len(argvs(tmp_path)) == 1
+
+
+# --- final review fixes (Codex final 1, 2) ------------------------------------------------------
+
+
+def test_resuming_a_removed_members_conversation_leaves_nothing_behind(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """Codex final-1: refused before anything is recorded: no launch, no claim, not live."""
+    conn = db.connect(locs.database)
+    s = conv.start(locs, conn, ws, member="web")
+    assert started(tmp_path, 1)
+    conv.stop(conn, ws, s.conversation_id)
+    launches = conn.execute("SELECT COUNT(*) FROM launch_record").fetchone()[0]
+    without = ws.model_copy(update={"members": tuple(m for m in ws.members if m.name != "web")})
+    with pytest.raises(conv.LaunchRefusedError) as exc:
+        conv.resume(locs, conn, without, s.conversation_id, allow_unknown=True)
+    assert exc.value.code == "unknown_member"
+    assert not repo.is_live(conn, s.conversation_id)
+    assert conn.execute("SELECT COUNT(*) FROM folder_claim").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM launch_record").fetchone()[0] == launches
+
+
+def test_a_refused_second_lead_never_rewrites_the_running_leads_files(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """Codex final-2: the roster and brief copy are written only once the launch holds the
+    lead's folder."""
+    conn = db.connect(locs.database)
+    ws = _with_brief(locs, ws, conn)
+    conv.start(locs, conn, ws, member=None)
+    assert wait(lambda: window_alive("rub_demo_lead"))
+    lead = conv.lead_dir(locs, "demo")
+    before = {p.name: p.read_bytes() for p in lead.iterdir() if p.is_file()}
+    assert "brief.md" in before
+    with pytest.raises(conv.LaunchRefusedError) as exc:
+        conv.start(locs, conn, ws, member=None, mode="plan", plan_members=["api"])
+    assert exc.value.code == "folder_held"
+    assert {p.name: p.read_bytes() for p in lead.iterdir() if p.is_file()} == before
+
+
+def test_a_member_started_during_project_stop_is_never_left_looking_live(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex final-3: while the stop works on "web", a board start brings "api" back; the final
+    sweep must not kill api's new process and leave it recorded as running."""
+    from rubban.launch import project as project_mod
+
+    conn = db.connect(locs.database)
+    conv.start(locs, conn, ws, member="api")
+    conv.start(locs, conn, ws, member="web")
+    assert started(tmp_path, 2)
+    real = repo.end_launch
+    restarted: list[str] = []
+
+    def end_and_race(c: sqlite3.Connection, launch_id: str) -> None:
+        real(c, launch_id)
+        launch = repo.get_launch(c, launch_id)
+        if launch is not None and launch.member == "web" and not restarted:
+            other = db.connect(locs.database)  # "the board", on its own connection
+            restarted.append(conv.start(locs, other, ws, member="api").conversation_id)
+            other.close()
+
+    monkeypatch.setattr(repo, "end_launch", end_and_race)
+    project_mod.stop_project(conn, "demo", locs=locs)
+    monkeypatch.setattr(repo, "end_launch", real)
+    assert restarted
+    for (cid,) in conn.execute("SELECT id FROM conversation").fetchall():
+        if repo.is_live(conn, cid):  # recorded as running only with a process behind it
+            launch = conv.live_launch(conn, cid)
+            assert launch is not None and window_alive(launch.tmux_session, launch.tmux_window)
+
+
+def test_a_session_that_exits_by_itself_leaves_no_brief_copy_behind(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex final-9: /exit or a crash never sets ended_at (the card stays Offline), but the
+    reconciler records the exit, so the sweep removes that launch's brief copy."""
+    from rubban.config import brief
+    from rubban.service.reconcile import Reconciler, sweep_retention
+
+    conn = db.connect(locs.database)
+    ws = _with_brief(locs, ws, conn)
+    monkeypatch.setenv("FAKE_CLAUDE_SCRIPT", "start,exit")
+    s = conv.start(locs, conn, ws, member="api")
+    copy = locs.brief_snapshots("demo") / brief.LAUNCH / s.launch_id
+    assert copy.is_dir()
+    assert wait(lambda: not window_alive("rub_demo_api"))
+    Reconciler(conn, "*", locs=locs).tick()
+    launch = repo.get_launch(conn, s.launch_id)
+    assert launch is not None and launch.ended_at is None  # still shown, as Offline
+    sweep_retention(conn, locs)
+    assert not copy.exists()
+
+
+def test_project_start_reports_the_real_refusal(  # akhiq review E2
+    locs: paths.Locations, ws: cfg.Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rubban.launch import lock
+    from rubban.launch import project as project_mod
+
+    conn = db.connect(locs.database)
+    monkeypatch.setattr(lock, "LAUNCH_WAIT", 0.2)
+    with lock.launching(locs, "demo", "api"):
+        result = project_mod.start_project(locs, conn, ws, no_lead=True)
+    assert result.members["api"] == "failed:launch_busy"  # not a guessed tmux failure
+    assert result.members["web"] == "started"
+
+
+def test_project_stop_names_the_copies_it_leaves(  # akhiq review E4, FR-072
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    from rubban.launch import project as project_mod
+
+    conn = db.connect(locs.database)
+    ws = _copies_on(locs, ws)
+    s = conv.start(locs, conn, ws, member="api", worktree="fix-1")
+    conv.start(locs, conn, ws, member="web")
+    assert started(tmp_path, 2)
+    stopped = project_mod.stop_project(conn, "demo", locs=locs)
+    copy = ws.members[0].path.resolve() / ".claude" / "worktrees" / "fix-1"
+    assert stopped.copies == [{"conversation": s.conversation_id, "member": "api",
+                               "worktree": "fix-1", "copy_path": str(copy)}]  # fmt: skip
+    assert copy.is_dir()

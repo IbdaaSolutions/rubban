@@ -11,8 +11,13 @@ import json
 import re
 from pathlib import Path
 
+from rubban.cli.conversation import REFUSALS
+from rubban.config.brief import ERRORS as BRIEF_ERRORS
 from rubban.config.models import Signal
+from rubban.config.spaces import ERRORS as SPACE_ERRORS
 from rubban.discovery.inheritance import Effect, Kind
+from rubban.launch.lead import LEAD_OUTCOMES
+from rubban.launch.project import MEMBER_OUTCOMES
 from rubban.paths import LOCATION_CODES
 
 REPO = Path(__file__).resolve().parents[2]
@@ -27,8 +32,14 @@ DYNAMIC = {
     "cli:init.inherit.why.": ["import", "user_rules"],
     "cli:workspace.inherit_": ["kept", "excluded"],
     "cli:status.window_": ["running", "exited", "unknown"],
-    "cli:up.member.": ["started", "running", "missing_path", "clash", "tmux_failed"],
-    "cli:up.lead.": ["started", "running", "skipped", "clash"],
+    # Derived from the code's own outcome lists (akhiq review E5): a removed key fails.
+    "cli:up.member.": list(MEMBER_OUTCOMES),
+    "cli:conv.refused.": [c for c in REFUSALS if c != "not_resumable"],
+    "cli:brief.error.": list(BRIEF_ERRORS),
+    "cli:space.error.": list(SPACE_ERRORS),
+    "cli:status.": ["on", "off"],
+    "cli:member.brief_": ["on", "off"],
+    "cli:up.lead.": [*LEAD_OUTCOMES, "folder_held_by"],
     "cli:up.tool_": ["missing", "too_old", "unparseable"],
     "cli:lanes.": ["working", "waiting_on_me", "ready_to_review", "idle", "offline", "unknown"],
     "cli:status.service_": ["running", "stopped"],
@@ -130,10 +141,16 @@ def _flat(tree: dict[str, object], prefix: str = "") -> list[str]:
     return out
 
 
+_ERROR_PREFIXES = re.compile(r"errorText\([^)]*?\[([^\]]*)\]")
+_QUOTED = re.compile(r'"([a-z][\w.]*)"')
+
+
 def orphaned_board_keys(catalogue: dict[str, object], sources: str) -> list[str]:
     """Catalogue keys no board code can reach: neither written out nor under a `prefix.${…}`."""
     used = set(_QUOTED_KEY.findall(sources))
-    prefixes = tuple(_DYNAMIC_PREFIX.findall(sources))
+    # errorText(t, err, ["a.b", "c"]) reaches every key under each listed prefix.
+    listed = [q for group in _ERROR_PREFIXES.findall(sources) for q in _QUOTED.findall(group)]
+    prefixes = tuple(_DYNAMIC_PREFIX.findall(sources)) + tuple(f"{q}." for q in listed)
     return [
         k for k in _flat(catalogue)
         if _PLURAL.sub("", k) not in used and k not in used and not k.startswith(prefixes)
@@ -152,3 +169,6 @@ def test_orphan_scan_catches_known_bad() -> None:
     sources = 't("a.used"); t(`b.${x}`); t(`c.done_${y}`)'
     catalogue = {"a": {"used": "", "gone": ""}, "b": {"any": ""}, "c": {"done_x": "", "z": ""}}
     assert orphaned_board_keys(catalogue, sources) == ["a.gone", "c.z"]
+    listed = 'errorText(t, err, ["d.failed", "errors"])'
+    cat = {"d": {"failed": {"x": ""}, "other": ""}, "errors": {"y": ""}}
+    assert orphaned_board_keys(cat, listed) == ["d.other"]  # a listed prefix reaches only its keys

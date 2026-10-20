@@ -23,6 +23,7 @@ class Exit(IntEnum):
     PRECONDITION = 3
     CONFLICT = 4
     PARTIAL = 5
+    UNSUPPORTED = 6  # the installed Claude Code lacks a capability (002 FR-083)
 
 
 def say(key: str, /, **params: object) -> None:
@@ -53,6 +54,29 @@ def ready(locs: paths.Locations, ws: cfg.Workspace) -> paths.Locations:
     """Check against the workspace's root and members, then create the folders."""
     try:
         return paths.prepare(locs, ws.protected_roots())
+    except paths.UnsafeLocationError as exc:
+        fail(Exit.PRECONDITION, f"cli:errors.location.{exc.code}", path=exc.path)
+
+
+def ready_all(
+    locs: paths.Locations, *, skip_unreadable: bool = False
+) -> tuple[paths.Locations, list[str]]:
+    """For commands that span projects: check Rubban's folders against every project's root
+    and members, then create them. Returns the project names (Constitution II). With
+    ``skip_unreadable`` a definition that cannot be read is left out instead of refused (its
+    roots are unknown either way)."""
+    names = cfg.list_workspaces(locs)
+    roots: list[Path] = []
+    for name in names:
+        if skip_unreadable:
+            try:
+                roots += cfg.load_workspace(workspace_file(locs, name)).protected_roots()
+            except cfg.ConfigError:
+                continue
+        else:
+            roots += load_workspace(locs, name).protected_roots()
+    try:
+        return paths.prepare(locs, roots), names
     except paths.UnsafeLocationError as exc:
         fail(Exit.PRECONDITION, f"cli:errors.location.{exc.code}", path=exc.path)
 
