@@ -375,8 +375,12 @@ def test_one_claim_per_folder_whatever_its_case(conn: sqlite3.Connection, tmp_pa
     with pytest.raises(repo.FolderHeld), repo.transaction(conn):
         repo.claim_folder(conn, folder=lower, conversation_id=b, launch_id=l2)
     assert repo.folder_holder(conn, lower) == a
-    # A claim written in another spelling (before this rule) is respelled, then still holds.
+    # A claim written in another spelling (before this rule) is respelt once, by database
+    # migration 11, then still holds; lookups no longer respell every row (review W12).
     conn.execute("UPDATE folder_claim SET folder = ?", (lower,))
+    assert repo.folder_holder(conn, upper) is None
+    conn.execute("PRAGMA user_version=10")
+    db.migrate(conn)
     assert repo.folder_holder(conn, upper) == a
     with pytest.raises(repo.FolderHeld), repo.transaction(conn):
         repo.claim_folder(conn, folder=upper, conversation_id=b, launch_id=l2)

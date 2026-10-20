@@ -13,6 +13,7 @@ from rubban import paths
 from rubban.config import models as cfg
 from rubban.service import auth, authz
 from rubban.service.app import COOKIE
+from rubban.store import repo
 from tests.contract.conftest import PASSWORD, Env, make_env
 
 PUBLIC = {
@@ -32,9 +33,10 @@ def routes(env: Env) -> list[tuple[str, str]]:
     return out
 
 
-def concrete(path: str, env: Env) -> str:
+def concrete(path: str, env: Env, conversation_id: str = "none") -> str:
     return (
         path.replace("{card_id}", env.launch_id)
+        .replace("{conversation_id}", conversation_id)
         .replace("{user_id}", env.other.id)
         .replace("{locale}", "en")
         .replace("{namespace}", "cli")
@@ -161,12 +163,21 @@ def test_every_authenticated_route_calls_authorize_once(
     import rubban.service.app as app_mod
 
     monkeypatch.setattr(app_mod, "authorize", spy)
+    # A conversation running in the card's launch: routes addressed by conversation reach their
+    # action instead of stopping at a 404, so a second authorize there is seen (review W5).
+    cid = repo.create_conversation(
+        env.board.conn, workspace="demo", member="api", folder="/w/api",
+        claude_session_id="00000000-0000-4000-8000-000000000001", bound_source="launch_flag",
+    )  # fmt: skip
+    repo.link_launch(env.board.conn, env.launch_id, cid, "00000000-0000-4000-8000-000000000001")
     csrf = env.login("owner")
-    for method, path in routes(env):
+    # Stop routes last: they end the launch the other actions need to be running.
+    for method, path in sorted(routes(env), key=lambda r: r[1].endswith("/stop")):
         if (method, path) in PUBLIC:
             continue
         calls.clear()
-        env.client.request(method, concrete(path, env), json={}, headers={"x-rubban-csrf": csrf})
+        url = concrete(path, env, cid)
+        env.client.request(method, url, json={}, headers={"x-rubban-csrf": csrf})
         if path == "/api/v1/auth/logout":
             env.client.cookies.clear()
             csrf = env.login("owner")

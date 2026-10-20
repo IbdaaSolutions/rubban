@@ -19,7 +19,7 @@ from pathlib import Path
 
 from rubban import paths
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 # launch_conversation.claude_session_id while a launch has not reported its session yet (part of
 # the primary key, so it cannot be NULL). Never a real session id; ingest replaces it on binding.
@@ -461,6 +461,9 @@ _MIGRATIONS: dict[int, str] = {
     -- (Codex final-9).
     ALTER TABLE launch_record ADD COLUMN exited_at TEXT;
     """,
+    # 11: no schema change. Claims recorded before canonical_folder knew about case are respelt
+    # once (migrate_v11_data), instead of on every claim lookup (review W12).
+    11: "",
 }
 
 # Keys allowed inside observation.detail (contracts/hook-ingest.md). Anything else is dropped.
@@ -633,7 +636,16 @@ def migrate_v9_data(conn: sqlite3.Connection) -> None:
 
 
 # Data steps run after a version's SQL, in the same transaction.
-_DATA_MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {9: migrate_v9_data}
+def migrate_v11_data(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo  # repo builds on this module: imported only when it runs
+
+    repo.normalise_claims(conn)
+
+
+_DATA_MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {
+    9: migrate_v9_data,
+    11: migrate_v11_data,
+}
 
 
 def _split(script: str) -> list[str]:

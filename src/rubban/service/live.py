@@ -20,7 +20,7 @@ from rubban.config import models as cfg
 from rubban.config import spaces as spaces_mod
 from rubban.launch import resumable
 from rubban.launch.argv import copy_folder
-from rubban.service import auth, plans, reconcile, summary
+from rubban.service import auth, plans, summary
 from rubban.service.composer import (
     answerable,
     block_reason,
@@ -29,7 +29,8 @@ from rubban.service.composer import (
     remote_control_block,
 )
 from rubban.service.ingest import from_board
-from rubban.service.state import Card, derive
+from rubban.service.remote import RcState
+from rubban.service.state import Card, Obs, derive
 from rubban.store import db, repo
 
 if TYPE_CHECKING:
@@ -37,9 +38,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("rubban.service")
 WS_CLOSE_SIGNED_OUT = 4401
-# A Remote Control reading older than this is shown as unknown (Principle V): the reconciler
-# reads every pane every 2 s (runner.RECONCILE_EVERY), so this is several missed reads.
-RC_STALE_SECONDS = 10.0
 
 
 # --- card view ------------------------------------------------------------------------------------
@@ -54,21 +52,19 @@ def public_origin(origin: str | None) -> str | None:
     return origin if name == "lead" or cfg.SLUG_RE.fullmatch(name) else "message:"
 
 
-def turn_from(board: Board, launch: repo.Launch, card: Card) -> dict[str, str | None] | None:
+def turn_from(
+    board: Board, launch: repo.Launch, card: Card, obs: list[Obs]
+) -> dict[str, str | None] | None:
     """Who the turn the session is on answers: ``board`` (a message delivered from the board),
     ``session`` (typed in the session: its terminal or the Claude app), ``lead``, ``member``
     (with its name) or ``other`` (another session Rubban cannot name). A prompt a board message
     produced is the board's whatever its text says: a board user typing a cross-session wrapper
-    never makes it the lead's (akhiq review E2)."""
+    never makes it the lead's (akhiq review E2). ``obs``: the launch's observations, as loaded
+    for its card."""
     origin = public_origin(card.origin)
     if origin is None:
         return None
-    row = board.conn.execute(
-        "SELECT received_at FROM observation WHERE launch_id = ? AND kind = 'prompt_submitted'"
-        " ORDER BY received_at DESC LIMIT 1",
-        (launch.id,),
-    ).fetchone()
-    asked = datetime.fromisoformat(row["received_at"]) if row and row["received_at"] else None
+    asked = max((o.at for o in obs if o.kind == "prompt_submitted"), default=None)
     if asked is not None and from_board(board.conn, launch.id, asked):
         return {"kind": "board", "name": None}
     if origin.startswith("message:"):
@@ -81,24 +77,17 @@ def turn_from(board: Board, launch: repo.Launch, card: Card) -> dict[str, str | 
     return None if asked is None else {"kind": "session", "name": None}
 
 
-def card_json(board: Board, launch: repo.Launch, card: Card, now: datetime) -> dict[str, object]:
-    # What the session's pane last said about Remote Control (on, off or unknown); unknown
-    # before anything has looked, never what its command line asked for (002 research F-rc).
-    rc = (
-        board.reconciler.remote_control(launch)
-        if board.reconciler
-        else reconcile.RcState("unknown")  # nothing has looked at its pane (Principle V)
-    )
-    seen = rc.observed_at
-    if seen is None or (now - seen).total_seconds() > RC_STALE_SECONDS:
-        rc = reconcile.RcState("unknown", observed_at=seen)  # too old to say (Principle V)
-    # The board typed a command whose result the pane does not show yet: not known either, so
-    # no button is offered that the composer would refuse.
-    pending_rc = board.composer is not None and board.composer.rc_pending(launch.id, rc.state)
-    if pending_rc:
-        rc = reconcile.RcState("unknown", observed_at=seen)
-    rc_on = rc.state == "on"
-    rc_url = rc.url if rc_on else None  # off: no link, not even the app's list
+def card_json(
+    board: Board, launch: repo.Launch, card: Card, obs: list[Obs], now: datetime
+) -> dict[str, object]:
+    # What the session's latest hook said about Remote Control (002 research F-rc): on with its
+    # own link, off, or unknown before any hook since the service started. Said with that hook
+    # and its time (Principle V), never what its command line asked for. A session that is not
+    # running has no connection Rubban can vouch for.
+    rc, asked = board.remote.state(launch.id), board.remote.requested(launch.id)
+    if card.lane.value == "offline":
+        rc, asked = RcState("unknown"), None
+    rc_on = rc.state == "on" and rc.url is not None
     blocked = block_reason(board.service.composer.enabled, card.lane)
     waiting = card.lane.value == "waiting_on_me"
     pending = repo.pending_request(board.conn, launch.id) if waiting else None
@@ -116,24 +105,23 @@ def card_json(board: Board, launch: repo.Launch, card: Card, now: datetime) -> d
         "origin": public_origin(card.origin),
         # Who the current turn answers (FR-089 extended): you on the board, the session itself,
         # the lead or another member. Never what was asked (Constitution VI).
-        "turn_from": turn_from(board, launch, card)
+        "turn_from": turn_from(board, launch, card, obs)
         if card.lane.value in ("working", "waiting_on_me")
         else None,
         "source": card.source,
         "observed_at": card.observed_at.isoformat() if card.observed_at else None,
         "age_seconds": card.age_seconds(now),
-        "remote_control": (
-            None
-            if not rc_on
-            else {"url": rc_url, "kind": "session"}
-            if rc_url
-            else {"url": "https://claude.ai/code", "kind": "generic"}
-        ),
+        "remote_control": {"url": rc.url, "kind": "session"} if rc_on else None,
         "remote_control_state": rc.state,
-        "remote_control_name": rc.name if rc_on else None,
-        # When the pane last said it, null before it was read; older than RC_STALE_SECONDS, the
-        # state above is unknown whatever it said.
-        "remote_control_observed_at": seen.isoformat() if seen else None,
+        "remote_control_name": board.remote.title(launch.id) if rc_on else None,
+        # Which hook said it ("hook:<event>") and when; null before any hook.
+        "remote_control_source": rc.source,
+        "remote_control_observed_at": rc.observed_at.isoformat() if rc.observed_at else None,
+        # "on" or "off" while a change the board asked for has no later hook yet, else null.
+        "remote_control_requested": asked,
+        "remote_control_requested_at": (
+            at.isoformat() if asked and (at := board.remote.requested_at(launch.id)) else None
+        ),
         "terminal_available": terminal_ok,
         "terminal_state": terminal_state,
         "composer_available": blocked is None,
@@ -142,22 +130,24 @@ def card_json(board: Board, launch: repo.Launch, card: Card, now: datetime) -> d
         # request is pending: research E27), and only where the composer may type.
         "interrupt_block_reason": interrupt_block(board.service.composer.enabled, card.lane),
         # Turn Remote Control on in the running session (its documented /remote-control
-        # command), typed like a board message: only while idle, and only where it is off.
+        # command), typed like a board message: only while idle, and only where it is not on.
         "remote_control_on_block_reason": remote_control_block(
             board.service.composer.enabled,
             card.lane,
             state=rc.state,
             waiting=pending is not None,
-            pending=pending_rc,
+            requested=asked is not None,
+            started_on=launch.remote_control,
         ),
-        # Turn it off: its status panel's "Disconnect this session", verified on screen first.
+        # Turn it off: its status panel's "Disconnect this session", verified on screen first;
+        # only where its latest hook says it is on.
         "remote_control_off_block_reason": remote_control_block(
             board.service.composer.enabled,
             card.lane,
             state=rc.state,
             waiting=pending is not None,
             turn_on=False,
-            pending=pending_rc,
+            requested=asked is not None,
         ),
         "message_policy": "unknown",  # not observable (research E25, FR-031)
         # What a waiting session asks permission for (FR-089), and the request the user may
@@ -471,14 +461,15 @@ def cards_for(board: Board, user: auth.User, ws: cfg.Workspace | None) -> list[d
     for launch in repo.active_launches(board.conn, ws.name):
         if launch.kind == "aux_window":
             continue
+        obs = repo.observations(board.conn, launch.id)
         card = derive(
-            repo.observations(board.conn, launch.id),
+            obs,
             launched_at=launch.started_at,
             ended_at=launch.ended_at,
             last_opened_at=repo.last_opened(board.conn, user.id, launch.id),
             now=now,
         )
-        out.append(card_json(board, launch, card, now))
+        out.append(card_json(board, launch, card, obs, now))
     return out
 
 

@@ -8,6 +8,7 @@ English template asset rather than UI catalogue text.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -19,6 +20,8 @@ from rubban.config import brief
 from rubban.config import models as cfg
 from rubban.launch import argv as argv_mod
 from rubban.store import repo
+
+_PLACEHOLDER = re.compile(r"\{\{(workspace|members|brief|plan)\}\}")
 
 LEAD = argv_mod.LEAD_NAME
 
@@ -58,13 +61,10 @@ def roster(
             .replace("{{import}}", f"@{BRIEF_COPY}\n" if brief_given.text else "")
             .replace("{{docs}}", docs)
         )
-    return (
-        _asset("lead_template.md")
-        .replace("{{workspace}}", ws.name)
-        .replace("{{members}}", "\n".join(lines))
-        .replace("{{brief}}", brief_section)
-        .replace("{{plan}}", plan)
-    )
+    # One pass: text put in (a member's role, the brief) is never read for further placeholders.
+    values = {"workspace": ws.name, "members": "\n".join(lines), "brief": brief_section,
+              "plan": plan}  # fmt: skip
+    return _PLACEHOLDER.sub(lambda m: values[m[1]], _asset("lead_template.md"))
 
 
 def write_folder(

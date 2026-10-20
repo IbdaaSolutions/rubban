@@ -25,7 +25,7 @@ workspace member folder, plus a lead session and a live board.
 
 ```bash
 uv sync                                   # Python env (3.14+)
-uv run pytest                             # tests (host tests: -m host)
+uv run pytest                             # tests, in parallel (-n0: one process; host tests: -m host)
 uv run ruff check . && uv run pyright     # lint + types
 (cd board && npm install && npx tsc -b && npx eslint . && npm run build)
 uv run python scripts/check_i18n_parity.py

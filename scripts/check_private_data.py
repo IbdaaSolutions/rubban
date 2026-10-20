@@ -2,11 +2,13 @@
 
 Scans content for information that must never enter this public-ready repository:
 absolute home paths, email addresses, non-documentation IP addresses (v4 and v6),
-tailnet hostnames, and names from an untracked, per-user denylist.
+tailnet hostnames, Claude Code session links, and names from an untracked, per-user denylist.
 
 Usage:
   python scripts/check_private_data.py                 # repo: working tree AND staged blobs
-  python scripts/check_private_data.py PATH [PATH...]  # explicit files (used by tests)
+  python scripts/check_private_data.py PATH [PATH...]  # explicit files (used by tests, and by
+                                                       # the commit-msg hook on the message file)
+  python scripts/check_private_data.py --commits RANGE # commit messages, e.g. main..HEAD
 
 The denylist lives at <config>/private-denylist.txt (one name per line, '#' comments)
 and is never committed. A file with no names must say so explicitly with the line
@@ -39,6 +41,10 @@ IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 # Candidate IPv6: hex groups with at least two colons; validated by ipaddress below.
 IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])")
 TAILNET = re.compile(r"[A-Za-z0-9-]+\.[A-Za-z0-9-]+\.ts\.net\b")
+# A Claude Code session's own link (Remote Control, or a "Claude-Session:" commit trailer): a
+# captured session URL, runtime data that never enters the repo (Constitution X). Test fixtures
+# use the placeholder ids "session_demo…" and "session_example…".
+SESSION_URL = re.compile(r"claude\.ai/code/session_(?!demo|example)[A-Za-z0-9]{8,}")
 # A dotted number is a version, not an address, only when a version token sits right before it:
 # "version 1.2.3.4", "python3.14.0.1", "v1.2.3.4", a range pin (">=3.14.0.0"), or an exact pin
 # glued to a package ("pkg==1.2.3.4"). A spaced "server == <ip>" is NOT a version.
@@ -153,6 +159,7 @@ def scan_text(text: str, denylist: list[str]) -> list[str]:
             for m in TAILNET.finditer(line)
             if not m.group(0).startswith("example.")
         )
+        findings.extend(f"{n}: Claude Code session link" for _ in SESSION_URL.finditer(line))
         low = line.lower()
         findings.extend(f"{n}: denylisted private name" for name in denylist if name.lower() in low)
     return findings
@@ -271,9 +278,23 @@ def file_sources(paths: list[Path]) -> Iterator[tuple[str, str]]:
         yield str(f), _text_of(str(f), f.read_bytes())
 
 
+def commit_sources(repo: Path, revs: str) -> Iterator[tuple[str, str]]:
+    """Yield (label, message) for every commit in ``revs`` (a range such as ``main..HEAD``)."""
+    for rev in _git(repo, "rev-list", revs).split():
+        yield f"commit {rev[:12]}", _git(repo, "log", "-1", "--format=%B", rev)
+
+
 def main(argv: list[str]) -> int:
     repo = Path(__file__).resolve().parent.parent
-    sources = file_sources([Path(a) for a in argv[1:]]) if len(argv) > 1 else repo_sources(repo)
+    if argv[1:2] == ["--commits"]:
+        if len(argv) != 3:
+            print("usage: check_private_data.py --commits RANGE")
+            return EXIT_SCANNED_NOTHING
+        sources = commit_sources(repo, argv[2])
+    elif len(argv) > 1:
+        sources = file_sources([Path(a) for a in argv[1:]])
+    else:
+        sources = repo_sources(repo)
     denylist = load_denylist()
     total = 0
     scanned = 0

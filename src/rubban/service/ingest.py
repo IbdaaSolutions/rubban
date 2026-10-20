@@ -31,6 +31,7 @@ from rubban.config import models as cfg
 from rubban.launch import settings, tmux
 from rubban.launch.argv import copy_folder
 from rubban.service import plans
+from rubban.service.remote import RemoteControl
 from rubban.store import db, repo
 
 log = logging.getLogger("rubban.ingest")
@@ -134,7 +135,8 @@ def from_board(conn: sqlite3.Connection, launch_id: str, asked: datetime) -> boo
     ).fetchone()
     end = conn.execute(
         "SELECT MAX(received_at) AS at FROM observation WHERE launch_id = ?"
-        " AND kind IN ('turn_ended', 'turn_failed') AND received_at < ?",
+        " AND kind IN ('turn_ended', 'turn_failed', 'turn_interrupted_by_board')"
+        " AND received_at < ?",
         (launch_id, when),
     ).fetchone()
     since = asked - BOARD_PROMPT_WINDOW
@@ -184,8 +186,11 @@ class Ingest:
         on_change: Callable[[str], None] | None = None,
         history: Callable[[str], cfg.History | None] | None = None,
         locs: paths.Locations | None = None,
+        remote: RemoteControl | None = None,
     ):
         self.conn = conn
+        # Remote Control per launch, from its hooks (002 research F-rc): memory only.
+        self.remote = remote if remote is not None else RemoteControl()
         self.locs = locs  # where lead plan documents are captured from and to (FR-045)
         self.captures = ThreadPoolExecutor(max_workers=1, thread_name_prefix="rubban-plans")
         self.on_change: Callable[[str], None] = on_change or _ignore
@@ -574,6 +579,7 @@ class Ingest:
             return False
         if spooled:
             env.pop("pending_command", None)  # never from a file
+            env.pop("rc_session", None)  # nor a Remote Control id (rub-hook never spools one)
         if spooled and "reply" in env:
             # The forwarder never spools reply text; if a spool line carries one anyway, it is
             # dropped (Constitution VI: replies live only in the database), and marked missed.
@@ -636,6 +642,8 @@ class Ingest:
         mode = env.get("permission_mode")
         if launch_id and isinstance(mode, str) and mode:
             repo.set_permission_mode(self.conn, launch_id, mode, _received_at(env))
+        if launch_id and not spooled:
+            self._remote_control(env, launch_id)
         if launch_id and env.get("event") == "Stop":
             if conversation_id is not None:
                 self._conversation_reply(env, launch_id, conversation_id)
@@ -645,6 +653,22 @@ class Ingest:
         if launch_id:
             self.on_change(launch_id)
         return True
+
+    def _remote_control(self, env: dict[str, object], launch_id: str) -> None:
+        """What a live hook of this launch says about its Remote Control connection: on with the
+        id Claude Code put in the hook's environment, off without one (002 research F-rc). Only
+        from a launch proven by its hook secret, and never from a spooled event, which never
+        carries the id, so its silence says nothing. The id is kept in memory only, never in an
+        observation and never logged."""
+        launch = repo.get_launch(self.conn, launch_id)
+        received = _received_at(env)
+        if launch is None or launch.hook_token_hash is None or received is None:
+            return
+        if env.get("rc_unknown") is True:
+            return  # an id Rubban cannot read: this hook says nothing about the connection
+        self.remote.observe(
+            launch, str(env["event"]), env.get("rc_session"), datetime.fromisoformat(received)
+        )
 
     def replay_spool(self, spool_dir: Path) -> int:
         """Process spooled envelopes (atomically moved aside first, so new hooks keep writing).

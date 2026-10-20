@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-SRC = Path(__file__).resolve().parents[2] / "src" / "rubban"
+from tests.safety._ast_scan import SEND, SRC, direct_args, runtime_getattr, sources, text
+
 ALLOWED = {Path("service/composer.py")}  # the guarded delivery path (task T082)
 DEFINED_IN = Path("launch/tmux.py")
 
@@ -18,21 +19,6 @@ DEFINED_IN = Path("launch/tmux.py")
 PRESSES = ("press_enter", "press_escape")
 # Enter allows a dialog (E16), Escape denies it (E27); "C-m" and "KPEnter" are Enter, "C-[" Escape.
 KEYS = ("Enter", "KPEnter", "C-m", "Escape", "C-[")
-SEND = ("send-keys", "send")  # "send" is tmux's own alias for send-keys
-
-
-def _text(node: ast.AST) -> str | None:
-    """A string the source spells out, also when split up: ``"press_" + "up"``, an f-string of
-    literals."""
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        left, right = _text(node.left), _text(node.right)
-        return None if left is None or right is None else left + right
-    if isinstance(node, ast.JoinedStr):
-        parts = [_text(v) for v in node.values]
-        return None if None in parts else "".join(p for p in parts if p is not None)
-    return None
 
 
 def offenders(source: str) -> list[str]:
@@ -44,27 +30,27 @@ def offenders(source: str) -> list[str]:
     be read."""
     tree = ast.parse(source)
     out: list[str] = []
-    direct = {id(a) for n in ast.walk(tree) if isinstance(n, ast.Call) for a in n.args}
+    direct = direct_args(tree)
     for node in ast.walk(tree):
         ref = node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", None)
         if isinstance(node, ast.Attribute | ast.Name) and ref in PRESSES:
             out.append(f"{ref}()")
         if isinstance(node, ast.ImportFrom):
             out += [f"{a.name}()" for a in node.names if a.name in PRESSES]
-        text = _text(node)
-        if text in PRESSES:
-            out.append(f"{text}()")
-        if text in SEND and id(node) not in direct:
+        spelled = text(node)
+        if spelled in PRESSES:
+            out.append(f"{spelled}()")
+        if spelled in SEND and id(node) not in direct:
             out.append("send-keys outside a call")
         if not isinstance(node, ast.Call):
             continue
         f = node.func
         name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
-        args = [_text(a) for a in node.args]
+        args = [text(a) for a in node.args]
         for key in KEYS:
             if set(SEND) & set(args) and key in args:
                 out.append(f"send-keys {key}")
-        if name == "getattr" and len(node.args) > 1 and _text(node.args[1]) is None:
+        if runtime_getattr(node):
             out.append("getattr with a name chosen at run time")
         if name == "_run" and any(isinstance(a, ast.Starred) for a in node.args):
             out.append("_run(*args)")
@@ -103,7 +89,7 @@ def test_scanner_catches_aliased_presses(source: str) -> None:
 
 def test_only_the_composer_presses_enter() -> None:
     bad: list[str] = []
-    for f in SRC.rglob("*.py"):
+    for f in sources():
         rel = f.relative_to(SRC)
         if rel in ALLOWED:
             continue

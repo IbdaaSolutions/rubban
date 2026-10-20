@@ -1,27 +1,13 @@
 // Actions that change the shared demo state for good (an answered permission request, a resend).
 // Named to run last, and only once (desktop), so every other test sees the seeded state.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-import { iso, paneText } from "./demo";
-
-const PASSWORD = "demo-password-123"; // test-only, from tests/fixtures/board_demo.py
-
-async function signIn(page: Page, path: string) {
-  await page.goto(path);
-  await page.getByLabel("Username").fill("owner");
-  await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.locator("header.header")).toBeVisible();
-}
+import { iso, paneText, prefer, signIn } from "./demo";
 
 test.beforeEach(async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "changes shared state: runs once, last");
   // In English, whatever language an earlier spec left the owner in.
-  await page.goto("/");
-  const r = await page.request.post("/api/v1/auth/login", { data: { username: "owner", password: PASSWORD } });
-  const { csrf } = (await r.json()) as { csrf: string };
-  await page.request.patch("/api/v1/me", { data: { locale: "en" }, headers: { "x-rubban-csrf": csrf } });
-  await page.request.post("/api/v1/auth/logout", { headers: { "x-rubban-csrf": csrf } });
+  await prefer(page, "en");
 });
 
 test("Allow once answers that one request in the real session, once (FR-101, FR-102)", async ({ page }) => {

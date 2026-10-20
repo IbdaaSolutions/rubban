@@ -7,18 +7,9 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { iso, paneText, PYTHON } from "./demo";
+import { iso, noOverflow, paneText, prefer, PYTHON, signIn } from "./demo";
 
-const PASSWORD = "demo-password-123"; // test-only, from tests/fixtures/board_demo.py
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
-
-async function signIn(page: Page, base = "", path = "/#/p/harbour") {
-  await page.goto(`${base}${path}`);
-  await page.getByLabel("Username").fill("owner");
-  await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.locator("header.header")).toBeVisible();
-}
 
 async function useLanguage(page: Page, code: string) {
   await page.getByRole("button", { name: /Account and settings|الحساب والإعدادات/ }).click();
@@ -28,11 +19,7 @@ async function useLanguage(page: Page, code: string) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
-  const r = await page.request.post("/api/v1/auth/login", { data: { username: "owner", password: PASSWORD } });
-  const { csrf } = (await r.json()) as { csrf: string };
-  await page.request.patch("/api/v1/me", { data: { locale: "en", theme: "system" }, headers: { "x-rubban-csrf": csrf } });
-  await page.request.post("/api/v1/auth/logout", { headers: { "x-rubban-csrf": csrf } });
+  await prefer(page, "en");
 });
 
 test("Arabic mirrors the layout; English does not", async ({ page }) => {
@@ -60,12 +47,11 @@ test("Arabic mirrors the layout; English does not", async ({ page }) => {
     const mine = await box(".message-mine");
     expect(mine.x - log.x).toBeLessThan(log.x + log.width - (mine.x + mine.width));
   }
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
+  await noOverflow(page);
 });
 
 test("Arabic typed in a conversation reaches the session unchanged (V10)", async ({ page }, info) => {
-  await signIn(page, "", "/#/p/harbour/t/studio");
+  await signIn(page, "/#/p/harbour/t/studio");
   await useLanguage(page, "ar");
   // While a session waits on a permission answer, nothing can be sent to it.
   await page.goto("/#/p/harbour/t/site");
@@ -106,7 +92,7 @@ test("a locale folder added at runtime appears after a restart, with no rebuild 
     await expect
       .poll(async () => (await fetch(`${base}/api/v1/auth/methods`).then((r) => r.status).catch(() => 0)), { timeout: 20_000 })
       .toBe(200);
-    await signIn(page, base);
+    await signIn(page, `${base}/#/p/harbour`);
     await page.getByRole("button", { name: "Account and settings" }).click();
     await expect(page.locator("#lang option", { hasText: "Test locale" })).toHaveCount(1);
     await page.locator("#lang").selectOption("xx");
@@ -119,7 +105,7 @@ test("a locale folder added at runtime appears after a restart, with no rebuild 
 });
 
 test("names inside Arabic sentences are isolated, so they never reorder (Constitution XI)", async ({ page }) => {
-  await signIn(page, "", "/#/p/harbour/t/site");
+  await signIn(page, "/#/p/harbour/t/site");
   await useLanguage(page, "ar");
   // The action card's one sentence: session and tool names each in their own isolate.
   const title = page.locator("#action-title");
@@ -130,7 +116,7 @@ test("names inside Arabic sentences are isolated, so they never reorder (Constit
 });
 
 test("the back arrow is mirrored once, by the text itself (akhiq T090 cycle 5)", async ({ page }) => {
-  await signIn(page, "", "/#/users"); // the Users page shows its Back link at every width
+  await signIn(page, "/#/users"); // the Users page shows its Back link at every width
   await useLanguage(page, "ar");
   // "‹" is bidi-mirrored: right-to-left text already turns it around, so CSS must not flip it
   // a second time; the "opens elsewhere" arrow is not mirrored, so CSS does flip that one.

@@ -60,8 +60,7 @@
   },
   "card": {
     "observed": "{{source}}، {{age}}",
-    "open_remote": "افتح في تطبيق Claude",
-    "open_remote_generic": "افتح جلسات Claude"
+    "open_remote": "افتح في تطبيق Claude"
   },
   "source": {
     "hook": "Claude Code ({{event}})",
@@ -211,6 +210,7 @@
       "delivered": "أُرسل إلى الجلسة.",
       "not_submitted_dialog": "ظهر سؤال في الجلسة، فلم يُرسل نصك. وهو ينتظر في خانة الإدخال داخل الجلسة.",
       "not_submitted_state_changed": "بدأت الجلسة العمل، فلم يُرسل نصك. وهو ينتظر في خانة الإدخال داخل الجلسة.",
+      "dialog_showing": "يظهر سؤال في الجلسة، فلم يُرسل شيء. أجب عنه هناك.",
       "waiting_on_me": "أجب أولًا عن سؤال الجلسة داخل الجلسة نفسها.",
       "working": "الجلسة مشغولة؛ اكتب حين تنتهي.",
       "offline": "الجلسة لا تعمل.",
@@ -308,11 +308,9 @@
     "interrupt_failed": {
       "waiting_on_me": "ينتظر {{name}} جوابك، فلم يُرسل شيء: فالضغط على Esc يجيب عن سؤاله.",
       "not_working": "كانت الجولة لدى {{name}} قد انتهت، فلم يُرسل شيء.",
-      "dialog_showing": "يظهر سؤال في الجلسة، فلم يُرسل شيء. أجب عنه هناك.",
       "composer_disabled": "الكتابة من اللوحة معطّلة، فلم يُرسل شيء.",
-      "offline": "الجلسة لا تعمل.",
-      "tmux_failed": "تعذّر الوصول إلى الجلسة. لم يُرسل شيء.",
-      "already_interrupting": "ضغط ربّان Esc في هذه الجلسة قبل لحظات، فلم يُرسل شيء: ضغطة ثانية فورًا تفتح قائمة الرجوع في Claude Code. انتظر بضع ثوانٍ ثم أعد المحاولة."
+      "already_interrupting": "ضغط ربّان Esc في هذه الجلسة قبل لحظات، فلم يُرسل شيء: ضغطة ثانية فورًا تفتح قائمة الرجوع في Claude Code. انتظر بضع ثوانٍ ثم أعد المحاولة.",
+      "no_working_line": "لا تُظهر جلسة {{name}} جولةً جارية الآن، فلم يُرسل شيء: لعلّها تسألك عن شيء هناك. انظر في الطرفية."
     },
     "working_from": {
       "board": "العمل جارٍ لدى {{name}} على رسالتك من اللوحة…",
@@ -330,32 +328,33 @@
       "on_named": "متاحة من تطبيق Claude، واسمها على claude.ai وفي التطبيق: {{name}}",
       "turn_on": "تفعيل ميزة Remote Control",
       "turn_on_hint": "يكتب أمر Claude Code ‏/remote-control في جلسة {{name}} كما كنت ستكتبه فيها بنفسك، فيمكن فتحها من claude.ai ومن تطبيق Claude. لهذه المحادثة وحدها.",
-      "requested": "طُلب من جلسة {{name}} تفعيل ميزة Remote Control. يظهر زرّ «افتح في تطبيق Claude» حين يتمّ Claude Code الاتصال.",
+      "requested": "كُتب الأمر ‏/remote-control في جلسة {{name}}. تُظهر اللوحة ميزة Remote Control مفعّلةً مع زرّ «افتح في تطبيق Claude» حين يُبلغ Claude Code عن الجلسة في المرة القادمة، وغالبًا يكون ذلك في جولتها التالية.",
       "confirm_in_session": "يسأل Claude Code مرة واحدة قبل تفعيل ميزة Remote Control. أجب عن سؤاله في جلسة {{name}} من الطرفية.",
       "off_how": "ميزة Remote Control مفعّلة لهذه المحادثة. لإيقافها شغّل الأمر ‏/remote-control في الجلسة واقطع الاتصال من هناك، أو أوقف المحادثة ثم استأنفها من دون الميزة.",
       "failed": {
         "already_on": "ميزة Remote Control مفعّلة أصلًا لدى {{name}}.",
-        "dialog_showing": "يظهر سؤال في الجلسة، فلم يُرسل شيء. أجب عنه هناك.",
         "not_submitted_dialog": "ظهر سؤال في الجلسة، فلم يُرسل الأمر. وهو ينتظر في خانة الإدخال داخل الجلسة.",
         "not_submitted_state_changed": "بدأت الجلسة العمل، فلم يُرسل الأمر. وهو ينتظر في خانة الإدخال داخل الجلسة.",
-        "rc_panel_unexpected": "لم تظهر لوحة Remote Control لدى {{name}} كما يتوقّعها ربّان، فلم يختر فيها شيئًا. أوقفها من داخل الجلسة: شغّل ‏/remote-control واختر «Disconnect this session».",
-        "rc_turned_on": "كانت ميزة Remote Control معطّلة في جلسة {{name}}، فكتابة ‏/remote-control فعّلتها. لم يُضغط شيء آخر. لإيقافها اختر «إيقاف ميزة Remote Control» مرة أخرى.",
+        "not_submitted_draft": "كان في خانة إدخال جلسة {{name}} نصٌّ مكتوب من قبل، فلم يُرسل الأمر. وهو ينتظر فيها بعد ذلك النص.",
+        "rc_panel_unexpected": "لم تظهر لوحة Remote Control لدى {{name}} كما يتوقّعها ربّان، فلم يختر فيها شيئًا. وإن كانت الميزة قد أُوقفت في الجلسة من قبل، فلعلّ كتابة ‏/remote-control أعادت تفعيلها. تحقّق داخل الجلسة بتشغيل ‏/remote-control فيها.",
         "not_on": "ميزة Remote Control موقوفة أصلًا لدى {{name}}.",
-        "rc_unknown": "لا يستطيع ربّان أن يعرف هل ميزة Remote Control مفعّلة لدى {{name}}، فلم يُرسل شيء."
+        "rc_unknown": "لا يستطيع ربّان أن يعرف هل ميزة Remote Control مفعّلة لدى {{name}}، فلم يُرسل شيء.",
+        "rc_requested": "ما زال ربّان ينتظر أن يُبلغ Claude Code عن آخر تغيير في ميزة Remote Control لدى {{name}}، فلم يُرسل شيء."
       },
       "dialog_title": "تفعيل ميزة Remote Control",
       "name_hint": "عنوانها في قائمة الجلسات على claude.ai وفي تطبيق Claude. سطر واحد، حتى {{max}} حرفًا.",
       "confirm": "فعّلها",
       "turn_off": "إيقاف ميزة Remote Control",
       "turn_off_hint": "يقطع اتصال جلسة {{name}} بـ claude.ai وتطبيق Claude، باختيار «Disconnect this session» في لوحة Remote Control التي يعرضها Claude Code نفسه. يمكنك تفعيلها من جديد.",
-      "disconnected": "أُوقفت ميزة Remote Control لدى {{name}}: لم يعد claude.ai ولا تطبيق Claude يصلان إلى هذه الجلسة.",
-      "uncertain": "اختار ربّان «Disconnect this session» في لوحة Remote Control لدى {{name}}، لكن الجلسة لم تُظهر أن الاتصال انقطع. تحقّق من ذلك في الطرفية.",
-      "unknown": "لا يستطيع ربّان أن يعرف هل ميزة Remote Control مفعّلة لدى {{name}}: السطر الذي ذكر ذلك لم يعد ظاهرًا في شاشتها. تحقّق داخل الجلسة بتشغيل الأمر ‏/remote-control فيها.",
+      "unknown": "لا يعرف ربّان بعدُ هل ميزة Remote Control مفعّلة لدى {{name}}: فـ Claude Code يُبلغ عنها مع كل حدث من الجلسة، وسيُخبر بها الحدث التالي.",
       "name_problem": {
         "rc_name_empty": "اكتب اسمًا.",
         "rc_name_too_long": "اكتفِ بـ {{max}} حرفًا أو أقل.",
         "rc_name_invalid": "اكتب سطرًا واحدًا من نص ظاهر، بلا فواصل أسطر ولا مسافات جدولة ولا محارف تحكّم، ولا تبدأه بالشرطة «-»."
-      }
+      },
+      "requested_off": "اختار ربّان «Disconnect this session» في لوحة Remote Control لدى {{name}}. تُظهر اللوحة الميزة موقوفةً حين يُبلغ Claude Code عن الجلسة في المرة القادمة، وغالبًا يكون ذلك في جولتها التالية.",
+      "pending_on": "ميزة Remote Control: طُلب تفعيلها، بانتظار Claude Code",
+      "pending_off": "ميزة Remote Control: طُلب إيقافها، بانتظار Claude Code"
     }
   },
   "action_card": {
@@ -590,7 +589,8 @@
       "trust_dialog": "طُلب تأكيد الثقة بالمجلد داخل الجلسة",
       "other": "حدث آخر",
       "permission_answered": "سُمح بالإذن من اللوحة",
-      "permission_denied_by_board": "رُفض الإذن من اللوحة"
+      "permission_denied_by_board": "رُفض الإذن من اللوحة",
+      "turn_interrupted_by_board": "أُوقفت الجولة من اللوحة"
     }
   },
   "palette": {

@@ -23,21 +23,25 @@ export interface CardData {
   source: string | null;
   observed_at: string | null;
   age_seconds: number | null;
-  // null: this session was started without Remote Control (D-27), so the Claude app cannot reach it.
-  remote_control: { url: string; kind: "session" | "generic" } | null;
+  // The session's own claude.ai link while its latest hook says Remote Control is on, else null.
+  remote_control: { url: string; kind: "session" } | null;
   terminal_available: boolean;
   terminal_state: "ready" | "off" | "missing";
   composer_available: boolean;
   composer_block_reason: string | null;
   // Why Interrupt (one Escape, stopping the current turn) is unavailable, or null when it is not.
   interrupt_block_reason: string | null;
-  // What the session's pane last said (002 research F-rc): "unknown" when the line that said so
-  // has scrolled away, never guessed. The name is the title it was given, when known.
+  // What the session's latest hook said (002 research F-rc): Claude Code tells every hook whether
+  // the session has an active Remote Control connection. "unknown" before any hook since the
+  // service started, never guessed. The name is the title it was given, when known.
   remote_control_state: "on" | "off" | "unknown";
   remote_control_name: string | null;
-  // When the pane was last read and said the state above (its source: the session's own screen),
-  // null before it was read. A reading older than 10 s is reported as "unknown" (Constitution V).
+  // Which hook said it ("hook:<event>") and when (Constitution V); null before any hook.
+  remote_control_source: string | null;
   remote_control_observed_at: string | null;
+  // "on" or "off" while a change the board asked for has no later hook yet, else null.
+  remote_control_requested: "on" | "off" | null;
+  remote_control_requested_at: string | null; // when the board asked (ISO), while requested
   // Why Remote Control cannot be turned on in this running session now (its documented
   // /remote-control command, typed like a message), or null when it can (D-27).
   remote_control_on_block_reason: string | null;
@@ -385,9 +389,9 @@ export const api = {
   // name titles the session on claude.ai and in the Claude app.
   remoteControlOn: (id: string, name: string) =>
     call<{ outcome: "requested" | "confirm_in_session" }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/remote-control`, { name }),
-  // "disconnected", or "uncertain" when the session did not say so afterwards.
+  // "requested_off": "Disconnect this session" was chosen; the session's next hook says it is off.
   remoteControlOff: (id: string) =>
-    call<{ outcome: "disconnected" | "uncertain" }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/remote-control/off`),
+    call<{ outcome: "requested_off" }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/remote-control/off`),
   compose: (id: string, text: string) =>
     call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/compose`, { text }),
   // Project-bound: always say which project, never rely on the service's default.

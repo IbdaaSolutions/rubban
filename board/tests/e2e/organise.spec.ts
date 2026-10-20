@@ -2,44 +2,15 @@
 // pin (per user: a second user does not see it), archive, clear, the timeline and the command
 // palette, at every width, axe AA. Every run restores what it renames, pins or archives; each
 // width clears a different seeded docs conversation, so runs never disturb one another.
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-import { iso } from "./demo";
-
-const PASSWORD = "demo-password-123"; // test-only, from tests/fixtures/board_demo.py
-
-async function prefer(page: Page, locale: string, user = "owner") {
-  await page.goto("/");
-  const r = await page.request.post("/api/v1/auth/login", { data: { username: user, password: PASSWORD } });
-  const { csrf } = (await r.json()) as { csrf: string };
-  await page.request.patch("/api/v1/me", { data: { locale, theme: "system" }, headers: { "x-rubban-csrf": csrf } });
-  await page.request.post("/api/v1/auth/logout", { headers: { "x-rubban-csrf": csrf } });
-}
-
-async function signIn(page: Page, path: string, user = "owner") {
-  await page.goto(path);
-  await page.getByLabel("Username").fill(user);
-  await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.locator("header.header")).toBeVisible();
-}
+import { axeClean, iso, noOverflow, prefer, signIn } from "./demo";
 
 async function asBrother(browser: Browser, path: string): Promise<Page> {
   const other = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await prefer(other, "en", "brother");
   await signIn(other, path, "brother");
   return other;
-}
-
-async function axeClean(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
-  expect(results.violations, JSON.stringify(results.violations.map((v) => [v.id, v.nodes[0]?.target]))).toEqual([]);
-}
-
-async function noOverflow(page: Page) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
 }
 
 const item = (page: Page, title: string) =>
@@ -323,10 +294,7 @@ test("Arabic: the brief editor and the older-brief notice, right to left, axe cl
     (await import("node:fs")).readFileSync(new URL("../../../i18n/ar/board.json", import.meta.url), "utf-8"),
   ) as { brief: { title: string; instructions: string; add_doc: string } };
   await prefer(page, "ar");
-  await page.goto("/#/p/harbour/settings");
-  await page.getByLabel(/Username|اسم المستخدم/).fill("owner"); // the sign-in page's language is the browser's
-  await page.getByLabel(/Password|كلمة المرور/).fill(PASSWORD);
-  await page.locator("form button[type=submit]").click();
+  await signIn(page, "/#/p/harbour/settings"); // the sign-in page's language is the browser's
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   const brief = page.getByRole("region", { name: ar.brief.title });
   await expect(brief.getByLabel(ar.brief.instructions)).toBeVisible();
@@ -413,10 +381,7 @@ test("Arabic at every width: the copy label, the copy is yours, and the copy opt
     (await import("node:fs")).readFileSync(new URL("../../../i18n/ar/board.json", import.meta.url), "utf-8"),
   ) as { copy: { in_copy: string; slug: string }; new: { open: string } };
   await prefer(page, "ar");
-  await page.goto("/#/p/harbour/history/infra");
-  await page.getByLabel(/Username|اسم المستخدم/).fill("owner");
-  await page.getByLabel(/Password|كلمة المرور/).fill(PASSWORD);
-  await page.locator("form button[type=submit]").click();
+  await signIn(page, "/#/p/harbour/history/infra");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   await expect(item(page, "Certificate check").locator(".copy-tag")).toContainText(iso("cert-check"));
   await item(page, "Certificate check").locator("a.conv-row").click();

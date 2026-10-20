@@ -55,14 +55,10 @@ def test_builder_signature_has_no_permission_parameter() -> None:
     }  # fmt: skip
 
 
-def test_remote_control_only_when_chosen(fake_claude_bin: Path) -> None:
-    """D-27: Remote Control is the owner's opt-in; on, it is named like the session."""
-    on = argv_mod.build(name="api", settings_file=Path("/x/s.json"), remote_control=True)
-    assert "--remote-control=api" in on
-    off = argv_mod.build(name="api", settings_file=Path("/x/s.json"), remote_control=False)
-    assert not any("remote-control" in a for a in off)
-    # A title chosen for this launch (docs: remote-control, session names): one argument, and
-    # --name stays the member, its messaging address.
+def test_remote_control_title_is_one_argument_and_never_blank(fake_claude_bin: Path) -> None:
+    """D-27 (on / off / titled for every launch kind: tests/safety/test_launch_modes.py). A title
+    chosen for this launch (docs: remote-control, session names) is one argument, and --name
+    stays the member, its messaging address."""
     titled = argv_mod.build(name="api", settings_file=Path("/x/s.json"),
                             remote_control=" Reel review; rm -rf ~ ")  # fmt: skip
     assert "--remote-control=Reel review; rm -rf ~" in titled and "--name=api" in titled
@@ -76,15 +72,14 @@ def test_remote_control_only_when_chosen(fake_claude_bin: Path) -> None:
 @pytest.mark.parametrize(
     ("title", "problem"),
     [
-        ("Reel review", None),
-        ("  Reel  ", None),
-        ("", "rc_name_empty"),
+        ("  Reel review  ", None),
+        ("a-b", None),  # a dash inside is fine
         ("   ", "rc_name_empty"),
         ("x" * (argv_mod.REMOTE_CONTROL_NAME_MAX + 1), "rc_name_too_long"),
         ("two\nlines", "rc_name_invalid"),
-        ("-flag", "rc_name_invalid"),  # never looks like an option, even attached with "="
-        (" --settings=/x", "rc_name_invalid"),
-        ("a-b", None),
+        ("tab\there", "rc_name_invalid"),
+        ("esc\x1b[2J", "rc_name_invalid"),
+        (" --settings=/x", "rc_name_invalid"),  # never looks like an option, even after trimming
     ],
 )
 def test_remote_control_name_problem(title: str, problem: str | None) -> None:
@@ -94,7 +89,6 @@ def test_remote_control_name_problem(title: str, problem: str | None) -> None:
 @pytest.mark.parametrize(
     ("project", "member", "lead", "expect_member", "expect_lead"),
     [
-        (False, None, None, (False, "project"), (False, "project")),
         (True, None, None, (True, "project"), (True, "project")),
         (True, False, None, (False, "member"), (True, "project")),
         (False, True, False, (True, "member"), (False, "lead")),
@@ -109,8 +103,8 @@ def test_remote_control_precedence(
     expect_member: tuple[bool, str],
     expect_lead: tuple[bool, str],
 ) -> None:
-    """The member's (or the lead's) own setting over the project's; the project's is off by
-    default. A one-off launch choice overrides both (test_conversations.py)."""
+    """The member's (or the lead's) own setting over the project's. A one-off launch choice
+    overrides both (test_conversations.py)."""
     from rubban.config import models as cfg
 
     ws = cfg.Workspace.model_validate({
@@ -120,13 +114,18 @@ def test_remote_control_precedence(
     })  # fmt: skip
     assert ws.remote_control_for("api") == expect_member
     assert ws.remote_control_for(None) == expect_lead
+
+
+def test_remote_control_is_off_by_default_and_stays_out_of_the_file(tmp_path: Path) -> None:
+    from rubban.config import models as cfg
+
     default = cfg.Workspace.model_validate(
         {"name": "demo", "root": str(tmp_path), "members": [{"name": "api", "path": str(tmp_path)}]}
     )
-    assert default.remote_control is False and default.remote_control_for("api") == (
-        False,
-        "project",
-    )
+    assert default.remote_control is False
+    assert default.remote_control_for("api") == default.remote_control_for(None) == (
+        False, "project",
+    )  # fmt: skip
     dumped = cfg.dump_workspace(default).splitlines()
     assert not any(line.startswith("remote_control") for line in dumped)  # a default stays out
 

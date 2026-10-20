@@ -16,13 +16,17 @@ answers a prompt, never passes a mode other than plan, never writes into a membe
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import sqlite3
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Concatenate, cast
 
 from rubban import paths, versioncheck
 from rubban.config import brief
@@ -61,8 +65,40 @@ def _claude_version() -> tuple[int, ...] | None:
 claude_version: Callable[[], tuple[int, ...] | None] = _claude_version
 
 
+# One `claude --version` per operation, not one per capability check and member (review W10):
+# an operation (start, resume, branch, a lead plan with its members) reads it once, here.
+_UNREAD = object()
+_this_operation: ContextVar[object] = ContextVar("claude_version", default=_UNREAD)
+
+
+@contextmanager
+def _one_version_read() -> Generator[None]:
+    if _this_operation.get() is not _UNREAD:
+        yield  # an outer operation already read it
+        return
+    token = _this_operation.set(claude_version())
+    try:
+        yield
+    finally:
+        _this_operation.reset(token)
+
+
+def _reads_version_once[**P, R](operation: Callable[P, R]) -> Callable[P, R]:
+    @functools.wraps(operation)
+    def run(*args: P.args, **kwargs: P.kwargs) -> R:
+        with _one_version_read():
+            return operation(*args, **kwargs)
+
+    return run
+
+
+def _version() -> tuple[int, ...] | None:
+    known = _this_operation.get()
+    return claude_version() if known is _UNREAD else cast(tuple[int, ...] | None, known)
+
+
 def _require(*capabilities: str) -> None:
-    found = claude_version()
+    found = _version()
     for cap in capabilities:
         if not versioncheck.supports(cap, found):
             raise LaunchRefusedError("unsupported", capability=cap)
@@ -92,20 +128,28 @@ def _new_session_id() -> str:
     return str(uuid.uuid7())
 
 
-def _launch(
-    locs: paths.Locations,
-    conn: sqlite3.Connection,
-    ws: cfg.Workspace,
-    *,
-    member: str | None,
-    **kw: object,
-) -> Started:
-    """One launch at a time per member session (CLI and service alike)."""
-    try:
-        with lock.launching(locs, ws.name, member or LEAD):
-            return _launch_locked(locs, conn, ws, member=member, **kw)  # pyright: ignore[reportArgumentType]
-    except lock.WorkspaceLockedError as exc:
-        raise LaunchRefusedError("launch_busy") from exc
+type _LaunchFn[**P] = Callable[
+    Concatenate[paths.Locations, sqlite3.Connection, cfg.Workspace, P], Started
+]
+
+
+def _one_at_a_time[**P](launch: _LaunchFn[P]) -> _LaunchFn[P]:
+    """One launch at a time per member session (CLI and service alike), with the launch's own
+    typed keywords: a misspelt one is a type error, never a TypeError inside the lock (W12)."""
+
+    @functools.wraps(launch)
+    def run(
+        locs: paths.Locations, conn: sqlite3.Connection, ws: cfg.Workspace, /,
+        *args: P.args, **kwargs: P.kwargs,
+    ) -> Started:  # fmt: skip
+        member = kwargs.get("member")
+        try:
+            with lock.launching(locs, ws.name, member if isinstance(member, str) else LEAD):
+                return launch(locs, conn, ws, *args, **kwargs)
+        except lock.WorkspaceLockedError as exc:
+            raise LaunchRefusedError("launch_busy") from exc
+
+    return run
 
 
 def _launch_locked(
@@ -260,7 +304,7 @@ def _launch_locked(
         # Side windows are not the conversation: a failure here never undoes the running
         # claude or its claim (Codex review G002-5); the window simply shows as missing.
         try:
-            _side_windows(conn, ws, member_cfg, session)
+            add_side_windows(conn, ws, member_cfg, session)
         except tmux.TmuxError:
             log.warning("side windows of %s could not all start", session)
     repo.add_lifecycle_event(
@@ -270,6 +314,9 @@ def _launch_locked(
 
 
 copy_folder = argv_mod.copy_folder
+
+
+_launch = _one_at_a_time(_launch_locked)
 
 
 def copy_window(slug: str) -> str:
@@ -292,9 +339,10 @@ def _member(ws: cfg.Workspace, name: str) -> cfg.Member:
     return m
 
 
-def _side_windows(
+def add_side_windows(
     conn: sqlite3.Connection, ws: cfg.Workspace, member: cfg.Member, session: str
 ) -> None:
+    """The member's start commands, each in its own window of ``session``, unless already there."""
     present = {w.name for w in tmux.windows(session)}
     for cmd in member.start_commands:
         if cmd.name not in present:
@@ -341,6 +389,7 @@ def _policy(ws: cfg.Workspace, origin: str) -> None:
         raise LaunchRefusedError("board_start_disabled")  # FR-018, one check for every entry
 
 
+@_reads_version_once
 def start(
     locs: paths.Locations,
     conn: sqlite3.Connection,
@@ -377,7 +426,7 @@ def start(
     given = _brief(locs, conn, ws, member, chosen.brief if chosen else False)
     # Rubban chooses the session id when the CLI can take it; an older CLI (still enough for
     # `rub up`) is bound from the first verified SessionStart instead (001 behaviour, R1).
-    sid = _new_session_id() if versioncheck.supports("session_id_flag", claude_version()) else None
+    sid = _new_session_id() if versioncheck.supports("session_id_flag", _version()) else None
 
     def create() -> str:
         return repo.create_conversation(
@@ -407,6 +456,7 @@ class MemberOutcome:
     params: Mapping[str, object] = field(default_factory=dict[str, object])
 
 
+@_reads_version_once
 def start_lead_plan(
     locs: paths.Locations,
     conn: sqlite3.Connection,
@@ -445,6 +495,7 @@ def holding(conn: sqlite3.Connection, ws: cfg.Workspace, member: str) -> repo.Co
     return repo.get_conversation(conn, cid) if cid else None
 
 
+@_reads_version_once
 def implement(
     locs: paths.Locations,
     conn: sqlite3.Connection,
@@ -518,6 +569,7 @@ def _implement_one(
     return MemberOutcome(name, "started", conversation=s.conversation_id)
 
 
+@_reads_version_once
 def resume(
     locs: paths.Locations,
     conn: sqlite3.Connection,
@@ -551,10 +603,10 @@ def resume(
         brief_given=_resumed_brief(locs, conn, ws, c), worktree=c.worktree,
         remote_control=remote_control,
     )  # fmt: skip
-    repo.set_resume_failed(conn, conversation_id, None)
-    return started
+    return started  # mark_running cleared any earlier resume failure
 
 
+@_reads_version_once
 def branch(
     locs: paths.Locations,
     conn: sqlite3.Connection,
@@ -566,6 +618,10 @@ def branch(
     allow_unknown: bool = False,
     remote_control: bool | str | None = None,
 ) -> Started:
+    """A new conversation forked from ``conversation_id`` (FR-015), which is left as it is. Any
+    conversation may be branched, archived ones too (the branch is new; the origin stays
+    archived). A running origin holds its folder (or its copy, which a branch of it also runs
+    in), so its branch is refused with ``folder_held`` by the claim (review I6)."""
     _policy(ws, origin)
     c = repo.get_conversation(conn, conversation_id)
     if c is None or c.workspace != ws.name:  # never another project's conversation
@@ -648,13 +704,14 @@ def _check_resumable(c: repo.Conversation, allow_unknown: bool) -> None:
     user explicitly chose to try anyway."""
     from rubban.launch import resumable  # isolated: it reads Claude Code's documented layout
 
-    r = resumable.check(c, claude_version())
+    r = resumable.check(c, _version())
     if r.value == "no":
         raise LaunchRefusedError("not_resumable", reason=r.reason)
     if r.value == "unknown" and not allow_unknown:
         raise LaunchRefusedError("not_resumable", reason="unknown")
 
 
+@_reads_version_once
 def related(
     locs: paths.Locations,
     conn: sqlite3.Connection,

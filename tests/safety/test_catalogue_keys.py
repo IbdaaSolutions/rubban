@@ -141,10 +141,16 @@ def _flat(tree: dict[str, object], prefix: str = "") -> list[str]:
     return out
 
 
+_ERROR_PREFIXES = re.compile(r"errorText\([^)]*?\[([^\]]*)\]")
+_QUOTED = re.compile(r'"([a-z][\w.]*)"')
+
+
 def orphaned_board_keys(catalogue: dict[str, object], sources: str) -> list[str]:
     """Catalogue keys no board code can reach: neither written out nor under a `prefix.${…}`."""
     used = set(_QUOTED_KEY.findall(sources))
-    prefixes = tuple(_DYNAMIC_PREFIX.findall(sources))
+    # errorText(t, err, ["a.b", "c"]) reaches every key under each listed prefix.
+    listed = [q for group in _ERROR_PREFIXES.findall(sources) for q in _QUOTED.findall(group)]
+    prefixes = tuple(_DYNAMIC_PREFIX.findall(sources)) + tuple(f"{q}." for q in listed)
     return [
         k for k in _flat(catalogue)
         if _PLURAL.sub("", k) not in used and k not in used and not k.startswith(prefixes)
@@ -163,3 +169,6 @@ def test_orphan_scan_catches_known_bad() -> None:
     sources = 't("a.used"); t(`b.${x}`); t(`c.done_${y}`)'
     catalogue = {"a": {"used": "", "gone": ""}, "b": {"any": ""}, "c": {"done_x": "", "z": ""}}
     assert orphaned_board_keys(catalogue, sources) == ["a.gone", "c.z"]
+    listed = 'errorText(t, err, ["d.failed", "errors"])'
+    cat = {"d": {"failed": {"x": ""}, "other": ""}, "errors": {"y": ""}}
+    assert orphaned_board_keys(cat, listed) == ["d.other"]  # a listed prefix reaches only its keys

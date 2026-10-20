@@ -175,3 +175,20 @@ def test_agents_probe_timeout_is_unknown(tmp_path: Path, monkeypatch: pytest.Mon
 
     monkeypatch.setattr(agents_probe.subprocess, "run", hang)
     assert agents_probe.others_working(tmp_path, OK, set()) is None
+
+
+def test_trust_is_looked_up_where_resume_looks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With CLAUDE_CONFIG_DIR set, `rub up` and `rub init` find a trusted folder there, as resume
+    does, never in ~/.claude (review W11)."""
+    from rubban.cli.init import opened_before
+
+    folder = tmp_path / "work"
+    folder.mkdir()
+    claude_dir = tmp_path / "claude-config"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
+    assert not opened_before(folder)
+    project = resumable.transcript_path(folder, "00000000-0000-4000-8000-000000000000").parent
+    project.mkdir(parents=True)
+    assert project.parent == claude_dir / "projects" and opened_before(folder)

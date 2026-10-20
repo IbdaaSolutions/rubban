@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type CardData } from "../api";
 import { Ltr } from "../components/Ltr";
+import { errorText } from "./ConversationList";
 import { cardFor, ROOM, useLive } from "./live";
 
 // Writing into a thread (FR-091, FR-094). Text goes exactly as typed. Each send has an honest
@@ -86,9 +87,7 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
       setMentions([]);
       setState({ kind: "sent" });
     } catch (err) {
-      const code = err instanceof ApiError ? err.code : "unknown_error";
-      const why = t(`composer.result.${code}`, { defaultValue: t(`errors.${code}`, { defaultValue: t("errors.unknown_error") }) });
-      setState({ kind: "failed", note: why }); // the draft stays in the box
+      setState({ kind: "failed", note: errorText(t, err, ["composer.result", "errors"]) }); // the draft stays in the box
     } finally {
       inFlight.current = false;
     }

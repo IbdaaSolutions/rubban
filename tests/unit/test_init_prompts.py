@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import os
 
 import pytest
 
@@ -117,12 +118,11 @@ def test_tick_reads_real_keys_from_a_terminal() -> None:
 
     leader, follower = pty.openpty()
     try:
-        os_write = __import__("os").write
-        os_write(leader, b"\x1b[B \x1b[B \x1b[A \r")  # tick 2nd and 3rd, untick 2nd
+        os.write(leader, b"\x1b[B \x1b[B \x1b[A \r")  # tick 2nd and 3rd, untick 2nd
         assert tick(["a", "b", "c"], "hint", fd=follower, out=io.StringIO()) == [2]
     finally:
         for fd in (leader, follower):
-            __import__("os").close(fd)
+            os.close(fd)
 
 
 def test_init_ticks_members_in_a_terminal_and_asks_numbers_otherwise(

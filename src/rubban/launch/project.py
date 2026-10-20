@@ -64,15 +64,7 @@ def start_member(
         except conv.LaunchRefusedError as exc:
             return MemberStart(refusal_outcome(exc.code), _holder(conn, exc))
         outcome = "resumed" if resume is not None else "started"
-    name = tmux.session_name(ws.name, member.name)
-    present = {w.name for w in tmux.windows(name)}
-    for cmd in member.start_commands:
-        if cmd.name not in present:
-            tmux.add_window(session=name, window=cmd.name, cwd=member.path, command=cmd.command)
-            repo.record_launch(
-                conn, workspace=ws.name, member=member.name, kind="aux_window",
-                tmux_session=name, tmux_window=cmd.name, argv=[cmd.command], settings_path=None,
-            )  # fmt: skip
+    conv.add_side_windows(conn, ws, member, tmux.session_name(ws.name, member.name))
     return MemberStart(outcome)
 
 

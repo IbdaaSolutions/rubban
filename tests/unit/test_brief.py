@@ -237,6 +237,29 @@ def test_cli_ticks_the_brief_per_member(locs: paths.Locations, project: Path) ->
     assert _cli("member", "set", "nobody", "--brief", "on")[0] == 2
 
 
+def test_member_edit_never_saves_over_a_change_made_while_it_asked(
+    locs: paths.Locations, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``rub member edit`` asks first, then reads the project again under the config lock: a
+    copy opt-in turned off meanwhile (the board, ``member set``) stays off (Constitution II)."""
+    from rubban.cli import member as cli_member
+    from rubban.config import models as cfg
+
+    del project
+    assert _cli("member", "set", "api", "--worktrees", "on")[0] == 0
+
+    def ask_role(current: str | None) -> str:
+        del current
+        assert _cli("member", "set", "api", "--worktrees", "off")[0] == 0  # while it asks
+        return "a new role"
+
+    monkeypatch.setattr(cli_member, "ask_role", ask_role)
+    code, out = _cli("member", "edit", "api", stdin="\nn\n")
+    assert code == 0, out
+    api = cfg.load_workspace(locs.workspaces / f"{WS}.toml").members[0]
+    assert (api.role, api.worktrees) == ("a new role", False)
+
+
 # --- G008 review fixes -----------------------------------------------------------------------
 
 

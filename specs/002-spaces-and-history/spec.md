@@ -566,6 +566,30 @@ folder has no running conversation conflict.
   recorded and checked; if the installed version lacks one, that action MUST be refused clearly,
   not attempted (Constitution VII).
 
+#### Follow-ups added after delivery (maintainer, 2026-10-20)
+
+- **FR-084** (D-27): Sessions MUST start without Claude Code's Remote Control unless the owner chose
+  it: for one launch, else per member or the lead, else per project (unset follows the project),
+  with an optional session title for that launch. A running session's Remote Control state MUST
+  come only from what Claude Code itself reports to the session's verified hooks (the connection
+  id in their environment, research F-rc): on or off as the latest such hook said, with that hook
+  and its time, unknown before any hook, and "requested" after the board asked for a change until
+  a later hook answers (Constitution V). A hook without the id MUST be read as "off" only on a
+  Claude Code version measured to send it; otherwise the state stays unknown (Constitution VII).
+  Rubban MUST start every session without an inherited
+  Remote Control id. Contracts: `service-api.md` (Remote Control), `hook-ingest.md`, `cli.md`;
+  research F-rc.
+- **FR-085**: Owners and members who may type into sessions MAY interrupt a working session's turn
+  from the board with one Escape, sent only while the session's own working line is on screen, no
+  permission request is pending and no dialog or numbered choice is showing, and never twice
+  within the cooldown (Constitution IV). It is off whenever writing from the board is off. When
+  Rubban sees the turn stopped, the turn MUST end on the card (no Stop hook follows an interrupt). Contract: `service-api.md`
+  (Cards: interrupt); research F-esc.
+- **FR-086**: The board MUST say whom a running turn or a reply answers (the user on the board, the
+  session's own terminal, the lead, another member, or another session Rubban cannot name:
+  `other`), from the turn's recorded origin, never its text (Constitution VI). Contract:
+  `service-api.md` (`turn_from`).
+
 ### Key Entities
 
 - **Space**: name, order, member projects. Organisation only.

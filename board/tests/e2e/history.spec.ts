@@ -6,30 +6,11 @@
 // Each running session is its member's current conversation. Seeded conversations carry the
 // lifecycle events `rub up` would record; "Header colours" (site, never bound) has none, so its
 // state reads "source unknown" (Constitution V).
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { iso } from "./demo";
+import { axeClean, iso, noOverflow, prefer, signIn } from "./demo";
 
-const PASSWORD = "demo-password-123"; // test-only, from tests/fixtures/board_demo.py
-
-async function signIn(page: Page, path = "/#/p/harbour") {
-  await page.goto(path);
-  await page.getByLabel("Username").fill("owner");
-  await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.locator("header.header")).toBeVisible();
-}
-
-/** Start in this language (preferences persist per user). */
-async function prefer(page: Page, locale: string) {
-  await page.goto("/");
-  const r = await page.request.post("/api/v1/auth/login", { data: { username: "owner", password: PASSWORD } });
-  const { csrf } = (await r.json()) as { csrf: string };
-  await page.request.patch("/api/v1/me", { data: { locale, theme: "system" }, headers: { "x-rubban-csrf": csrf } });
-  await page.request.post("/api/v1/auth/logout", { headers: { "x-rubban-csrf": csrf } });
-}
-
+// Start in English (preferences persist per user).
 test.beforeEach(async ({ page }) => {
   await prefer(page, "en");
 });
@@ -55,16 +36,6 @@ async function monthOf(page: Page, query: string, title: string): Promise<string
       ...(sameYear ? {} : { year: "numeric" }),
     }).format(new Date(Date.UTC(when.getFullYear(), when.getMonth(), 15, 12)));
   }, at as string);
-}
-
-async function noOverflow(page: Page) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-}
-
-async function axeClean(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
-  expect(results.violations, JSON.stringify(results.violations.map((v) => [v.id, v.nodes[0]?.target]))).toEqual([]);
 }
 
 test("a member's history: running first, then date groups and months (FR-004)", async ({ page }) => {
@@ -295,13 +266,9 @@ for (const [locale, w] of [
     await expect(refusal).toContainText(w.held, { timeout: 10_000 });
     await expect(refusal).toContainText(iso(HOLDER)); // which conversation holds it, by its title
     await expect(refusal.getByRole("link", { name: w.openHolder })).toHaveAttribute("href", /^#\/c\/.+/);
-    // The notice is the one way on: no Start that would be refused again, one Cancel.
-    await expect(dialog.getByRole("button", { name: w.start, exact: true })).toHaveCount(0);
-    await expect(dialog.getByRole("button", { name: w.cancel, exact: true })).toHaveCount(1);
+    // The notice is the one way on (which buttons it leaves: tests/unit/live-refresh.test.tsx).
     await refusal.getByRole("button", { name: w.stopFirst }).click();
     await expect(refusal.getByRole("button", { name: w.stopAgain })).toBeFocused(); // asks first
-    await expect(dialog.getByRole("button", { name: w.start, exact: true })).toHaveCount(0);
-    await expect(dialog.getByRole("button", { name: w.cancel, exact: true })).toHaveCount(1);
     await noOverflow(page);
     await axeClean(page);
     await refusal.getByRole("button", { name: w.cancel }).click(); // nothing was stopped

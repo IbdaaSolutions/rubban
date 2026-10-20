@@ -428,6 +428,17 @@ def _plan_with_members(
     return conn, lead.conversation_id, plan
 
 
+def test_a_lead_plan_with_members_reads_the_claude_version_once(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One `claude --version` per operation, not 2 + 2 per member (review W10)."""
+    reads: list[int] = []
+    real = conv.claude_version
+    monkeypatch.setattr(conv, "claude_version", lambda: reads.append(1) or real())
+    _plan_with_members(locs, ws, tmp_path)
+    assert len(reads) == 1
+
+
 def test_implement_stops_the_plan_conversations_and_starts_normal_ones(
     locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
 ) -> None:

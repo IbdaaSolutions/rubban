@@ -1,18 +1,7 @@
 // The chat-first board end to end (spec US6, FR-088 to FR-099; earlier US4/US5 behaviour kept).
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { HAS_TTYD, hook, iso } from "./demo";
-
-const PASSWORD = "demo-password-123"; // test-only, from tests/fixtures/board_demo.py
-
-async function signIn(page: Page, user = "owner", path = "/#/p/harbour") {
-  await page.goto(path);
-  await page.getByLabel("Username").fill(user);
-  await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.locator("header.header")).toBeVisible();
-}
+import { axeClean, HAS_TTYD, hook, iso, noOverflow, PASSWORD, prefer, signIn } from "./demo";
 
 const nav = (page: Page) => page.getByRole("navigation", { name: "Conversations" });
 const needsYou = (page: Page) => nav(page).locator("section", { has: page.locator("#needs-you") });
@@ -29,12 +18,8 @@ async function asPhone(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
   // Start every test in English, system theme, for the owner (preferences persist).
-  const r = await page.request.post("/api/v1/auth/login", { data: { username: "owner", password: PASSWORD } });
-  const { csrf } = (await r.json()) as { csrf: string };
-  await page.request.patch("/api/v1/me", { data: { locale: "en", theme: "system" }, headers: { "x-rubban-csrf": csrf } });
-  await page.request.post("/api/v1/auth/logout", { headers: { "x-rubban-csrf": csrf } });
+  await prefer(page, "en");
 });
 
 test("signed out: nothing shown without sign-in", async ({ page }) => {
@@ -64,12 +49,14 @@ test("agents keep workspace order and show state as shape + word (FR-088)", asyn
 
 // Maintainer report (2026-10-20): a working agent could be neither followed nor stopped from the
 // board. Its header now offers Interrupt (one Esc, never while it asks) and its own Claude app link,
-// read from the session's startup banner (research E17; the demo agent prints a made-up one).
+// from the Remote Control id Claude Code gives the session's hooks (002 research F-rc; the demo
+// agent's hooks carry a made-up one).
 test("a working agent: Interrupt and its own Open in Claude app link in the header", async ({ page }) => {
-  await signIn(page, "owner", "/#/p/harbour/t/app");
+  await signIn(page, "/#/p/harbour/t/app");
   const head = page.locator(".thread-head");
   await expect(head.getByRole("button", { name: "Interrupt" })).toBeEnabled();
   const open = head.getByRole("link", { name: /Open in Claude app/ });
+  await expect(open).toBeVisible({ timeout: 15_000 }); // once the demo session's hook has come
   await expect(open).toHaveAttribute("href", "https://claude.ai/code/session_demoapp00000");
   await expect(open).toHaveAttribute("target", "_blank");
   // Every header action stays on screen at every width: the row wraps instead of running off.
@@ -78,58 +65,32 @@ test("a working agent: Interrupt and its own Open in Claude app link in the head
     const box = await action.boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= width).toBe(true);
   }
-  // Waiting on you: Interrupt stays, switched off, and says why.
-  await page.goto("/#/p/harbour/t/site");
-  await expect(head.getByRole("button", { name: "Interrupt" })).toBeDisabled();
-  await expect(page.getByText(/Esc would answer its question/)).toBeVisible();
+  // Waiting on you, Interrupt is off and says why: tests/unit/live-refresh.test.tsx.
 });
 
 // D-27: Remote Control is the owner's opt-in. The demo turns it on for the project and off for
 // docs, whose session was started without it: no link at all, not even the Claude app's list.
 test("a session started without Remote Control offers no Claude app link", async ({ page }) => {
-  await signIn(page, "owner", "/#/p/harbour/t/docs");
+  await signIn(page, "/#/p/harbour/t/docs");
   const head = page.locator(".thread-head");
   await expect(head.getByRole("heading", { name: "docs" })).toBeVisible();
   await expect(head.getByRole("link", { name: /Open in Claude app/ })).toHaveCount(0);
-  // Per conversation: it can be turned on in the running session, with what that does said. Its
-  // state is unknown until the service has read docs' pane (first reads are spread across ticks),
-  // so the menu is opened again until it says off.
-  await expect(async () => {
-    await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "More" }).click();
-    await expect(page.getByRole("button", { name: "Turn on Remote Control" })).toBeVisible({ timeout: 1000 });
-  }).toPass({ timeout: 20_000 });
-  await expect(page.getByRole("link", { name: /Open Claude sessions/ })).toHaveCount(0);
-  await expect(page.locator("#rc-on-why")).toBeVisible();
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
-  expect(results.violations, JSON.stringify(results.violations.map((v) => [v.id, v.nodes[0]?.target]))).toEqual([]);
-  // docs' session gives no signal, so it is not known to be idle: offered, but off, saying why
-  // (the naming dialog itself: tests/unit/live-refresh.test.tsx).
-  await expect(page.getByRole("button", { name: "Turn on Remote Control" })).toBeDisabled();
+  // Per conversation it can be turned on from the menu (what each state offers, and the naming
+  // dialog: tests/unit/live-refresh.test.tsx).
+  await page.getByRole("button", { name: "More" }).click();
+  await expect(page.getByRole("button", { name: "Turn on Remote Control" })).toBeVisible();
+  await axeClean(page);
   await page.keyboard.press("Escape");
-  // The new-conversation choice starts from what docs' next session would get: off.
+  // The new-conversation choice starts from what docs' next session would get by the settings: off.
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("checkbox", { name: /Reachable from the Claude app/ })).not.toBeChecked();
-  await expect(dialog.getByLabel("Name on claude.ai and in the Claude app")).toHaveCount(0);
-  // Ticked, it may be named for this launch: one line of visible text, said if not.
-  await dialog.getByRole("checkbox", { name: /Reachable from the Claude app/ }).check();
-  const rcName = dialog.getByLabel("Name on claude.ai and in the Claude app");
-  await expect(rcName).toHaveAttribute("placeholder", "docs");
-  await rcName.fill("x".repeat(81));
-  await expect(dialog.getByRole("status")).toHaveText(`Use ${iso("80")} characters or fewer.`);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-  const named = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
-  expect(named.violations, JSON.stringify(named.violations.map((v) => [v.id, v.nodes[0]?.target]))).toEqual([]);
+  await expect(page.getByRole("dialog").getByRole("checkbox", { name: /Reachable from the Claude app/ })).not.toBeChecked();
+  await noOverflow(page);
   await page.keyboard.press("Escape"); // looked at, never started here
   await page.goto("/#/p/harbour/t/infra");
-  // Started with it: on, so it can be turned off; the header says so, with where that was read
-  // and how long ago (Constitution V, R9).
-  await expect(page.locator(".thread-head .thread-rc")).toBeVisible();
-  await expect(page.locator(".thread-head .thread-rc-age")).toHaveText(/^\u2068session screen\u2069, \u2068(now|\d+ seconds? ago)\u2069$/);
-  await page.getByRole("button", { name: "More" }).click();
-  await expect(page.getByRole("button", { name: "Turn off Remote Control" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  // Started with it: the header says so, with the Claude Code hook that said it and how long ago
+  // (Constitution V).
+  await expect(page.locator(".thread-head .thread-rc")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".thread-head .thread-rc-age")).toHaveText(/^\u2068Claude Code \(Notification\)\u2069, \u2068(now|\d+ (seconds?|minutes?) ago)\u2069$/);
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
   await expect(page.getByRole("dialog").getByRole("checkbox", { name: /Reachable from the Claude app/ })).toBeChecked();
 });
@@ -154,7 +115,7 @@ test("live: a session's state follows its hooks without its row moving", async (
 });
 
 test("an agent conversation: send, see it once, read the reply; drafts survive navigation (FR-090, FR-091)", async ({ page }, info) => {
-  await signIn(page, "owner", "/#/p/harbour/t/studio");
+  await signIn(page, "/#/p/harbour/t/studio");
   await expect(page.getByRole("heading", { level: 1, name: "studio" })).toBeVisible();
   const box = page.getByPlaceholder(`Message ${iso("studio")}`);
   const text = `Draft the banner ${info.project.name}-${Date.now()}`;
@@ -174,7 +135,7 @@ test("an agent conversation: send, see it once, read the reply; drafts survive n
 });
 
 test("the room: @ picker, chips, everyone, and the lead's reply (FR-094)", async ({ page }) => {
-  await signIn(page, "owner", "/#/p/harbour/t/room");
+  await signIn(page, "/#/p/harbour/t/room");
   const box = page.getByPlaceholder(/Message the lead/);
   await box.fill("@inf");
   await expect(page.getByRole("option", { name: /@infra/ })).toHaveAttribute("aria-selected", "true");
@@ -199,7 +160,7 @@ test("the room: @ picker, chips, everyone, and the lead's reply (FR-094)", async
 });
 
 test("the terminal opens only on request, over the board, and closes back to the thread (FR-092)", async ({ page }) => {
-  await signIn(page, "owner", "/#/p/harbour/t/studio");
+  await signIn(page, "/#/p/harbour/t/studio");
   const open = page.getByRole("button", { name: "Terminal", exact: true });
   test.skip(!HAS_TTYD, "ttyd is not installed here");
   await expect(open).toBeVisible(); // after live data
@@ -260,7 +221,7 @@ test("ready to review clears only for the user who opened it", async ({ page, br
     await page.request.post("/api/v1/users", { data: { username: u, password: PASSWORD }, headers: { "x-rubban-csrf": csrf } });
   }
   await page.request.post("/api/v1/auth/logout", { headers: { "x-rubban-csrf": csrf } });
-  await signIn(page, a);
+  await signIn(page, undefined, a);
   const infra = () => agentRow(page, "infra");
   await expect(infra().locator(".status")).toHaveClass(/status-ready_to_review/);
   await infra().click();
@@ -268,7 +229,7 @@ test("ready to review clears only for the user who opened it", async ({ page, br
   await page.goto("/#/p/harbour"); // phones show the list on its own screen
   await expect(infra().locator(".status")).toHaveClass(/status-idle/); // opened = reviewed (FR-042)
   const other = await browser.newPage();
-  await signIn(other, b);
+  await signIn(other, undefined, b);
   await expect(agentRow(other, "infra").locator(".status")).toHaveClass(/status-ready_to_review/);
   await other.close();
 });
@@ -281,8 +242,7 @@ test("no accessibility violations (WCAG 2.1 AA), light and dark", async ({ page 
     await openAccount(page);
     await page.getByRole("radio", { name: theme }).check();
     await page.keyboard.press("Escape");
-    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
-    expect(results.violations, JSON.stringify(results.violations.map((v) => [v.id, v.nodes[0]?.target]))).toEqual([]);
+    await axeClean(page);
   }
 });
 
@@ -295,9 +255,8 @@ test("theme choice survives a reload (FR-095)", async ({ page }) => {
 });
 
 test("no horizontal scroll at this width", async ({ page }) => {
-  await signIn(page, "owner", "/#/p/harbour/t/room");
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
+  await signIn(page, "/#/p/harbour/t/room");
+  await noOverflow(page);
 });
 
 test("a long Remote Control name shrinks in the header, never widening the page", async ({ page }) => {
@@ -312,16 +271,15 @@ test("a long Remote Control name shrinks in the header, never widening the page"
       if (data.type === "cards")
         for (const c of data.cards ?? [])
           if (c.name === "app")
-            Object.assign(c, { remote_control: c.remote_control ?? { url: "https://claude.ai/code", kind: "generic" }, remote_control_name: long });
+            Object.assign(c, { remote_control: { url: "https://claude.ai/code/session_demoapp00000", kind: "session" }, remote_control_name: long });
       ws.send(JSON.stringify(data));
     });
   });
-  await signIn(page, "owner", "/#/p/harbour/t/app");
+  await signIn(page, "/#/p/harbour/t/app");
   const rc = page.locator(".thread-head .thread-rc");
   await expect(rc).toBeVisible();
   await expect(rc.locator(".visually-hidden")).toHaveText(`Remote Control on. Its name on claude.ai and in the Claude app: ${iso(long)}`);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
+  await noOverflow(page);
   const box = await rc.boundingBox();
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
 });
@@ -351,8 +309,7 @@ test("Arabic: right-to-left, no English UI text, names stay left-to-right", asyn
   const ui = await page.locator("header, nav, .thread-head, .composer, .thread-record-note").allInnerTexts();
   for (const p of phrases) for (const text of ui) expect(text, p).not.toContain(p);
   await expect(page.locator("a.thread-row bdi[dir='ltr']").first()).toBeVisible(); // agent names
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
-  expect(results.violations.map((v) => v.id)).toEqual([]);
+  await axeClean(page);
 });
 
 test("sign out from the account menu", async ({ page }) => {
@@ -392,14 +349,14 @@ test("removing a user asks first", async ({ page }, info) => {
 });
 
 test("a malformed address never blanks the board", async ({ page }) => {
-  await signIn(page, "owner", "/#/p/harbour/t/%E0%A4%A");
+  await signIn(page, "/#/p/harbour/t/%E0%A4%A");
   await expect(page.locator("header.header")).toBeVisible();
   // An address that cannot be read is just an unknown place: Home, never a blank board.
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
 });
 
 test("a session waiting on you: the action card names the tool and offers the answers (FR-100)", async ({ page }) => {
-  await signIn(page, "owner", "/#/p/harbour/t/site");
+  await signIn(page, "/#/p/harbour/t/site");
   const card = page.getByRole("region", { name: /\u2068site\u2069 wants permission to use \u2068Bash\u2069/ });
   await expect(card).toBeVisible();
   await expect(card.locator(".action-command")).toHaveText('echo "demo command" > demo.txt'); // as the dialog shows it
@@ -415,27 +372,25 @@ test("a session waiting on you: the action card names the tool and offers the an
 // the turned-off notice is proved in the unit tests.)
 test("an empty conversation says so and how to start, the box in view", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await signIn(page, "owner", "/#/p/atlas/t/backend"); // idle, and nothing ever written to it
+  await signIn(page, "/#/p/atlas/t/backend"); // idle, and nothing ever written to it
   await expect(page.getByRole("heading", { level: 1, name: "backend" })).toBeVisible();
   await expect(page.getByText("No messages yet.")).toBeInViewport();
   await expect(page.getByText("Write below to start.")).toBeInViewport();
   await expect(page.getByPlaceholder(`Message ${iso("backend")}`)).toBeInViewport();
   await expect(page.locator(".thread-record-note")).toContainText("as Claude Code reports them"); // kept
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
-  expect(results.violations, JSON.stringify(results.violations.map((v) => [v.id, v.nodes[0]?.target]))).toEqual([]);
+  await noOverflow(page);
+  await axeClean(page);
 });
 
 test("every thread is labelled as a record, phones included (Constitution VI)", async ({ page }) => {
-  await signIn(page, "owner", "/#/p/harbour/t/studio");
+  await signIn(page, "/#/p/harbour/t/studio");
   await expect(page.locator(".thread-record-note")).toBeVisible();
   await expect(page.locator(".thread-record-note")).toContainText("as Claude Code reports them");
 });
 
 test("Esc closes the topmost layer only: the @ picker, not the terminal drawer", async ({ page }) => {
   test.skip((page.viewportSize()?.width ?? 0) < 1344, "the drawer is a wide-screen layout");
-  await signIn(page, "owner", "/#/p/harbour/t/room");
+  await signIn(page, "/#/p/harbour/t/room");
   const open = page.getByRole("button", { name: "Terminal", exact: true });
   test.skip(!HAS_TTYD, "ttyd is not installed here");
   await expect(open).toBeVisible(); // after live data
@@ -457,7 +412,7 @@ test("a session with no signal needs you too (FR-104)", async ({ page }) => {
 });
 
 test("a thread says where its state comes from, and how old it is, phones included (Constitution V)", async ({ page }) => {
-  await signIn(page, "owner", "/#/p/harbour/t/site");
+  await signIn(page, "/#/p/harbour/t/site");
   const observed = page.locator(".thread-sub .thread-age");
   await expect(observed).toBeVisible();
   await expect(observed).toHaveText(/^\u2068Claude Code \(.+\)\u2069, \u2068.+\u2069$/);
@@ -477,7 +432,7 @@ test("message snippets read from their own start in either direction", async ({ 
 });
 
 test("Ctrl+] leaves the terminal for its Close button; touch screens get the key bar", async ({ page }) => {
-  await signIn(page, "owner", "/#/p/harbour/t/studio");
+  await signIn(page, "/#/p/harbour/t/studio");
   const open = page.getByRole("button", { name: "Terminal", exact: true });
   test.skip(!HAS_TTYD, "ttyd is not installed here");
   await expect(open).toBeVisible(); // after live data
@@ -496,7 +451,7 @@ test("Ctrl+] leaves the terminal for its Close button; touch screens get the key
 
 test("a clear or a setting that fails says so (akhiq T090 cycle 4)", async ({ page }) => {
   // billing has an action card showing (its failed turn): the failure must show anyway (cycle 5).
-  await signIn(page, "owner", "/#/p/harbour/t/billing");
+  await signIn(page, "/#/p/harbour/t/billing");
   await page.route("**/api/v1/threads/billing?*", (r) => (r.request().method() === "DELETE" ? r.fulfill({ status: 500, body: "{}" }) : r.fallback()));
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("button", { name: "Clear this conversation" }).click();
@@ -527,7 +482,7 @@ test("offline, the header shows only Reconnecting, never last-known counts (akhi
 });
 
 test("failures read as sentences: terminal and users list (akhiq T090 cycle 5)", async ({ page }) => {
-  await signIn(page, "owner", "/#/p/harbour/t/studio");
+  await signIn(page, "/#/p/harbour/t/studio");
   // A terminal that cannot start: a sentence, not a raw error body in a frame.
   await page.route("**/term/**", (r) => r.fulfill({ status: 503, contentType: "application/json", body: '{"error":{"code":"terminal_unavailable","params":{}}}' }));
   const open = page.getByRole("button", { name: "Terminal", exact: true });

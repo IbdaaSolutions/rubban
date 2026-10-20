@@ -14,6 +14,7 @@ import { ConversationActions, destination, followWhenRunning } from "../../src/a
 import { ConversationState } from "../../src/components/ConversationState";
 import { Conversation, mergeNewest, prunedSince } from "../../src/app/Conversation";
 import { LiveContext, type Live } from "../../src/app/live";
+import { NewConversationDialog } from "../../src/app/NewConversation";
 import { useLiveRefresh } from "../../src/app/refresh";
 import { Thread } from "../../src/app/Thread";
 import { ThreadList } from "../../src/app/ThreadList";
@@ -55,6 +56,25 @@ const live = (over: Partial<Live> = {}): Live => ({
   changed: null,
   ...over,
 });
+
+/** The live thread of one card (the lead's room: ``thread="room"``). */
+const threadAt = (c: CardData, thread = "app") => (
+  <LiveContext.Provider value={live({ cards: [c] })}>
+    <Thread thread={thread} />
+  </LiveContext.Provider>
+);
+
+/** The new-conversation dialog, from a thread of the demo project. */
+const renderNewConversation = (thread = "app") =>
+  render(
+    <LiveContext.Provider value={live()}>
+      <NewConversationDialog project="harbour" thread={thread} onClose={vi.fn()} />
+    </LiveContext.Provider>,
+  );
+
+/** The POST requests a fetch stub has seen. */
+const posts = (fetchMock: { mock: { calls: unknown[] } }) =>
+  (fetchMock.mock.calls as [string, RequestInit | undefined][]).filter(([, init]) => init?.method === "POST");
 
 const PRUNED = "Older messages were removed by the retention setting.";
 const INTERRUPT_SENT = "Esc sent to ⁨app⁩'s session to stop what it is doing.";
@@ -146,7 +166,6 @@ test("resume: offered as a probability, then the live thread once the service sa
   await waitFor(() => expect(window.location.hash).toBe("#/p/harbour/t/app"));
   expect(fetchMock).toHaveBeenCalledWith("/api/v1/conversations/c1/resume", expect.objectContaining({ method: "POST" }));
   expect(changed).toHaveBeenCalledWith(expect.objectContaining({ id: "c1", running: true }));
-  vi.unstubAllGlobals();
 });
 
 test("branch: the board goes to the new conversation's record while it is starting", async () => {
@@ -155,7 +174,6 @@ test("branch: the board goes to the new conversation's record while it is starti
   render(<ConversationActions conversation={item()} onChanged={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Branch into a new conversation" }));
   await waitFor(() => expect(window.location.hash).toBe("#/c/c2"));
-  vi.unstubAllGlobals();
 });
 
 test("unknown: no plain Resume; trying anyway asks first and says so to the service (FR-013)", async () => {
@@ -169,8 +187,7 @@ test("unknown: no plain Resume; trying anyway asks first and says so to the serv
   fireEvent.click(screen.getByRole("button", { name: "Try to resume anyway" }));
   expect(screen.getByText(/Rubban can't tell whether Claude Code still has this conversation\. Try to resume it anyway\?/)).toBeTruthy();
   // Nothing is asked of the service before the confirmation (reading the settings is not asking).
-  const posts = () => (fetchMock.mock.calls as unknown as [string, RequestInit | undefined][]).filter(([, init]) => init?.method === "POST");
-  expect(posts()).toHaveLength(0);
+  expect(posts(fetchMock)).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "Try to resume" }));
   await waitFor(() =>
     expect(fetchMock).toHaveBeenCalledWith(
@@ -179,7 +196,6 @@ test("unknown: no plain Resume; trying anyway asks first and says so to the serv
     ),
   );
   expect(window.location.hash).toBe("#/c/c1"); // starting: its record, not the live thread
-  vi.unstubAllGlobals();
 });
 
 test("a starting conversation reads Starting (word and shape), never Running", () => {
@@ -196,7 +212,6 @@ test("not resumable: the reason, a related conversation instead, and a refusal a
   expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Start a related conversation" }));
   expect(await screen.findByRole("alert")).toHaveProperty("textContent", "Can't be resumed: the last attempt to resume it failed.");
-  vi.unstubAllGlobals();
 });
 
 test("a running conversation is never offered Resume, and Stop asks first", () => {
@@ -251,7 +266,6 @@ test("after a project start, the sessions that did not start are listed with why
   expect(report.textContent).toContain("The session couldn't be started on the host."); // the lead
   expect(report.textContent).not.toContain("backend"); // it started
   expect(screen.getByRole("link", { name: "Open that conversation" }).getAttribute("href")).toBe("#/c/c9");
-  vi.unstubAllGlobals();
 });
 
 // US4: excerpt highlights count code points, as the service does; a UTF-16 count would mark the
@@ -267,18 +281,13 @@ test("search excerpts mark matches by code point, text otherwise as written", as
 
 // FR-019: a preset is shown in full before it is used, and the start names it (its mode is its own).
 test("a chosen preset is shown in full, and the start sends it by name", async () => {
-  const { NewConversationDialog } = await import("../../src/app/NewConversation");
   const fetchMock = vi.fn(async (url: string) =>
     url.endsWith("/presets")
       ? new Response(JSON.stringify({ presets: [{ name: "review", mode: "plan", model: "opus", brief: true, side_windows: false }] }))
       : new Response(JSON.stringify({ conversation: item({ starting: true }), warning: null }), { status: 202 }),
   );
   vi.stubGlobal("fetch", fetchMock);
-  render(
-    <LiveContext.Provider value={live()}>
-      <NewConversationDialog project="harbour" thread="app" onClose={vi.fn()} />
-    </LiveContext.Provider>,
-  );
+  renderNewConversation();
   fireEvent.change(await screen.findByLabelText("Preset"), { target: { value: "review" } });
   const details = screen.getByLabelText(/What preset .*review.* does/);
   expect(details.textContent).toContain("Plan first");
@@ -293,7 +302,6 @@ test("a chosen preset is shown in full, and the start sends it by name", async (
       expect.objectContaining({ method: "POST", body: JSON.stringify({ member: "app", preset: "review" }) }),
     ),
   );
-  vi.unstubAllGlobals();
 });
 
 // US5 (T076): "Start implementation" lists who holds each folder, confirms once, reports each
@@ -355,7 +363,6 @@ test("start implementation: one confirmation, per-member outcomes, the plan as a
   expect(setDraft).toHaveBeenCalledTimes(1); // only the started member's box
   expect(setDraft).toHaveBeenCalledWith("harbour", "app", "PLAN TEXT");
   expect(calls.some((c) => /compose|permission|room/.test(c.url))).toBe(false); // never sent
-  vi.unstubAllGlobals();
 });
 
 test("start implementation waits for a review; only the newest plan reply can be marked", async () => {
@@ -387,13 +394,11 @@ test("start implementation waits for a review; only the newest plan reply can be
       expect.objectContaining({ method: "POST", body: JSON.stringify({ target_kind: "reply", target_ref: "m2" }) }),
     ),
   );
-  vi.unstubAllGlobals();
 });
 
 // FR-041 (T075): a lead plan conversation may name members; only then is the picker offered and
 // `with` sent. Each member's outcome is said on its own, with its link or its refusal.
 test("a lead plan names members: sent as `with`, each member's outcome said apart", async () => {
-  const { NewConversationDialog } = await import("../../src/app/NewConversation");
   const calls: { url: string; body: unknown }[] = [];
   vi.stubGlobal(
     "fetch",
@@ -415,11 +420,7 @@ test("a lead plan names members: sent as `with`, each member's outcome said apar
       );
     }),
   );
-  render(
-    <LiveContext.Provider value={live()}>
-      <NewConversationDialog project="harbour" thread="room" onClose={vi.fn()} />
-    </LiveContext.Provider>,
-  );
+  renderNewConversation("room");
   await waitFor(() => expect(calls.some((c) => c.url === "/api/v1/projects/harbour")).toBe(true));
   expect(screen.queryAllByRole("checkbox", { hidden: true })).toHaveLength(0); // normal mode: no picker
   fireEvent.click(screen.getByRole("radio", { name: /Plan first/, hidden: true }));
@@ -432,20 +433,13 @@ test("a lead plan names members: sent as `with`, each member's outcome said apar
   expect(screen.getByText("Its plan conversation didn't start.")).toBeTruthy();
   expect(screen.getByText(/The conversation “\u2068S0\u2069” is running in this folder/)).toBeTruthy(); // named by its short id
   expect(screen.getByRole("link", { name: "Open that conversation", hidden: true }).getAttribute("href")).toBe("#/c/S0");
-  vi.unstubAllGlobals();
 });
 
 test("a member's conversation never offers the member picker", async () => {
-  const { NewConversationDialog } = await import("../../src/app/NewConversation");
   answer(200, { presets: [] });
-  render(
-    <LiveContext.Provider value={live()}>
-      <NewConversationDialog project="harbour" thread="app" onClose={vi.fn()} />
-    </LiveContext.Provider>,
-  );
+  renderNewConversation();
   fireEvent.click(screen.getByRole("radio", { name: /Plan first/, hidden: true }));
   expect(screen.queryAllByRole("checkbox", { hidden: true })).toHaveLength(0);
-  vi.unstubAllGlobals();
 });
 
 test("a holder that changed since step 1: nothing stopped, step 1 again with what holds it now", async () => {
@@ -486,7 +480,6 @@ test("a holder that changed since step 1: nothing stopped, step 1 again with wha
   await waitFor(() => expect(screen.getByRole("link", { name: "Open that conversation", hidden: true }).getAttribute("href")).toBe("#/c/c6"));
   fireEvent.click(screen.getByRole("button", { name: "Stop them and start", hidden: true }));
   await waitFor(() => expect(bodies.at(-1)).toEqual({ members: ["app"], confirm: true, holders: { app: "c6" } }));
-  vi.unstubAllGlobals();
 });
 
 // US6 (T084): a save over someone else's newer brief is never silent (409 stale_revision): both
@@ -528,7 +521,6 @@ test("brief: a stale save keeps your text, shows theirs, and saves over it only 
   fireEvent.click(screen.getByRole("button", { name: "Save mine over it" }));
   await waitFor(() => expect(bodies.at(-1)).toEqual({ instructions: "mine", base_revision: 4 }));
   await screen.findByText(/Revision .*5/);
-  vi.unstubAllGlobals();
 });
 
 test("a conversation says which brief it started with, and when the brief moved on (FR-052)", async () => {
@@ -578,7 +570,7 @@ test("Home groups by space with per-space counts, and the filter narrows Needs y
   const { resetSpaces } = await import("../../src/app/spaceList");
   resetSpaces();
   window.localStorage.removeItem("rubban.space");
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(spaceList))));
+  answer(200, spaceList);
   const projects = [summary("loose", null, 2), summary("harbour", "personal"), summary("atlas", "clients", 1)];
   render(
     <LiveContext.Provider value={live({ projects })}>
@@ -594,7 +586,6 @@ test("Home groups by space with per-space counts, and the filter narrows Needs y
   expect(screen.getByRole("link", { name: /atlas/ })).toBeTruthy();
   window.localStorage.removeItem("rubban.space");
   resetSpaces();
-  vi.unstubAllGlobals();
 });
 
 test("deleting a space asks first and says its projects are kept", async () => {
@@ -622,7 +613,6 @@ test("deleting a space asks first and says its projects are kept", async () => {
   fireEvent.click(within(clients).getByRole("button", { name: "Delete the space" }));
   await waitFor(() => expect(calls).toContain("DELETE /api/v1/spaces/clients"));
   resetSpaces();
-  vi.unstubAllGlobals();
 });
 
 // G009 (Codex): a rename (or an empty space) changes no project summary; the summary's spaces
@@ -653,14 +643,12 @@ test("a spaces revision change alone reads the space list again (a rename elsewh
   await screen.findByRole("option", { name: "Clients" });
   expect(fetchMock).toHaveBeenCalledTimes(2);
   resetSpaces();
-  vi.unstubAllGlobals();
 });
 
 // US8 (T090; FR-070 to FR-072): "in its own copy" only for a member whose copies are allowed;
 // where Claude Code will create it is shown before starting, as the service reports it; stopping a
 // copy conversation says the copy is the user's.
 test("own copy: offered only when allowed; where it will be shown first; started only once confirmed", async () => {
-  const { NewConversationDialog } = await import("../../src/app/NewConversation");
   const calls: { url: string; body: Record<string, unknown> | null }[] = [];
   const allow = { app: true, site: false };
   vi.stubGlobal(
@@ -684,19 +672,11 @@ test("own copy: offered only when allowed; where it will be shown first; started
       return new Response(JSON.stringify({ conversation: item({ starting: true }), warning: null }), { status: 202 });
     }),
   );
-  const { unmount } = render(
-    <LiveContext.Provider value={live()}>
-      <NewConversationDialog project="harbour" thread="site" onClose={vi.fn()} />
-    </LiveContext.Provider>,
-  );
+  const { unmount } = renderNewConversation("site");
   await waitFor(() => expect(calls.some((c) => c.url === "/api/v1/projects/harbour")).toBe(true));
   expect(screen.queryByRole("radio", { name: /In its own copy/, hidden: true })).toBeNull(); // not allowed
   unmount();
-  render(
-    <LiveContext.Provider value={live()}>
-      <NewConversationDialog project="harbour" thread="app" onClose={vi.fn()} />
-    </LiveContext.Provider>,
-  );
+  renderNewConversation();
   fireEvent.click(await screen.findByRole("radio", { name: /In its own copy/, hidden: true }));
   fireEvent.change(screen.getByLabelText("Copy name"), { target: { value: "fix-login" } });
   // Where it will be, as the slug is typed, before anything is asked of the service.
@@ -718,7 +698,6 @@ test("own copy: offered only when allowed; where it will be shown first; started
   await screen.findByRole("group", { name: /Claude Code will create the copy here/, hidden: true });
   fireEvent.click(screen.getByRole("button", { name: "Let Claude Code create it and start", hidden: true }));
   await waitFor(() => expect(calls.at(-1)?.body).toEqual({ member: "app", mode: "normal", worktree: "fix-login", confirm: true }));
-  vi.unstubAllGlobals();
 });
 
 test("stopping a conversation in its own copy says the copy is yours (FR-072)", () => {
@@ -782,7 +761,6 @@ test("a project stop names each copy it left in place", async () => {
   const note = await screen.findByText(/The copies are yours: Rubban never deletes, merges or cleans them/);
   expect(note.closest(".copy-yours")?.textContent).toContain("/srv/api/.claude/worktrees/fix-1");
   resetSpaces();
-  vi.unstubAllGlobals();
 });
 
 // Maintainer report (2026-10-20): an empty conversation showed nothing, and "writing from the
@@ -790,30 +768,27 @@ test("a project stop names each copy it left in place", async () => {
 // turned off is a notice where the box would be, naming the setting and the restart, never a path.
 const card = (over: Partial<CardData> = {}): CardData => ({
   id: "k1", name: "app", kind: "member_session", lane: "idle", reason: null, error: false, origin: null,
-  source: "hook:Stop", observed_at: null, age_seconds: 5, remote_control: { url: "https://claude.ai/code", kind: "generic" },
+  source: "hook:Stop", observed_at: null, age_seconds: 5,
+  remote_control: { url: "https://claude.ai/code/session_demo0001", kind: "session" },
   terminal_available: false, terminal_state: "off", composer_available: true, composer_block_reason: null,
-  interrupt_block_reason: "not_working", remote_control_state: "on", remote_control_name: null, remote_control_observed_at: null,
+  interrupt_block_reason: "not_working", remote_control_state: "on", remote_control_name: null,
+  remote_control_source: "hook:Stop", remote_control_observed_at: null, remote_control_requested: null, remote_control_requested_at: null,
   remote_control_on_block_reason: "already_on", remote_control_off_block_reason: null, turn_from: null,
   message_policy: "accept", tool: null, permission: null, can_answer: false, ...over,
 });
 
 test("an empty conversation says so, and how to start: write below, or how writing is turned on", () => {
-  const at = (c: CardData, thread = "app") => (
-    <LiveContext.Provider value={live({ cards: [c] })}>
-      <Thread thread={thread} />
-    </LiveContext.Provider>
-  );
-  const { rerender } = render(at(card()));
+  const { rerender } = render(threadAt(card()));
   expect(screen.getByText("No messages yet.")).toBeTruthy();
   expect(screen.getByText("Write below to start.")).toBeTruthy();
   expect(screen.getByText(/as Claude Code reports them/)).toBeTruthy(); // the record line stays
   expect(screen.getByLabelText(`Message to ${"⁨app⁩"}`)).toBeTruthy();
   // Waiting on you: empty, but no invitation the box would refuse.
-  rerender(at(card({ lane: "waiting_on_me", composer_available: false, composer_block_reason: "waiting_on_me" })));
+  rerender(threadAt(card({ lane: "waiting_on_me", composer_available: false, composer_block_reason: "waiting_on_me" })));
   expect(screen.getByText("No messages yet.")).toBeTruthy();
   expect(screen.queryByText("Write below to start.")).toBeNull();
   // Writing from the board turned off, in the lead's room: said in the empty state and in a notice.
-  rerender(at(card({ kind: "lead_session", name: "lead", composer_available: false, composer_block_reason: "composer_disabled" }), "room"));
+  rerender(threadAt(card({ kind: "lead_session", name: "lead", composer_available: false, composer_block_reason: "composer_disabled" }), "room"));
   expect(screen.getByText("No messages yet.")).toBeTruthy();
   expect(screen.queryByText("Write below to start.")).toBeNull();
   expect(screen.getByText(/Writing from the board is turned off\. How the owner turns it on is below\./)).toBeTruthy();
@@ -827,12 +802,11 @@ test("an empty conversation says so, and how to start: write below, or how writi
   expect(off.textContent).not.toMatch(/\/|~/); // no path on disk
   expect(screen.queryByRole("textbox")).toBeNull();
   // A member's thread names its own attach command.
-  rerender(at(card({ composer_available: false, composer_block_reason: "composer_disabled" })));
+  rerender(threadAt(card({ composer_available: false, composer_block_reason: "composer_disabled" })));
   expect(screen.getByRole("region", { name: "Writing from the board is turned off." }).textContent).toContain("⁨rub attach app⁩");
 });
 
 test("a held folder: the notice names the holder and is the only way on (no second Start or Cancel)", async () => {
-  const { NewConversationDialog } = await import("../../src/app/NewConversation");
   let holder: Record<string, unknown> = { conversation: "0193abcd-ef01-7000-8000-000000000001", project: "harbour", title: "Fix the login page" };
   vi.stubGlobal(
     "fetch",
@@ -843,11 +817,7 @@ test("a held folder: the notice names the holder and is the only way on (no seco
       return new Response("{}");
     }),
   );
-  const { unmount } = render(
-    <LiveContext.Provider value={live()}>
-      <NewConversationDialog project="harbour" thread="app" onClose={vi.fn()} />
-    </LiveContext.Provider>,
-  );
+  const { unmount } = renderNewConversation();
   const buttons = (name: string) => screen.queryAllByRole("button", { name, hidden: true });
   fireEvent.click(screen.getByRole("button", { name: "Start", hidden: true }));
   const alert = await screen.findByRole("alert", { hidden: true });
@@ -862,34 +832,22 @@ test("a held folder: the notice names the holder and is the only way on (no seco
   unmount();
   // No title yet: its short id instead.
   holder = { conversation: "0193abcd-ef01-7000-8000-000000000001", project: "harbour", title: "" };
-  render(
-    <LiveContext.Provider value={live()}>
-      <NewConversationDialog project="harbour" thread="app" onClose={vi.fn()} />
-    </LiveContext.Provider>,
-  );
+  renderNewConversation();
   fireEvent.click(screen.getByRole("button", { name: "Start", hidden: true }));
   expect((await screen.findByRole("alert", { hidden: true })).textContent).toContain("⁨0193abcd⁩");
-  vi.unstubAllGlobals();
 });
 
 // Maintainer report (2026-10-20): a member working on the lead's request showed "No messages yet.
 // Write below to start.", nothing said who it was working for, and it could not be stopped from
 // the board. Now: who the turn answers, Interrupt (one Esc, never while it asks), the session's
 // own Claude app link, and replies that name whom they answer. Never what was asked (VI).
-test("a working agent says whom it works for, can be interrupted, and opens in the Claude app", async () => {
-  const fetch = vi.fn(async () => new Response(JSON.stringify({ outcome: "interrupted" }), { status: 202 }));
-  vi.stubGlobal("fetch", fetch);
+test("a working agent says whom it works for, can be interrupted, and opens in the Claude app", () => {
   const working = card({
     lane: "working", composer_available: false, composer_block_reason: "working", interrupt_block_reason: null,
     turn_from: { kind: "lead", name: null },
     remote_control: { url: "https://claude.ai/code/session_demo0001", kind: "session" },
   });
-  const at = (c: CardData) => (
-    <LiveContext.Provider value={live({ cards: [c] })}>
-      <Thread thread="app" />
-    </LiveContext.Provider>
-  );
-  const { rerender } = render(at(working));
+  const { rerender } = render(threadAt(working));
   expect(screen.getByText("⁨app⁩ is working on a request from the lead…")).toBeTruthy();
   expect(screen.queryByText("Write below to start.")).toBeNull(); // the box would refuse it now
   expect(screen.getByText(/Its reply will appear here when it finishes/)).toBeTruthy();
@@ -897,21 +855,18 @@ test("a working agent says whom it works for, can be interrupted, and opens in t
   expect(open.getAttribute("href")).toBe("https://claude.ai/code/session_demo0001");
   expect(open.getAttribute("target")).toBe("_blank");
   expect(open.getAttribute("rel")).toContain("noopener");
-  fireEvent.click(screen.getByRole("button", { name: "Interrupt" }));
-  expect(await screen.findByText(INTERRUPT_SENT)).toBeTruthy();
-  expect(fetch).toHaveBeenCalledWith("/api/v1/cards/k1/interrupt", expect.objectContaining({ method: "POST" }));
+  expect((screen.getByRole("button", { name: "Interrupt" }) as HTMLButtonElement).disabled).toBe(false); // what a tap sends: "interrupt: one request per tap"
   // Another member asked: named, and isolated.
-  rerender(at({ ...working, turn_from: { kind: "member", name: "web" } }));
+  rerender(threadAt({ ...working, turn_from: { kind: "member", name: "web" } }));
   expect(screen.getByText("⁨app⁩ is working on a request from ⁨web⁩…")).toBeTruthy();
   // Waiting on you: Interrupt is there but off, and says why (Esc would answer the question).
-  rerender(at({ ...working, lane: "waiting_on_me", interrupt_block_reason: "waiting_on_me" }));
+  rerender(threadAt({ ...working, lane: "waiting_on_me", interrupt_block_reason: "waiting_on_me" }));
   const off = screen.getByRole("button", { name: "Interrupt" });
   expect((off as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText(/Esc would answer its question/)).toBeTruthy();
   // Writing from the board turned off: no Interrupt at all.
-  rerender(at({ ...working, interrupt_block_reason: "composer_disabled" }));
+  rerender(threadAt({ ...working, interrupt_block_reason: "composer_disabled" }));
   expect(screen.queryByRole("button", { name: "Interrupt" })).toBeNull();
-  vi.unstubAllGlobals();
 });
 
 test("replies name whom they answer, and the list says whom a working agent works for", () => {
@@ -935,26 +890,22 @@ test("replies name whom they answer, and the list says whom a working agent work
 // able to turn it off, also … give the remote-control session a custom name". A running
 // conversation turns Remote Control on in its own session (Claude Code's /remote-control <name>,
 // typed like a message, only while idle), named as the user chooses, and off through Claude Code's
-// own panel. What the pane last said decides which is offered; unknown offers neither.
-test("Remote Control per conversation: on with a chosen name, off again, never on a guess", async () => {
-  const fetch = vi.fn(async (url: string) =>
-    new Response(JSON.stringify({ outcome: url.endsWith("/off") ? "disconnected" : "requested" }), { status: 202 }),
-  );
-  vi.stubGlobal("fetch", fetch);
-  const off = card({ remote_control: null, remote_control_state: "off", remote_control_on_block_reason: null,
-    remote_control_off_block_reason: "not_on" });  // prettier-ignore
-  const at = (c: CardData) => (
-    <LiveContext.Provider value={live({ cards: [c] })}>
-      <Thread thread="app" />
-    </LiveContext.Provider>
-  );
-  const { rerender } = render(at(off));
+// own panel. What the session's latest Claude Code hook said decides which is offered (002
+// research F-rc): off only while on; on also while unknown; neither while a change is requested.
+const RC_OFF = card({ remote_control: null, remote_control_state: "off", remote_control_on_block_reason: null,
+  remote_control_off_block_reason: "not_on" });  // prettier-ignore
+const MORE = { name: "More actions" };
+const RC_NAME = "Name on claude.ai and in the Claude app";
+
+test("Remote Control on: named first, the name checked as it is typed, then typed in the session", async () => {
+  const fetchMock = answer(202, { outcome: "requested" });
+  render(threadAt(RC_OFF));
   expect(screen.queryByText("Remote Control on")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+  fireEvent.click(screen.getByRole("button", MORE));
   expect(screen.queryByRole("button", { name: "Turn off Remote Control" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Turn on Remote Control" }));
   // Its name first: the session's own by default, one line of visible text.
-  const field = (await screen.findByLabelText("Name on claude.ai and in the Claude app")) as HTMLInputElement;
+  const field = (await screen.findByLabelText(RC_NAME)) as HTMLInputElement;
   expect(field.value).toBe("app");
   fireEvent.change(field, { target: { value: "two\u0007bells" } });
   // (jsdom has no modal dialogs: the dialog's content counts as hidden there.)
@@ -970,26 +921,30 @@ test("Remote Control per conversation: on with a chosen name, off again, never o
   fireEvent.change(field, { target: { value: "  Reel review  " } });
   field.focus();
   fireEvent.click(turnOn);
-  expect(await screen.findByText(/Asked ⁨app⁩'s session to turn on Remote Control/)).toBeTruthy();
+  expect(await screen.findByText(/Typed \/remote-control in ⁨app⁩'s session/)).toBeTruthy();
   // The dialog closed: focus is back on the menu's button it was opened from.
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions" }));
-  expect(fetch).toHaveBeenCalledWith(
+  expect(document.activeElement).toBe(screen.getByRole("button", MORE));
+  expect(fetchMock).toHaveBeenCalledWith(
     "/api/v1/cards/k1/remote-control",
     expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Reel review" }) }),
   );
-  // Busy: offered, but off, saying why.
-  rerender(at({ ...off, lane: "working", remote_control_on_block_reason: "working" }));
-  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+});
+
+test("Remote Control while the session is busy: offered, but off, saying why", () => {
+  render(threadAt({ ...RC_OFF, lane: "working", remote_control_on_block_reason: "working" }));
+  fireEvent.click(screen.getByRole("button", MORE));
   expect((screen.getByRole("button", { name: "Turn on Remote Control" }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText("The session is busy; write when it has finished.")).toBeTruthy();
-  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-  // On: said in the header with its name; turned off from the menu.
-  // Its source and age, as every observed state (Constitution V, R9): read off the session's own
-  // screen 3 s before the card's own observation, which was 5 s ago by the service's clock.
-  rerender(at(card({ remote_control_name: "Reel review", observed_at: "2026-01-01T00:00:10Z",
-    remote_control_observed_at: "2026-01-01T00:00:07Z" })));  // prettier-ignore
+});
+
+test("Remote Control on: the header says so with its name, source and age; off from the menu", async () => {
+  const fetchMock = answer(202, { outcome: "requested_off" });
+  // Its source and age, as every observed state (Constitution V): the hook that said it, 3 s
+  // before the card's own observation, which was 5 s ago by the service's clock.
+  render(threadAt(card({ remote_control_name: "Reel review", observed_at: "2026-01-01T00:00:10Z",
+    remote_control_source: "hook:UserPromptSubmit", remote_control_observed_at: "2026-01-01T00:00:07Z" })));  // prettier-ignore
   expect(screen.getByText("Remote Control on")).toBeTruthy();
-  const rcSaid = "\u2068session screen\u2069, \u20688 seconds ago\u2069";
+  const rcSaid = "\u2068Claude Code (UserPromptSubmit)\u2069, \u20688 seconds ago\u2069";
   const rcSeen = screen.getByText(rcSaid);
   expect(rcSeen.className).toContain("thread-rc-age");
   expect(rcSeen.getAttribute("title")).toBe(rcSaid);
@@ -997,22 +952,41 @@ test("Remote Control per conversation: on with a chosen name, off again, never o
   const named = "Remote Control on. Its name on claude.ai and in the Claude app: ⁨Reel review⁩";
   expect(screen.getByText(named).className).toBe("visually-hidden");
   expect(screen.getByTitle(named).textContent).toContain("Reel review");
-  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+  fireEvent.click(screen.getByRole("button", MORE));
   expect(screen.queryByRole("button", { name: "Turn on Remote Control" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Turn off Remote Control" }));
-  expect(await screen.findByText(/Remote Control is off for ⁨app⁩/)).toBeTruthy();
-  expect(fetch).toHaveBeenCalledWith("/api/v1/cards/k1/remote-control/off", expect.objectContaining({ method: "POST" }));
-  // Unknown (the line that said so scrolled away): neither is offered, and it says how to check.
-  rerender(at(card({ remote_control: null, remote_control_state: "unknown", remote_control_on_block_reason: "rc_unknown",
-    remote_control_off_block_reason: "rc_unknown" })));  // prettier-ignore
-  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+  expect(await screen.findByText(/Chose "Disconnect this session" in ⁨app⁩'s Remote Control panel/)).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledWith("/api/v1/cards/k1/remote-control/off", expect.objectContaining({ method: "POST" }));
+});
+
+test("Remote Control asked, unknown, or writing off: what is offered then", () => {
+  // Asked, with no later hook yet: said in the header, and neither is offered.
+  // Its age is said too, on the service's clock (review W2): asked at :00; the card was observed at
+  // :10 and was 5 s old when received, so the service's now is :15: 15 seconds ago.
+  const { rerender } = render(threadAt(card({ remote_control_requested: "off", remote_control_on_block_reason: "rc_requested",
+    remote_control_off_block_reason: "rc_requested", remote_control_requested_at: "2026-01-01T00:00:00Z",
+    observed_at: "2026-01-01T00:00:10Z" })));  // prettier-ignore
+  expect(screen.getByText("\u2068Remote Control: asked to turn off, waiting for Claude Code\u2069, \u206815 seconds ago\u2069")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", MORE));
   expect(screen.queryByRole("button", { name: /Turn (on|off) Remote Control/ })).toBeNull();
-  expect(screen.getByText(/can't tell whether Remote Control is on for ⁨app⁩/)).toBeTruthy();
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  // Unknown (no hook since the service started): it may be turned on, never off, and says why.
+  rerender(threadAt(card({ remote_control: null, remote_control_state: "unknown", remote_control_source: null,
+    remote_control_on_block_reason: null, remote_control_off_block_reason: "rc_unknown" })));  // prettier-ignore
+  fireEvent.click(screen.getByRole("button", MORE));
+  expect(screen.getByRole("button", { name: "Turn on Remote Control" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Turn off Remote Control" })).toBeNull();
+  expect(screen.getByText(/doesn't know yet whether Remote Control is on for ⁨app⁩/)).toBeTruthy();
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  // Stopped: unknown too, but the note would contradict "the session isn't running" (review W1).
+  rerender(threadAt(card({ lane: "offline", remote_control: null, remote_control_state: "unknown", remote_control_source: null,
+    remote_control_on_block_reason: "offline", remote_control_off_block_reason: "rc_unknown" })));  // prettier-ignore
+  fireEvent.click(screen.getByRole("button", MORE));
+  expect(screen.queryByText(/doesn't know yet whether Remote Control is on/)).toBeNull();
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
   // Writing from the board turned off: it cannot type the command, so neither is offered.
-  rerender(at({ ...off, remote_control_on_block_reason: "composer_disabled", remote_control_off_block_reason: "composer_disabled" }));
+  rerender(threadAt({ ...RC_OFF, remote_control_on_block_reason: "composer_disabled", remote_control_off_block_reason: "composer_disabled" }));
   expect(screen.queryByRole("button", { name: "Turn on Remote Control" })).toBeNull();
-  vi.unstubAllGlobals();
 });
 
 test("resume chooses Remote Control for that launch alone, from what the settings give", async () => {
@@ -1025,7 +999,7 @@ test("resume chooses Remote Control for that launch alone, from what the setting
   render(<ConversationActions conversation={item()} onChanged={vi.fn()} />);
   const tick = (await screen.findByRole("checkbox", { name: /Reachable from the Claude app/ })) as HTMLInputElement;
   expect(tick.checked).toBe(false); // app's next session gets it off
-  expect(screen.queryByLabelText("Name on claude.ai and in the Claude app")).toBeNull(); // off: no name
+  expect(screen.queryByLabelText(RC_NAME)).toBeNull(); // off: no name
   fireEvent.click(tick);
   fireEvent.click(screen.getByRole("button", { name: "Resume" }));
   await waitFor(() =>
@@ -1035,7 +1009,7 @@ test("resume chooses Remote Control for that launch alone, from what the setting
     ),
   );
   // Named for this launch: the name turns it on with that title.
-  fireEvent.change(screen.getByLabelText("Name on claude.ai and in the Claude app"), { target: { value: "Reel" } });
+  fireEvent.change(screen.getByLabelText(RC_NAME), { target: { value: "Reel" } });
   fireEvent.click(screen.getByRole("button", { name: "Resume" }));
   await waitFor(() =>
     expect(fetchMock).toHaveBeenCalledWith(
@@ -1043,13 +1017,11 @@ test("resume chooses Remote Control for that launch alone, from what the setting
       expect.objectContaining({ body: JSON.stringify({ remote_control: true, remote_control_name: "Reel" }) }),
     ),
   );
-  vi.unstubAllGlobals();
 });
 
 // Review (002, E1): an invalid name typed while "Reachable from the Claude app" was ticked, then
 // unticked, no longer blocks the launch: the name only counts while the choice is on.
 test("an invalid Remote Control name stops a launch only while the choice is on", async () => {
-  const { NewConversationDialog } = await import("../../src/app/NewConversation");
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
     init?.method === "POST"
       ? new Response(JSON.stringify({ conversation: item({ starting: true, resumable: null }), warning: null }), { status: 202 })
@@ -1058,12 +1030,16 @@ test("an invalid Remote Control name stops a launch only while the choice is on"
         : new Response(JSON.stringify({ members: [{ name: "app", remote_control_effective: true }], lead_remote_control_effective: true })),
   );
   vi.stubGlobal("fetch", fetchMock);
-  const posts = () => (fetchMock.mock.calls as unknown as [string, RequestInit | undefined][]).filter(([, init]) => init?.method === "POST");
   // Resume, from a conversation's record.
   const { unmount } = render(<ConversationActions conversation={item()} onChanged={vi.fn()} />);
-  fireEvent.change(await screen.findByLabelText("Name on claude.ai and in the Claude app"), { target: { value: "two\u0007bells" } });
+  // Left empty it is named after the session (the placeholder); too long, the field says the limit.
+  const field = (await screen.findByLabelText(RC_NAME)) as HTMLInputElement;
+  expect(field.placeholder).toBe("app");
+  fireEvent.change(field, { target: { value: "x".repeat(81) } });
+  expect(screen.getByText("Use \u206880\u2069 characters or fewer.")).toBeTruthy();
+  fireEvent.change(await screen.findByLabelText(RC_NAME), { target: { value: "two\u0007bells" } });
   fireEvent.click(screen.getByRole("button", { name: "Resume" }));
-  expect(posts()).toHaveLength(0); // on, with a name the service would refuse: the field says why
+  expect(posts(fetchMock)).toHaveLength(0); // on, with a name the service would refuse: the field says why
   fireEvent.click(screen.getByRole("checkbox", { name: /Reachable from the Claude app/ }));
   fireEvent.click(screen.getByRole("button", { name: "Resume" }));
   await waitFor(() =>
@@ -1074,12 +1050,8 @@ test("an invalid Remote Control name stops a launch only while the choice is on"
   );
   unmount();
   // Start, from the new conversation dialog.
-  render(
-    <LiveContext.Provider value={live()}>
-      <NewConversationDialog project="harbour" thread="app" onClose={vi.fn()} />
-    </LiveContext.Provider>,
-  );
-  fireEvent.change(await screen.findByLabelText("Name on claude.ai and in the Claude app"), { target: { value: "two\u0007bells" } });
+  renderNewConversation();
+  fireEvent.change(await screen.findByLabelText(RC_NAME), { target: { value: "two\u0007bells" } });
   fireEvent.click(screen.getByRole("checkbox", { name: /Reachable from the Claude app/, hidden: true }));
   fireEvent.click(screen.getByRole("button", { name: "Start", hidden: true }));
   await waitFor(() =>
@@ -1089,7 +1061,6 @@ test("an invalid Remote Control name stops a launch only while the choice is on"
     ),
   );
   followWhenRunning.clear();
-  vi.unstubAllGlobals();
 });
 
 // Review (002, E2/W7): a start or resume from this board follows its session to the live thread
@@ -1123,7 +1094,6 @@ test("a record opened any other way stays on the record while its session runs",
   rerender(record(1, RUNNING));
   await act(async () => new Promise((r) => setTimeout(r, 20)));
   expect(window.location.hash).toBe("#/c/c1");
-  vi.unstubAllGlobals();
 });
 
 test("a start from this board follows its session to the live thread once, then forgets", async () => {
@@ -1139,7 +1109,6 @@ test("a start from this board follows its session to the live thread once, then 
   rerender(record(1, RUNNING));
   await waitFor(() => expect(window.location.hash).toBe("#/p/harbour/t/app"));
   expect(followWhenRunning.has("c1")).toBe(false);
-  vi.unstubAllGlobals();
 });
 
 test("a failed start, or leaving its record, forgets the follow", async () => {
@@ -1168,7 +1137,6 @@ test("a failed start, or leaving its record, forgets the follow", async () => {
   await act(async () => new Promise((r) => setTimeout(r, 20)));
   expect(window.location.hash).toBe("#/c/c1");
   expect(followWhenRunning.has("c1")).toBe(false);
-  vi.unstubAllGlobals();
 });
 
 // Review (002, E4/W1/W6): Interrupt is one request at a time, says what was sent (not an outcome
@@ -1179,12 +1147,7 @@ test("interrupt: one request per tap, what was sent, and no stale notice after a
   const fetchMock = vi.fn(() => new Promise<Response>((r) => (release = r)));
   vi.stubGlobal("fetch", fetchMock);
   const working = card({ lane: "working", composer_available: false, composer_block_reason: "working", interrupt_block_reason: null });
-  const at = (c: CardData) => (
-    <LiveContext.Provider value={live({ cards: [c] })}>
-      <Thread thread="app" />
-    </LiveContext.Provider>
-  );
-  const { rerender } = render(at(working));
+  const { rerender } = render(threadAt(working));
   const button = screen.getByRole("button", { name: "Interrupt" }) as HTMLButtonElement;
   fireEvent.click(button);
   fireEvent.click(button);
@@ -1192,31 +1155,25 @@ test("interrupt: one request per tap, what was sent, and no stale notice after a
   expect(button.disabled).toBe(true);
   await act(async () => release(new Response(JSON.stringify({ outcome: "interrupted" }), { status: 202 })));
   expect(await screen.findByText(INTERRUPT_SENT)).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledWith("/api/v1/cards/k1/interrupt", expect.objectContaining({ method: "POST" }));
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(button.disabled).toBe(false);
   // Waiting on you: the notice gives way to the card, and does not return when the wait ends.
-  rerender(at({ ...working, lane: "waiting_on_me", interrupt_block_reason: "waiting_on_me" }));
-  rerender(at(working));
+  rerender(threadAt({ ...working, lane: "waiting_on_me", interrupt_block_reason: "waiting_on_me" }));
+  rerender(threadAt(working));
   expect(screen.queryByText(INTERRUPT_SENT)).toBeNull();
   // The service could not confirm the session stopped: said plainly, never "stopped".
   fireEvent.click(screen.getByRole("button", { name: "Interrupt" }));
   await act(async () => release(new Response(JSON.stringify({ outcome: "uncertain" }), { status: 202 })));
   expect(await screen.findByText(/Esc was sent to ⁨app⁩'s session, but Rubban couldn't confirm that it stopped/)).toBeTruthy();
-  vi.unstubAllGlobals();
 });
 
 // Review (002, W5): the lead's Remote Control name defaults to its session's name, never to the
 // translated label shown for it.
 test("the lead's Remote Control name defaults to the session's name, not its label", async () => {
-  const lead = card({ id: "k0", kind: "lead_session", name: "lead", remote_control: null, remote_control_state: "off",
-    remote_control_on_block_reason: null, remote_control_off_block_reason: "not_on" });  // prettier-ignore
-  render(
-    <LiveContext.Provider value={live({ cards: [lead] })}>
-      <Thread thread="room" />
-    </LiveContext.Provider>,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+  render(threadAt({ ...RC_OFF, id: "k0", kind: "lead_session", name: "lead" }, "room"));
+  fireEvent.click(screen.getByRole("button", MORE));
   fireEvent.click(screen.getByRole("button", { name: "Turn on Remote Control" }));
-  const field = (await screen.findByLabelText("Name on claude.ai and in the Claude app")) as HTMLInputElement;
+  const field = (await screen.findByLabelText(RC_NAME)) as HTMLInputElement;
   expect(field.value).toBe("lead");
 });

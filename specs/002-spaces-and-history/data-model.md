@@ -80,7 +80,7 @@ Indexes: `(workspace, last_activity_at DESC)`, `(workspace, member, last_activit
 ### folder_claim (new) — FR-012, R4
 | Field | Notes |
 |-------|-------|
-| `folder` | Real path. **Primary key**: two running conversations can never share a folder. |
+| `folder` | Real path, in `canonical_folder`'s spelling (the folder's own case). **Primary key**: two running conversations can never share a folder. Rows written before that spelling are respelt once by schema migration 11. |
 | `conversation_id`, `launch_id`, `claimed_at` | |
 
 Inserted in the same transaction as the launch record; deleted when the launch ends (reconciler:

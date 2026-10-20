@@ -21,6 +21,7 @@ from rubban.cli import conversation as cli_conv
 from rubban.config import models as cfg
 from rubban.launch import conversation as conv
 from rubban.launch import resumable, tmux
+from rubban.messages import msg
 from rubban.service import runner
 from rubban.store import db, repo
 
@@ -265,6 +266,9 @@ def test_refusal_exit_codes(
     assert invoke("new", "web")[0] == 4
     conn = db.connect(locs.database)
     assert conn.execute("SELECT COUNT(*) FROM conversation").fetchone()[0] == 0
+    # Nothing started: the project is not recorded as running (review I11), so `down --all` and
+    # the service's keep-alive do not count it.
+    assert not (locs.state / "running" / "demo").exists()
 
 
 def test_never_bound_is_not_resumable(locs: paths.Locations, ws: cfg.Workspace) -> None:
@@ -411,3 +415,66 @@ def test_new_with_a_preset(locs: paths.Locations, ws: cfg.Workspace, tmp_path: P
     assert only(locs.database).start_mode == "plan"
     assert wait(lambda: len(argvs(tmp_path)) == 1)
     assert "--permission-mode=plan" in argvs(tmp_path)[0]
+
+
+# --- Remote Control as a one-off launch choice (D-27): refused before anything starts --------
+
+LONG = "x" * 81
+NO_RC = "--no-remote-control"
+
+
+BAD_RC_CHOICES = [
+    (("new", "--lead", "--remote-control-name", "   "), "cli:conv.rc_name_empty"),
+    (("new", "--lead", "--remote-control-name", LONG), "cli:conv.rc_name_too_long"),
+    (("new", "--lead", "--remote-control-name", "two\nlines"), "cli:conv.rc_name_invalid"),
+    (("new", "--lead", "--remote-control-name", "-x"), "cli:conv.rc_name_invalid"),
+    (("new", "--lead", NO_RC, "--remote-control-name", "Reel"),  # a title turns it on
+     "cli:conv.rc_name_without_remote_control"),
+    (("new", "--lead", "--plan", "--with", "api", "--remote-control"),
+     "cli:conv.remote_control_with"),
+    (("new", "--lead", "--plan", "--with", "api", NO_RC), "cli:conv.remote_control_with"),
+    (("new", "--lead", "--plan", "--with", "api", "--remote-control-name", "R"),
+     "cli:conv.remote_control_with"),
+    *[((verb, "0123456789abcdef", *rest), key) for verb in ("resume", "branch")
+      for rest, key in ((("--remote-control-name", ""), "cli:conv.rc_name_empty"),
+                        (("--remote-control-name", LONG), "cli:conv.rc_name_too_long"),
+                        ((NO_RC, "--remote-control-name", "R"),
+                         "cli:conv.rc_name_without_remote_control"))],
+]  # fmt: skip
+
+
+def test_a_bad_remote_control_choice_is_a_usage_error(locs: paths.Locations) -> None:
+    """Each refusal names its own reason: an unknown conversation or a missing project would
+    also exit 2, so the message proves which check refused."""
+    for args, key in BAD_RC_CHOICES:
+        code, out = invoke(*args)
+        assert code == 2 and msg(key, max=80) in out, (args, out)
+
+
+def test_an_ended_session_says_what_it_started_with(locs: paths.Locations) -> None:
+    """`rub status` says what a session's command line started it with, in words that are not a
+    claim about now (Principle V): only the board knows that, from the session's hooks."""
+    from rubban.cli import session
+
+    conn = db.connect(locs.database)
+    ws = cfg.Workspace.model_validate({"name": "demo", "root": str(locs.config), "members": [
+        {"name": "api", "path": str(locs.config)}]})  # fmt: skip
+    for argv, want in (
+        (["claude", "--name=api", "--remote-control=Reel"],
+         msg("cli:status.rc_started_on_named", name="Reel")),
+        (["claude", "--name=api", "--remote-control"], msg("cli:status.rc_started_on")),
+        (["claude", "--name=api"], msg("cli:status.rc_started_off")),
+    ):  # fmt: skip
+        lid = repo.record_launch(
+            conn, workspace="demo", member="api", kind="member_session",
+            tmux_session="rub_demo_api", tmux_window="claude", argv=argv, settings_path=None,
+            cwd=str(locs.config),
+        )  # fmt: skip
+        repo.end_launch(conn, lid)
+        lch = repo.get_launch(conn, lid)
+        assert lch is not None
+        assert session._rc_text(lch) == want  # pyright: ignore[reportPrivateUsage]
+        # In JSON too, a consumer can tell it is what it started with (INFO 8).
+        shown = session._config_json(ws, lch)  # pyright: ignore[reportPrivateUsage]
+        assert shown["remote_control_reading"] == "argv"
+    conn.close()

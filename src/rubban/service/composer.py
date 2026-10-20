@@ -30,7 +30,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from rubban.launch import tmux
-from rubban.service.state import BOARD_ALLOWED, BOARD_DENIED, Lane, derive
+from rubban.service.remote import RemoteControl
+from rubban.service.state import BOARD_ALLOWED, BOARD_DENIED, BOARD_INTERRUPTED, Lane, derive
 from rubban.store import repo
 from rubban.store.db import new_id, now
 
@@ -75,6 +76,27 @@ def _input_region(screen: str) -> str:
     if start is None:
         return ""
     return "".join("".join(lines[start:]).split())
+
+
+_BORDER = re.compile(r"^[\s\u2500-\u257f]+$")  # a line of box drawing: the input box's edge
+
+
+def holds_only(screen: str, text: str) -> bool:
+    """Whether Claude Code's input box starts with ``text`` (whitespace aside): from its prompt
+    marker to the box's bottom edge. False when something typed before is in it: a command
+    pasted after a draft would be sent as part of that draft, as a prompt (review W4). What the
+    box may show after a typed command (an argument hint) was not measured, so anything after
+    the command is allowed (research F-rc)."""
+    lines = [ln for ln in screen.splitlines() if ln.strip()][-INPUT_REGION_LINES:]
+    start = max((i for i, ln in enumerate(lines) if "\u276f" in ln), default=None)
+    if start is None:
+        return False
+    box = [lines[start].split("\u276f", 1)[1]]
+    for ln in lines[start + 1 :]:
+        if _BORDER.match(ln):
+            break
+        box.append(ln)
+    return "".join("".join(box).split()).startswith("".join(text.split()))
 
 
 def shows_pasted(before: str, after: str, text: str) -> bool:
@@ -130,21 +152,6 @@ _RC_PANEL_AVAILABLE = re.compile(
 _RC_PANEL_CHOICES = ("Disconnect this session", "Show QR code", "Continue")
 _RC_PANEL_OPTION = re.compile(r"^(\s*)(\u276f\s+)?(\S.*?)\s*$")
 _RC_PANEL_FOOTER = re.compile(r"^\s*Enter to select \u00b7 Esc to continue\s*$")
-# What Claude Code prints in the conversation, at these exact columns (002 research F-rc,
-# measured 2026-10-20 on 2.1.304 with capture-pane -J): the command's own echo at column 0,
-# "> /remote-control <name>" (">" for its prompt mark, U+276F); its banner indented exactly two
-# spaces, "  /remote-control is active · … at <its link>"; and, when disconnecting from the
-# panel, "  ⎿  Remote Control disconnected." (two spaces, ⎿, two spaces) directly under that echo.
-# Conversation text never reaches column 0: a reply's lines continue two spaces in after "⏺ ",
-# a tool's output about five after "  ⎿  ". So a reply or a tool quoting these lines never forms
-# an echo, and a tool's output never forms a banner or a disconnect line (review round 2, item 1).
-RC_ECHO = re.compile(r"^\u276f /(?:remote-control|rc)(?: +(\S.*?))?\s*$")
-RC_URL = re.compile(r"https://claude\.ai/code/session_[A-Za-z0-9]{8,64}")
-RC_ACTIVE = re.compile(r"^ {2}/remote-control is active\b.*" + RC_URL.pattern)
-_RC_DISCONNECTED = re.compile(r"^ {2}\u23bf {2}Remote Control disconnected\.\s*$")
-RC_COMMAND_LINES = 4  # how far above its banner the command that turned it on may sit
-_TURN_MARK = re.compile(r"^\s*[\u276f\u23fa]")  # another prompt or a reply in between
-RC_LOOKBACK = 1000  # scrollback lines compared before and after a disconnect
 KEY_SETTLE_SECONDS = 0.2
 # Interrupt (research E27): one Escape, then a pause before any other. Two Escapes in a row open
 # Claude Code's rewind picker, so a second interrupt waits this long whatever the card says.
@@ -154,49 +161,32 @@ INTERRUPT_COOLDOWN_SECONDS = 3.0
 # working turn. That an interrupted turn shows the same line is assumed; if it does not, the
 # result is "uncertain", never a false "interrupted".
 _INTERRUPTED = re.compile(r"Interrupted \u00b7 What should Claude do instead\?")
-# After the board typed a Remote Control command, its result may take a moment to show (or the
-# one-time question may still be open): until the pane says so, the state is not known.
-RC_PENDING_SECONDS = 15.0
+# A running turn's own line (MEASURED, 2.1.304): an animated symbol, a word ending in "…", and
+# later its time and tokens, e.g. "✻ Brewing…", "✻ Jitterbugging… (6s · ↓ 82 tokens)". Claude
+# Code's own conversation marks at column 0 (a reply's U+23FA, typed input's U+276F, a tool's
+# U+23BF) are never that symbol (review W-A). Escape is pressed only when that line is on
+# screen. That it is hidden while an option picker or other question is open is INFERRED, not
+# measured (research F-esc): with no such line, nothing is sent.
+_WORKING_LINE = re.compile(r"^[^\s\u23fa\u276f\u23bf] \w+\u2026(?: \(.*\))?\s*$")
 
 
-def rc_disconnect_at(lines: list[str], i: int) -> bool:
-    """Whether line ``i`` is Claude Code's "Remote Control disconnected." for a /remote-control
-    typed in the session: the line itself, directly under the command's echo (blank lines
-    aside)."""
-    if not _RC_DISCONNECTED.match(lines[i]):
-        return False
-    j = i - 1
-    while j >= 0 and not lines[j].strip():
-        j -= 1
-    return j >= 0 and RC_ECHO.match(lines[j]) is not None
+def shows_working(screen: str) -> bool:
+    return any(_WORKING_LINE.match(ln) for ln in _bottom(screen).splitlines())
 
 
-def rc_disconnects(text: str) -> int:
-    """How many verified "disconnected" lines ``text`` holds."""
-    lines = text.splitlines()
-    return sum(1 for i in range(len(lines)) if rc_disconnect_at(lines, i))
+# A numbered choice under Claude Code's cursor (U+276F, then "1. Yes"), as its permission dialog
+# shows one (research E27, measured). Its other pickers (plan approval, questions) are INFERRED
+# to number theirs the same way (research F-esc): Escape there would answer ("No, keep planning").
+_CHOICE = re.compile(r"^\s*\u276f\s*\d+\.\s", re.MULTILINE)
 
 
-def rc_echo_above(lines: list[str], i: int) -> re.Match[str] | None:
-    """The typed command's echo a few lines above line ``i`` (a banner), with no other prompt or
-    reply in between, or None."""
-    for j in range(i - 1, max(-1, i - 1 - RC_COMMAND_LINES), -1):
-        m = RC_ECHO.match(lines[j])
-        if m:
-            return m
-        if _TURN_MARK.match(lines[j]):
-            break
-    return None
+def shows_choice(screen: str) -> bool:
+    return bool(_CHOICE.search(_bottom(screen)))
 
 
-def rc_activations(text: str) -> int:
-    """How many verified "is active" lines under a typed command ``text`` holds."""
-    lines = text.splitlines()
-    return sum(
-        1
-        for i in range(len(lines))
-        if RC_ACTIVE.match(lines[i]) and rc_echo_above(lines, i) is not None
-    )
+def may_interrupt(screen: str) -> bool:
+    """A running turn on screen and no choice open under it: one Escape only stops the turn."""
+    return shows_working(screen) and not shows_choice(screen)
 
 
 def interrupt_settled(before: str, after: str) -> bool:
@@ -212,6 +202,10 @@ def interrupt_settled(before: str, after: str) -> bool:
 
 class _StateChangedError(Exception):
     """The session left idle between the paste and its Enter: nothing was submitted."""
+
+
+class _DraftError(Exception):
+    """A command was pasted after text already in the input box: nothing was submitted."""
 
 
 def rc_panel_cursor(screen: str) -> str | None:
@@ -248,7 +242,6 @@ _DASHED = re.compile(r"^\s*\u254c{10,}\s*$")
 _FOOTER_LINE = re.compile(r"^\s*Esc to cancel\b")
 _QUESTION_LINE = re.compile(r"^\s*Do you want to proceed\?\s*$")
 _OPTION = re.compile(r"^\s*(\u276f\s*)?(\d+)\.\s+(\S.*?)\s*$")
-_ASKING = re.compile(r"Do you want to proceed\?")
 _HEADER_GAP = 2  # blank lines Claude may leave between the header and the command
 # Only printable ASCII, no trailing space: anything else (bidi controls, zero-width or other
 # invisible characters, right-to-left text) can make the board show a command that reads
@@ -389,7 +382,11 @@ def remember_dialog(conn: sqlite3.Connection, launch: repo.Launch) -> None:
 @dataclass(frozen=True)
 class Result:
     outcome: str
-    code: str  # stable error/result code for the board's catalogue
+    code: str = ""  # stable error/result code for the board's catalogue; left out, the outcome
+
+    def __post_init__(self) -> None:
+        if not self.code:
+            object.__setattr__(self, "code", self.outcome)
 
 
 @dataclass
@@ -399,10 +396,8 @@ class Composer:
     locks: dict[str, asyncio.Lock] = field(default_factory=lambda: defaultdict(asyncio.Lock))
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
     clock: Callable[[], float] = time.monotonic
-    # In memory only, per launch: when Rubban last pressed Escape in it, and which Remote
-    # Control command it last typed (state wanted, when).
+    # In memory only, per launch: when Rubban last pressed Escape in it.
     escaped: dict[str, float] = field(default_factory=dict[str, float])
-    rc_asked: dict[str, tuple[str, float]] = field(default_factory=dict[str, tuple[str, float]])
 
     def lane_of(self, launch: repo.Launch) -> Lane:
         return derive(
@@ -441,30 +436,25 @@ class Composer:
             if blocked is not None:
                 self._record(user_id, launch.id, blocked.outcome, text)
                 return blocked
+            # Off the event loop (review W2): the paste, then the screen read that shows it in the
+            # input box with no dialog, and the Enter together with that read.
             try:
-                before = tmux.capture(launch.tmux_session, launch.tmux_window, history=0)
-                tmux.paste(launch.tmux_session, text, launch.tmux_window)
-                await self.sleep(SETTLE_SECONDS)
-                screen = tmux.capture(launch.tmux_session, launch.tmux_window, history=0)
-                if (
-                    before is None
-                    or screen is None
-                    or _DIALOG.search(_bottom(screen))  # a dialog where the input box should be
-                    or not shows_pasted(before, screen, text)
-                ):
+                before = await self._screen(launch)
+                if before is None:  # the session's screen cannot be read: nothing is pasted
+                    self._record(user_id, launch.id, Outcome.FAILED, text)
+                    return Result(Outcome.FAILED, "tmux_failed")
+                if not await self._type_and_enter(launch, before, text, command=False):
                     # The text sits in the input box unsent; the user can review it in the session.
                     self._record(user_id, launch.id, Outcome.FAILED, text)
                     return Result(Outcome.FAILED, "not_submitted_dialog")
-                blocked = self._blocked(self.lane_of(launch))
-                if blocked is not None:
-                    self._record(user_id, launch.id, Outcome.FAILED, text)
-                    return Result(Outcome.FAILED, "not_submitted_state_changed")
-                tmux.press_enter(launch.tmux_session, launch.tmux_window)
+            except _StateChangedError:
+                self._record(user_id, launch.id, Outcome.FAILED, text)
+                return Result(Outcome.FAILED, "not_submitted_state_changed")
             except tmux.TmuxError:
                 self._record(user_id, launch.id, Outcome.FAILED, text)
                 return Result(Outcome.FAILED, "tmux_failed")
             self._record(user_id, launch.id, Outcome.DELIVERED, text)
-            return Result(Outcome.DELIVERED, "delivered")
+            return Result(Outcome.DELIVERED)
 
     async def interrupt(self, launch: repo.Launch) -> Result:
         """Stop the turn a working session is on: one Escape, as in the session itself. Escape
@@ -485,73 +475,67 @@ class Composer:
                 reason = "already_interrupting"
             if reason is not None:
                 return Result("refused", reason)
-            s, w = launch.tmux_session, launch.tmux_window
-
-            def look_then_escape() -> tuple[str | None, bool]:
-                # The last screen read and the key, together, off the event loop.
-                screen = tmux.capture(s, w, history=0)
-                if screen is None or _DIALOG.search(_bottom(screen)):
-                    return screen, False  # nothing sent
-                tmux.press_escape(s, w)
-                return screen, True
-
             try:
-                if self.lane_of(launch) is not Lane.WORKING:
-                    return Result("refused", "not_working")
                 try:
-                    before, sent = await asyncio.to_thread(look_then_escape)
+                    # Working by its hooks, but no running turn on screen: it may be asking
+                    # something there. Never "had finished" (review W-B, Principle V).
+                    before, sent = await self._press_if(launch, may_interrupt, tmux.press_escape)
                 finally:
                     self.escaped[launch.id] = self.clock()  # sent or not known: wait anyway
                 if not sent:
                     self.escaped.pop(launch.id, None)  # nothing was sent: no wait
-                    return Result("refused", "dialog_showing")
+                    dialog = (
+                        before is None or _DIALOG.search(_bottom(before)) or shows_choice(before)
+                    )
+                    return Result("refused", "dialog_showing" if dialog else "no_working_line")
                 await self.sleep(SETTLE_SECONDS)
-                after = await asyncio.to_thread(lambda: tmux.capture(s, w, history=0))
+                after = await self._screen(launch)
             except tmux.TmuxError:
                 return Result("failed", "tmux_failed")
             if before is not None and after is not None and interrupt_settled(before, after):
-                return Result("interrupted", "interrupted")
-            return Result("uncertain", "uncertain")
+                # Observed by Rubban itself: the turn stopped on screen. Claude Code sends no
+                # Stop hook for an interrupt, so the card moves on now (Principle V).
+                repo.add_observation(
+                    self.conn, launch_id=launch.id, source="board:interrupt",
+                    kind=BOARD_INTERRUPTED, prompt_id=repo.latest_prompt(self.conn, launch.id),
+                )  # fmt: skip
+                return Result("interrupted")
+            return Result("uncertain")
 
     def _escaped_recently(self, launch_id: str) -> bool:
         at = self.escaped.get(launch_id)
         return at is not None and self.clock() - at < INTERRUPT_COOLDOWN_SECONDS
 
-    def rc_pending(self, launch_id: str, state: str) -> bool:
-        """The board typed a Remote Control command moments ago and the pane (which says
-        ``state``) does not show its result yet: what it did is not known (Principle V). The
-        card reports unknown meanwhile, so it offers nothing this would refuse."""
-        asked = self.rc_asked.get(launch_id)
-        return (
-            asked is not None and asked[0] != state and self.clock() - asked[1] < RC_PENDING_SECONDS
-        )
-
     async def remote_control_on(
-        self, launch: repo.Launch, *, state: Callable[[], Awaitable[str]], name: str
+        self, launch: repo.Launch, *, remote: RemoteControl, name: str
     ) -> Result:
         """Turn Claude Code's Remote Control on in a running session: its documented in-session
         command, ``/remote-control <name>`` (002 research F-rc, measured), typed like a board
         message, so under the same guards: only while the session is idle with no request
         pending, never with a dialog on screen, the paste seen in the input box before Enter
-        (research E16, R7). Sent only while it is known to be off, read afresh from the pane
-        (``state``) under the session's lock, so a second click never acts on an old reading:
-        run while on, the command opens Claude Code's status panel instead. Claude Code may ask
-        once to confirm Remote Control; that question is answered in the session, never from
-        here. Nothing is stored; the session's own "is active" line then says it is on.
-        ``name`` is checked by the caller (argv.remote_control_name_problem)."""
+        (research E16, R7). Refused when its latest hook says it is on, or a change the board
+        asked for has no answer yet, read under the session's lock so a second click never types
+        it again; allowed while unknown. Claude Code may ask once to confirm Remote Control; that
+        question is answered in the session, never from here. If it was on after all, the command
+        opens its status panel instead: that panel is closed (verified, Escape) and nothing else
+        is pressed. Otherwise the card says "requested" until the session's next hook reports
+        the connection. ``name`` is checked by the caller (argv.remote_control_name_problem)."""
         if not self.enabled:
             return Result("refused", "composer_disabled")
         text = f"/remote-control {name.strip()}"
         async with self.locks[launch.id]:
-            now_state = await state()
-            if now_state != "off" or self.rc_pending(launch.id, now_state):
-                return Result("refused", "already_on" if now_state == "on" else "rc_unknown")
+            if remote.requested(launch.id) is not None:
+                return Result("refused", "rc_requested")
+            state = remote.state(launch.id).state
+            if state == "on":
+                return Result("refused", "already_on")
+            if state == "unknown" and launch.remote_control:
+                return Result("refused", "rc_unknown")  # started with it: most likely on already
             blocked = self._idle_block(launch)
             if blocked is not None:
                 return blocked
-            s, w = launch.tmux_session, launch.tmux_window
             try:
-                before = await asyncio.to_thread(lambda: tmux.capture(s, w, history=0))
+                before = await self._screen(launch)
                 if before is not None and _CONFIRM_RC.search(_bottom(before)):
                     # Its one-time question is already open (an earlier command): a paste and an
                     # Enter would land in it. Nothing is sent; it is answered in the session.
@@ -562,98 +546,81 @@ class Composer:
                     return Result("refused", "already_on")  # its status panel is open
                 if not await self._type_and_enter(launch, before, text):
                     return Result("failed", "not_submitted_dialog")  # left unsent in the box
-                self.rc_asked[launch.id] = ("on", self.clock())
-                after = await asyncio.to_thread(lambda: tmux.capture(s, w, history=0))
+                after = await self._screen(launch)
+                if after is not None and rc_panel_cursor(after) is not None:
+                    await self._leave_panel(launch)  # it was on: the command opened its panel
+                    return Result("unexpected", "already_on")
+                remote.request(launch.id, "on", datetime.now(UTC), title=name.strip())
             except tmux.TmuxError:
                 return Result("failed", "tmux_failed")
             except _StateChangedError:
                 return Result("failed", "not_submitted_state_changed")
+            except _DraftError:
+                return Result("failed", "not_submitted_draft")  # it follows the draft, unsent
             if after is not None and _CONFIRM_RC.search(_bottom(after)):
                 return Result("confirm", "confirm_in_session")  # Claude Code's one-time question
-            return Result("requested", "requested")
+            return Result("requested")
 
-    async def remote_control_off(
-        self, launch: repo.Launch, *, state: Callable[[], Awaitable[str]]
-    ) -> Result:
+    async def remote_control_off(self, launch: repo.Launch, *, remote: RemoteControl) -> Result:
         """Disconnect Remote Control in a running session. Claude Code has no one-line command
         for it: ``/remote-control`` while connected opens its status panel, whose first choice
-        is "Disconnect this session" (002 research F-rc, measured). So: the state is read afresh
-        under the session's lock and must be on; the command is typed like a board message (same
-        guards), unless that very panel is already open (an earlier command opened it late),
-        then the panel must be on screen exactly as measured, with the cursor on "Continue",
-        before any other key. Each key after that (Up, Up, Enter) is sent by ``look_then_press``
-        together with the screen read that shows the cursor where it must be ("Continue", then
-        "Show QR code", then "Disconnect this session") and no dialog at the bottom.
-        ``disconnected`` only when a new "disconnected" line shows under the command. If a new
-        "is active" line shows instead of the panel, the session was off and the command just
-        turned it on: ``rc_turned_on``, nothing more is pressed, and the caller reads the pane
-        again. Anything else on screen: Escape only when the verified panel is there and no
-        permission dialog is (Escape would deny one: E27), else nothing, and refused. The panel
+        is "Disconnect this session" (002 research F-rc, measured). Only while its latest hook
+        says it is on and no change the board asked for is unanswered, read under the session's
+        lock. The command is typed like a board message (same guards), unless that very panel is
+        already open, then the panel must be on screen exactly as measured, with the cursor on
+        "Continue", before any other key. Each key after that (Up, Up, Enter) is sent together
+        with the screen read that shows the cursor where it must be ("Continue", then "Show QR
+        code", then "Disconnect this session") and no dialog at the bottom. The result is
+        "requested": the session's next hook says whether it is off. If the panel does not
+        show, Escape only when the verified panel is there and no permission dialog is (Escape
+        would deny one: E27), else nothing, and the state is unknown until the next hook (the
+        typed command may have turned it on, if it had been off since the last hook). The panel
         is not a permission dialog: no permission, mode or plan is ever answered here
-        (Constitution IV)."""
+        (Constitution IV). Up is pressed here only (tests/safety/test_launch_modes.py)."""
         if not self.enabled:
             return Result("refused", "composer_disabled")
         async with self.locks[launch.id]:
-            now_state = await state()
-            if now_state != "on" or self.rc_pending(launch.id, now_state):
-                return Result("refused", "not_on" if now_state == "off" else "rc_unknown")
+            if remote.requested(launch.id) is not None:
+                return Result("refused", "rc_requested")
+            state = remote.state(launch.id).state
+            if state != "on":
+                return Result("refused", "not_on" if state == "off" else "rc_unknown")
             blocked = self._idle_block(launch)
             if blocked is not None:
                 return blocked
-            s, w = launch.tmux_session, launch.tmux_window
 
-            def look_then_press(expected: str, key: str) -> bool:
-                # The verifying screen read and its key, together, off the event loop: the
-                # panel exactly as measured, its cursor on ``expected``, no dialog at the bottom.
-                screen = tmux.capture(s, w, history=0)
-                if (
-                    screen is None
-                    or rc_panel_cursor(screen) != expected
-                    or _DIALOG.search(_bottom(screen))
-                ):
-                    return False  # nothing sent
-                if key == "up":
-                    tmux.press_up(s, w)
-                else:
-                    tmux.press_enter(s, w)
-                return True
+            def at(choice: str) -> Callable[[str], bool]:
+                return lambda screen: rc_panel_cursor(screen) == choice
 
             try:
-                before = await asyncio.to_thread(lambda: tmux.capture(s, w, history=0))
+                before = await self._screen(launch)
                 if before is None or _DIALOG.search(_bottom(before)):
                     return Result("refused", "dialog_showing")  # nothing sent
-                log = await asyncio.to_thread(lambda: tmux.capture(s, w, history=RC_LOOKBACK))
                 if rc_panel_cursor(before) is None:
                     if not await self._type_and_enter(launch, before, "/remote-control"):
                         return Result("failed", "not_submitted_dialog")
                     if not await self._panel_at(launch, "Continue"):
                         await self.sleep(SETTLE_SECONDS)  # it may open late: one more look
                         if not await self._panel_at(launch, "Continue"):
-                            if await self._turned_on(launch, log):
-                                return Result("unexpected", "rc_turned_on")
+                            remote.doubt(launch.id)  # the command may have turned it on
                             return await self._leave_panel(launch)
                 elif not await self._panel_at(launch, "Continue"):
                     return await self._leave_panel(launch)
-                for at in ("Continue", "Show QR code"):
-                    if not await asyncio.to_thread(look_then_press, at, "up"):
+                for choice in ("Continue", "Show QR code"):
+                    if not (await self._press_if(launch, at(choice), tmux.press_up))[1]:
                         return await self._leave_panel(launch)
                     await self.sleep(KEY_SETTLE_SECONDS)
-                if not await asyncio.to_thread(look_then_press, "Disconnect this session", "enter"):
+                disconnect = at("Disconnect this session")
+                if not (await self._press_if(launch, disconnect, tmux.press_enter))[1]:
                     return await self._leave_panel(launch)
-                self.rc_asked[launch.id] = ("off", self.clock())
-                await self.sleep(SETTLE_SECONDS)
-                after = await asyncio.to_thread(lambda: tmux.capture(s, w, history=RC_LOOKBACK))
+                remote.request(launch.id, "off", datetime.now(UTC))
             except tmux.TmuxError:
                 return Result("failed", "tmux_failed")
             except _StateChangedError:
                 return Result("failed", "not_submitted_state_changed")
-            if (
-                log is not None
-                and after is not None
-                and rc_disconnects(after) > rc_disconnects(log)
-            ):
-                return Result("disconnected", "disconnected")
-            return Result("uncertain", "uncertain")
+            except _DraftError:
+                return Result("failed", "not_submitted_draft")  # it follows the draft, unsent
+            return Result("requested", "requested_off")
 
     def _idle_block(self, launch: repo.Launch) -> Result | None:
         blocked = self._blocked(self.lane_of(launch))
@@ -661,60 +628,78 @@ class Composer:
             blocked = Result(Outcome.REFUSED_WAITING, "waiting_on_me")
         return Result("refused", blocked.code) if blocked is not None else None
 
-    async def _type_and_enter(self, launch: repo.Launch, before: str, text: str) -> bool:
-        """A short command typed like a board message: one bracketed paste, seen in the input box
-        with no dialog showing, the session still idle, then one Enter. False: left unsent. The
-        tmux calls run off the event loop; the last screen read and the Enter run together."""
+    async def _screen(self, launch: repo.Launch) -> str | None:
+        """The visible screen (no scrollback), read off the event loop."""
+        return await asyncio.to_thread(
+            tmux.capture, launch.tmux_session, launch.tmux_window, history=0
+        )
+
+    async def _press_if(
+        self,
+        launch: repo.Launch,
+        check: Callable[[str], bool],
+        press: Callable[[str, str], None],
+    ) -> tuple[str | None, bool]:
+        """The last screen read and its key, together, off the event loop: ``press`` only when
+        the screen is readable, shows no dialog at its bottom and passes ``check``. Returns that
+        screen and whether the key went."""
         s, w = launch.tmux_session, launch.tmux_window
-        await asyncio.to_thread(lambda: tmux.paste(s, text, w))
+
+        def look_then_press() -> tuple[str | None, bool]:
+            screen = tmux.capture(s, w, history=0)
+            if screen is None or _DIALOG.search(_bottom(screen)) or not check(screen):
+                return screen, False
+            press(s, w)
+            return screen, True
+
+        return await asyncio.to_thread(look_then_press)
+
+    async def _type_and_enter(
+        self, launch: repo.Launch, before: str, text: str, *, command: bool = True
+    ) -> bool:
+        """Text typed like a board message: one bracketed paste, seen in the input box with no
+        dialog showing, the session still idle, then one Enter. A ``command`` must be all the
+        box holds (``holds_only``), else ``_DraftError``: it would join what was typed there.
+        False: left unsent. The tmux calls run off the event loop; the last screen read and the
+        Enter run together."""
+        s, w = launch.tmux_session, launch.tmux_window
+        await asyncio.to_thread(tmux.paste, s, text, w)
         await self.sleep(SETTLE_SECONDS)
         if self._blocked(self.lane_of(launch)) is not None:
             raise _StateChangedError
+        draft: list[bool] = []
 
-        def look_then_enter() -> bool:
-            screen = tmux.capture(s, w, history=0)
-            if (
-                screen is None
-                or _DIALOG.search(_bottom(screen))
-                or not shows_pasted(before, screen, text)
-            ):
+        def ready(screen: str) -> bool:
+            if not shows_pasted(before, screen, text):
                 return False
-            tmux.press_enter(s, w)
+            if command and not holds_only(screen, text):
+                draft.append(True)
+                return False
             return True
 
-        if not await asyncio.to_thread(look_then_enter):
+        _, entered = await self._press_if(launch, ready, tmux.press_enter)
+        if draft:
+            raise _DraftError
+        if not entered:
             return False
-        await self.sleep(SETTLE_SECONDS)
+        if command:
+            await self.sleep(SETTLE_SECONDS)
         return True
 
-    async def _turned_on(self, launch: repo.Launch, log: str | None) -> bool:
-        """Whether a new "is active" line under a typed command appeared since ``log``: the
-        session was off, and the /remote-control just typed turned it on."""
-        s, w = launch.tmux_session, launch.tmux_window
-        now = await asyncio.to_thread(lambda: tmux.capture(s, w, history=RC_LOOKBACK))
-        return log is not None and now is not None and rc_activations(now) > rc_activations(log)
-
     async def _panel_at(self, launch: repo.Launch, choice: str) -> bool:
-        s, w = launch.tmux_session, launch.tmux_window
-        screen = await asyncio.to_thread(lambda: tmux.capture(s, w, history=0))
+        screen = await self._screen(launch)
         return screen is not None and rc_panel_cursor(screen) == choice
 
     async def _leave_panel(self, launch: repo.Launch) -> Result:
         """Not the panel as expected: close it with Escape only if what sits at the bottom is the
         verified panel itself (its title, its three choices with one cursor, its footer) and no
         permission dialog shows (an Escape would deny it, E27), else press nothing."""
-        s, w = launch.tmux_session, launch.tmux_window
         if repo.pending_request(self.conn, launch.id) is not None:
             return Result("refused", "rc_panel_unexpected")
-
-        def look_then_escape() -> bool:
-            screen = tmux.capture(s, w, history=0)
-            if screen is None or rc_panel_cursor(screen) is None or _DIALOG.search(_bottom(screen)):
-                return False
-            tmux.press_escape(s, w)
-            return True
-
-        if await asyncio.to_thread(look_then_escape):
+        _, escaped = await self._press_if(
+            launch, lambda screen: rc_panel_cursor(screen) is not None, tmux.press_escape
+        )
+        if escaped:
             self.escaped[launch.id] = self.clock()
         return Result("refused", "rc_panel_unexpected")
 
@@ -769,19 +754,25 @@ class Composer:
                 dialog = parse_dialog(screen, tool, command) if screen is not None else None
                 return dialog is not None and dialog.fingerprint == expected and dialog.yes_selected
 
-            try:
-                if not (same_dialog() and same_dialog()):  # two reads, then at once the key
-                    self.conn.execute(
-                        "DELETE FROM permission_answer WHERE request_id = ?", (request,)
-                    )
-                    return Result("refused", "dialog_unclear")  # nothing sent: may be retried
+            def reads_then_key() -> bool:
+                """Two reads, then at once the key, together on a worker thread (review W2)."""
+                if not (same_dialog() and same_dialog()):
+                    return False
                 if decision == "allow":
                     tmux.press_enter(launch.tmux_session, launch.tmux_window)
                 else:
                     self.escaped[launch.id] = self.clock()
                     tmux.press_escape(launch.tmux_session, launch.tmux_window)
+                return True
+
+            try:
+                if not await asyncio.to_thread(reads_then_key):
+                    self.conn.execute(
+                        "DELETE FROM permission_answer WHERE request_id = ?", (request,)
+                    )
+                    return Result("refused", "dialog_unclear")  # nothing sent: may be retried
                 await self.sleep(SETTLE_SECONDS)
-                after = tmux.capture(launch.tmux_session, launch.tmux_window, history=0)
+                after = await self._screen(launch)
             except tmux.TmuxError:
                 outcome("failed")
                 return Result("failed", "tmux_failed")
@@ -797,7 +788,7 @@ class Composer:
                     prompt_id=repo.request_prompt(self.conn, request),
                 )  # fmt: skip
                 repo.forget_dialogs(self.conn, launch.id, keep=None)  # the command goes now
-            return Result("answered" if gone else "uncertain", "answered" if gone else "uncertain")
+            return Result("answered" if gone else "uncertain")
 
 
 def block_reason(enabled: bool, lane: Lane) -> str | None:
@@ -815,19 +806,24 @@ def remote_control_block(
     state: str,
     waiting: bool,
     turn_on: bool = True,
-    pending: bool = False,
+    requested: bool = False,
+    started_on: bool = False,
 ) -> str | None:
     """Why Remote Control cannot be turned on (or, ``turn_on=False``, off) from the board now, or
-    None when it can. ``state`` is what the session's pane last said: on, off or unknown;
-    ``pending``: a command the board typed has no result on screen yet (Composer.rc_pending)."""
+    None when it can. ``state`` is what the session's latest hook said: on, off or unknown (on is
+    allowed while unknown, unless the session was ``started_on`` with it: then it is most likely
+    on, and the command would only open its panel; off only while on); ``requested``: a change
+    the board asked for has no later hook yet (RemoteControl.requested)."""
     if not enabled:
         return "composer_disabled"
-    if state == "unknown" or pending:
-        return "rc_unknown"  # check in the session: never typed on a guess
+    if requested:
+        return "rc_requested"
     if turn_on and state == "on":
         return "already_on"
-    if not turn_on and state == "off":
-        return "not_on"
+    if turn_on and state == "unknown" and started_on:
+        return "rc_unknown"
+    if not turn_on and state != "on":
+        return "not_on" if state == "off" else "rc_unknown"
     if waiting:
         return "waiting_on_me"
     blocked = Composer._blocked(lane)  # pyright: ignore[reportPrivateUsage]  # same module

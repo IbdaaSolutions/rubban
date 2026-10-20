@@ -79,13 +79,17 @@ def _flock(locs: paths.Locations, workspace: str) -> Generator[None]:
 
 
 @contextmanager
-def hold(locs: paths.Locations, workspace: str, *, release: bool = False) -> Generator[None]:
+def hold(
+    locs: paths.Locations, workspace: str, *, release: bool = False, mark: bool = True
+) -> Generator[None]:
     """Hold this project's lock for a whole start (``release=False``) or stop operation.
 
-    A start records the project as running on entry; a stop clears the record before leaving,
-    still under the lock."""
+    A start records the project as running on entry (``mark=False``: only once something
+    started, through ``mark_running``, so a refused launch records nothing); a stop clears the
+    record before leaving, still under the lock. A stop that raises keeps the record: it did not
+    stop everything."""
     with _flock(locs, workspace):
-        if not release:
+        if not release and mark:
             _mark(locs, workspace)
         yield
         if release:

@@ -128,6 +128,12 @@ def active_launches(conn: sqlite3.Connection, workspace: str) -> list[Launch]:
     return [_launch(r) for r in rows]
 
 
+def live_launch_ids(conn: sqlite3.Connection) -> set[str]:
+    """Every launch, in any project, that has not ended."""
+    rows = conn.execute("SELECT id FROM launch_record WHERE ended_at IS NULL").fetchall()
+    return {r["id"] for r in rows}
+
+
 def get_launch(conn: sqlite3.Connection, launch_id: str) -> Launch | None:
     r = conn.execute("SELECT * FROM launch_record WHERE id = ?", (launch_id,)).fetchone()
     return _launch(r) if r else None
@@ -246,7 +252,7 @@ _SUPERSEDES = (
     "prompt_submitted", "tool_started", "tool_completed", "turn_ended", "turn_failed",
     "session_started", "session_ended", "permission_denied", "notified:elicitation_dialog",
     "notified:agent_needs_input", "notified:idle_prompt", "permission_answered",
-    "permission_denied_by_board",
+    "permission_denied_by_board", "turn_interrupted_by_board",
 )  # fmt: skip
 
 
@@ -305,6 +311,16 @@ def answered(conn: sqlite3.Connection, request_id: str) -> bool:
         ).fetchone()
         is not None
     )
+
+
+def latest_prompt(conn: sqlite3.Connection, launch_id: str) -> str | None:
+    """The prompt id of a launch's latest submitted prompt (its open turn, while it works)."""
+    r = conn.execute(
+        "SELECT prompt_id FROM observation WHERE launch_id = ? AND kind = 'prompt_submitted'"
+        " ORDER BY received_at DESC, id DESC LIMIT 1",
+        (launch_id,),
+    ).fetchone()
+    return r["prompt_id"] if r is not None else None
 
 
 def request_prompt(conn: sqlite3.Connection, request_id: str) -> str | None:
@@ -1404,8 +1420,7 @@ def claim_folder(
 ) -> None:
     """Claim a real folder for a launch's conversation. Call it inside ``transaction`` with the
     launch record, so both land or neither does. Raises FolderHeld naming the holder."""
-    folder = canonical_folder(folder)
-    normalise_claims(conn)  # older rows are compared in the same spelling
+    folder = canonical_folder(folder)  # older rows were respelt once (db migration 11)
     try:
         conn.execute(
             "INSERT INTO folder_claim (folder, conversation_id, launch_id, claimed_at)"
@@ -1455,7 +1470,8 @@ def _on_disk(parent: str, part: str) -> str:
 
 def normalise_claims(conn: sqlite3.Connection) -> None:
     """Respell claims recorded before ``canonical_folder`` knew about case, so an existing claim
-    still matches the folder it holds. A row whose new spelling is already claimed stays."""
+    still matches the folder it holds. A row whose new spelling is already claimed stays. Run
+    once, by database migration 11."""
     for r in conn.execute("SELECT folder FROM folder_claim").fetchall():
         new = canonical_folder(r["folder"])
         if new != r["folder"]:
@@ -1465,7 +1481,6 @@ def normalise_claims(conn: sqlite3.Connection) -> None:
 
 
 def folder_holder(conn: sqlite3.Connection, folder: str) -> str | None:
-    normalise_claims(conn)
     r = conn.execute(
         "SELECT conversation_id FROM folder_claim WHERE folder = ?", (canonical_folder(folder),)
     ).fetchone()

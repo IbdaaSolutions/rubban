@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { api, ApiError, type ConversationItem } from "../api";
 import { CopyIsYours, shownState } from "../components/ConversationState";
 import { threadOf } from "./ConversationList";
-import { launchChoice, nameUsable, RemoteControlName } from "./RemoteControl";
+import { RemoteControlChoice, remoteDefaultOf, useLaunchRemoteControl } from "./RemoteControl";
 import { threadHref } from "./router";
 
 // Resume, branch, start a related conversation, stop (002 US2, FR-010 to FR-016). Every action
@@ -190,11 +190,7 @@ function useRemoteDefault(project: string, member: string | null, wanted: boolea
     if (!wanted) return;
     let live = true;
     api.project(project).then(
-      (r) => {
-        const own = (Array.isArray(r.members) ? r.members : []).find((m) => m.name === member);
-        const value = member === null ? r.lead_remote_control_effective : own?.remote_control_effective;
-        if (live) setGiven(typeof value === "boolean" ? value : null);
-      },
+      (r) => live && setGiven(remoteDefaultOf(r, member)),
       () => live && setGiven(null),
     );
     return () => {
@@ -228,15 +224,11 @@ export function ConversationActions({
   // for it alone, starting from what the settings give (D-27).
   const launching = stopped || state === "archived";
   const remoteDefault = useRemoteDefault(conversation.project, conversation.member, launching);
-  const [remote, setRemote] = useState<boolean | null>(null);
-  const [rcName, setRcName] = useState(""); // its title on claude.ai and in the app; empty: its name
-  const session = conversation.member ?? "lead";
-  // The name counts only while the choice is on (and shown): unticked, a name left behind is not sent.
-  const remoteOn = launching && remoteDefault !== null && (remote ?? remoteDefault);
+  const rc = useLaunchRemoteControl(remoteDefault, launching);
   const act = (action: "resume" | "branch" | "related", anyway = false) => {
-    if (remoteOn && !nameUsable(rcName)) return; // the field says why
+    if (rc.blocked) return; // the field says why
     void run(
-      () => api.conversationAction(conversation.id, action, anyway, launchChoice(remote, remoteDefault, rcName)),
+      () => api.conversationAction(conversation.id, action, anyway, rc.choice()),
       (res) => {
         if (res.conversation.id === conversation.id) onChanged(res.conversation);
         window.location.hash = destination(res.conversation);
@@ -272,27 +264,7 @@ export function ConversationActions({
         </Confirm>
       ) : (
         <>
-          {launching && remoteDefault !== null && (
-            <label className="choice">
-              <input
-                type="checkbox"
-                checked={remote ?? remoteDefault}
-                onChange={(e) => setRemote(e.target.checked === remoteDefault ? null : e.target.checked)}
-              />
-              <span>
-                <strong>{t("new.remote_control")}</strong>
-                <span className="choice-hint">{t("new.remote_control_hint")}</span>
-              </span>
-            </label>
-          )}
-          {remoteOn && (
-            <RemoteControlName
-              value={rcName}
-              onChange={setRcName}
-              placeholder={session}
-              hint={t("new.remote_control_name_hint", { name: session })}
-            />
-          )}
+          <RemoteControlChoice rc={rc} session={conversation.member ?? "lead"} />
           <div className="action-buttons">
             {(state === "running" || state === "starting") && (
               <button type="button" className="button button-danger" disabled={busy} onClick={() => setConfirmStop(true)}>

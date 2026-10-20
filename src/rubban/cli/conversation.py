@@ -176,7 +176,7 @@ def _launch(
     """Run one launch under the project's lock, then make sure the service that receives its
     hooks is running (as ``rub lead start`` does)."""
     try:
-        with lock.hold(locs, ws.name):
+        with lock.hold(locs, ws.name, mark=False):  # the launch marks it once it starts
             try:
                 started = run()
             except conv.LaunchRefusedError as exc:

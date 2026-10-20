@@ -31,14 +31,14 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
 
-from rubban import messages, paths
+from rubban import messages, paths, versioncheck
 from rubban.config import brief as brief_mod
 from rubban.config import models as cfg
 from rubban.config import spaces as spaces_mod
 from rubban.launch import agents_probe, conversation, lock, tmux
 from rubban.launch import argv as argv_mod
 from rubban.launch import project as project_mod
-from rubban.service import auth, plans, proxyheaders, reconcile
+from rubban.service import auth, plans, proxyheaders
 from rubban.service.authz import Action, authorize
 from rubban.service.composer import (
     MAX_CHARS,
@@ -73,7 +73,7 @@ from rubban.service.live import (
     user_session_ids,
     workspace_json,
 )
-from rubban.service.reconcile import Reconciler
+from rubban.service.remote import RemoteControl
 from rubban.store import db, repo
 from rubban.store import search as search_mod
 
@@ -93,9 +93,10 @@ class Board:
     conn: sqlite3.Connection
     locs: paths.Locations
     service: cfg.Service
-    reconciler: Reconciler | None = None
     terminal: TerminalProxy | None = None  # attached when enabled
     composer: Composer | None = None
+    # Remote Control per launch, from its hooks (002 research F-rc), shared with the ingest.
+    remote: RemoteControl = field(default_factory=RemoteControl)
     live: dict[str, set[WebSocket]] = field(default_factory=lambda: defaultdict(set))
     owners: dict[WebSocket, auth.Session] = field(default_factory=dict[WebSocket, auth.Session])
     room_seen: dict[WebSocket, dict[str, str]] = field(
@@ -107,6 +108,13 @@ class Board:
     _claude: tuple[float, tuple[int, ...] | None] = (float("-inf"), None)
 
     _claude_refreshing: bool = False
+
+    def __post_init__(self) -> None:
+        # A hook without a Remote Control id means "off" only on a Claude Code measured to send
+        # one (versioncheck "bridge_env", research F-rc); otherwise the state stays unknown.
+        self.remote.silence_means_off = lambda: versioncheck.supports(
+            "bridge_env", self.claude_version()
+        )
 
     def claude_version(self) -> tuple[int, ...] | None:
         """The installed Claude Code's version. Checked once (the service primes it on a worker
@@ -176,6 +184,11 @@ def launch_remote_control(body: dict[str, object]) -> bool | str | JSONResponse 
         return on
     if on is False:
         return error(400, "rc_name_without_remote_control")
+    return rc_name(name)
+
+
+def rc_name(name: str) -> str | JSONResponse:
+    """A Remote Control title, trimmed, or the refusal to send (remote_control_name_problem)."""
     problem = argv_mod.remote_control_name_problem(name)
     if problem is not None:
         return error(400, problem, max=argv_mod.REMOTE_CONTROL_NAME_MAX)
@@ -276,6 +289,26 @@ def create_app(board: Board) -> FastAPI:
         if action is not None and not authorize(session.user, action):
             return error(403, "forbidden")
         return session
+
+    def composer() -> Composer:
+        """The one composer: its per-session locks and its Escape cooldown are shared."""
+        if board.composer is None:
+            board.composer = Composer(board.conn, board.service.composer.enabled)
+        return board.composer
+
+    def live_launch(card_id: str) -> repo.Launch | None:
+        """A running session's launch a card action may type into, or None (404)."""
+        launch = repo.get_launch(board.conn, card_id)
+        if launch is None or launch.ended_at is not None or launch.kind == "aux_window":
+            return None
+        return launch
+
+    def conversation_launch(conversation_id: str) -> str | JSONResponse:
+        """The live launch an action addressed by conversation goes to, or the refusal."""
+        if repo.get_conversation(board.conn, conversation_id) is None:
+            return error(404, "not_found")
+        live = conversation.live_launch(board.conn, conversation_id)
+        return error(409, "not_running") if live is None else live.id
 
     def viewed(request: Request) -> cfg.Workspace | None:
         """The project a board request is about: ``?project=``, else the default view."""
@@ -420,8 +453,12 @@ def create_app(board: Board) -> FastAPI:
         s = guard(request, Action.SESSION_TYPE, write=True)
         if isinstance(s, JSONResponse):
             return s
-        launch = repo.get_launch(board.conn, card_id)
-        if launch is None or launch.ended_at is not None or launch.kind == "aux_window":
+        return await compose_as(s, card_id, request)
+
+    async def compose_as(s: auth.Session, card_id: str, request: Request) -> Response:
+        """Compose for a request authorized once already (FR-064): both routes end here."""
+        launch = live_launch(card_id)
+        if launch is None:
             return error(404, "not_found")
         body = await json_object(request)
         if body is None:
@@ -432,9 +469,7 @@ def create_app(board: Board) -> FastAPI:
         problem = text_problem(text)
         if problem is not None:
             return error(400, problem, max=MAX_CHARS)
-        composer = board.composer or Composer(board.conn, board.service.composer.enabled)
-        board.composer = composer
-        result = await composer.deliver(s.user.id, launch, text)
+        result = await composer().deliver(s.user.id, launch, text)
         if result.outcome == "delivered" and launch.member:
             # The agent's thread holds what you sent it (FR-090); undelivered text is not kept.
             repo.add_room_message(
@@ -457,12 +492,14 @@ def create_app(board: Board) -> FastAPI:
         s = guard(request, Action.SESSION_TYPE, write=True)
         if isinstance(s, JSONResponse):
             return s
-        launch = repo.get_launch(board.conn, card_id)
-        if launch is None or launch.ended_at is not None or launch.kind == "aux_window":
+        return await interrupt_as(s, card_id)
+
+    async def interrupt_as(s: auth.Session, card_id: str) -> Response:
+        """Interrupt for a request authorized once already (FR-064): both routes end here."""
+        launch = live_launch(card_id)
+        if launch is None:
             return error(404, "not_found")
-        composer = board.composer or Composer(board.conn, board.service.composer.enabled)
-        board.composer = composer
-        result = await composer.interrupt(launch)
+        result = await composer().interrupt(launch)
         log.info("interrupt: user %s, launch %s: %s", s.user.id, launch.id, result.code)
         await broadcast(board)
         if result.outcome in ("interrupted", "uncertain"):  # one Escape was sent
@@ -485,8 +522,14 @@ def create_app(board: Board) -> FastAPI:
         s = guard(request, Action.SESSION_TYPE, write=True)
         if isinstance(s, JSONResponse):
             return s
-        launch = repo.get_launch(board.conn, card_id)
-        if launch is None or launch.ended_at is not None or launch.kind == "aux_window":
+        return await remote_control_as(s, card_id, request, turn_on=turn_on)
+
+    async def remote_control_as(
+        s: auth.Session, card_id: str, request: Request, *, turn_on: bool
+    ) -> Response:
+        """Remote Control on or off for a request authorized once already (FR-064)."""
+        launch = live_launch(card_id)
+        if launch is None:
             return error(404, "not_found")
         name = launch.name
         if turn_on:
@@ -495,33 +538,20 @@ def create_app(board: Board) -> FastAPI:
             if body is None or (given is not None and not isinstance(given, str)):
                 return error(400, "bad_request")
             if isinstance(given, str):
-                problem = argv_mod.remote_control_name_problem(given)
-                if problem is not None:
-                    return error(400, problem, max=argv_mod.REMOTE_CONTROL_NAME_MAX)
-                name = given.strip()
-        composer = board.composer or Composer(board.conn, board.service.composer.enabled)
-        board.composer = composer
-        reconciler = board.reconciler
-
-        async def state() -> str:
-            """What the pane says now, read under the session's lock (akhiq review E1): a second
-            click never acts on what was true before the first one."""
-            if reconciler is not None:
-                return (await reconciler.rescan(launch)).state
-            return (await asyncio.to_thread(reconcile.read_remote_control, launch)).state
-
+                checked = rc_name(given)
+                if isinstance(checked, JSONResponse):
+                    return checked
+                name = checked
         if turn_on:
-            result = await composer.remote_control_on(launch, state=state, name=name)
+            result = await composer().remote_control_on(launch, remote=board.remote, name=name)
         else:
-            result = await composer.remote_control_off(launch, state=state)
+            result = await composer().remote_control_off(launch, remote=board.remote)
         log.info(
             "remote control %s: user %s, launch %s: %s",
             "on" if turn_on else "off", s.user.id, launch.id, result.code,
         )  # fmt: skip
-        if reconciler is not None and result.outcome not in ("refused",):
-            await reconciler.rescan(launch)  # the card says what the pane says now
         await broadcast(board)
-        if result.outcome in ("requested", "confirm", "disconnected", "uncertain"):
+        if result.outcome in ("requested", "confirm"):
             return JSONResponse({"outcome": result.code}, status_code=202)
         return error(409, result.code)
 
@@ -531,17 +561,15 @@ def create_app(board: Board) -> FastAPI:
         s = guard(request, Action.SESSION_ANSWER, write=True)
         if isinstance(s, JSONResponse):
             return s
-        launch = repo.get_launch(board.conn, card_id)
-        if launch is None or launch.ended_at is not None or launch.kind == "aux_window":
+        launch = live_launch(card_id)
+        if launch is None:
             return error(404, "not_found")
         body = await json_object(request)
         req, decision = (body or {}).get("request"), (body or {}).get("decision")
         digest = (body or {}).get("digest")
         if not isinstance(req, str) or not isinstance(decision, str) or not isinstance(digest, str):
             return error(400, "bad_request")
-        composer = board.composer or Composer(board.conn, board.service.composer.enabled)
-        board.composer = composer
-        result = await composer.answer(
+        result = await composer().answer(
             s.user.id, launch, req, decision, digest,
             enabled=board.service.composer.answer_permissions,
         )  # fmt: skip
@@ -589,9 +617,7 @@ def create_app(board: Board) -> FastAPI:
         message = "".join(f"@{m} " for m in mentions) + text
         if len(message) > MAX_CHARS:
             return error(400, "text_too_long", max=MAX_CHARS)
-        composer = board.composer or Composer(board.conn, board.service.composer.enabled)
-        board.composer = composer
-        result = await composer.deliver(s.user.id, lead, message)
+        result = await composer().deliver(s.user.id, lead, message)
         if result.outcome == "delivered":
             repo.add_room_message(
                 board.conn, workspace=ws.name, launch_id=lead.id, author="user",
@@ -719,7 +745,10 @@ def create_app(board: Board) -> FastAPI:
         if isinstance(done, JSONResponse):
             return done
         await broadcast_summaries(board)
-        return JSONResponse(spaces_mod.view(spaces_mod.load(board.locs), known))
+        # Read again off the loop, like the change: a file made unreadable in between is the
+        # contract's 409, never a 500.
+        view = await space_call(lambda: spaces_mod.view(spaces_mod.load(board.locs), known))
+        return view if isinstance(view, JSONResponse) else JSONResponse(view)
 
     @app.get("/api/v1/projects/{project}")
     async def project_get(project: str, request: Request) -> Response:
@@ -1602,12 +1631,10 @@ def create_app(board: Board) -> FastAPI:
         s = guard(request, Action.SESSION_TYPE, write=True)
         if isinstance(s, JSONResponse):
             return s
-        if repo.get_conversation(board.conn, conversation_id) is None:
-            return error(404, "not_found")
-        live = conversation.live_launch(board.conn, conversation_id)
-        if live is None:
-            return error(409, "not_running")
-        return await compose(live.id, request)
+        live = conversation_launch(conversation_id)
+        if isinstance(live, JSONResponse):
+            return live
+        return await compose_as(s, live, request)
 
     @app.post("/api/v1/conversations/{conversation_id}/interrupt")
     async def conversation_interrupt(conversation_id: str, request: Request) -> Response:
@@ -1615,12 +1642,10 @@ def create_app(board: Board) -> FastAPI:
         s = guard(request, Action.SESSION_TYPE, write=True)
         if isinstance(s, JSONResponse):
             return s
-        if repo.get_conversation(board.conn, conversation_id) is None:
-            return error(404, "not_found")
-        live = conversation.live_launch(board.conn, conversation_id)
-        if live is None:
-            return error(409, "not_running")
-        return await interrupt(live.id, request)
+        live = conversation_launch(conversation_id)
+        if isinstance(live, JSONResponse):
+            return live
+        return await interrupt_as(s, live)
 
     @app.post("/api/v1/conversations/{conversation_id}/remote-control")
     async def conversation_remote_control(conversation_id: str, request: Request) -> Response:
@@ -1638,12 +1663,10 @@ def create_app(board: Board) -> FastAPI:
         s = guard(request, Action.SESSION_TYPE, write=True)
         if isinstance(s, JSONResponse):
             return s
-        if repo.get_conversation(board.conn, conversation_id) is None:
-            return error(404, "not_found")
-        live = conversation.live_launch(board.conn, conversation_id)
-        if live is None:
-            return error(409, "not_running")
-        return await remote_control_switch(live.id, request, turn_on=turn_on)
+        live = conversation_launch(conversation_id)
+        if isinstance(live, JSONResponse):
+            return live
+        return await remote_control_as(s, live, request, turn_on=turn_on)
 
     @app.get("/api/v1/threads/{thread}")
     async def thread_get(thread: str, request: Request) -> Response:

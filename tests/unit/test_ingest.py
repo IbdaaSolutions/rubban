@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import sqlite3
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -21,14 +25,25 @@ def env(event: str, **kw: object) -> bytes:
     return json.dumps(base).encode()
 
 
+def add_launch(
+    conn: sqlite3.Connection, member: str | None, *, window: str = "claude", **kw: Any
+) -> str:
+    """A launch of ``member`` (None: the lead) in its own tmux session."""
+    name = member or "lead"
+    return repo.record_launch(
+        conn, workspace="demo", member=member,
+        kind="member_session" if member else "lead_session", tmux_session=f"rub_demo_{name}",
+        tmux_window=window, argv=["claude"], settings_path=None, cwd=f"/w/{name}", **kw,
+    )  # fmt: skip
+
+
 def setup(locs: paths.Locations) -> tuple[Ingest, str]:
     conn = db.connect(locs.database)
-    lid = repo.record_launch(
-        conn, workspace="demo", member="api", kind="member_session",
-        tmux_session="rub_demo_api", tmux_window="claude", argv=["claude"], settings_path=None,
-        cwd="/w/api",
-    )  # fmt: skip
-    return Ingest(conn), lid
+    return Ingest(conn), add_launch(conn, "api")
+
+
+def prompt_origins(ing: Ingest, lid: str) -> list[str | None]:
+    return [o.origin for o in repo.observations(ing.conn, lid) if o.kind == "prompt_submitted"]
 
 
 def test_mapping() -> None:
@@ -102,38 +117,31 @@ def test_origin_kept_only_for_prompts(locs: paths.Locations) -> None:
 
 def test_a_message_names_its_sender_when_rubban_runs_it(locs: paths.Locations) -> None:
     """The `from` of a cross-session message is the sender's socket, named after its process id
-    (research E21): the pane Rubban started it in names it, the lead or a member."""
+    (research E21): the pane Rubban started it in names it, the lead or a member. A member's
+    separate copy runs in its own window: its messages are its member's (W4)."""
     ing, lid = setup(locs)
-    lead = repo.record_launch(
-        ing.conn, workspace="demo", member=None, kind="lead_session", tmux_session="rub_demo_lead",
-        tmux_window="claude", argv=["claude"], settings_path=None, cwd="/w/lead",
-    )  # fmt: skip
-    repo.record_launch(
-        ing.conn, workspace="demo", member="web", kind="member_session",
-        tmux_session="rub_demo_web", tmux_window="claude", argv=["claude"], settings_path=None,
-        cwd="/w/web",
-    )  # fmt: skip
-    pids = {lead: 4101, lid: 4102}
-    ing.pane_pid = lambda launch: pids.get(launch.id, 4103)
+    lead = add_launch(ing.conn, None)
+    web = add_launch(ing.conn, "web")
+    copy = add_launch(ing.conn, "web", window="wt-fix")
+    pids = {lead: 4101, lid: 4102, web: 4103, copy: 4300}
+    ing.pane_pid = lambda launch: pids.get(launch.id)
     ing.handle(env("SessionStart", session_title="api"))
-    for pid, prompt in ((4101, "p1"), (4103, "p2"), (9999, "p3")):
+    for pid, prompt in ((4101, "p1"), (4103, "p2"), (4300, "p3"), (9999, "p4")):
         origin = f"message:uds:/tmp/cc-socks/{pid}.sock"
         asyncio.run(ing.receive(env("UserPromptSubmit", prompt_id=prompt, prompt_origin=origin)))
     # A `from` that only names a session proves nothing: whoever wrote it is unknown (W3).
-    ing.handle(env("UserPromptSubmit", prompt_id="p4", prompt_origin="message:web"))
-    ing.handle(env("UserPromptSubmit", prompt_id="p5", prompt_origin="message:lead"))
-    got = [o.origin for o in repo.observations(ing.conn, lid) if o.kind == "prompt_submitted"]
-    assert got == ["message:lead", "message:web", "message:", "message:", "message:"]
+    ing.handle(env("UserPromptSubmit", prompt_id="p5", prompt_origin="message:web"))
+    ing.handle(env("UserPromptSubmit", prompt_id="p6", prompt_origin="message:lead"))
+    assert prompt_origins(ing, lid) == [
+        "message:lead", "message:web", "message:web", "message:", "message:", "message:",
+    ]  # fmt: skip
 
 
 def test_a_senders_pane_is_asked_of_tmux_once(locs: paths.Locations) -> None:
     """A pane's process id is fixed for its launch's life: one tmux question per sender, not one
     per message on the event loop (akhiq review E4)."""
     ing, _lid = setup(locs)
-    lead = repo.record_launch(
-        ing.conn, workspace="demo", member=None, kind="lead_session", tmux_session="rub_demo_lead",
-        tmux_window="claude", argv=["claude"], settings_path=None, cwd="/w/lead",
-    )  # fmt: skip
+    lead = add_launch(ing.conn, None)
     asked: list[str] = []
 
     def pane_pid(launch: repo.Launch) -> int | None:
@@ -155,11 +163,7 @@ def test_a_pane_without_an_id_is_asked_once_per_window_never_from_handle(
     and only off the event loop before ``handle``; ``handle`` itself never asks tmux (review
     round 2, item 3)."""
     ing, _lid = setup(locs)
-    web = repo.record_launch(
-        ing.conn, workspace="demo", member="web", kind="member_session",
-        tmux_session="rub_demo_web", tmux_window="claude", argv=["claude"], settings_path=None,
-        cwd="/w/web",
-    )  # fmt: skip
+    web = add_launch(ing.conn, "web")
     asked: list[str] = []
 
     def pane_pid(launch: repo.Launch) -> int | None:
@@ -184,24 +188,7 @@ def test_a_pane_without_an_id_is_asked_once_per_window_never_from_handle(
     t[0] += ing.PID_RETRY_SECONDS
     asyncio.run(ing.receive(line("p6")))
     assert asked == [web, web]
-    got = [o.origin for o in repo.observations(ing.conn, _lid) if o.kind == "prompt_submitted"]
-    assert got == ["message:"] * 6
-
-
-def test_a_copy_sends_as_its_member(locs: paths.Locations) -> None:
-    """A member's separate copy runs in its own window: its messages are its member's (W4)."""
-    ing, lid = setup(locs)
-    copy = repo.record_launch(
-        ing.conn, workspace="demo", member="web", kind="member_session",
-        tmux_session="rub_demo_web", tmux_window="wt-fix", argv=["claude"], settings_path=None,
-        cwd="/w/web",
-    )  # fmt: skip
-    ing.pane_pid = lambda launch: 4300 if launch.id == copy else None
-    ing.handle(env("SessionStart", session_title="api"))
-    origin = "message:uds:/tmp/cc-socks/4300.sock"
-    asyncio.run(ing.receive(env("UserPromptSubmit", prompt_id="p1", prompt_origin=origin)))
-    got = [o.origin for o in repo.observations(ing.conn, lid) if o.kind == "prompt_submitted"]
-    assert got == ["message:web"]
+    assert prompt_origins(ing, _lid) == ["message:"] * 6
 
 
 def test_invalid_envelopes_dropped(locs: paths.Locations) -> None:
@@ -263,11 +250,7 @@ def v2(event: str, lid: str, **kw: object) -> bytes:
 def setup_v2(locs: paths.Locations) -> tuple[Ingest, str, str]:
     """A 002 launch: one conversation, bound up front to the session id Rubban passed."""
     conn = db.connect(locs.database)
-    lid = repo.record_launch(
-        conn, workspace="demo", member="api", kind="member_session",
-        tmux_session="rub_demo_api", tmux_window="claude", argv=["claude"], settings_path=None,
-        cwd="/w/api", hook_token_hash=settings.token_hash(TOKEN), launch_mode="new",
-    )  # fmt: skip
+    lid = add_launch(conn, "api", hook_token_hash=settings.token_hash(TOKEN), launch_mode="new")
     cid = repo.create_conversation(
         conn, workspace="demo", member="api", folder="/w/api", claude_session_id=SID,
         bound_source="launch_flag",
@@ -494,3 +477,128 @@ def test_a_copy_sessions_events_route_although_cwd_is_the_copy(locs: paths.Locat
     ing, lid, cid = setup_v2(locs)
     assert ing.handle(v2("Stop", lid, cwd="/w/api/.claude/worktrees/fix-1", reply="done"))
     assert _replies(ing, cid) == ["done"]
+
+
+# --- Remote Control from Claude Code's hook signal (002 research F-rc) -------------------------
+
+RC_ID = "session_01AbCdEfGhIjKlMnOpQrStUv"
+RC_LINK = "https://claude.ai/code/" + RC_ID
+
+
+def at(minute: int) -> str:
+    return f"2099-01-01T12:{minute:02d}:00.000+00:00"
+
+
+def test_remote_control_follows_the_latest_verified_hook(locs: paths.Locations) -> None:
+    ing, lid, _cid = setup_v2(locs)
+    assert ing.remote.state(lid).state == "unknown"  # no hook since the service started
+    ing.handle(v2("SessionStart", lid, source="startup", received_at=at(0)))
+    assert ing.remote.state(lid).state == "off"  # started without it: no id
+    ing.handle(v2("UserPromptSubmit", lid, rc_session=RC_ID, received_at=at(1)))
+    rc = ing.remote.state(lid)
+    assert (rc.state, rc.url, rc.source) == ("on", RC_LINK, "hook:UserPromptSubmit")
+    assert rc.observed_at is not None and rc.observed_at.isoformat() == "2099-01-01T12:01:00+00:00"
+    ing.handle(v2("Stop", lid, received_at=at(2)))  # disconnected since: the id is gone
+    assert (ing.remote.state(lid).state, ing.remote.state(lid).url) == ("off", None)
+    ing.handle(v2("PostToolUse", lid, rc_session=RC_ID, received_at=at(1)))  # an older one, late
+    assert ing.remote.state(lid).state == "off"
+
+
+def test_a_board_title_is_never_given_to_a_connection_it_did_not_open(
+    locs: paths.Locations,
+) -> None:
+    """Review W1: asked to turn on while the state is unknown, the session may already have been
+    connected; the hook that follows shows that connection, not one named by the board."""
+    ing, lid, _cid = setup_v2(locs)
+    assert ing.remote.state(lid).state == "unknown"
+    ing.remote.request(lid, "on", datetime.fromisoformat(at(1)), title="foo")
+    ing.handle(v2("UserPromptSubmit", lid, rc_session=RC_ID, received_at=at(2)))
+    assert ing.remote.state(lid).state == "on" and ing.remote.title(lid) is None
+    # From a verified "off", the next connection is the one the board asked for: named.
+    ing.handle(v2("Stop", lid, received_at=at(3)))
+    ing.remote.request(lid, "on", datetime.fromisoformat(at(4)), title="foo")
+    ing.handle(v2("UserPromptSubmit", lid, rc_session=RC_ID, received_at=at(5)))
+    assert ing.remote.title(lid) == "foo"
+
+
+def test_remote_control_is_never_taken_from_an_unproven_or_spooled_hook(
+    locs: paths.Locations,
+) -> None:
+    ing, lid, _cid = setup_v2(locs)
+    ing.handle(v2("Stop", lid, token="forged", rc_session=RC_ID))
+    ing.handle(v2("Stop", lid, member="web", rc_session=RC_ID))
+    assert ing.remote.state(lid).state == "unknown"
+    # A spooled event never carries the id (rub-hook drops it), so its silence says nothing.
+    ing.handle(v2("Stop", lid, received_at=at(3)), spooled=True)
+    ing.handle(v2("Stop", lid, rc_session=RC_ID, received_at=at(4), eid="e4"), spooled=True)
+    assert ing.remote.state(lid).state == "unknown"
+    ing.handle(v2("Stop", lid, rc_session="session_x", received_at=at(5)))  # not its form
+    assert ing.remote.state(lid).state == "unknown"
+    # rub-hook saw an id it could not read: neither on nor off, whatever was known before.
+    ing.handle(v2("UserPromptSubmit", lid, rc_session=RC_ID, received_at=at(6)))
+    ing.handle(v2("Stop", lid, rc_unknown=True, received_at=at(7)))
+    assert ing.remote.state(lid).state == "on"
+
+
+def test_an_ended_launch_keeps_no_remote_control_state(locs: paths.Locations) -> None:
+    """Its claude.ai address leaves memory with it (review W4): the service keeps only live
+    launches each tick."""
+    ing, lid, _cid = setup_v2(locs)
+    ing.handle(v2("UserPromptSubmit", lid, rc_session=RC_ID, received_at=at(1)))
+    ing.remote.request(lid, "off", datetime.fromisoformat(at(2)))
+    ing.remote.keep_only(repo.live_launch_ids(ing.conn))
+    assert ing.remote.state(lid).state == "on"  # still running: kept
+    repo.end_launch(ing.conn, lid)
+    ing.remote.keep_only(repo.live_launch_ids(ing.conn))
+    assert (ing.remote.seen, ing.remote.asked, ing.remote.titles) == ({}, {}, {})
+
+
+def test_the_remote_control_id_is_never_stored(
+    locs: paths.Locations, caplog: pytest.LogCaptureFixture
+) -> None:
+    """It maps to a claude.ai address: memory only, in no table and no log line (Constitution
+    VI, X)."""
+    caplog.set_level(logging.DEBUG)
+    ing, lid, _cid = setup_v2(locs)
+    ing.handle(v2("UserPromptSubmit", lid, rc_session=RC_ID, prompt_id="p1"))
+    ing.handle(v2("Stop", lid, rc_session=RC_ID, prompt_id="p1"))
+    assert ing.remote.state(lid).state == "on"  # it was seen, so it could have been written
+    tables = [r[0] for r in ing.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+    assert "observation" in tables and "launch_record" in tables  # scanned something
+    for table in tables:
+        for row in ing.conn.execute(f'SELECT * FROM "{table}"').fetchall():
+            assert "01AbCdEfGh" not in json.dumps([str(v) for v in tuple(row)]), table
+    assert "01AbCdEfGh" not in caplog.text
+
+
+def test_a_session_started_with_remote_control_is_not_off_at_its_start(
+    locs: paths.Locations,
+) -> None:
+    """Its connection may not be up yet when SessionStart runs: that silence is not "off"."""
+    ing, lid, _cid = setup_v2(locs)
+    ing.conn.execute(
+        "UPDATE launch_record SET argv = ? WHERE id = ?",
+        (json.dumps(["claude", "--name=api", "--remote-control=Reel review"]), lid),
+    )
+    ing.handle(v2("SessionStart", lid, source="startup", received_at=at(0)))
+    assert ing.remote.state(lid).state == "unknown"
+    ing.handle(v2("UserPromptSubmit", lid, rc_session=RC_ID, received_at=at(1)))
+    assert ing.remote.state(lid).state == "on"
+    assert ing.remote.title(lid) == "Reel review"  # the title it was launched with
+
+
+def test_a_board_request_stays_requested_until_a_later_hook(locs: paths.Locations) -> None:
+    from datetime import datetime
+
+    ing, lid, _cid = setup_v2(locs)
+    ing.handle(v2("Stop", lid, received_at=at(0)))
+    ing.remote.request(lid, "on", datetime.fromisoformat(at(2)), title="Reel review")
+    assert ing.remote.requested(lid) == "on"
+    ing.handle(v2("PostToolUse", lid, received_at=at(1)))  # sent before the request
+    assert ing.remote.requested(lid) == "on"
+    ing.handle(v2("UserPromptSubmit", lid, rc_session=RC_ID, received_at=at(3)))
+    assert ing.remote.requested(lid) is None and ing.remote.state(lid).state == "on"
+    assert ing.remote.title(lid) == "Reel review"
+    other = "session_02ZyXwVuTsRqPoNmLkJiHgFe"
+    ing.handle(v2("Stop", lid, rc_session=other, received_at=at(4)))  # reconnected elsewhere
+    assert ing.remote.title(lid) is None  # a title given to another connection is not this one's

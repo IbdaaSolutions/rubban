@@ -105,3 +105,34 @@ def test_claude_windows_pass_terminal_signals_through(tmux_socket: str, tmp_path
     assert opt("=rub_demo_api:=c2", "-w") == "on"
     assert opt("=rub_demo_api:=dev", "-w") == ""  # a side window: not Claude, left as tmux has it
     assert opt("=rub_demo_api:=claude", "-gw") == "off"  # never changed globally
+
+
+def test_sessions_never_inherit_a_remote_control_id(
+    tmux_socket: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Measured (002 research F-rc): a hook saw the launching shell's own Remote Control id,
+    inherited through the environment. Rubban's Claude windows start without it, whatever the
+    tmux server or the launching process carries."""
+    monkeypatch.setenv("CLAUDE_CODE_BRIDGE_SESSION_ID", "session_01LaunchingShellsOwn")
+    tmux.create_session(
+        name="rub_demo_api", workspace="demo", member="api", cwd=tmp_path,
+        window="claude", argv=["sleep", "30"],
+    )  # fmt: skip
+    subprocess.run(
+        ["tmux", "-L", tmux_socket, "set-environment", "-g", "CLAUDE_CODE_BRIDGE_SESSION_ID",
+         "session_01TmuxServersOwnId"],
+        check=True,
+    )  # fmt: skip
+    seen = {name: tmp_path / f"{name}.txt" for name in ("first", "c2")}
+    probe = 'printf %s "${CLAUDE_CODE_BRIDGE_SESSION_ID-unset}" > "$0"; sleep 30'
+    tmux.create_session(
+        name="rub_demo_web", workspace="demo", member="web", cwd=tmp_path,
+        window="claude", argv=["sh", "-c", probe, str(seen["first"])],
+    )  # fmt: skip
+    tmux.add_window_argv(
+        session="rub_demo_api", window="c2", cwd=tmp_path,
+        argv=["sh", "-c", probe, str(seen["c2"])],
+    )  # fmt: skip
+    for out in seen.values():
+        assert _wait(lambda out=out: out.exists() and out.read_text() != "")
+        assert out.read_text() == "unset"

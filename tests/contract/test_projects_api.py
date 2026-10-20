@@ -421,7 +421,9 @@ def test_a_brief_change_refreshes_open_boards(client) -> None:  # type: ignore[n
 # --- spaces (US7; T086, FR-060, FR-061) -------------------------------------------------------
 
 
-def test_spaces_routes(client, locs: paths.Locations, ws: cfg.Workspace, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_spaces_routes(  # type: ignore[no-untyped-def]
+    client, locs: paths.Locations, ws: cfg.Workspace, tmp_path, monkeypatch
+) -> None:
     c, _board = client
     cfg.save_workspace(locs, cfg.Workspace.model_validate({
         "name": "other", "root": str(tmp_path / "o"),
@@ -476,6 +478,15 @@ def test_spaces_routes(client, locs: paths.Locations, ws: cfg.Workspace, tmp_pat
     assert sorted((p.name, p.read_bytes()) for p in locs.workspaces.iterdir()) == before
     assert c.get("/api/v1/spaces").json()["unassigned"] == ["other"]
     assert c.delete("/api/v1/spaces/work").status_code == 404
+
+    # The answer is read again after the change: a file unreadable by then is the contract's
+    # 409, never a 500 (review W7).
+    def unreadable(*_args: object) -> object:
+        raise spaces.SpacesError("spaces_invalid")
+
+    monkeypatch.setattr(spaces, "view", unreadable)
+    r = c.put("/api/v1/spaces/personal/projects", json={"projects": ["demo"]})
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "spaces_invalid")
 
 
 def test_spaces_are_the_owners(locs: paths.Locations, tmp_path) -> None:  # type: ignore[no-untyped-def]

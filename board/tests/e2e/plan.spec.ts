@@ -7,33 +7,15 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
 
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { iso, paneText } from "./demo";
+import { axeClean, iso, noOverflow, paneText, prefer, signIn } from "./demo";
 
-const PASSWORD = "demo-password-123"; // test-only, from tests/fixtures/board_demo.py
 const catalogue = (code: string) =>
   JSON.parse(readFileSync(new URL(`../../../i18n/${code}/board.json`, import.meta.url), "utf-8")) as {
     plan: { title: string; document: { label: string; none_member: string }; implement: { open: string } };
     new: { open: string; mode_plan: string; with_legend: string };
   };
-
-async function prefer(page: Page, locale: string) {
-  await page.goto("/");
-  const r = await page.request.post("/api/v1/auth/login", { data: { username: "owner", password: PASSWORD } });
-  const { csrf } = (await r.json()) as { csrf: string };
-  await page.request.patch("/api/v1/me", { data: { locale, theme: "system" }, headers: { "x-rubban-csrf": csrf } });
-  await page.request.post("/api/v1/auth/logout", { headers: { "x-rubban-csrf": csrf } });
-}
-
-async function signIn(page: Page, path: string) {
-  await page.goto(path);
-  await page.getByLabel(/Username|اسم المستخدم/).fill("owner");
-  await page.getByLabel(/Password|كلمة المرور/).fill(PASSWORD);
-  await page.locator("form button[type=submit]").click();
-  await expect(page.locator("header.header")).toBeVisible();
-}
 
 type Item = { id: string; title: string; running: boolean };
 async function conversationId(page: Page, query: string, pick: (i: Item) => boolean): Promise<string> {
@@ -42,16 +24,6 @@ async function conversationId(page: Page, query: string, pick: (i: Item) => bool
   const found = items.find(pick);
   expect(found, query).toBeTruthy();
   return (found as Item).id;
-}
-
-async function noOverflow(page: Page) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-}
-
-async function axeClean(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
-  expect(results.violations, JSON.stringify(results.violations.map((v) => [v.id, v.nodes[0]?.target]))).toEqual([]);
 }
 
 test.beforeEach(async ({ page }) => {

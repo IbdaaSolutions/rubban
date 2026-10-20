@@ -326,8 +326,8 @@
       },
       {
         "key": "board:conversation.empty",
-        "ar": "لا شيء محفوظ لهذه المحادثة.",
-        "en": "Nothing is kept for this conversation."
+        "ar": "لا رسائل بعد: لم يكتب أحد في هذه المحادثة.",
+        "en": "No messages yet: nobody has written to this conversation."
       },
       {
         "key": "board:conversation.go_live",
@@ -936,22 +936,6 @@
         "en": "Stopped"
       },
       {
-        "key": "board:home.sessions",
-        "ar": {
-          "zero": "لا جلسات لهذا المشروع",
-          "one": "تعمل {{running}} من أصل جلسة واحدة",
-          "two": "تعمل {{running}} من أصل جلستين",
-          "few": "تعمل {{running}} من أصل {{count}} جلسات",
-          "many": "تعمل {{running}} من أصل {{count}} جلسة",
-          "other": "تعمل {{running}} من أصل {{count}} جلسة"
-        },
-        "en": {
-          "one": "{{running}} of {{count}} session running",
-          "other": "{{running}} of {{count}} sessions running"
-        },
-        "note": "zero form drops {{running}} because nothing runs; the English has no zero form."
-      },
-      {
         "key": "board:home.no_activity",
         "ar": "لا نشاط بعد",
         "en": "No activity yet"
@@ -1000,22 +984,6 @@
         "key": "board:switcher.label_none",
         "ar": "بدّل المشروع",
         "en": "Switch project"
-      },
-      {
-        "key": "board:switcher.label_needs",
-        "ar": {
-          "zero": "المشروع: {{name}}. بدّل المشروع",
-          "one": "المشروع: {{name}}. جلسة واحدة بانتظارك خارج هذا المشروع. بدّل المشروع",
-          "two": "المشروع: {{name}}. جلستان بانتظارك خارج هذا المشروع. بدّل المشروع",
-          "few": "المشروع: {{name}}. {{count}} جلسات بانتظارك خارج هذا المشروع. بدّل المشروع",
-          "many": "المشروع: {{name}}. {{count}} جلسة بانتظارك خارج هذا المشروع. بدّل المشروع",
-          "other": "المشروع: {{name}}. {{count}} جلسة بانتظارك خارج هذا المشروع. بدّل المشروع"
-        },
-        "en": {
-          "one": "Project: {{name}}. {{count}} session needs you outside this project. Switch project",
-          "other": "Project: {{name}}. {{count}} sessions need you outside this project. Switch project"
-        },
-        "note": "zero form is the plain label, since nothing needs you elsewhere."
       },
       {
         "key": "board:presets.title",
@@ -3131,7 +3099,7 @@
         "en": "{{name}} had already finished, so nothing was sent."
       },
       {
-        "key": "board:thread.interrupt_failed.dialog_showing",
+        "key": "board:composer.result.dialog_showing",
         "ar": "يظهر سؤال في الجلسة، فلم يُرسل شيء. أجب عنه هناك.",
         "en": "A question is showing in the session, so nothing was sent. Answer it there."
       },
@@ -3139,16 +3107,6 @@
         "key": "board:thread.interrupt_failed.composer_disabled",
         "ar": "الكتابة من اللوحة معطّلة، فلم يُرسل شيء.",
         "en": "Writing from the board is turned off, so nothing was sent."
-      },
-      {
-        "key": "board:thread.interrupt_failed.offline",
-        "ar": "الجلسة لا تعمل.",
-        "en": "The session isn't running."
-      },
-      {
-        "key": "board:thread.interrupt_failed.tmux_failed",
-        "ar": "تعذّر الوصول إلى الجلسة. لم يُرسل شيء.",
-        "en": "The session couldn't be reached. Nothing was sent."
       },
       {
         "key": "board:card.open_remote",
@@ -3231,6 +3189,12 @@
         "key": "board:thread.interrupt_failed.already_interrupting",
         "ar": "ضغط ربّان Esc في هذه الجلسة قبل لحظات، فلم يُرسل شيء: ضغطة ثانية فورًا تفتح قائمة الرجوع في Claude Code. انتظر بضع ثوانٍ ثم أعد المحاولة.",
         "en": "Rubban pressed Esc in this session a moment ago, so nothing was sent: a second Esc straight away would open Claude Code's rewind list. Wait a few seconds and try again."
+      },
+      {
+        "key": "board:thread.interrupt_failed.no_working_line",
+        "ar": "لا تُظهر جلسة {{name}} جولةً جارية الآن، فلم يُرسل شيء: لعلّها تسألك عن شيء هناك. انظر في الطرفية.",
+        "en": "{{name}}'s session doesn't show a running turn right now, so nothing was sent: it may be asking you something there. Look in the terminal.",
+        "note": "Review W-B: the card says Working but the screen shows no running turn; never says it had finished (Principle V). جولة as agreed."
       }
     ],
     "remote_control_opt_in": [
@@ -3420,11 +3384,6 @@
         "en": "Types Claude Code's /remote-control command into {{name}}'s session, as you would there, so claude.ai and the Claude app can open it. For this conversation only."
       },
       {
-        "key": "board:thread.remote_control.requested",
-        "ar": "طُلب من جلسة {{name}} تفعيل ميزة Remote Control. يظهر زرّ «افتح في تطبيق Claude» حين يتمّ Claude Code الاتصال.",
-        "en": "Asked {{name}}'s session to turn on Remote Control. \"Open in Claude app\" appears once Claude Code connects it."
-      },
-      {
         "key": "board:thread.remote_control.confirm_in_session",
         "ar": "يسأل Claude Code مرة واحدة قبل تفعيل ميزة Remote Control. أجب عن سؤاله في جلسة {{name}} من الطرفية.",
         "en": "Claude Code asks once before turning on Remote Control. Answer it in {{name}}'s session: open the terminal."
@@ -3438,11 +3397,6 @@
         "key": "board:thread.remote_control.failed.already_on",
         "ar": "ميزة Remote Control مفعّلة أصلًا لدى {{name}}.",
         "en": "Remote Control is already on for {{name}}."
-      },
-      {
-        "key": "board:thread.remote_control.failed.dialog_showing",
-        "ar": "يظهر سؤال في الجلسة، فلم يُرسل شيء. أجب عنه هناك.",
-        "en": "A question is showing in the session, so nothing was sent. Answer it there."
       },
       {
         "key": "board:thread.remote_control.failed.not_submitted_dialog",
@@ -3481,29 +3435,6 @@
         "key": "board:thread.remote_control.turn_off_hint",
         "ar": "يقطع اتصال جلسة {{name}} بـ claude.ai وتطبيق Claude، باختيار «Disconnect this session» في لوحة Remote Control التي يعرضها Claude Code نفسه. يمكنك تفعيلها من جديد.",
         "en": "Disconnects {{name}}'s session from claude.ai and the Claude app by choosing \"Disconnect this session\" in Claude Code's own Remote Control panel. You can turn it on again."
-      },
-      {
-        "key": "board:thread.remote_control.disconnected",
-        "ar": "أُوقفت ميزة Remote Control لدى {{name}}: لم يعد claude.ai ولا تطبيق Claude يصلان إلى هذه الجلسة.",
-        "en": "Remote Control is off for {{name}}: claude.ai and the Claude app no longer reach this session."
-      },
-      {
-        "key": "board:thread.remote_control.uncertain",
-        "ar": "اختار ربّان «Disconnect this session» في لوحة Remote Control لدى {{name}}، لكن الجلسة لم تُظهر أن الاتصال انقطع. تحقّق من ذلك في الطرفية.",
-        "en": "Rubban chose \"Disconnect this session\" in {{name}}'s Remote Control panel, but the session didn't say it disconnected. Check in the terminal.",
-        "note": "Review W3: Rubban now written ربّان, the agreed term."
-      },
-      {
-        "key": "board:thread.remote_control.unknown",
-        "ar": "لا يستطيع ربّان أن يعرف هل ميزة Remote Control مفعّلة لدى {{name}}: السطر الذي ذكر ذلك لم يعد ظاهرًا في شاشتها. تحقّق داخل الجلسة بتشغيل الأمر ‏/remote-control فيها.",
-        "en": "Rubban can't tell whether Remote Control is on for {{name}}: the line that said so is no longer on its screen. Check in the session by running /remote-control there.",
-        "note": "Review W3: Rubban now written ربّان, the agreed term."
-      },
-      {
-        "key": "board:thread.remote_control.failed.rc_panel_unexpected",
-        "ar": "لم تظهر لوحة Remote Control لدى {{name}} كما يتوقّعها ربّان، فلم يختر فيها شيئًا. أوقفها من داخل الجلسة: شغّل ‏/remote-control واختر «Disconnect this session».",
-        "en": "{{name}}'s Remote Control panel didn't look as Rubban expects, so it chose nothing there. Turn it off in the session: run /remote-control and choose \"Disconnect this session\".",
-        "note": "Review W3: Rubban now written ربّان, the agreed term."
       },
       {
         "key": "board:thread.remote_control.failed.not_on",
@@ -3587,53 +3518,89 @@
         "en": "The Remote Control name must be one line of visible text: no line breaks, tabs or control characters, and it can't start with \"-\"."
       },
       {
-        "key": "cli:status.rc_on",
-        "ar": "مفعّلة",
-        "en": "on"
-      },
-      {
-        "key": "cli:status.rc_on_named",
-        "ar": "مفعّلة، باسم {{name}}",
-        "en": "on, titled {{name}}"
-      },
-      {
-        "key": "cli:status.rc_off",
-        "ar": "معطّلة",
-        "en": "off"
-      },
-      {
-        "key": "cli:status.rc_unknown",
-        "ar": "غير معروفة (لم تعد تظهر في شاشة الجلسة؛ تحقّق منها في الجلسة)",
-        "en": "unknown (its screen no longer shows; check in the session)"
-      },
-      {
         "key": "cli:status.rc_started_on",
         "ar": "مفعّلة عند بدء الجلسة",
         "en": "started with Remote Control on",
-        "note": "For a session that has ended: what its command line started it with, never a claim about now. Fills {{state}} in cli:status.remote_control.*; feminine, agreeing with ميزة there, like cli:status.rc_on."
+        "note": "What the session's command line started it with, never a claim about now (whether it is on now is the board's, from its hooks). Fills {{state}} in cli:status.remote_control.*; feminine, agreeing with ميزة there."
       },
       {
         "key": "cli:status.rc_started_on_named",
         "ar": "مفعّلة عند بدء الجلسة، باسم {{name}}",
         "en": "started with Remote Control on, titled {{name}}",
-        "note": "For a session that has ended: what its command line started it with, never a claim about now. Fills {{state}} in cli:status.remote_control.*; feminine, agreeing with ميزة there, like cli:status.rc_on."
+        "note": "What the session's command line started it with, never a claim about now (whether it is on now is the board's, from its hooks). Fills {{state}} in cli:status.remote_control.*; feminine, agreeing with ميزة there."
       },
       {
         "key": "cli:status.rc_started_off",
         "ar": "معطّلة عند بدء الجلسة",
         "en": "started with Remote Control off",
-        "note": "For a session that has ended: what its command line started it with, never a claim about now. Fills {{state}} in cli:status.remote_control.*; feminine, agreeing with ميزة there, like cli:status.rc_on."
+        "note": "What the session's command line started it with, never a claim about now (whether it is on now is the board's, from its hooks). Fills {{state}} in cli:status.remote_control.*; feminine, agreeing with ميزة there."
       },
       {
         "key": "board:thread.remote_control.on_named",
         "ar": "متاحة من تطبيق Claude، واسمها على claude.ai وفي التطبيق: {{name}}",
         "en": "Remote Control on. Its name on claude.ai and in the Claude app: {{name}}",
         "note": "New (review E3/I3): read by screen readers and shown on hover beside the header's \"متاحة من تطبيق Claude\"; replaces name_title, which only said what the name is in a tooltip."
+      }
+    ],
+    "remote_control_from_hooks": [
+      {
+        "key": "board:thread.remote_control.requested",
+        "ar": "كُتب الأمر ‏/remote-control في جلسة {{name}}. تُظهر اللوحة ميزة Remote Control مفعّلةً مع زرّ «افتح في تطبيق Claude» حين يُبلغ Claude Code عن الجلسة في المرة القادمة، وغالبًا يكون ذلك في جولتها التالية.",
+        "en": "Typed /remote-control in {{name}}'s session. The board shows Remote Control on, with \"Open in Claude app\", once Claude Code next reports on the session, usually at its next turn.",
+        "note": "Rewritten: Remote Control is now read from Claude Code's hooks, so the board shows it on at the session's next hook, not from its screen."
       },
       {
-        "key": "board:thread.remote_control.failed.rc_turned_on",
-        "ar": "كانت ميزة Remote Control معطّلة في جلسة {{name}}، فكتابة ‏/remote-control فعّلتها. لم يُضغط شيء آخر. لإيقافها اختر «إيقاف ميزة Remote Control» مرة أخرى.",
-        "en": "Remote Control was off in {{name}}'s session, so typing /remote-control turned it on. Nothing else was pressed. To turn it off, choose Turn off Remote Control again."
+        "key": "board:thread.remote_control.requested_off",
+        "ar": "اختار ربّان «Disconnect this session» في لوحة Remote Control لدى {{name}}. تُظهر اللوحة الميزة موقوفةً حين يُبلغ Claude Code عن الجلسة في المرة القادمة، وغالبًا يكون ذلك في جولتها التالية.",
+        "en": "Chose \"Disconnect this session\" in {{name}}'s Remote Control panel. The board shows it off once Claude Code next reports on the session, usually at its next turn."
+      },
+      {
+        "key": "board:thread.remote_control.pending_on",
+        "ar": "ميزة Remote Control: طُلب تفعيلها، بانتظار Claude Code",
+        "en": "Remote Control: asked to turn on, waiting for Claude Code",
+        "note": "Header status while a board request has no later hook."
+      },
+      {
+        "key": "board:thread.remote_control.pending_off",
+        "ar": "ميزة Remote Control: طُلب إيقافها، بانتظار Claude Code",
+        "en": "Remote Control: asked to turn off, waiting for Claude Code"
+      },
+      {
+        "key": "board:thread.remote_control.failed.rc_requested",
+        "ar": "ما زال ربّان ينتظر أن يُبلغ Claude Code عن آخر تغيير في ميزة Remote Control لدى {{name}}، فلم يُرسل شيء.",
+        "en": "Rubban is still waiting for Claude Code to report the last Remote Control change for {{name}}, so nothing was sent."
+      },
+      {
+        "key": "board:thread.remote_control.failed.rc_panel_unexpected",
+        "ar": "لم تظهر لوحة Remote Control لدى {{name}} كما يتوقّعها ربّان، فلم يختر فيها شيئًا. وإن كانت الميزة قد أُوقفت في الجلسة من قبل، فلعلّ كتابة ‏/remote-control أعادت تفعيلها. تحقّق داخل الجلسة بتشغيل ‏/remote-control فيها.",
+        "en": "{{name}}'s Remote Control panel didn't show as Rubban expects, so it chose nothing there. If Remote Control had already been turned off in the session, typing /remote-control may have turned it on again. Check in the session: run /remote-control there.",
+        "note": "Rewritten: now also covers /remote-control typed while it may have been off since the last hook."
+      },
+      {
+        "key": "board:thread.remote_control.unknown",
+        "ar": "لا يعرف ربّان بعدُ هل ميزة Remote Control مفعّلة لدى {{name}}: فـ Claude Code يُبلغ عنها مع كل حدث من الجلسة، وسيُخبر بها الحدث التالي.",
+        "en": "Rubban doesn't know yet whether Remote Control is on for {{name}}: Claude Code reports it with each event from the session, and the next one will say.",
+        "note": "Reworded: it also shows after Rubban typed something that may have changed the connection, when hooks did come before; it is no longer shown for a stopped session (review W1)."
+      },
+      {
+        "key": "cli:status.rc_live",
+        "ar": "    هل ميزة Remote Control مفعّلة الآن: انظر اللوحة (يُبلغ Claude Code عنها مع كل حدث من الجلسة).",
+        "en": "    Whether Remote Control is on now: see the board (Claude Code reports it with each event from the session).",
+        "note": "rub status says what a session started with; whether it is on now only the board knows."
+      }
+    ],
+    "review_fixes_2026_10_20": [
+      {
+        "key": "board:thread.remote_control.failed.not_submitted_draft",
+        "ar": "كان في خانة إدخال جلسة {{name}} نصٌّ مكتوب من قبل، فلم يُرسل الأمر. وهو ينتظر فيها بعد ذلك النص.",
+        "en": "Something was already typed in {{name}}'s input box, so the command was not sent. It is waiting there after that text.",
+        "note": "New: a Remote Control command is never sent on top of text already in the session's input box (review W4)."
+      },
+      {
+        "key": "board:timeline.kind.turn_interrupted_by_board",
+        "ar": "أُوقفت الجولة من اللوحة",
+        "en": "Turn interrupted from the board",
+        "note": "New: the board's Interrupt, once Rubban saw the turn stop, ends the turn (review E1). Same verb as the Interrupt button's result."
       }
     ]
   },
@@ -3673,7 +3640,6 @@
       "board:board.no_workspace_title",
       "board:card.observed",
       "board:card.open_remote",
-      "board:card.open_remote_generic",
       "board:composer.blocked.composer_disabled",
       "board:composer.blocked.offline",
       "board:composer.blocked.unknown",

@@ -6,7 +6,8 @@ inherited instruction files the user did not keep, and two settings Rubban asks 
 ``remoteControlAtStartup`` as this launch chose (D-27). That they outrank the user's own is
 INFERRED, not measured for these two keys: the Claude Code settings docs give the general order
 (managed > command line > local project > shared project > user). Rubban does not rely on it for
-truth: the board and ``status`` read what the pane actually shows. It never sets permissions,
+truth: the board reads Remote Control from the session's own hooks, and ``status`` says only what
+the command line asked for. It never sets permissions,
 inbound-message policy or anything else, and it is never written into a member or the user's
 own settings (Constitution II, IV). Hooks from every settings layer still run (research E10).
 """

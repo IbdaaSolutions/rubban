@@ -86,10 +86,11 @@ member's own Remote Control choice (D-27; `project` clears it). `rub status --sh
 `brief: on|off (this session got revision N|-)` per member session and, for every session, its
 Remote Control as launched, what the next launch gets and which setting decides it; with
 `--json`, the fields are those listed under `rub project list --json` below.
-Its Remote Control is what its pane says now (research F-rc): `on` (with its title when known),
-`off`, or `unknown` when the line that said so has scrolled out of what tmux holds (or `/clear`
-wiped it); in JSON `remote_control` is true, false or null, and `remote_control_reading` is `pane`.
-A session no longer running says what it started with; `remote_control_reading` is then `argv`.
+Its Remote Control is what its command line started it with, worded as such ("started with
+Remote Control on, titled NAME"), never a claim about now: whether it is on now comes from the
+session's hooks, which only the service sees (research F-rc), so for a running session a line
+says the board shows it. In JSON `remote_control` is true or false (as launched) and
+`remote_control_reading` is `argv`.
 
 ### `rub space list [--json]|add NAME [--title T]|rename NAME TITLE|rm NAME|move PROJECT (SPACE|--none)`
 FR-060. `rm` never deletes projects. `list --json` prints the `GET /api/v1/spaces` body. Exit 4 for
@@ -123,9 +124,8 @@ with no live launch is shown as "not live" in human output, never as running.
 `"service":"running|stopped"`. With `--show-config --json`, each session (and the lead, for the
 brief and Remote Control fields) carries `brief`, `brief_revision`, `worktrees`, `remote_control`,
 `remote_control_name`, `remote_control_next`, `remote_control_source` (`member|lead|project`: which
-setting decides the next launch) and `remote_control_reading` (`pane|argv`: whether `remote_control`
-is what the running session's pane says now, or, for a session no longer running, what its
-command line started it with).
+setting decides the next launch) and `remote_control_reading` (always `argv`: `remote_control` and
+`remote_control_name` are what its command line started it with, not a claim about now).
 
 ## Behaviours the commands add beyond the lines above
 

@@ -48,6 +48,7 @@ def others_working(
         if not isinstance(entry, dict):
             return None
         cwd, sid = entry.get("cwd"), entry.get("sessionId")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+        # An entry without a session id there is not one of Rubban's: someone else's.
         if isinstance(cwd, str) and os.path.realpath(cwd) == real and sid not in known_session_ids:
             return True
     return False

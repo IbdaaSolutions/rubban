@@ -26,7 +26,7 @@ from rubban.service.app import Board, broadcast, create_app
 from rubban.service.ingest import Ingest
 from rubban.service.reconcile import Reconciler
 from rubban.service.terminal import TerminalProxy
-from rubban.store import db
+from rubban.store import db, repo
 
 log = logging.getLogger("rubban.service")
 RECONCILE_EVERY = 2.0
@@ -139,14 +139,16 @@ async def serve(locs: paths.Locations, workspace: str, sockets: list[socket.sock
         except cfg.ConfigError:
             return None  # unreadable config: prune nothing rather than guess (Codex G002)
 
-    ingest = Ingest(conn, on_change=lambda _lid: changed.set(), history=project_history, locs=locs)
+    ingest = Ingest(
+        conn, on_change=lambda _lid: changed.set(), history=project_history, locs=locs,
+        remote=board.remote,  # Remote Control from hooks, shown on the board (research F-rc)
+    )  # fmt: skip
     replayed = ingest.replay_spool(locs.spool)
     if replayed:
         log.info("replayed %d spooled events", replayed)
     server = await ingest.serve(locs.ingest_socket)
     del workspace  # one service per host: it watches every workspace with running launches
     reconciler = Reconciler(conn, "*", on_change=lambda _lid: changed.set(), locs=locs)
-    board.reconciler = reconciler
     if service_cfg.terminal.enabled:
         board.terminal = TerminalProxy(locs.runtime, service_cfg.terminal.idle_minutes)
     web = uvicorn.Server(
@@ -170,6 +172,7 @@ async def serve(locs: paths.Locations, workspace: str, sockets: list[socket.sock
             # events; draining every tick means nothing waits for the next restart.
             ingest.replay_spool(locs.spool)
             await reconciler.tick_async()  # tmux reads in a worker thread (W2)
+            board.remote.keep_only(repo.live_launch_ids(conn))  # ended: its link is forgotten
             if board.terminal is not None:
                 await board.terminal.stop_idle()
             # Push on every change, and at least every BROADCAST_EVERY: time alone moves lanes

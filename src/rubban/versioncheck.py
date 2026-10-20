@@ -32,6 +32,9 @@ CAPABILITIES: dict[str, tuple[int, ...]] = {
     "append_prompt_file": (2, 1, 304),  # --append-system-prompt-file, --add-dir (S4)
     "worktree": (2, 1, 304),  # --worktree <slug> (S5)
     "agents_json": (2, 1, 304),  # claude agents --json --cwd (research F11)
+    # CLAUDE_CODE_BRIDGE_SESSION_ID in hook commands while Remote Control is connected, so a hook
+    # without it means "off" (research F-rc). Older or unknown: a hook's silence says nothing.
+    "bridge_env": (2, 1, 304),
 }
 
 _VERSION = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")

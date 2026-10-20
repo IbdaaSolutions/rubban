@@ -18,6 +18,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from rubban.hookfwd import BRIDGE_ENV
+
 TAG_WS = "@rubban_workspace"
 TAG_MEMBER = "@rubban_member"
 CLAUDE_WINDOW = "claude"
@@ -117,6 +119,18 @@ def owned_sessions(workspace: str) -> list[Session]:
     return [s for s in list_sessions() if s.workspace == workspace]
 
 
+# Measured (002 research F-rc): Claude Code tells hooks a session's Remote Control connection
+# through BRIDGE_ENV, and a session started from inside another Claude Code session (or from a
+# tmux server started there) inherits that session's value. Every Claude window Rubban starts
+# runs without it, so only its own connection ever sets it.
+
+
+def _fresh(argv: list[str]) -> str:
+    """``argv`` as a tmux command that starts without an inherited Remote Control id. ``env``
+    replaces itself with the program, so the pane's process id stays the program's own."""
+    return shlex.join(["env", "-u", BRIDGE_ENV, *argv])
+
+
 def create_session(
     *, name: str, workspace: str, member: str, cwd: Path, window: str, argv: list[str]
 ) -> None:
@@ -133,7 +147,7 @@ def create_session(
     # an immediate exit is then observed, never hidden (FR-011).
     _run(
         "new-session", "-d", "-s", name, "-n", window, "-c", str(cwd),
-        "-x", "200", "-y", "50", shlex.join(argv),
+        "-x", "200", "-y", "50", _fresh(argv),
         ";", "set-option", "-w", "-t", f"={name}:={window}", "remain-on-exit", "on",
         # Session options reject the "=" exact-match prefix (measured); a just-created name
         # resolves exactly anyway.
@@ -158,7 +172,7 @@ def add_window(*, session: str, window: str, cwd: Path, command: str) -> None:
 def add_window_argv(*, session: str, window: str, cwd: Path, argv: list[str]) -> None:
     """A conversation's window in an existing member session (002 research R3)."""
     _run(
-        "new-window", "-d", "-t", f"={session}:", "-n", window, "-c", str(cwd), shlex.join(argv),
+        "new-window", "-d", "-t", f"={session}:", "-n", window, "-c", str(cwd), _fresh(argv),
         ";", "set-option", "-w", "-t", f"={session}:={window}", "remain-on-exit", "on",
         ";", "set-option", "-w", "-t", f"={session}:={window}", "window-size", "latest",
         ";", "set-option", "-w", "-t", f"={session}:={window}", "allow-passthrough", "on",
@@ -241,20 +255,6 @@ def capture(session: str, window: str = CLAUDE_WINDOW, history: int = 200) -> st
     return r.stdout if r.returncode == 0 else None
 
 
-def history_complete(session: str, window: str = CLAUDE_WINDOW) -> bool | None:
-    """Whether tmux still holds the pane's very first line (it has dropped nothing from its
-    scrollback), or None when that could not be read."""
-    r = _run(
-        "display-message", "-p", "-t", f"={session}:={window}",
-        "#{history_size} #{history_limit}", check=False,
-    )  # fmt: skip
-    try:
-        size, limit = (int(v) for v in r.stdout.split())
-    except ValueError:
-        return None
-    return r.returncode == 0 and size < limit
-
-
 def paste(session: str, text: str, window: str = CLAUDE_WINDOW) -> None:
     """Deliver text as one bracketed paste (research E16: a paste never answers a dialog)."""
     buf = f"rubban-{uuid.uuid4().hex}"  # unique per paste: tmux buffers are server-wide
@@ -282,10 +282,6 @@ def press_up(session: str, window: str = CLAUDE_WINDOW) -> None:
     and only in Claude Code's Remote Control panel, verified on screen first
     (tests/safety/test_launch_modes.py)."""
     _run("send-keys", "-t", f"={session}:={window}", "Up")
-
-
-def attach_argv(session: str) -> list[str]:
-    return [*_base(), "attach", "-t", f"={session}"]
 
 
 def view_argv(session: str, window: str = CLAUDE_WINDOW) -> list[str]:

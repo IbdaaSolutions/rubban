@@ -16,17 +16,19 @@ from rubban.cli.common import Exit, fail, locations, save, say, warn, workspace_
 from rubban.config import models as cfg
 from rubban.discovery import candidates as disc
 from rubban.discovery import inheritance as inh
+from rubban.launch import resumable
 from rubban.messages import msg
 
 
-def opened_before(path: Path, home: Path | None = None) -> bool:
-    """Has Claude Code ever run in ``path``? Only checks that its project folder exists.
+def opened_before(path: Path, claude_dir: Path | None = None) -> bool:
+    """Has Claude Code ever run in ``path``? Only checks that its project folder exists, in the
+    same Claude Code folder resume looks in (``CLAUDE_CONFIG_DIR`` when set, review W11).
 
     (A never-opened folder shows the trust dialog on first launch; research E8, R6.) Nothing in
     Claude's own files is read.
     """
     encoded = re.sub(r"[^A-Za-z0-9]", "-", str(path.resolve()))
-    return ((home or Path.home()) / ".claude" / "projects" / encoded).is_dir()
+    return ((claude_dir or resumable.claude_home()) / "projects" / encoded).is_dir()
 
 
 def _parse_numbers(raw: str, upper: int) -> list[int] | None:

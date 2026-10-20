@@ -1,21 +1,75 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ApiError, RC_NAME_MAX, rcNameProblem } from "../api";
+import { ApiError, RC_NAME_MAX, rcNameProblem, type ProjectDetail } from "../api";
 
 // Claude Code's Remote Control (D-27; 002 research F-rc): its session can be given a name, which
 // is its title on claude.ai and in the Claude app. Left empty, it is named after the session.
 
+/** What the next launch of a member (null: the lead) gets for Remote Control by the settings
+ * (D-27), or null while unknown: then no choice is offered and the settings decide. */
+export function remoteDefaultOf(detail: ProjectDetail, member: string | null): boolean | null {
+  const own = (Array.isArray(detail.members) ? detail.members : []).find((m) => m.name === member);
+  const value = member === null ? detail.lead_remote_control_effective : own?.remote_control_effective;
+  return typeof value === "boolean" ? value : null;
+}
+
 /** A launch's one-off choice: null follows the settings, true or false this launch only, and a
  * name turns it on with that title. */
-export function launchChoice(on: boolean | null, fallback: boolean | null, name: string): boolean | string | null {
+function launchChoice(on: boolean | null, fallback: boolean | null, name: string): boolean | string | null {
   if ((on ?? fallback) && name.trim()) return name.trim();
   return on === null || on === fallback ? null : on;
 }
 
-/** A launch's choice may be sent: no name, or one the service will take. */
-export function nameUsable(name: string): boolean {
-  return !name.trim() || rcNameProblem(name) === null;
+export type LaunchRemoteControl = ReturnType<typeof useLaunchRemoteControl>;
+
+/** Remote Control for one launch (start, resume, branch, related): what the settings give
+ * (``given``), until the user changes it. Offered only while ``given`` is known and ``offered``. */
+export function useLaunchRemoteControl(given: boolean | null, offered: boolean) {
+  const [remote, setRemote] = useState<boolean | null>(null); // null: as the settings give
+  const [name, setName] = useState(""); // its title on claude.ai and in the app; empty: its name
+  const shown = offered && given !== null;
+  // The name counts only while the choice is on (and shown): unticked, a name left behind is not sent.
+  const on = shown && (remote ?? given);
+  return {
+    shown,
+    on,
+    checked: remote ?? given ?? false,
+    // A value is sent only when it differs from what the settings give.
+    toggle: (checked: boolean) => setRemote(checked === given ? null : checked),
+    name,
+    setName,
+    /** A name the service would refuse stops the launch: the field says why. */
+    blocked: on && !!name.trim() && rcNameProblem(name) !== null,
+    choice: (): boolean | string | null => (offered ? launchChoice(remote, given, name) : null),
+  };
+}
+
+/** "Reachable from the Claude app" for one launch, and its name while on (``session``: the
+ * session's own name, the default title). */
+export function RemoteControlChoice({ rc, session }: { rc: LaunchRemoteControl; session: string }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {rc.shown && (
+        <label className="choice">
+          <input type="checkbox" checked={rc.checked} onChange={(e) => rc.toggle(e.target.checked)} />
+          <span>
+            <strong>{t("new.remote_control")}</strong>
+            <span className="choice-hint">{t("new.remote_control_hint")}</span>
+          </span>
+        </label>
+      )}
+      {rc.on && (
+        <RemoteControlName
+          value={rc.name}
+          onChange={rc.setName}
+          placeholder={session}
+          hint={t("new.remote_control_name_hint", { name: session })}
+        />
+      )}
+    </>
+  );
 }
 
 /** The name field: under a launch's "Reachable from the Claude app" choice while it is on, and in

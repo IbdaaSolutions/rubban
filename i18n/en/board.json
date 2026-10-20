@@ -60,8 +60,7 @@
   },
   "card": {
     "observed": "{{source}}, {{age}}",
-    "open_remote": "Open in Claude app",
-    "open_remote_generic": "Open Claude sessions"
+    "open_remote": "Open in Claude app"
   },
   "source": {
     "hook": "Claude Code ({{event}})",
@@ -203,6 +202,7 @@
       "delivered": "Sent to the session.",
       "not_submitted_dialog": "A question appeared in the session, so your text was not sent. It is waiting in the session's input box.",
       "not_submitted_state_changed": "The session started working, so your text was not sent. It is waiting in the session's input box.",
+      "dialog_showing": "A question is showing in the session, so nothing was sent. Answer it there.",
       "waiting_on_me": "Answer the session's question in the session itself first.",
       "working": "The session is busy; write when it has finished.",
       "offline": "The session isn't running.",
@@ -292,11 +292,9 @@
     "interrupt_failed": {
       "waiting_on_me": "{{name}} is waiting for your answer, so nothing was sent: Esc would answer its question.",
       "not_working": "{{name}} had already finished, so nothing was sent.",
-      "dialog_showing": "A question is showing in the session, so nothing was sent. Answer it there.",
       "composer_disabled": "Writing from the board is turned off, so nothing was sent.",
-      "offline": "The session isn't running.",
-      "tmux_failed": "The session couldn't be reached. Nothing was sent.",
-      "already_interrupting": "Rubban pressed Esc in this session a moment ago, so nothing was sent: a second Esc straight away would open Claude Code's rewind list. Wait a few seconds and try again."
+      "already_interrupting": "Rubban pressed Esc in this session a moment ago, so nothing was sent: a second Esc straight away would open Claude Code's rewind list. Wait a few seconds and try again.",
+      "no_working_line": "{{name}}'s session doesn't show a running turn right now, so nothing was sent: it may be asking you something there. Look in the terminal."
     },
     "working_from": {
       "board": "{{name}} is working on your message from the board…",
@@ -314,32 +312,33 @@
       "on_named": "Remote Control on. Its name on claude.ai and in the Claude app: {{name}}",
       "turn_on": "Turn on Remote Control",
       "turn_on_hint": "Types Claude Code's /remote-control command into {{name}}'s session, as you would there, so claude.ai and the Claude app can open it. For this conversation only.",
-      "requested": "Asked {{name}}'s session to turn on Remote Control. \"Open in Claude app\" appears once Claude Code connects it.",
+      "requested": "Typed /remote-control in {{name}}'s session. The board shows Remote Control on, with \"Open in Claude app\", once Claude Code next reports on the session, usually at its next turn.",
       "confirm_in_session": "Claude Code asks once before turning on Remote Control. Answer it in {{name}}'s session: open the terminal.",
       "off_how": "Remote Control is on for this conversation. To turn it off, run /remote-control in the session and disconnect there, or stop the conversation and resume it without Remote Control.",
       "failed": {
         "already_on": "Remote Control is already on for {{name}}.",
-        "dialog_showing": "A question is showing in the session, so nothing was sent. Answer it there.",
         "not_submitted_dialog": "A question appeared in the session, so the command was not sent. It is waiting in the session's input box.",
         "not_submitted_state_changed": "The session started working, so the command was not sent. It is waiting in the session's input box.",
-        "rc_panel_unexpected": "{{name}}'s Remote Control panel didn't look as Rubban expects, so it chose nothing there. Turn it off in the session: run /remote-control and choose \"Disconnect this session\".",
-        "rc_turned_on": "Remote Control was off in {{name}}'s session, so typing /remote-control turned it on. Nothing else was pressed. To turn it off, choose Turn off Remote Control again.",
+        "not_submitted_draft": "Something was already typed in {{name}}'s input box, so the command was not sent. It is waiting there after that text.",
+        "rc_panel_unexpected": "{{name}}'s Remote Control panel didn't show as Rubban expects, so it chose nothing there. If Remote Control had already been turned off in the session, typing /remote-control may have turned it on again. Check in the session: run /remote-control there.",
         "not_on": "Remote Control is already off for {{name}}.",
-        "rc_unknown": "Rubban can't tell whether Remote Control is on for {{name}}, so nothing was sent."
+        "rc_unknown": "Rubban can't tell whether Remote Control is on for {{name}}, so nothing was sent.",
+        "rc_requested": "Rubban is still waiting for Claude Code to report the last Remote Control change for {{name}}, so nothing was sent."
       },
       "dialog_title": "Turn on Remote Control",
       "name_hint": "Its title in the session list on claude.ai and in the Claude app. One line, up to {{max}} characters.",
       "confirm": "Turn on",
       "turn_off": "Turn off Remote Control",
       "turn_off_hint": "Disconnects {{name}}'s session from claude.ai and the Claude app by choosing \"Disconnect this session\" in Claude Code's own Remote Control panel. You can turn it on again.",
-      "disconnected": "Remote Control is off for {{name}}: claude.ai and the Claude app no longer reach this session.",
-      "uncertain": "Rubban chose \"Disconnect this session\" in {{name}}'s Remote Control panel, but the session didn't say it disconnected. Check in the terminal.",
-      "unknown": "Rubban can't tell whether Remote Control is on for {{name}}: the line that said so is no longer on its screen. Check in the session by running /remote-control there.",
+      "unknown": "Rubban doesn't know yet whether Remote Control is on for {{name}}: Claude Code reports it with each event from the session, and the next one will say.",
       "name_problem": {
         "rc_name_empty": "Give it a name.",
         "rc_name_too_long": "Use {{max}} characters or fewer.",
         "rc_name_invalid": "Use one line of visible text: no line breaks, tabs or control characters, and don't start with \"-\"."
-      }
+      },
+      "requested_off": "Chose \"Disconnect this session\" in {{name}}'s Remote Control panel. The board shows it off once Claude Code next reports on the session, usually at its next turn.",
+      "pending_on": "Remote Control: asked to turn on, waiting for Claude Code",
+      "pending_off": "Remote Control: asked to turn off, waiting for Claude Code"
     }
   },
   "action_card": {
@@ -566,7 +565,8 @@
       "trust_dialog": "Folder trust asked in the session",
       "other": "Other event",
       "permission_answered": "Permission allowed from the board",
-      "permission_denied_by_board": "Permission denied from the board"
+      "permission_denied_by_board": "Permission denied from the board",
+      "turn_interrupted_by_board": "Turn interrupted from the board"
     }
   },
   "palette": {

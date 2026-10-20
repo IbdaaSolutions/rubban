@@ -3,9 +3,11 @@
 
 It accepts the flags Rubban passes (``--name``, ``--settings``, ``--remote-control``,
 ``--model``, and for 002 ``--session-id``, ``--resume``, ``--fork-session``,
-``--permission-mode``, ``--append-system-prompt-file``, ``--add-dir``, ``--worktree``), prints a
-Remote Control banner in the measured format (research E17), and runs the hook commands from
-``--settings`` with payloads shaped like the real ones (research E4), following a script:
+``--permission-mode``, ``--append-system-prompt-file``, ``--add-dir``, ``--worktree``), runs the
+hook commands from ``--settings`` with payloads shaped like the real ones (research E4), and,
+when started with ``--remote-control``, gives every hook after SessionStart a made-up Remote
+Control id in its environment, as Claude Code does while connected (002 research F-rc). It
+follows a script:
 
   FAKE_CLAUDE_SCRIPT="start,prompt,tool,stop"   comma-separated steps, "sleep:0.2" allowed
   FAKE_CLAUDE_INPUT_LOG=/path                    raw bytes typed into the session are appended
@@ -121,6 +123,9 @@ class Session:
             if self.name:
                 extra["session_title"] = self.name
             self.fire("SessionStart", extra)
+            if any(a == "--remote-control" or a.startswith("--remote-control=") for a in self.argv):
+                # Connected from here on: later hooks see the connection's id (research F-rc).
+                os.environ["CLAUDE_CODE_BRIDGE_SESSION_ID"] = f"session_{uuid.uuid4().hex[:24]}"
         elif s == "clear":
             self.session_id = str(uuid.uuid4())
             self._keep_transcript()
@@ -183,14 +188,6 @@ class Session:
         if log_argv:
             with open(log_argv, "a", encoding="utf-8") as f:
                 f.write(json.dumps({"argv": self.argv, "cwd": self.cwd}) + "\n")
-        # The top of a real session's scrollback: Claude Code's welcome box (002 research F-rc).
-        print(f" \u2590\u259b\u2588\u2588\u2588\u259c\u258c   Claude Code v{VERSION}", flush=True)
-        if any(a == "--remote-control" or a.startswith("--remote-control=") for a in self.argv):
-            print(
-                "  /remote-control is active · Continue here, on your phone, or at "
-                f"https://claude.ai/code/session_{uuid.uuid4().hex[:24]}",
-                flush=True,
-            )
         print(f"fake-claude {VERSION} ready name={self.name}", flush=True)
         for s in filter(None, os.environ.get("FAKE_CLAUDE_SCRIPT", "start").split(",")):
             self.step(s.strip())

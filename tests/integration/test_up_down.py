@@ -7,6 +7,7 @@ import subprocess
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from typer.testing import CliRunner
@@ -386,6 +387,24 @@ def test_project_set_waits_for_the_config_lock_and_keeps_other_changes(
     assert ws.history.max_messages == 60 and ws.board.start_conversations is False
 
 
+def show_config() -> dict[str, dict[str, Any]]:
+    """``status --show-config --json``: each running session by name, the lead as "lead"."""
+    code, out = invoke("status", "--show-config", "--json")
+    assert code == 0, out
+    shown = json.loads(out)
+    rows = {s["name"]: s for s in shown["sessions"]}
+    return rows | ({"lead": shown["lead"]} if shown.get("lead") else {})
+
+
+def _written_rc(session: dict[str, Any]) -> bool:
+    """``remoteControlAtStartup`` in the settings file this launch was actually given."""
+    return json.loads(Path(session["settings"]).read_text())["remoteControlAtStartup"]
+
+
+def _rc_args(session: dict[str, Any]) -> list[str]:
+    return [a for a in session["argv"] if a.startswith("--remote-control")]
+
+
 def test_status_shows_each_members_brief_choice(env: paths.Locations, tmp_path: Path) -> None:
     """US6 scenario 5 (FR-051): `--show-config` lists the brief choice beside the inheritance
     choices, with the revision each session was given."""
@@ -395,13 +414,12 @@ def test_status_shows_each_members_brief_choice(env: paths.Locations, tmp_path: 
     r = cli.invoke(app, ["brief", "edit", "--from", "-"], input="# Brief")
     assert r.exit_code == 0, r.output
     assert invoke("up", "--no-lead")[0] == 0
-    code, out = invoke("status", "--show-config", "--json")
-    assert code == 0, out
-    rows = {s["name"]: s for s in json.loads(out)["sessions"]}
+    rows = show_config()
     assert (rows["api"]["brief"], rows["api"]["brief_revision"]) == (True, 1)
     assert (rows["web"]["brief"], rows["web"]["brief_revision"]) == (False, None)
     assert (rows["api"]["worktrees"], rows["web"]["worktrees"]) == (False, False)  # FR-070
     code, out = invoke("status", "--show-config")
+    assert code == 0, out
     assert "brief: on (this session got revision 1)" in out
     assert "brief: off (this session got revision -)" in out
     assert "separate copies: off" in out
@@ -409,12 +427,18 @@ def test_status_shows_each_members_brief_choice(env: paths.Locations, tmp_path: 
 
 
 def test_remote_control_is_chosen_per_project_member_and_launch(
-    env: paths.Locations, tmp_path: Path
+    env: paths.Locations, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """D-27: off by default; `project set`, `member set` and a one-off launch flag decide which
-    sessions start with Claude Code's Remote Control, and `--show-config` says why."""
+    """D-27: off by default; `project set`, `member set` and a one-off launch title decide which
+    sessions start with Claude Code's Remote Control, `--show-config` says why, and every
+    launch's own settings file says remoteControlAtStartup exactly as its argv chose. The CLI's
+    argument refusals are in tests/unit/test_cli_conv.py."""
     from rubban.config import models as cfg
+    from rubban.store import db, repo
 
+    home = tmp_path / "claude-home"
+    (home / "projects").mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     _root, f = write_ws(tmp_path)
     assert invoke("init", "--from", str(f))[0] == 0
     saved = env.workspaces / "demo.toml"
@@ -424,159 +448,57 @@ def test_remote_control_is_chosen_per_project_member_and_launch(
                  ("member", "set", "api", "--remote-control", "sometimes")):  # fmt: skip
         assert invoke(*args)[0] == 2, args
     assert saved.read_text() == before  # a refused change writes nothing
-    code, out = invoke("member", "set", "api", "--remote-control", "on")
+    assert invoke("project", "set", "--remote-control", "on")[0] == 0
+    code, out = invoke("member", "set", "web", "--remote-control", "off")
     assert code == 0 and msg("cli:remote_control.new_sessions_only") in out, out
-    code, out = invoke("project", "set", "--lead-remote-control", "off")
-    assert code == 0, out
+    assert invoke("project", "set", "--lead-remote-control", "off")[0] == 0
     ws = cfg.load_workspace(saved)
-    assert ws.remote_control is False and ws.member("api").remote_control is True  # type: ignore[union-attr]
+    assert ws.remote_control is True and ws.member("web").remote_control is False  # type: ignore[union-attr]
     assert ws.lead.remote_control is False
     assert invoke("up", "--no-lead")[0] == 0
-    code, out = invoke("status", "--show-config", "--json")
-    rows = {s["name"]: s for s in json.loads(out)["sessions"]}
-    assert "--remote-control=api" in rows["api"]["argv"]
-    assert not any(a.startswith("--remote-control") for a in rows["web"]["argv"])
-    assert (rows["api"]["remote_control_source"], rows["web"]["remote_control_source"]) == (
-        "member", "project",
-    )  # fmt: skip
-    # Running sessions: what the pane says (INFO 8), the welcome box at its top, so a session
-    # started without it reads off and one started with it reads on from its startup banner.
-    assert rows["api"]["remote_control_reading"] == rows["web"]["remote_control_reading"] == "pane"
-    assert (rows["api"]["remote_control"], rows["web"]["remote_control"]) == (True, False)
-    code, out = invoke("status", "--show-config")
-    # What its pane says (002 research F-rc): on, with the title it was started with.
-    assert msg("cli:status.remote_control.member", state=msg("cli:status.rc_on_named", name="api"),
-               next=msg("cli:status.on")) in out  # fmt: skip
-    assert invoke("conv", "new", "--lead", "--no-remote-control",
-                  "--remote-control-name", "Reel")[0] == 2  # a title turns it on  # fmt: skip
-    assert invoke("conv", "new", "--lead", "--remote-control-name", "two\nlines")[0] == 2
-    code, out = invoke("conv", "new", "--lead", "--remote-control-name", " Reel review ")
-    assert code == 0, out  # this launch only, titled as chosen
-    code, out = invoke("status", "--show-config", "--json")
-    lead = json.loads(out)["lead"]
-    assert "--remote-control=Reel review" in lead["argv"] and "--name=lead" in lead["argv"]
-    assert lead["remote_control_next"] is False
-    assert invoke("member", "set", "api", "--remote-control", "project")[0] == 0
-    assert cfg.load_workspace(saved).member("api").remote_control is None  # type: ignore[union-attr]
-    invoke("down")
-
-
-def test_an_ended_session_says_what_it_started_with(locs: paths.Locations) -> None:
-    """A session that is no longer running has no pane to read: `rub status` says what its
-    command line started it with, in words that are not a claim about now (Principle V)."""
-    from rubban.cli import session
-    from rubban.config import models as cfg
-    from rubban.store import db, repo
-
-    conn = db.connect(locs.database)
-    for argv, want in (
-        (["claude", "--name=api", "--remote-control=Reel"],
-         msg("cli:status.rc_started_on_named", name="Reel")),
-        (["claude", "--name=api", "--remote-control"], msg("cli:status.rc_started_on")),
-        (["claude", "--name=api"], msg("cli:status.rc_started_off")),
-    ):  # fmt: skip
-        lid = repo.record_launch(
-            conn, workspace="demo", member="api", kind="member_session",
-            tmux_session="rub_demo_api", tmux_window="claude", argv=argv, settings_path=None,
-            cwd=str(locs.config),
-        )  # fmt: skip
-        repo.end_launch(conn, lid)
-        lch = repo.get_launch(conn, lid)
-        assert lch is not None
-        got = session._rc_text(session._remote_control_now(lch))  # pyright: ignore[reportPrivateUsage]
-        assert got == want
-        assert got not in (msg("cli:status.rc_on"), msg("cli:status.rc_off"))
-        # In JSON too, a consumer can tell it from a reading of the pane (INFO 8).
-        ws = cfg.Workspace.model_validate({"name": "demo", "root": str(locs.config), "members": [
-            {"name": "api", "path": str(locs.config)}]})  # fmt: skip
-        shown = session._config_json(ws, lch)  # pyright: ignore[reportPrivateUsage]
-        assert shown["remote_control_reading"] == "argv"
-    conn.close()
-
-
-def _written_rc(session: dict[str, object]) -> bool:
-    """``remoteControlAtStartup`` in the settings file this launch was actually given."""
-    data = json.loads(Path(str(session["settings"])).read_text())
-    return data["remoteControlAtStartup"]
-
-
-def _rc_args(session: dict[str, object]) -> list[str]:
-    return [a for a in session["argv"] if a.startswith("--remote-control")]  # type: ignore[union-attr]
-
-
-def test_each_launchs_settings_file_matches_its_remote_control_choice(
-    env: paths.Locations, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """D-27: project on, one member off: that member's argv has no --remote-control, and every
-    launch's written settings file says remoteControlAtStartup exactly as its argv chose. A
-    one-off resume / branch title is refused when blank, too long or with --with."""
-    from rubban.store import db, repo
-
-    home = tmp_path / "claude-home"
-    (home / "projects").mkdir(parents=True)
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
-    _root, f = write_ws(tmp_path)
-    assert invoke("init", "--from", str(f))[0] == 0
-    assert invoke("project", "set", "--remote-control", "on")[0] == 0
-    assert invoke("member", "set", "web", "--remote-control", "off")[0] == 0
-    assert invoke("up")[0] == 0
-    code, out = invoke("status", "--show-config", "--json")
-    assert code == 0, out
-    shown = json.loads(out)
-    rows = {s["name"]: s for s in shown["sessions"]}
+    rows = show_config()
     assert _rc_args(rows["api"]) == ["--remote-control=api"]
     assert _rc_args(rows["web"]) == []  # the member's own "off" beats the project's "on"
-    assert _rc_args(shown["lead"]) == ["--remote-control=lead"]
-    for s in (rows["api"], rows["web"], shown["lead"]):
+    assert (rows["api"]["remote_control_source"], rows["web"]["remote_control_source"]) == (
+        "project", "member",
+    )  # fmt: skip
+    # What each started with (its argv): whether it is on now is the board's, from its hooks,
+    # which `rub status` never sees (002 research F-rc).
+    assert rows["api"]["remote_control_reading"] == rows["web"]["remote_control_reading"] == "argv"
+    assert (rows["api"]["remote_control"], rows["web"]["remote_control"]) == (True, False)
+    assert (rows["api"]["remote_control_name"], rows["web"]["remote_control_name"]) == ("api", None)
+    code, out = invoke("status", "--show-config")
+    assert msg("cli:status.remote_control.project",
+               state=msg("cli:status.rc_started_on_named", name="api"),
+               next=msg("cli:status.on")) in out  # fmt: skip
+    assert out.count(msg("cli:status.rc_live")) == 2  # one per running session
+    # A one-off title turns it on for this launch only, though the lead's own setting is off.
+    code, out = invoke("conv", "new", "--lead", "--remote-control-name", " Reel review ")
+    assert code == 0, out
+    rows = show_config()
+    assert _rc_args(rows["lead"]) == ["--remote-control=Reel review"]
+    assert "--name=lead" in rows["lead"]["argv"] and rows["lead"]["remote_control_next"] is False
+    for s in rows.values():
         assert _written_rc(s) is bool(_rc_args(s)), s["name"]
-
-    # Refusals: exit 2, nothing launched.
-    long = "x" * 81
-    for args in (
-        ("conv", "new", "--lead", "--remote-control-name", "   "),
-        ("conv", "new", "--lead", "--remote-control-name", long),
-        ("conv", "new", "--lead", "--remote-control-name", "-x"),
-        ("conv", "new", "--lead", "--plan", "--with", "api", "--remote-control"),
-        ("conv", "new", "--lead", "--plan", "--with", "api", "--no-remote-control"),
-        ("conv", "new", "--lead", "--plan", "--with", "api", "--remote-control-name", "R"),
-    ):
-        assert invoke(*args)[0] == 2, args
-    assert (
-        msg("cli:conv.rc_name_empty")
-        in invoke("conv", "new", "--lead", "--remote-control-name", "")[1]
-    )
-    assert (
-        msg("cli:conv.rc_name_too_long", max=80)
-        in invoke("conv", "new", "--lead", "--remote-control-name", long)[1]
-    )
-    assert (
-        msg("cli:conv.remote_control_with")
-        in invoke("conv", "new", "--lead", "--plan", "--with", "api", "--remote-control")[1]
-    )
 
     assert invoke("down")[0] == 0
     conn = db.connect(env.database)
     web = repo.latest_conversation(conn, "demo", "web") or ""
+    conn.close()
     assert web
-    for verb in ("resume", "branch"):
-        assert invoke("conv", verb, web, "--remote-control-name", "")[0] == 2, verb
-        assert invoke("conv", verb, web, "--remote-control-name", long)[0] == 2, verb
-        assert invoke("conv", verb, web, "--no-remote-control",
-                      "--remote-control-name", "R")[0] == 2, verb  # fmt: skip
     # The member is off, but this one resume is titled: argv and settings file both say on.
     code, out = invoke("conv", "resume", web, "--yes", "--remote-control-name", " Night shift ")
     assert code == 0, out
-    resumed = {s["name"]: s for s in json.loads(invoke("status", "--show-config", "--json")[1])[
-        "sessions"]}["web"]  # fmt: skip
+    resumed = show_config()["web"]
     assert _rc_args(resumed) == ["--remote-control=Night shift"] and _written_rc(resumed) is True
     assert invoke("conv", "stop", web, "--yes")[0] == 0
     code, out = invoke("conv", "branch", web, "--remote-control-name", "Fork")
     assert code == 0, out
-    branched = {s["name"]: s for s in json.loads(invoke("status", "--show-config", "--json")[1])[
-        "sessions"]}["web"]  # fmt: skip
+    branched = show_config()["web"]
     assert _rc_args(branched) == ["--remote-control=Fork"] and _written_rc(branched) is True
     assert branched["settings"] != resumed["settings"]  # each launch its own file
-    conn.close()
+    assert invoke("member", "set", "web", "--remote-control", "project")[0] == 0
+    assert cfg.load_workspace(saved).member("web").remote_control is None  # type: ignore[union-attr]
     invoke("down")
 
 

@@ -14,6 +14,7 @@ import pytest
 
 from rubban.config import models as cfg
 from rubban.launch import argv as argv_mod
+from tests.safety._ast_scan import SEND, SRC, direct_args, runtime_getattr, sources, text
 
 SID, OLD = "01a15668-eac2-72fe-afa0-c2183fec0a5e", "01a15668-eac2-72fe-afa0-c2183fec0a5f"
 KINDS = {
@@ -73,29 +74,7 @@ def test_presets_cannot_express_a_mode_or_bypass() -> None:
 
 # --- FR-043 (T077): nothing approves a plan or switches a mode by sending keys ----------------
 
-SRC = Path(__file__).resolve().parents[2] / "src" / "rubban"
 KEYS_ALLOWED = {"send-keys", "-t", "Enter", "Escape"}  # the guarded answer's two keys only
-
-
-SEND = ("send-keys", "send")  # "send" is tmux's own alias for send-keys
-
-
-def _text(node: ast.AST) -> str | None:
-    """A string the source spells out, also when split up (``"send-" + "keys"``, an f-string of
-    literals)."""
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        left, right = _text(node.left), _text(node.right)
-        return None if left is None or right is None else left + right
-    if isinstance(node, ast.JoinedStr):
-        parts = [_text(v) for v in node.values]
-        return None if None in parts else "".join(p for p in parts if p is not None)
-    return None
-
-
-def _direct_args(tree: ast.AST) -> set[int]:
-    return {id(a) for n in ast.walk(tree) if isinstance(n, ast.Call) for a in n.args}
 
 
 def key_sends(source: str) -> list[str]:
@@ -105,17 +84,17 @@ def key_sends(source: str) -> list[str]:
     as a call's own argument (a list built to be passed on), and ``_run(*args)``, whose keys
     cannot be read (akhiq review round 3, W3)."""
     tree = ast.parse(source)
-    direct = _direct_args(tree)
+    direct = direct_args(tree)
     out: list[str] = []
     for node in ast.walk(tree):
-        if _text(node) in SEND and id(node) not in direct:
+        if text(node) in SEND and id(node) not in direct:
             out.append("send-keys outside a call")
         if not isinstance(node, ast.Call):
             continue
         f = node.func
         if getattr(f, "id", None) == "_run" and any(isinstance(a, ast.Starred) for a in node.args):
             out.append("_run(*args)")
-        texts = [_text(a) for a in node.args]
+        texts = [text(a) for a in node.args]
         consts = [t for t in texts if t is not None]
         if not set(SEND) & set(consts):
             continue
@@ -160,9 +139,9 @@ def _outer_functions(tree: ast.AST) -> list[ast.FunctionDef | ast.AsyncFunctionD
 
 
 def up_presses(source: str) -> list[str]:
-    """The functions that call ``press_up`` (or send a raw Up), by name. A press inside a nested
-    function counts for the outer function it is written in (``remote_control_off``'s own
-    ``look_then_press``), so it is allowed only there."""
+    """The functions that reach ``press_up`` (or send a raw Up), by name. A reference inside a
+    nested function counts for the outer function it is written in, so ``remote_control_off``
+    may hand ``tmux.press_up`` to the composer's guarded key helper, and nothing else may."""
     tree = ast.parse(source)
     out = [fn.name for fn in _outer_functions(tree) for _ in _ups(fn)]
     if len(_ups(tree)) > len(out):
@@ -180,20 +159,14 @@ def _ups(tree: ast.AST) -> list[ast.AST]:
         ref = node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", None)
         imported = [a.name for a in node.names] if isinstance(node, ast.ImportFrom) else []
         named = isinstance(node, ast.Attribute | ast.Name) and ref == "press_up"
-        if named or "press_up" in imported or _text(node) == "press_up":
+        if named or "press_up" in imported or text(node) == "press_up":
             found.append(node)
         elif isinstance(node, ast.Call | ast.List | ast.Tuple | ast.Set):
             items = node.args if isinstance(node, ast.Call) else node.elts
-            texts = {_text(a) for a in items}
+            texts = {text(a) for a in items}
             if set(SEND) & texts and "Up" in texts:
                 found.append(node)
-            f = node.func if isinstance(node, ast.Call) else None
-            if (
-                isinstance(node, ast.Call)
-                and getattr(f, "id", None) == "getattr"
-                and len(node.args) > 1
-                and _text(node.args[1]) is None
-            ):
+            if isinstance(node, ast.Call) and runtime_getattr(node):
                 found.append(node)
     return found
 
@@ -219,7 +192,6 @@ UP_EVASIONS = [
     'def f(t):\n    args = ["send-keys", "-t", t, "Up"]\n    _run(*args)\n',
     'def f(s, w):\n    getattr(tmux, "press_" + "up")(s, w)\n',
     "def f(s, w):\n    getattr(tmux, name)(s, w)\n",
-    "def f(s, w):\n    k = tmux.press_up\n    k(s, w)\n",
     "from rubban.launch.tmux import press_up\n",
 ]
 
@@ -244,7 +216,7 @@ def test_key_scanner_catches_aliased_sends(source: str) -> None:
 
 def test_no_code_sends_a_mode_switch_or_an_option_key() -> None:
     bad: list[str] = []
-    for f in SRC.rglob("*.py"):
+    for f in sources():
         rel, source = f.relative_to(SRC), f.read_text("utf-8")
         found = key_sends(source)
         if rel == UP_DEFINED_IN:
@@ -254,7 +226,7 @@ def test_no_code_sends_a_mode_switch_or_an_option_key() -> None:
 
 
 def test_up_is_pressed_only_to_disconnect_remote_control() -> None:
-    where = [(f.relative_to(SRC), fn) for f in SRC.rglob("*.py")
+    where = [(f.relative_to(SRC), fn) for f in sources()
              for fn in up_presses(f.read_text("utf-8"))]  # fmt: skip
     assert sorted(set(where)) == sorted([UP_PRESSED_IN, (UP_DEFINED_IN, "press_up")])
 
@@ -262,7 +234,7 @@ def test_up_is_pressed_only_to_disconnect_remote_control() -> None:
 def test_pastes_are_always_bracketed() -> None:
     """A bracketed paste never answers a dialog (research E16); a bare one would type into it."""
     calls = [
-        n for f in SRC.rglob("*.py") for n in ast.walk(ast.parse(f.read_text("utf-8")))
+        n for f in sources() for n in ast.walk(ast.parse(f.read_text("utf-8")))
         if isinstance(n, ast.Call)
         and "paste-buffer" in [a.value for a in n.args if isinstance(a, ast.Constant)]
     ]  # fmt: skip
@@ -300,6 +272,7 @@ def test_settings_carry_no_permission_setting() -> None:
         "claudeMdExcludes", "hooks", "plansDirectory", "tui", "remoteControlAtStartup",
     }  # fmt: skip
     assert data["remoteControlAtStartup"] is True
+    assert data["tui"] == "default"  # the screen Rubban reads before any key (research F-tui)
 
 
 # --- separate copies (T088, Constitution II v1.5.0): Rubban never removes or moves a copy -------
@@ -344,7 +317,7 @@ def test_copy_removal_scanner_catches_known_bad() -> None:
 
 
 def test_no_code_removes_or_moves_a_copy() -> None:
-    bad = [f"{f.relative_to(SRC)}: {x}" for f in SRC.rglob("*.py")
+    bad = [f"{f.relative_to(SRC)}: {x}" for f in sources()
            for x in copy_removals(f.read_text("utf-8"))]  # fmt: skip
     assert bad == []
 
@@ -353,7 +326,7 @@ def test_only_the_launch_module_names_where_copies_live() -> None:
     """The copy path is defined once (argv.py) and reached through ``copy_folder``; nothing else
     spells it out, so the scan above sees every use."""
     path = re.compile(r'"\.claude"\)?\s*/\s*"worktrees"|\.claude/worktrees')
-    spelled = [str(f.relative_to(SRC)) for f in SRC.rglob("*.py")
+    spelled = [str(f.relative_to(SRC)) for f in sources()
                if path.search(f.read_text("utf-8"))]  # fmt: skip
     assert spelled == ["launch/argv.py"]
     assert path.search('x = member / ".claude" / "worktrees" / slug')

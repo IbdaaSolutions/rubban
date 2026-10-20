@@ -177,7 +177,7 @@ shared launch module, locks and claims. No user story starts before G002.
 - [x] T030 Window-targeted viewing (research R3): `tmux.view_argv(session, window)` creates a
   per-viewer grouped session (`new-session -t`, `select-window`, `destroy-unattached on`); the web
   terminal (`src/rubban/service/terminal.py`) and `rub conv attach` use it; test in
-  `tests/integration/test_terminal_ttyd.py` opens two conversation windows of one member and
+  `tests/integration/test_view_windows.py` opens two conversation windows of one member and
   asserts each viewer sees its own window and neither switches the other. [V]
 - [x] G002 [G] Phase 2 quality gate — PASSED 2026-10-20 (P1–P4, R1, R2, R3, R4, R5, R6, R8, R9, B4). Spike outcomes recorded (S3 partial → member plan files deferred to the maintainer). Review: own pass 6 findings + Codex 3 passes (6 + 7 + 1) — all fixed with tests; browser check of the demo board clean.
 
@@ -535,6 +535,37 @@ stopping says the copies are the user's (quickstart V14).
 - [x] G011 [G] Final quality gate (full)
   PASSED 2026-10-20: P1–P5 (881 + perf), B1–B5 (61 unit, 223 e2e), R1–R9 and the 45 gate proofs
   all PASS. Crossed with T094 open: the quickstart run on the real host needs the maintainer.
+
+---
+
+## Phase 12: Follow-ups after G011 (maintainer requests, 2026-10-20)
+
+- [x] T096 Remote Control from Claude Code's own hook signal (FR-084, D-27, research F-rc):
+  `rub-hook` forwards `CLAUDE_CODE_BRIDGE_SESSION_ID` as `rc_session` (never spooled) or
+  `rc_unknown`; `src/rubban/service/remote.py` keeps on/off/unknown/requested per launch in
+  memory, trusts "off" only on a Claude Code with the `bridge_env` capability, and forgets ended
+  launches; `launch/tmux.py` starts every Claude window without an inherited id; the board's
+  `RemoteControl.tsx` and `Thread.tsx` show it with source and age. Tests:
+  `tests/unit/test_ingest.py`, `tests/contract/test_hookfwd.py`, `tests/contract/test_composer.py`,
+  `tests/integration/test_tmux_driver.py`, `board/tests/unit/live-refresh.test.tsx`. [V]
+- [x] T097 Interrupt (FR-085, research F-esc): one Escape only with the working line on screen,
+  no request pending, no dialog and no numbered choice; a turn seen stopped is recorded
+  (`turn_interrupted_by_board`), since no Stop hook follows. `service/composer.py`,
+  `service/state.py`; tests in `tests/contract/test_composer.py`, `tests/unit/test_state_lanes.py`. [V]
+- [x] T098 Who a turn answers (FR-086): `turn_from` on working cards, from observations only.
+  `service/live.py`; test `test_who_a_turn_after_a_board_message_answers`. [V]
+- [x] T099 Parallel tests: `pytest-xdist` (`-n auto`, `-n0` for one process); licence recorded in
+  `docs/dependencies.md`. [V]
+- [x] T100 Record what landed on this branch outside 002's specify-to-tasks: the terminal tick-box
+  picker (`src/rubban/cli/picker.py`, `cli/init.py`), the board design notes (`docs/design/**`),
+  the developer script (`scripts/dev.sh`, `.env.example`, listening on loopback unless chosen)
+  and the drafted specs `specs/003-*` to `specs/009-*` (drafts for later features, not part of 002).
+- [x] T101 Run `/akhiq.review` on the branch again and fix every finding: Remote Control "off" is
+  version-gated and an unreadable id is unknown; the board's Interrupt ends the turn; `rub member`
+  saves under the config lock with a fresh read; compose, answers and the retention sweep run
+  off the event loop; a command is never sent on top of a draft; conversation routes authorize
+  once; commit messages are scanned for session links (R4 `--commits`). Commit-history rewrite
+  for the two `Claude-Session:` trailers is the maintainer's (Constitution X).
 
 ---
 

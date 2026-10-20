@@ -53,6 +53,17 @@ def test_working_then_ready_then_idle_per_user() -> None:
     assert card(obs, opened=12).lane is Lane.READY_TO_REVIEW  # opened before it finished
 
 
+def test_board_interrupt_ends_the_turn() -> None:
+    """Claude Code runs no Stop hook on an interrupt: Rubban's own observation of the stopped turn
+    ends it (research F-esc); a later prompt opens a new turn as usual."""
+    obs = [*START, o("prompt_submitted", 10, "p1"), o("tool_started", 11)]
+    obs += [o("turn_interrupted_by_board", 12, "p1", source="board:interrupt")]
+    c = card(obs)
+    assert (c.lane, c.source) == (Lane.READY_TO_REVIEW, "board:interrupt")
+    obs += [o("prompt_submitted", 20, "p2")]
+    assert card(obs).lane is Lane.WORKING
+
+
 def test_permission_approve_returns_to_working() -> None:
     obs = [*START, o("prompt_submitted", 10, "p1"), o("permission_requested", 11),
            o("notified:permission_prompt", 11.1)]  # fmt: skip

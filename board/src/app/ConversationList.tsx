@@ -28,9 +28,19 @@ export function With({ member }: { member: string | null }) {
 /** Where a conversation's live thread is: the lead's room, or its member's thread. */
 export const threadOf = (c: Pick<ConversationItem, "member">): string => c.member ?? ROOM;
 
-export function errorText(t: (key: string, options?: Record<string, unknown>) => string, err: unknown): string {
+/** A refusal as catalogue text: the first of ``<prefix>.<code>`` the catalogue has, trying
+ * ``prefixes`` in order, else the generic error. */
+export function errorText(
+  t: (key: string, options?: Record<string, unknown>) => string,
+  err: unknown,
+  prefixes: readonly string[] = ["errors"],
+  params: Record<string, unknown> = {},
+): string {
   const code = err instanceof ApiError ? err.code : "unknown_error";
-  return t(`errors.${code}`, { defaultValue: t("errors.unknown_error") });
+  return prefixes.reduceRight(
+    (fallback, prefix) => t(`${prefix}.${code}`, { ...params, defaultValue: fallback }),
+    t("errors.unknown_error"),
+  );
 }
 
 /** Said whenever what is shown may be out of date: the last refresh failed, or the live feed is

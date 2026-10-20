@@ -94,10 +94,13 @@ def space_move(
 ) -> None:
     if (space is None) == (not none):
         fail(Exit.USAGE, "cli:space.choose_space")
-    locs, _names = ready_all(locations())
-    if project not in cfg.list_workspaces(locs):
-        fail(Exit.USAGE, "cli:space.unknown_project", project=project)
-    _run(lambda lc: spaces.move(lc, project, space))
+
+    def move(lc: Locations) -> None:
+        if project not in cfg.list_workspaces(lc):
+            fail(Exit.USAGE, "cli:space.unknown_project", project=project)
+        spaces.move(lc, project, space)
+
+    _run(move)
     if space is None:
         say("cli:space.moved_out", project=project)
     else:

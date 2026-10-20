@@ -9,8 +9,8 @@ real ``rub-hook`` forwarder exactly as Claude Code's hooks would: UserPromptSubm
 
 With ``dialog:<tool>`` it starts by showing a stand-in for Claude Code's permission dialog, laid
 out as measured (research E27): Enter allows, Escape denies, both reported through the hooks.
-Without ``norc`` it prints Claude Code's "/remote-control is active" line, as a session started
-with Remote Control does (research E17).
+Without ``norc`` its hooks carry a made-up Remote Control id, as Claude Code's do while a session
+has an active Remote Control connection (002 research F-rc).
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ import os
 import re
 import sys
 import termios
+import threading
 import time
 import tty
 import uuid
@@ -90,24 +91,35 @@ def answer_dialog(member: str, tool: str, fire: object) -> None:
         termios.tcsetattr(fd, termios.TCSADRAIN, saved)
 
 
+def announce(sock: str, base: list[str], member: str) -> None:
+    deadline = time.monotonic() + 120
+    while not os.path.exists(sock) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    time.sleep(0.5)
+    payload = {"hook_event_name": "Notification", "notification_type": "idle_prompt",
+               "session_id": f"demo-{member}", "cwd": os.getcwd()}  # fmt: skip
+    hookfwd.run(base, json.dumps(payload).encode())
+
+
 def main(argv: list[str]) -> None:
     workspace, member, sock, spool, token = argv[:5]
     extras = argv[5:]
     dialog = next((x.removeprefix("dialog:") for x in extras if x.startswith("dialog:")), None)
     base = ["--ws", workspace, "--member", member, "--socket", sock, "--spool", spool,
             f"--token={token}"]  # fmt: skip
-    # The top of a real session's scrollback is Claude Code's welcome box, "Claude Code v<ver>"
-    # (002 research F-rc): without it Rubban cannot tell the scrollback is whole.
-    print(f"demo {member}: Claude Code v0.0.0 stand-in, canned replies, no Claude", flush=True)
-    # Claude Code's startup banner for --remote-control (001 research E17), with a made-up id,
-    # so the board offers this session's "Open in Claude app" link as it does for a real one.
-    # Only for a session started with it ("norc": started without, as docs is).
-    link = "https://claude.ai/code/session_demo" + re.sub(r"[^A-Za-z0-9]", "", member).ljust(8, "0")
+    print(f"demo {member}: Claude Code stand-in, canned replies, no Claude", flush=True)
+    # Claude Code puts the connection's id in every hook's environment while Remote Control is
+    # on (002 research F-rc). A made-up one, so the board offers this session's "Open in Claude
+    # app" link as it does for a real one; none for a session started without it ("norc").
     if "norc" not in extras:
-        print(
-            f"  /remote-control is active \u00b7 Continue here, on your phone, or at {link}",
-            flush=True,
-        )
+        rc = "session_demo" + re.sub(r"[^A-Za-z0-9]", "", member).ljust(8, "0")
+        os.environ[hookfwd.BRIDGE_ENV] = rc
+        # The demo's sessions start before its service does, and a spooled hook never carries
+        # the id: once the service listens, one hook that moves no lane (an idle notification,
+        # as Claude Code sends) reports the connection, as a real session's next hook would. Not
+        # while a permission request is open (``dialog``): no idle notice follows one.
+        if not dialog:
+            threading.Thread(target=announce, args=(sock, base, member), daemon=True).start()
     prompt = "\u276f "  # Claude Code's input box marker: text sent from the board lands after it
     if dialog:
 
@@ -128,6 +140,7 @@ def main(argv: list[str]) -> None:
             hookfwd.run(base, json.dumps({**data, **payload}).encode())
 
         fire({"hook_event_name": "UserPromptSubmit", "prompt": line, "session_title": member})
+        print("\u2736 Working\u2026", flush=True)  # a running turn's own line, as Claude Code's
         time.sleep(2)  # "working" long enough to see on the board
         reply = reply_for(member, line)
         print(reply, flush=True)

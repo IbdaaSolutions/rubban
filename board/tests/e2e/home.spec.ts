@@ -3,43 +3,14 @@
 // Counts can move during a run (opening a finished turn reviews it), so the board is compared with
 // the service's own summary, never with a number written here. Starting and stopping a project
 // changes it for good: that runs once, last, in zz-actions.spec.ts.
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { iso } from "./demo";
-
-const PASSWORD = "demo-password-123"; // test-only, from tests/fixtures/board_demo.py
-
-async function prefer(page: Page, locale: string) {
-  await page.goto("/");
-  const r = await page.request.post("/api/v1/auth/login", { data: { username: "owner", password: PASSWORD } });
-  const { csrf } = (await r.json()) as { csrf: string };
-  await page.request.patch("/api/v1/me", { data: { locale, theme: "system" }, headers: { "x-rubban-csrf": csrf } });
-  await page.request.post("/api/v1/auth/logout", { headers: { "x-rubban-csrf": csrf } });
-}
-
-async function signIn(page: Page, path = "/") {
-  await page.goto(path);
-  await page.getByLabel("Username").fill("owner");
-  await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.locator("header.header")).toBeVisible();
-}
+import { axeClean, iso, noOverflow, prefer, signIn } from "./demo";
 
 type Summary = { project: string; state: string; needs_you: number; needs_you_items: { name: string }[] };
 async function summaries(page: Page): Promise<Summary[]> {
   const r = await page.request.get("/api/v1/projects");
   return ((await r.json()) as { projects: Summary[] }).projects;
-}
-
-async function noOverflow(page: Page) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-}
-
-async function axeClean(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
-  expect(results.violations, JSON.stringify(results.violations.map((v) => [v.id, v.nodes[0]?.target]))).toEqual([]);
 }
 
 const card = (page: Page, project: string) => page.locator("li.project-card", { has: page.locator(`#project-${project}`) });
@@ -59,7 +30,7 @@ for (const [locale, w] of [
   test(`${locale}: Home shows every project and what needs you across them (FR-020, FR-022)`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await prefer(page, locale);
-    await signIn(page);
+    await signIn(page, "/");
     await expect(page.getByRole("heading", { level: 1, name: w.home })).toBeVisible();
     const truth = await summaries(page);
     expect(truth.map((s) => s.project).sort()).toEqual(["atlas", "harbour"]);
@@ -130,7 +101,7 @@ test("addresses from before projects land in the project being viewed (T058)", a
 
 test("phones stack Home → project → list → conversation, and back (T058)", async ({ page }) => {
   test.skip((page.viewportSize()?.width ?? 0) >= 640, "the stacked layout is the phone layout");
-  await signIn(page);
+  await signIn(page, "/");
   await card(page, "atlas").getByRole("link", { name: "atlas" }).click();
   await expect(page).toHaveURL(/#\/p\/atlas$/);
   await expect(page.getByRole("main")).toBeHidden(); // the list stands alone
@@ -150,7 +121,7 @@ const group = (page: Page, name: string) =>
   page.locator("section.space-group", { has: page.getByRole("heading", { level: 2, name: new RegExp(`^${name}`) }) });
 
 test("Home groups projects by space, no space last; the filter narrows Home, Needs you and the switcher (FR-061)", async ({ page }) => {
-  await signIn(page);
+  await signIn(page, "/");
   const headings = page.locator("section.space-group > h2");
   await expect(headings).toHaveCount(2);
   await expect(headings.nth(0)).toContainText("Client work");
@@ -174,10 +145,7 @@ test("Home groups projects by space, no space last; the filter narrows Home, Nee
 
 test("Arabic at every width: space groups and the filter, right to left, axe clean", async ({ page }) => {
   await prefer(page, "ar");
-  await page.goto("/");
-  await page.getByLabel(/Username|اسم المستخدم/).fill("owner");
-  await page.getByLabel(/Password|كلمة المرور/).fill(PASSWORD);
-  await page.locator("form button[type=submit]").click();
+  await signIn(page, "/");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   const headings = page.locator("section.space-group > h2");
   await expect(headings.nth(0)).toContainText("Client work"); // the space's own title, as written
@@ -188,7 +156,7 @@ test("Arabic at every width: space groups and the filter, right to left, axe cle
 });
 
 test("the owner manages spaces: create, assign, rename, order, delete keeps the project (FR-060)", async ({ page }, info) => {
-  await signIn(page);
+  await signIn(page, "/");
   await page.getByRole("link", { name: "Manage spaces" }).click();
   await expect(page).toHaveURL(/#\/spaces$/);
   await expect(page.getByRole("heading", { level: 1, name: "Spaces" })).toBeVisible();

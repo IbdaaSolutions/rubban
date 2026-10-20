@@ -23,9 +23,10 @@ Rubban is a personal, local-first tool. It does not replace Claude Code. It star
   `@member` / `@all` mentions; each session's final replies are kept in its thread. A session's
   state (Working, Waiting on me, Ready to review, Idle, Offline, Unknown) comes from Claude Code
   hooks and liveness checks, always with where it came from and how old it is. The real session
-  opens on request: its terminal (if you turn it on) over the board, or, for sessions you started
-  with Claude Code's Remote Control (off unless you turn it on, per project, member or
-  conversation), its Claude app link.
+  opens on request: its terminal (if you turn it on) over the board, or, while the session's
+  latest hook says Claude Code's Remote Control is connected, its Claude app link. Remote Control
+  is off unless you turn it on, per project, member or conversation, or from the board in a
+  running conversation.
 - **Multilingual** from the start: English and Arabic (full right-to-left layout) ship today.
   All text lives in a shared catalogue under `i18n/`.
 

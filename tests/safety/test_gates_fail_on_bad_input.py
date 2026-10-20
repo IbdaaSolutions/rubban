@@ -262,11 +262,48 @@ def _scan(tmp_path: Path, text: str, *, binary: bool = False) -> subprocess.Comp
         "home /Users/" + "alice",
         "home /Users/" + "José/code",
         "addr " + ":".join(["fd12", "3456", "789a", "", "1"]),
+        "Claude-Session: https://claude.ai/code/" + "session_01" + "Xy7Qp" * 4,
     ],
 )
 def test_private_data_catches_previous_false_negatives(tmp_path: Path, line: str) -> None:
     r = _scan(tmp_path, line + "\n")
     assert r.returncode == 1, r.stdout
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "https://claude.ai/code/session_demoapi",  # the fixtures' placeholder ids
+        "https://claude.ai/code/session_example01",
+    ],
+)
+def test_private_data_allows_placeholder_session_links(tmp_path: Path, line: str) -> None:
+    r = _scan(tmp_path, line + "\n")
+    assert r.returncode != 1, r.stdout
+
+
+def test_private_data_scans_commit_messages(tmp_path: Path) -> None:
+    """``--commits RANGE`` reads commit messages: a session link in a trailer fails (X)."""
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy(SCRIPTS / "check_private_data.py", repo / "scripts")
+    git = ("git", "-c", "user.name=t", "-c", "user.email=t@example.com")
+    _run("git", "init", "-q", cwd=repo)
+    (repo / "a.md").write_text("clean\n", encoding="utf-8")
+    _run(*git, "add", "a.md", cwd=repo)
+    _run(*git, "commit", "-q", "-m", "docs: clean", cwd=repo)
+    trailer = "Claude-Session: https://claude.ai/code/" + "session_01" + "Xy7Qp" * 4
+    _run(*git, "commit", "-q", "--allow-empty", "-m", "docs: leak\n\n" + trailer, cwd=repo)
+    cfg = tmp_path / "cfg"
+    cfg.mkdir()
+    (cfg / "private-denylist.txt").write_text("# rubban: no private names\n", encoding="utf-8")
+    env = {"RUBBAN_CONFIG_DIR": str(cfg), "PATH": "/usr/bin:/bin:/opt/homebrew/bin"}
+    script = str(repo / "scripts" / "check_private_data.py")
+    r = _run(sys.executable, script, "--commits", "HEAD", cwd=repo, env=env)
+    assert r.returncode == 1, r.stdout
+    assert "session link" in r.stdout
+    clean = _run(sys.executable, script, "--commits", "HEAD~1", cwd=repo, env=env)
+    assert clean.returncode == 0, clean.stdout
 
 
 @pytest.mark.parametrize(
@@ -443,8 +480,9 @@ _SLOW_PROBE = (
 
 
 def _perf(*args: str) -> subprocess.CompletedProcess[str]:
-    """pytest with the repo's own configuration (its markers and the default deselection)."""
-    return _run(sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-c",
+    """pytest with the repo's own configuration (its markers and the default deselection), in
+    one process (``-n0``) so its summary reads the same whichever way the outer run goes."""
+    return _run(sys.executable, "-m", "pytest", "-q", "-n0", "-p", "no:cacheprovider", "-c",
                 str(REPO / "pyproject.toml"), "--rootdir", str(REPO), *args, cwd=REPO)  # fmt: skip
 
 
