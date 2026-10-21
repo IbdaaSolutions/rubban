@@ -116,3 +116,14 @@ def test_saving_into_fresh_config_dir_then_reusing_it(tmp_path: Path) -> None:
     cfg_dir = tmp_path / "fresh-config"
     paths.write_private_file(cfg_dir / "workspaces" / "demo.toml", b"x")
     paths.ensure_private_dir(cfg_dir)  # must not raise wrong_mode
+
+
+def test_attachments_live_owner_only_under_state(tmp_path: Path) -> None:
+    """006 R6: ``<state>/attachments/<conversation>/<id>.<ext>``, folders 0700, files 0600."""
+    locs = paths.prepare(_locs(tmp_path))
+    assert locs.attachments == locs.state / "attachments"
+    image = locs.attachments / "c1" / "a1.png"
+    paths.write_private_file(image, b"\x89PNG")
+    for d in (locs.attachments, image.parent):
+        assert stat.S_IMODE(d.stat().st_mode) == 0o700
+    assert stat.S_IMODE(image.stat().st_mode) == 0o600

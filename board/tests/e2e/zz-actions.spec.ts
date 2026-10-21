@@ -3,7 +3,7 @@
 // projects run one after another, in that order), so every other test sees the seeded state.
 import { expect, test, type Page } from "@playwright/test";
 
-import { axeClean, HAS_TTYD, iso, paneText, prefer, rewriteCards, say, signIn } from "./demo";
+import { axeClean, HAS_TTYD, hook, iso, paneText, prefer, rewriteCards, say, sayCount, settled, signIn } from "./demo";
 
 const tile = (page: Page, name: string) => page.locator("li.tile", { has: page.locator(`h3[id="tile-${name}"]`) });
 type Card = { id: string; name: string; permission: { request: string; digest: string } | null };
@@ -14,6 +14,89 @@ test.beforeEach(async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "changes shared state: runs once, last");
   // In English, whatever language an earlier spec left the owner in.
   await prefer(page, "en");
+});
+
+// 007 K2 (T313): two notes pinned on studio's promo.png, then Send: one message in the thread lists
+// both, with their positions; nothing reaches the session before the press. Runs first here,
+// before anything restarts studio.
+test("007 K2: two notes on the image go to studio as one message, only when Send is pressed", async ({ page }) => {
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET" && /\/(compose|notes\/send)$/.test(new URL(r.url()).pathname)) writes.push(r.url());
+  });
+  await signIn(page, "/#/p/harbour/t/studio");
+  await settled(page, "studio"); // signed in: the cards answer
+  const log = page.getByRole("log", { name: `Conversation with ${iso("studio")}` });
+  await expect(log).toBeVisible();
+  const before = await log.locator(".message-mine").count();
+  await page.getByRole("toolbar", { name: `Tools for ${iso("studio")}` }).getByRole("button", { name: "Files", exact: true }).click();
+  const pane = page.getByRole("region", { name: `Files · ${iso("studio")}` });
+  await pane.getByRole("list", { name: "out/promo.png" }).locator("button.files-row").first().click();
+  const notes = page.locator(".file-notes");
+  await expect(notes.locator("img.pin-media")).toBeVisible();
+  const stamp = String(Date.now());
+  const texts = [`Logo bigger ${stamp}`, `Darker sky ${stamp}`];
+  for (const [i, text] of texts.entries()) {
+    await notes.getByRole("button", { name: "Add a note", exact: true }).click();
+    const layer = notes.locator(".pin-layer");
+    const box = await layer.boundingBox();
+    if (!box) throw new Error("the pin layer is not laid out");
+    // A quarter and three quarters across: physical positions, whatever the page direction.
+    await layer.click({ position: { x: box.width * (i === 0 ? 0.25 : 0.75), y: box.height * 0.5 } });
+    await notes.getByLabel("Note", { exact: true }).fill(text);
+    await notes.getByRole("button", { name: "Save note" }).click();
+    await expect(notes.getByRole("listitem").filter({ hasText: text })).toHaveCount(1);
+  }
+  // Nothing sent yet: not to the service, not into the session, not in the thread.
+  expect(writes).toEqual([]);
+  expect(paneText("studio")).not.toContain(stamp);
+  await expect(log.locator(".message-mine")).toHaveCount(before);
+  await notes.getByRole("button", { name: sayCount("en", "workbench.notes.send", 2, { name: "studio" }) }).click();
+  await expect(notes.getByRole("status").filter({ hasText: sayCount("en", "workbench.notes.sent", 2, { name: "studio" }) })).toBeVisible();
+  expect(writes).toHaveLength(1);
+  // One message, both notes, each with where it is.
+  const sent = log.locator(".message-mine", { hasText: stamp });
+  await expect(sent).toHaveCount(1);
+  await expect(sent).toContainText("out/promo.png");
+  await expect(sent).toContainText(texts[0]);
+  await expect(sent).toContainText(texts[1]);
+  await expect(sent).toContainText(/1\. \d+% from the left, \d+% from the top/);
+  await expect(sent).toContainText(/2\. \d+% from the left, \d+% from the top/);
+  await expect.poll(() => paneText("studio"), { timeout: 10_000 }).toContain(stamp);
+  await settled(page, "studio");
+});
+
+// 008 (T117): turning Show cost off in Project settings hides every money figure for harbour: the
+// status bar has no cost fact and the usage page leads with lines. Turned back on after.
+test("Show cost off in Project settings hides the cost estimate everywhere (008 T117)", async ({ page }) => {
+  await signIn(page, "/#/p/harbour/settings");
+  const toggle = page.getByRole("checkbox", { name: "Show Claude Code's cost estimate for this project's sessions" });
+  const section = page.locator("section.settings-section", { has: toggle });
+  const setTo = async (on: boolean) => {
+    // A controlled switch: it shows what the service saved, so it changes only once the save lands.
+    await toggle.click();
+    await expect(section.getByRole("status")).toHaveText(say("en", "settings_project.saved"));
+    await expect(toggle).toBeChecked({ checked: on });
+  };
+  await expect(toggle).toBeChecked();
+  await setTo(false);
+  try {
+    await page.goto("/#/p/harbour/t/studio");
+    await page.reload(); // a fresh live feed, so the cards carry the new setting
+    const bar = page.locator(".statusbar");
+    await expect(bar.getByRole("meter", { name: "Context" })).toBeVisible();
+    await expect(bar.locator("dt", { hasText: /^Claude Code's estimate$/ })).toHaveCount(0);
+    await expect(bar).not.toContainText("$");
+    await page.goto("/#/usage?range=30d&project=harbour");
+    const cards = page.locator(".usage-card");
+    await expect(cards.nth(0).locator(".usage-card-label")).toHaveText("Lines changed");
+    await expect(cards.nth(1).locator(".usage-card-label")).toHaveText("Lines changed, last 7 days");
+    await expect(page.locator("section.thread.usage")).not.toContainText("$");
+    await expect(page.locator("table.usage-conv-table th", { hasText: "Cost" })).toHaveCount(0);
+  } finally {
+    await page.goto("/#/p/harbour/settings");
+    await setTo(true);
+  }
 });
 
 // 005 T041: from each surface, one click reaches the real session.
@@ -65,6 +148,83 @@ test("each part of the session control says why it cannot open: terminal off, no
   }
 });
 
+// 006 (T032): saved prompts, Compact and Restart, an attached image, the session lock. studio has
+// the saved prompts and a resumable conversation; infra's conversation is locked (board_demo.py).
+const COMPACT = "/compact";
+// A 1×1 PNG, made up for the test: an image the service accepts, never a real screenshot (X).
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+
+test("a saved prompt's chip fills the message box and sends nothing (006 US1)", async ({ page }) => {
+  await signIn(page, "/#/p/harbour/t/studio");
+  const before = paneText("studio");
+  const chips = page.getByRole("group", { name: say("en", "prompts.title") });
+  await chips.getByRole("button", { name: "Run the tests", exact: true }).click();
+  const box = page.getByLabel(`Message to ${iso("studio")}`);
+  await expect(box).toHaveValue("Run the tests and tell me what fails.");
+  await chips.getByRole("button", { name: "Open a PR", exact: true }).click(); // studio's own
+  await expect(box).toHaveValue(/Open a pull request for this work\./);
+  expect(paneText("studio")).toBe(before); // nothing reached the session
+  await box.fill(""); // the draft would outlive the test
+});
+
+test("Restart asks first, and warns that a working session's turn is cut off (006 US4)", async ({ page }) => {
+  // studio (resumable) as it would be mid-turn.
+  await rewriteCards(page, (c) => {
+    if (c.name === "studio") Object.assign(c, { lane: "working", compact_block_reason: "working" });
+  });
+  await signIn(page, "/#/p/harbour/t/studio");
+  const bar = page.locator(".statusbar");
+  const compact = bar.getByRole("button", { name: "Compact", exact: true });
+  await expect(compact).toHaveAttribute("aria-disabled", "true");
+  await expect(compact).toHaveAccessibleDescription(say("en", "statusbar.compact_blocked.working"));
+  await bar.getByRole("button", { name: "Restart", exact: true }).click();
+  const ask = page.getByRole("dialog", { name: "Restart" });
+  await expect(ask).toContainText(say("en", "statusbar.restart_confirm", { name: "studio" }));
+  await expect(ask).toContainText(say("en", "statusbar.restart_cut"));
+  await axeClean(page);
+  await ask.getByRole("button", { name: "Cancel" }).click(); // nothing restarted
+  await expect(ask).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: "Restart", exact: true })).toBeFocused();
+});
+
+test("Compact asks first, then says it was sent (006 US4)", async ({ page }) => {
+  await signIn(page, "/#/p/harbour/t/studio"); // its turn ended: Compact may be pressed
+  const bar = page.locator(".statusbar");
+  await bar.getByRole("button", { name: "Compact", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: "Compact" });
+  await expect(confirm).toContainText(say("en", "statusbar.compact_confirm", { name: "studio", command: COMPACT }));
+  await confirm.getByRole("button", { name: say("en", "statusbar.compact_go", { command: COMPACT }), exact: true }).click();
+  await expect(bar.locator(".statusbar-result")).toHaveText(say("en", "statusbar.compact_sent", { name: "studio" }), { timeout: 15_000 });
+  await expect.poll(() => paneText("studio")).toContain(COMPACT);
+});
+
+test("attach an image, then send: the record shows its thumbnail (006 US2)", async ({ page }) => {
+  await signIn(page, "/#/p/harbour/t/studio");
+  const composer = page.locator("form.composer");
+  await composer.locator("input[type=file]").setInputFiles({ name: "e2e-shot.png", mimeType: "image/png", buffer: PNG });
+  await expect(composer.getByRole("list", { name: say("en", "attach.list_label") })).toContainText("e2e-shot.png");
+  const text = `Look at this ${Date.now()}`;
+  await page.getByLabel(`Message to ${iso("studio")}`).fill(text);
+  await composer.getByRole("button", { name: "Send", exact: true }).click({ timeout: 20_000 }); // once studio's turn ends
+  const log = page.getByRole("log", { name: `Conversation with ${iso("studio")}` });
+  const mine = log.locator(".message-mine", { hasText: text });
+  await expect(mine.getByRole("list", { name: say("en", "attach.sent_label") }).locator("img")).toBeVisible({ timeout: 15_000 });
+  await expect(mine.getByRole("link", { name: /e2e-shot\.png/ })).toBeVisible();
+});
+
+test("a locked conversation's message box is off, says who locked it, and Unlock opens it (006 US5)", async ({ page }) => {
+  await signIn(page, "/#/p/harbour/t/infra");
+  const composer = page.locator("form.composer");
+  const line = composer.locator(".lock-line");
+  await expect(line).toContainText(/^Locked from the board by owner at ⁨.+⁩/) // the user an LTR island;
+  await expect(page.getByLabel(`Message to ${iso("infra")}`)).toBeDisabled();
+  await expect(composer.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+  await expect(composer.getByRole("button", { name: say("en", "attach.button") })).toBeDisabled();
+  await composer.getByRole("button", { name: "Unlock", exact: true }).click();
+  await expect(line).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.getByRole("toolbar").getByRole("button", { name: "Lock", exact: true })).toHaveAttribute("aria-pressed", "false");
+});
+
 test("Allow once answers that one request in the real session, once (FR-101, FR-102)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/site");
   const card = page.getByRole("region", { name: /\u2068site\u2069 wants permission to use \u2068Bash\u2069/ });
@@ -84,6 +244,17 @@ test("a failed turn offers to send your last message again (FR-103)", async ({ p
   await expect(page.locator(".thread-result, .action-result").first()).toHaveText("Sent again.");
   const log = page.getByRole("log", { name: `Conversation with ${iso("billing")}` });
   await expect(log.locator(".message-agent").last()).toContainText("Re-run the invoice export", { timeout: 20_000 });
+});
+
+// 006 US3 (T032): after the resend above, billing hits the usage limit again (as Claude Code
+// reports it, through rub-hook); Retry sends "continue" and says so.
+test("Retry on a rate-limited session says what the press did (006 US3)", async ({ page }) => {
+  hook("billing", { hook_event_name: "StopFailure", prompt_id: "e2e-retry", error: "rate_limit" });
+  await signIn(page, "/#/p/harbour/t/billing");
+  const card = page.getByRole("region", { name: /Rate limit reached/ });
+  await card.getByRole("button", { name: "Retry", exact: true }).click({ timeout: 15_000 });
+  await expect(page.locator(".thread-result, .retry-result").first()).toHaveText(say("en", "retry.result.delivered", { name: "billing" }));
+  await expect.poll(() => paneText("billing")).toContain("continue");
 });
 
 // 002 US2 (T051): start, stop and a related conversation through the demo's stand-in `claude`

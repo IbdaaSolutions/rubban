@@ -232,6 +232,8 @@ def test_a_stopped_member_is_not_derived_as_anything(tmp_path: Path) -> None:
         "error": False, "source": None, "observed_at": None, "age_seconds": None,
         "turn_from": None, "stopped": {"source": "cli", "at": ended_at[0]}, "model": None,
         "terminal_state": None, "remote_control_url": None,
+        "session_lock": None, "retry_block_reason": "not_rate_limited",
+        "rate_limit_resets_at": None,
     }]  # fmt: skip
 
 
@@ -247,3 +249,109 @@ def test_the_needs_you_queue_orders_by_instant_not_by_text() -> None:
     ]
     ordered = sorted(items, key=summary._queue_order)  # pyright: ignore[reportPrivateUsage]
     assert ordered == [items[1], items[0], items[3], items[2]]
+
+
+def test_rate_limited_clears_on_the_next_activity() -> None:
+    """008 T108 (research U8): Rate-limited is a failed turn with ``rate_limit``; the next prompt
+    or tool use opens a new turn, and the card is no longer Rate-limited."""
+    failed = [*START, o("prompt_submitted", 10, "p1"),
+              o("turn_failed", 11, "p1", detail="rate_limit")]  # fmt: skip
+    c = card(failed)
+    assert (c.error, c.reason) == (True, "rate_limit")
+    for nxt in (o("prompt_submitted", 20, "p2"), o("tool_started", 20, "p2")):
+        c = card([*failed, nxt], now=25)
+        assert c.lane is Lane.WORKING and not c.error and c.reason != "rate_limit"
+
+
+# --- 004 US3: progress from the tool hooks (research P5.5) ----------------------------------
+
+
+def progress(obs: list[Obs], now: float = 100) -> dict[str, object] | None:
+    from rubban.service.live import progress as live_progress
+
+    return live_progress(card(obs, now=now), obs, at(now))
+
+
+def test_progress_counts_the_current_prompts_tools_and_names_the_last() -> None:
+    obs = [*START, o("prompt_submitted", 10, "p1"),
+           o("tool_started", 11, "p1", tool="Read"), o("tool_completed", 12, "p1", tool="Read"),
+           o("tool_started", 13, "p1", tool="Grep"), o("tool_completed", 14, "p1", tool="Grep"),
+           o("tool_started", 15, "p1", tool="Bash")]  # fmt: skip
+    assert progress(obs) == {"tool": "Bash", "count": 3, "since": at(10).isoformat()}
+    # Between tools: still the last observed one (no "running" claim, P5.5).
+    obs += [o("tool_completed", 16, "p1", tool="Bash")]
+    assert progress(obs) == {"tool": "Bash", "count": 3, "since": at(10).isoformat()}
+
+
+def test_progress_before_any_tool_is_zero_with_no_tool() -> None:
+    obs = [*START, o("prompt_submitted", 10, "p1")]
+    assert progress(obs) == {"tool": None, "count": 0, "since": at(10).isoformat()}
+
+
+def test_progress_ignores_a_delayed_event_from_the_previous_turn() -> None:
+    obs = [*START, o("prompt_submitted", 10, "A"), o("tool_started", 11, "A", tool="Read"),
+           o("turn_ended", 12, "A"), o("prompt_submitted", 20, "B"),
+           o("tool_started", 21, "B", tool="Grep"),
+           o("tool_started", 22, "A", tool="Edit")]  # A's late PreToolUse  # fmt: skip
+    assert progress(obs) == {"tool": "Grep", "count": 1, "since": at(20).isoformat()}
+
+
+def test_progress_counts_parallel_calls_to_the_same_tool() -> None:
+    obs = [*START, o("prompt_submitted", 10, "p"),
+           *(o("tool_started", 11 + i * 0.01, "p", tool="Read") for i in range(4)),
+           o("tool_completed", 12, "p", tool="Read")]  # fmt: skip
+    assert progress(obs) == {"tool": "Read", "count": 4, "since": at(10).isoformat()}
+
+
+def test_progress_stays_through_a_permission_wait() -> None:
+    obs = [*START, o("prompt_submitted", 10, "p"), o("tool_started", 11, "p", tool="Read"),
+           o("permission_requested", 12, "p", tool="Bash")]  # fmt: skip
+    assert card(obs).lane is Lane.WAITING_ON_ME
+    assert progress(obs) == {"tool": "Read", "count": 1, "since": at(10).isoformat()}
+
+
+def test_progress_starts_again_after_clear() -> None:
+    old = [*START, o("prompt_submitted", 10, "A"), o("tool_started", 11, "A", tool="Read")]
+    cleared = [*old, o("session_started", 30)]
+    assert progress(cleared) is None  # a fresh conversation with no turn yet
+    # A prompt id the old conversation used again is not the old turn's tools.
+    again = [*cleared, o("prompt_submitted", 40, "A"), o("tool_started", 41, "A", tool="Grep")]
+    assert progress(again) == {"tool": "Grep", "count": 1, "since": at(40).isoformat()}
+
+
+def test_progress_is_none_once_the_turn_ends() -> None:
+    obs = [*START, o("prompt_submitted", 10, "p"), o("tool_started", 11, "p", tool="Read"),
+           o("turn_ended", 12, "p")]  # fmt: skip
+    assert progress(obs) is None
+    assert progress([*START]) is None  # never a turn
+
+
+def test_progress_of_a_stale_card_is_kept_with_the_card_saying_stale() -> None:
+    """Principle V: the card says stale with its age; progress carries only what was seen."""
+    obs = [*START, o("prompt_submitted", 10, "p"), o("tool_started", 10.5, "p", tool="Read"),
+           o("tool_completed", 11, "p", tool="Read")]  # fmt: skip
+    later = 11 + 31 * 60
+    assert card(obs, now=later).reason == "stale"
+    assert progress(obs, now=later) == {"tool": "Read", "count": 1, "since": at(10).isoformat()}
+
+
+def test_progress_with_a_prompt_id_needs_the_same_id() -> None:
+    """An observation without the current prompt's id is not this turn's, whatever its time; the
+    time fallback is only for a legacy turn whose prompt carries no id."""
+    obs = [*START, o("prompt_submitted", 10, "B"), o("tool_started", 11, "B", tool="Grep"),
+           o("tool_started", 12, None, tool="Edit")]  # fmt: skip
+    assert progress(obs) == {"tool": "Grep", "count": 1, "since": at(10).isoformat()}
+    legacy = [
+        *START,
+        o("prompt_submitted", 10),
+        o("tool_started", 9, "x", tool="Read"),
+        o("tool_started", 11, "x", tool="Edit"),
+        o("tool_started", 12, None, tool="Grep"),
+    ]
+    assert progress(legacy) == {"tool": "Grep", "count": 2, "since": at(10).isoformat()}
+
+
+def test_progress_with_a_tool_counts_at_least_one() -> None:
+    """Only a PostToolUse was observed (its PreToolUse lost): one tool, never "0 tools"."""
+    obs = [*START, o("prompt_submitted", 10, "p"), o("tool_completed", 11, "p", tool="Read")]
+    assert progress(obs) == {"tool": "Read", "count": 1, "since": at(10).isoformat()}

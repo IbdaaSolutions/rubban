@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Icon } from "../components/Icon";
 import { Identity } from "../components/Identity";
+import { LockMark } from "../components/LockMark";
 import { Ltr } from "../components/Ltr";
 import { StateBadge } from "../components/StateBadge";
 import { needsYou, ROOM, cardFor, shownFor, useLive } from "./live";
@@ -85,18 +86,22 @@ export function TabStrip({ current }: { current: string }) {
       {shown.map((thread) => {
         const name = thread === ROOM ? t("room.lead") : thread;
         const selected = thread === current;
-        const waiting = needsYou(cardFor(cards, thread));
+        const card = cardFor(cards, thread);
+        const waiting = needsYou(card);
+        const lock = card?.session_lock ?? null;
+        const state = t(`display.${shownFor(cards, workspace, thread).state}`);
         return (
           <li key={thread} className={`tab${selected ? " is-selected" : ""}`}>
             <a
               className="tab-link"
-              aria-label={t("tabs.tab", { name, state: t(`display.${shownFor(cards, workspace, thread).state}`) })}
+              aria-label={t(lock ? "tabs.tab_locked" : "tabs.tab", { name, state })}
               aria-current={selected ? "page" : undefined}
               href={threadHref(project, thread)}
             >
               <Identity index={thread === ROOM ? "lead" : members.indexOf(thread)} />
               <StateBadge shown={shownFor(cards, workspace, thread)} variant="tab" />
               <span className="tab-name">{thread === ROOM ? name : <Ltr value={name} />}</span>
+              <LockMark lock={lock} />
               {waiting && <span className="tab-flag" title={t("nav.needs_you")}><Icon name="flag" size={14} /><span className="visually-hidden">{t("nav.needs_you")}</span></span>}
             </a>
             <button type="button" className="tab-close" aria-label={t("tabs.close", { name })} onClick={() => close(thread)}>

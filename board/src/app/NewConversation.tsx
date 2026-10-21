@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "../components/Icon";
 
 import { api, ApiError, type ConversationItem, type ImplementResult, type Preset, type ProjectDetail, type StartMode } from "../api";
 import { Ltr } from "../components/Ltr";
+import { Modal } from "../components/Modal";
 import { destination, isHeld, Refusal, refusalText, useLaunch, whereShown } from "./ConversationActions";
 import { RemoteControlChoice, remoteDefaultOf, useLaunchRemoteControl } from "./RemoteControl";
 import { ROOM, useLive } from "./live";
@@ -45,9 +46,19 @@ export function NewConversation({ thread, className = "button button-quiet" }: {
 }
 
 /** The dialog itself: from a thread's or history's button, or from the command palette. */
-export function NewConversationDialog({ project, thread, onClose }: { project: string; thread: string; onClose: () => void }) {
+export function NewConversationDialog({
+  project,
+  thread,
+  onClose,
+  returnFocus,
+}: {
+  project: string;
+  thread: string;
+  onClose: () => void;
+  /** Where focus goes once it has closed; default: what opened it. */
+  returnFocus?: RefObject<HTMLElement | null>;
+}) {
   const { t } = useTranslation();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<StartMode>("normal");
   const [presets, setPresets] = useState<Preset[]>([]);
   const [preset, setPreset] = useState("");
@@ -65,10 +76,6 @@ export function NewConversationDialog({ project, thread, onClose }: { project: s
   const name = thread === ROOM ? t("room.lead") : thread;
   const chosen = presets.find((p) => p.name === preset) ?? null;
 
-  useEffect(() => {
-    const d = dialog.current;
-    if (d && !d.open) d.showModal?.();
-  }, []);
   useEffect(() => {
     // Presets are optional: if they cannot be read, the plain choices stay.
     api.presets(project).then(
@@ -106,7 +113,6 @@ export function NewConversationDialog({ project, thread, onClose }: { project: s
   const held = error !== null && isHeld(error.err);
 
   const close = () => {
-    dialog.current?.close?.();
     setWarned(null);
     setJoined(null);
     clear();
@@ -136,15 +142,7 @@ export function NewConversationDialog({ project, thread, onClose }: { project: s
   };
 
   return (
-    <dialog
-      ref={dialog}
-      className="sheet"
-      aria-labelledby={title}
-      onCancel={(e) => {
-        e.preventDefault(); // Escape: close through our own path, so focus returns
-        close();
-      }}
-    >
+    <Modal className="sheet" labelledBy={title} onClose={close} returnFocus={returnFocus}>
       <form
         className="sheet-body"
         method="dialog"
@@ -310,7 +308,7 @@ export function NewConversationDialog({ project, thread, onClose }: { project: s
           </>
         )}
       </form>
-    </dialog>
+    </Modal>
   );
 }
 

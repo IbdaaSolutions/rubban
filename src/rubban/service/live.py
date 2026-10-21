@@ -9,24 +9,28 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
 from fastapi import WebSocket
 
-from rubban import paths
+from rubban import paths, versioncheck
 from rubban.config import models as cfg
 from rubban.config import spaces as spaces_mod
 from rubban.launch import resumable
 from rubban.launch.argv import copy_folder
-from rubban.service import auth, plans, summary
+from rubban.service import auth, files, plans, summary, usage, workbench_files
 from rubban.service.composer import (
     answerable,
+    attach_block,
     block_reason,
     command_digest,
+    compact_block,
     interrupt_block,
     remote_control_block,
+    retry_block,
 )
 from rubban.service.remote import RcState
 from rubban.service.state import TURN_END, Card, Obs, derive
@@ -66,6 +70,40 @@ def turn_started_at(card: Card, obs: list[Obs]) -> str | None:
     return None if over else asked.at.isoformat()
 
 
+TOOL_KINDS = frozenset({"tool_started", "tool_completed"})
+
+
+def progress(card: Card, obs: list[Obs], now: datetime) -> dict[str, object] | None:
+    """What the open turn has done so far (004 US3, research P5.5): the last tool observed, how
+    many tools it started and when it was asked. Tool names only, computed from the stored
+    observations and never stored. Null when no turn is open. Only the current conversation
+    (since its SessionStart, so a ``/clear`` starts again) and the current prompt count: a late
+    event of an earlier turn carries that turn's prompt id. No "running" claim: tool calls
+    cannot be paired reliably. A stale card says so itself (Principle V)."""
+    if turn_started_at(card, obs) is None:
+        return None
+    begun = max((o.at for o in obs if o.kind == "session_started"), default=None)
+    current = [o for o in obs if (begun is None or o.at >= begun) and o.at <= now]
+    asked = max(
+        (o for o in current if o.kind == "prompt_submitted"), key=lambda o: o.at, default=None
+    )
+    if asked is None:
+        return None
+
+    def this_turn(o: Obs) -> bool:
+        if asked.prompt_id:  # exact: an observation without this id is not this turn's
+            return o.prompt_id == asked.prompt_id
+        return o.at >= asked.at  # a legacy turn, asked without a prompt id
+
+    tools = sorted(
+        (o for o in current if o.kind in TOOL_KINDS and this_turn(o)), key=lambda o: o.at
+    )
+    tool = next((o.tool for o in reversed(tools) if o.tool), None)
+    count = sum(o.kind == "tool_started" for o in tools)
+    # A tool seen only by its PostToolUse is still one tool: never "Last: Read · 0 tools".
+    return {"tool": tool, "count": max(count, 1 if tool else 0), "since": asked.at.isoformat()}
+
+
 def launch_path(board: Board, launch: repo.Launch, ws: cfg.Workspace | None) -> str | None:
     """The folder the session was really started in: its conversation's copy in a separate
     copy, else the recorded cwd. Configuration only for a launch from before cwd was recorded;
@@ -95,6 +133,30 @@ def session_control(board: Board, launch: repo.Launch, card: Card) -> tuple[str,
     return terminal_state, rc.url if on else None
 
 
+def session_lock_json(
+    board: Board,
+    conversation_id: str | None,
+    names: dict[str, tuple[str, bool]] | None = None,
+) -> dict[str, object] | None:
+    """Who locked the conversation against typing from the board, and when (006 FR-008); null
+    while it is not locked (``summary.lock_json``, shared with Home's summaries). A list passes
+    ``names`` (``auth.display_names``) so they are read once, not per item."""
+    return summary.lock_json(board.conn, conversation_id, names)
+
+
+def restart_block(board: Board, conversation_id: str | None, *, waiting: bool) -> str | None:
+    """Restart is a lifecycle action: the lock and the composer switch do not apply. Refused
+    while a request is pending, without a conversation, or when resumable.check says it cannot
+    be resumed (an "unknown" one is asked about at the press, as Resume does)."""
+    if waiting:
+        return "waiting_on_me"
+    c = repo.get_conversation(board.conn, conversation_id) if conversation_id else None
+    if c is None:
+        return "no_conversation"
+    res = resumable.check(c, board.claude_version())
+    return "not_resumable" if res.value == "no" else None
+
+
 def card_json(
     board: Board,
     launch: repo.Launch,
@@ -111,10 +173,20 @@ def card_json(
     if card.lane.value == "offline":
         rc, asked = RcState("unknown"), None
     rc_on = rc.state == "on" and rc.url is not None
-    blocked = block_reason(board.service.composer.enabled, card.lane)
+    enabled = board.service.composer.enabled
     waiting = card.lane.value == "waiting_on_me"
     pending = repo.pending_request(board.conn, launch.id) if waiting else None
     command = repo.dialog_command(board.conn, pending[0]) if pending else None
+    # 006: a locked conversation refuses every action that types into it, and says so first.
+    conversation_id = repo.launch_conversation_of(board.conn, launch.id)
+    lock = session_lock_json(board, conversation_id)
+    locked = lock is not None
+    blocked = block_reason(enabled, card.lane, locked=locked)
+    # As the composer's own idle check: any pending request, whatever the lane says.
+    asking = pending is not None or (
+        not waiting and repo.pending_request(board.conn, launch.id) is not None
+    )
+    version = board.claude_version()
     terminal_ok = bool(board.terminal and board.terminal.available)
     # "off" by configuration, "missing" when enabled but ttyd is not installed (FR-050, FR-068).
     terminal_state = "ready" if terminal_ok else ("missing" if board.terminal else "off")
@@ -132,6 +204,8 @@ def card_json(
         # 005: what it was started with and where, and when the open turn was asked.
         "model": launch.model,
         "turn_started_at": turn_started_at(card, obs),
+        # 004 US3: the open turn's last tool and tool count, from its hooks (names only).
+        "progress": progress(card, obs, now),
         "session": launch.tmux_session,
         "path": launch_path(board, launch, ws),
         "source": card.source,
@@ -154,27 +228,54 @@ def card_json(
         "composer_block_reason": blocked,
         # Stop the current turn from the board: only while Working (one Escape, never while a
         # request is pending: research E27), and only where the composer may type.
-        "interrupt_block_reason": interrupt_block(board.service.composer.enabled, card.lane),
+        "interrupt_block_reason": interrupt_block(enabled, card.lane, locked=locked),
         # Turn Remote Control on in the running session (its documented /remote-control
         # command), typed like a board message: only while idle, and only where it is not on.
         "remote_control_on_block_reason": remote_control_block(
-            board.service.composer.enabled,
+            enabled,
             card.lane,
             state=rc.state,
             waiting=pending is not None,
             requested=asked is not None,
             started_on=launch.remote_control,
+            locked=locked,
         ),
         # Turn it off: its status panel's "Disconnect this session", verified on screen first;
         # only where its latest hook says it is on.
         "remote_control_off_block_reason": remote_control_block(
-            board.service.composer.enabled,
+            enabled,
             card.lane,
             state=rc.state,
             waiting=pending is not None,
             turn_on=False,
             requested=asked is not None,
+            locked=locked,
         ),
+        # 006: who locked it and when, and why each new action cannot be pressed now (null when
+        # it can). Retry only while Rate-limited; Compact and Attach only on a CLI measured to
+        # do them (versioncheck); Restart ignores the lock (data-model "Block precedence").
+        "session_lock": lock,
+        "retry_block_reason": retry_block(
+            enabled,
+            card.lane,
+            locked=locked,
+            waiting=asking,
+            rate_limited=card.error and card.reason == "rate_limit",
+        ),
+        "compact_block_reason": compact_block(
+            enabled,
+            card.lane,
+            locked=locked,
+            waiting=asking,
+            capable=versioncheck.supports("typed_compact", version),
+        ),
+        "attach_block_reason": attach_block(
+            enabled,
+            locked=locked,
+            capable=versioncheck.supports("image_path_read", version),
+            conversation=conversation_id is not None,
+        ),
+        "restart_block_reason": restart_block(board, conversation_id, waiting=asking),
         "message_policy": "unknown",  # not observable (research E25, FR-031)
         # What a waiting session asks permission for (FR-089), and the request the user may
         # answer from the board when the owner allows it (FR-100).
@@ -191,6 +292,8 @@ def card_json(
         else None,
         # Only a pending command the screen can show exactly is ever answered here; any other
         # (none reported yet, multi-line, non-ASCII) is answered in the session.
+        # The answering capability only: a lock is its own field (``session_lock``), and the
+        # board shows the buttons disabled with its line; the answer is refused ``locked``.
         "can_answer": board.service.composer.answer_permissions
         and launch.hook_token_hash is not None
         and command is not None
@@ -199,6 +302,14 @@ def card_json(
         # (dialog_unseen), so no button is offered (akhiq T090 cycle 5).
         and pending is not None
         and repo.dialog_fingerprint(board.conn, pending[0]) is not None,
+        # 008: Claude Code's own usage figures for the current session, with source and age, or
+        # why there are none; and when a Rate-limited session's full plan window resets.
+        **usage.card_fields(
+            board.conn, launch, card, obs, now, show_cost=ws.show_cost if ws is not None else False
+        ),
+        # 007: the workbench tools the owner turned on for this project (research W1); the
+        # board shows nothing for the others, whose routes answer 404.
+        "tools": ws.board.tools.enabled() if ws is not None else [],
     }
 
 
@@ -260,9 +371,15 @@ def project_config(board: Board, project: str) -> cfg.Workspace | None:
 
 
 def conversation_json(
-    board: Board, c: repo.Conversation, viewer: auth.User, pins: set[str], ws: cfg.Workspace | None
+    board: Board,
+    c: repo.Conversation,
+    viewer: auth.User,
+    pins: set[str],
+    ws: cfg.Workspace | None,
+    names: dict[str, tuple[str, bool]] | None = None,
 ) -> dict[str, object]:
-    """One conversation as a list item (data-model "Derived views")."""
+    """One conversation as a list item (data-model "Derived views"). A list passes ``names``
+    (``auth.display_names``), read once for every item."""
     members = {m.name for m in ws.members} if ws is not None else set[str]()
     last = repo.last_lifecycle(board.conn, c.id)
     live = repo.is_live(board.conn, c.id)
@@ -298,6 +415,8 @@ def conversation_json(
         "brief_revision_current": current_brief,
         "brief_outdated": c.brief_revision_started is not None and current_brief is not None
         and current_brief != c.brief_revision_started,
+        # 006: kept on the conversation across stop, restart and resume.
+        "session_lock": session_lock_json(board, c.id, names),
     }  # fmt: skip
 
 
@@ -331,15 +450,81 @@ def observed_alive(board: Board, conversation_id: str) -> bool:
 
 
 def message_json(
-    m: repo.RoomMessage, viewer: auth.User, names: dict[str, tuple[str, bool]]
+    m: repo.RoomMessage,
+    viewer: auth.User,
+    names: dict[str, tuple[str, bool]],
+    attached: Sequence[repo.Attachment] = (),
+    found: Sequence[files.FileRef] = (),
 ) -> dict[str, object]:
+    """One record row. ``attached``: its images (``repo.attachments_for_messages``), listed by
+    id and display name only; their paths never leave the service (006). An agent's reply also
+    lists ``found``: the files it names in its own conversation's folder (004 US4)."""
     name, removed = names.get(m.user_id, (None, False)) if m.user_id else (None, False)
-    return {
+    out: dict[str, object] = {
         "id": m.id, "author": m.author, "user": name, "user_removed": removed,
         "mine": m.user_id is not None and m.user_id == viewer.id,
         "mentions": list(m.mentions), "text": m.text, "truncated": m.truncated,
         "missed": m.missed, "origin": public_origin(m.origin), "created_at": m.created_at,
+        "attachments": [{"id": a.id, "name": a.name, "size": a.size, "media_type": a.media_type}
+                        for a in attached],
+        "kind": m.kind,
     }  # fmt: skip
+    if m.author in AGENT_AUTHORS:
+        out["files"] = [{"path": f["path"], "rel": f["rel"], "size": f["size"], "kind": f["kind"]}
+                        for f in found]  # fmt: skip
+    return out
+
+
+AGENT_AUTHORS = frozenset({"agent", "lead"})
+
+
+def file_refs(
+    messages: Sequence[repo.RoomMessage], root: Path | None
+) -> dict[str, list[files.FileRef]]:
+    """The files a page's agent replies name in ``root``, the folder of the page's conversation
+    (``files.conversation_root``), opened once: newest reply first, within one walk budget for
+    the page (research P5.10, P5.11). Filesystem only, never the database: it runs on a worker
+    thread (``found_files``)."""
+    found: dict[str, list[files.FileRef]] = {}
+    if root is None:
+        return found
+    try:
+        top = files.open_root(root)
+    except OSError, files.NotFoundError:
+        return found
+    with top:
+        budget = files.Budget()
+        for m in reversed(messages):
+            if m.author in AGENT_AUTHORS and m.text and budget.walks > 0:
+                found[m.id] = files.references(m.text, root, top, budget)
+    return found
+
+
+async def found_files(
+    messages: Sequence[repo.RoomMessage], root: Path | None
+) -> dict[str, list[files.FileRef]]:
+    """``file_refs`` on a worker thread: walking a member folder never holds up the loop that
+    also serves hooks (W1). It needs no connection, so none is shared across threads."""
+    if root is None or not any(m.author in AGENT_AUTHORS and m.text for m in messages):
+        return {}
+    return await asyncio.to_thread(file_refs, list(messages), root)
+
+
+def messages_json(
+    board: Board,
+    messages: Sequence[repo.RoomMessage],
+    viewer: auth.User,
+    names: dict[str, tuple[str, bool]],
+    found: Mapping[str, Sequence[files.FileRef]] | None = None,
+) -> list[dict[str, object]]:
+    """A page of record rows, with their attachments read in one query, and ``found``: the
+    files its agent replies name (``found_files``)."""
+    attached = repo.attachments_for_messages(board.conn, [m.id for m in messages])
+    found = found or {}
+    return [
+        message_json(m, viewer, names, attached.get(m.id, ()), found.get(m.id, ()))
+        for m in messages
+    ]
 
 
 def review_json(
@@ -444,7 +629,7 @@ def thread_meta(board: Board, workspace: str, thread: str) -> dict[str, object]:
     }
 
 
-def room_json(
+async def room_json(
     board: Board, workspace: str, viewer: auth.User, thread: str = repo.ROOM
 ) -> list[dict[str, object]]:
     """A thread as ``viewer`` sees it: authors are named, never assumed to be the viewer."""
@@ -453,7 +638,10 @@ def room_json(
         return []
     names = auth.display_names(board.conn)
     page = repo.conversation_messages(board.conn, cid, **history(board, workspace))
-    return [message_json(m, viewer, names) for m in page.messages]
+    root = files.conversation_root(repo.get_conversation(board.conn, cid))
+    found = await found_files(page.messages, root)
+    workbench_files.record_found(board.conn, cid, found)  # 007 W9.7: served, so seen
+    return messages_json(board, page.messages, viewer, names, found)
 
 
 def thread_names(ws: cfg.Workspace) -> list[str]:
@@ -461,7 +649,7 @@ def thread_names(ws: cfg.Workspace) -> list[str]:
     return [repo.ROOM, *(m.name for m in ws.members)]
 
 
-def live_snapshot(board: Board, user: auth.User, ws: WebSocket) -> list[dict[str, object]]:
+async def live_snapshot(board: Board, user: auth.User, ws: WebSocket) -> list[dict[str, object]]:
     """What a live connection receives on connect and on every broadcast: a summary of every
     project, then the viewed project's workspace, cards and changed threads. Threads are
     included only when they changed since this connection last received them."""
@@ -491,7 +679,7 @@ def live_snapshot(board: Board, user: auth.User, ws: WebSocket) -> list[dict[str
             version = repo.conversation_version(board.conn, cid) if cid else ""
             if seen.get(name) != version:
                 seen[name] = version
-                changed[name] = room_json(board, workspace.name, user, name)
+                changed[name] = await room_json(board, workspace.name, user, name)
         if changed or not seen.get("_sent"):
             seen["_sent"] = "1"
             out.append({
@@ -500,7 +688,25 @@ def live_snapshot(board: Board, user: auth.User, ws: WebSocket) -> list[dict[str
                 # it (FR-006 notice in the live thread too).
                 "meta": {name: thread_meta(board, workspace.name, name) for name in changed},
             })  # fmt: skip
+    plan = plan_message(board, ws)
+    if plan is not None:
+        out.append(plan)
     return out
+
+
+def plan_message(board: Board, ws: WebSocket) -> dict[str, object] | None:
+    """The account's plan windows (008 US4), to this connection on connect when there is a
+    reading to show, then whenever they change (null once older than 6 h). The board ages them
+    itself between messages."""
+    seen = board.room_seen.setdefault(ws, {})
+    plan = usage.plan_json(board.conn)
+    signature = usage.plan_signature(plan)
+    before = seen.get("_plan")
+    if signature == before or (before is None and plan is None):
+        seen["_plan"] = signature
+        return None
+    seen["_plan"] = signature
+    return {"type": "plan_usage", "plan": plan}
 
 
 def cards_for(board: Board, user: auth.User, ws: cfg.Workspace | None) -> list[dict[str, object]]:
@@ -509,7 +715,7 @@ def cards_for(board: Board, user: auth.User, ws: cfg.Workspace | None) -> list[d
     now = datetime.now(UTC)
     out: list[dict[str, object]] = []
     for launch in repo.active_launches(board.conn, ws.name):
-        if launch.kind == "aux_window":
+        if launch.side:  # a start-command window or a partner shell: no card
             continue
         obs = repo.observations(board.conn, launch.id)
         card = derive(
@@ -570,7 +776,7 @@ async def broadcast(board: Board) -> None:
             await close_socket(board, ws)
             continue
         try:
-            for message in live_snapshot(board, session.user, ws):
+            for message in await live_snapshot(board, session.user, ws):
                 await ws.send_json(message)
         except Exception:
             # Never a silent stale board: the viewer sees "offline" and reconnects for a fresh
@@ -598,6 +804,7 @@ def project_summary(
     return summary.project_summary(
         board.conn, name, board.workspace(name), user.id, spaces_mod.space_of(found, name),
         control=lambda launch, card: session_control(board, launch, card),
+        composer_enabled=board.service.composer.enabled,
     )  # fmt: skip
 
 

@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 
 from rubban import paths
 from rubban.cli import app
+from rubban.config import models as cfg
 
 runner = CliRunner()
 
@@ -251,3 +252,214 @@ def test_only_claude_codes_own_copy_appears_and_only_with_the_opt_in(  # T088, C
     assert all(p.startswith(str(copy)) or p in (allowed, str(api / ".claude" / "worktrees"))
                for p in changed)  # fmt: skip
     assert copy.is_dir()  # still there after stop and archive
+
+
+def test_session_actions_write_nothing_in_members(  # T031, SC-004, Constitution II
+    tmp_path: Path, locs: paths.Locations, ws: cfg.Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every 006 action, through the service: saved prompts, an upload and a message with it,
+    Retry, Compact (fake tmux), lock and unlock, and Restart (a real stop and resume of the
+    stand-in claude) leave the member folders and the root exactly as they were."""
+    from fastapi.testclient import TestClient
+
+    from rubban.launch import conversation
+    from rubban.service import auth
+    from rubban.service.app import Board, create_app
+    from rubban.service.reconcile import Reconciler
+    from rubban.store import db, repo
+    from tests.contract.conftest import PASSWORD
+    from tests.contract.test_composer import PNG, PROMPT, FakeTmux, patch_tmux
+
+    root = Path(ws.root)
+    before = snapshot(root)
+    conn = db.connect(locs.database)
+    auth.create_user(conn, "owner", PASSWORD)
+    service = cfg.Service.model_validate({"composer": {"enabled": True}})
+    board = Board(conn=conn, locs=locs, service=service)
+    monkeypatch.setattr(Board, "claude_version", lambda _self: (2, 1, 306))
+    c = TestClient(create_app(board), base_url="http://testserver")
+    login = c.post("/api/v1/auth/login", json={"username": "owner", "password": PASSWORD})
+    c.headers["x-rubban-csrf"] = login.json()["csrf"]
+
+    def ok(r) -> dict[str, object]:  # type: ignore[no-untyped-def]
+        assert r.status_code < 300, r.text
+        return r.json() if r.content else {}
+
+    started = ok(c.post("/api/v1/projects/demo/conversations", json={"member": "api"}))
+    cid = str(started["conversation"]["id"])  # type: ignore[index]
+    end = time.monotonic() + 8
+    while not (live := conversation.live_launch(conn, cid)) and time.monotonic() < end:
+        time.sleep(0.05)
+    Reconciler(conn, "*", locs=locs).tick()
+    assert live is not None
+    repo.add_observation(conn, launch_id=live.id, source="hook:x", kind="session_started")
+    fake = FakeTmux()
+    fake.on_enter = PROMPT  # each Enter submits: the box is empty again
+    patch_tmux(monkeypatch, fake)
+
+    prompt = ok(c.post("/api/v1/projects/demo/prompts",
+                       json={"scope": "member", "member": "api", "label": "Tests",
+                             "text": "run the tests"}))  # fmt: skip
+    ok(c.get("/api/v1/projects/demo/prompts"))
+    ok(c.patch(f"/api/v1/projects/demo/prompts/{prompt['id']}", json={"text": "/compact"}))
+    ok(c.delete(f"/api/v1/projects/demo/prompts/{prompt['id']}"))
+    up = ok(c.post(f"/api/v1/conversations/{cid}/attachments", params={"name": "shot.png"},
+                   content=PNG))  # fmt: skip
+    ok(c.post(f"/api/v1/cards/{live.id}/compose", json={"text": "see", "attachments": [up["id"]]}))
+    ok(c.post(f"/api/v1/cards/{live.id}/compact"))
+    ok(c.post(f"/api/v1/conversations/{cid}/compose", json={"text": "/compact"}))
+    repo.add_observation(conn, launch_id=live.id, source="hook:x", kind="prompt_submitted")
+    repo.add_observation(conn, launch_id=live.id, source="hook:x", kind="turn_failed",
+                         detail={"error": "rate_limit"})  # fmt: skip
+    ok(c.post(f"/api/v1/conversations/{cid}/retry"))
+    ok(c.post(f"/api/v1/conversations/{cid}/lock"))
+    ok(c.post(f"/api/v1/conversations/{cid}/unlock"))
+    assert [k for k, _ in fake.events] == ["paste", "enter"] * 4  # each action really typed
+    restarted = ok(c.post(f"/api/v1/conversations/{cid}/restart"))
+    assert restarted["outcome"] == "restarted"
+    from rubban.launch import tmux
+
+    new = repo.get_launch(conn, str(restarted["card"]))
+    assert new is not None
+    end = time.monotonic() + 8
+    while tmux.claude_dead(new.tmux_session, new.tmux_window) and time.monotonic() < end:
+        time.sleep(0.05)
+    time.sleep(0.5)  # the resumed stand-in has run
+    ok(c.post(f"/api/v1/conversations/{cid}/stop"))
+    assert snapshot(root) == before
+
+
+def test_following_files_writes_nothing_in_members(  # 004 T209, Constitution II
+    tmp_path: Path, locs: paths.Locations, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Detecting the files a reply names, serving them (whole, a range, a download), the text
+    preview and Open on this computer (``open`` faked) leave the member folder as it was."""
+    import subprocess
+
+    from fastapi.testclient import TestClient
+
+    from rubban.service import files
+    from rubban.service.app import create_app
+    from rubban.store import repo
+    from tests.contract.conftest import make_env
+    from tests.contract.test_conversations_api import _member, png
+
+    service = cfg.Service.model_validate({"board": {"open_locally": True}})
+    e = make_env(locs, tmp_path, service)
+    e.client = TestClient(create_app(e.board), base_url="http://testserver",
+                          client=("127.0.0.1", 50000))  # fmt: skip
+    member = _member(tmp_path)
+    cid = repo.create_conversation(e.board.conn, workspace="demo", member="api",
+                                   folder=str(member))  # fmt: skip
+    repo.link_launch(e.board.conn, e.launch_id, cid, "s-files")
+    repo.add_conversation_message(
+        e.board.conn, conversation_id=cid, author="agent",
+        text="Made `out/promo.png` and notes/summary.txt, not ../outside.txt or missing.png.",
+        max_age_days=None, max_messages=None,
+    )  # fmt: skip
+    ran: list[list[str]] = []
+
+    def fake_run(argv: list[str], **_kw: object) -> subprocess.CompletedProcess[bytes]:
+        ran.append(argv)
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(files.subprocess, "run", fake_run)
+    before = snapshot(member)
+    csrf = e.login()
+    msg = e.client.get(f"/api/v1/conversations/{cid}").json()["record"]["messages"][0]
+    assert [f["rel"] for f in msg["files"]] == ["out/promo.png", "notes/summary.txt"]
+    e.client.get("/api/v1/threads/api")
+    q = {"conversation": cid, "path": "out/promo.png"}
+    assert e.client.get("/api/v1/files", params=q).content == png()
+    assert (
+        e.client.get("/api/v1/files", params=q, headers={"range": "bytes=0-7"}).status_code == 206
+    )
+    assert e.client.get("/api/v1/files", params={**q, "download": "1"}).status_code == 200
+    preview = {"conversation": cid, "path": "notes/summary.txt", "preview": "1"}
+    assert e.client.get("/api/v1/files", params=preview).status_code == 200
+    r = e.client.post("/api/v1/files/open", json=q, headers={"x-rubban-csrf": csrf})
+    assert r.status_code == 202 and len(ran) == 1
+    assert snapshot(member) == before
+
+
+def test_workbench_routes_write_nothing_in_members(  # 007 SC-003, review W1, Constitution II
+    tmp_path: Path, locs: paths.Locations, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every 007 route with its tool on: the files list, notes added, listed, edited, deleted
+    and sent (fake tmux), a mark, the memory list and each file's content, PRs (a stand-in
+    gh) and the partner open (fake tmux) leave the member folder and the root as they were."""
+    from fastapi.testclient import TestClient
+
+    from rubban.launch import resumable
+    from rubban.service import prs
+    from rubban.service.app import create_app
+    from rubban.service.terminal import TerminalProxy
+    from rubban.store import repo
+    from tests.contract.conftest import make_env
+    from tests.contract.test_composer import FakeTmux as ComposerTmux
+    from tests.contract.test_composer import patch_tmux
+    from tests.contract.test_conversations_api import _member
+    from tests.contract.test_projects_api import TOOLS, _fake_gh, _set_tools
+    from tests.contract.test_projects_api import FakeTmux as PartnerTmux
+
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    partner_tmux = PartnerTmux().install(monkeypatch)
+    typed = ComposerTmux()
+    patch_tmux(monkeypatch, typed)  # after the partner's fake: the composer types, nothing else
+    service = cfg.Service.model_validate({"composer": {"enabled": True},
+                                          "terminal": {"enabled": True}})  # fmt: skip
+    e = make_env(locs, tmp_path, service)
+    e.board.terminal = TerminalProxy(locs.runtime, 15)
+    e.client = TestClient(create_app(e.board), base_url="http://testserver")
+    exe, gh_log = _fake_gh(tmp_path)
+    e.board.prs = prs.Prs(str(exe))
+    member = _member(tmp_path)
+    (member / ".claude").mkdir()
+    for rel in ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", "AGENTS.md"):
+        (member / rel).write_text(f"{rel}\n")
+    memory = tmp_path / "claude-config" / "projects" / resumable.encoded(member) / "memory"
+    memory.mkdir(parents=True)
+    (memory / "MEMORY.md").write_text("- [Role](role.md)\n")
+    _set_tools(locs, **dict.fromkeys(TOOLS, True))
+    cid = repo.create_conversation(e.board.conn, workspace="demo", member="api",
+                                   folder=str(member), claude_session_id="s-api",
+                                   bound_source="hook")  # fmt: skip
+    repo.link_launch(e.board.conn, e.launch_id, cid, "s-api")
+    repo.add_conversation_message(e.board.conn, conversation_id=cid, author="agent",
+                                  text="Made `out/promo.png`.", max_age_days=None,
+                                  max_messages=None)  # fmt: skip
+    repo.add_observation(e.board.conn, launch_id=e.launch_id, source="hook:x",
+                         kind="session_started")  # fmt: skip
+    root = tmp_path / "ws"
+    before = snapshot(root)
+    h = {"x-rubban-csrf": e.login()}
+
+    def ok(r) -> dict[str, object]:  # type: ignore[no-untyped-def]
+        assert r.status_code < 300, (r.request.url, r.text)
+        return r.json() if r.content else {}
+
+    ok(e.client.get(f"/api/v1/conversations/{cid}"))  # serving the reply records the version
+    files = ok(e.client.get(f"/api/v1/conversations/{cid}/files"))["files"]
+    vid = files[0]["versions"][0]["id"]  # type: ignore[index]
+    body = {"version_id": vid, "kind": "image", "x_pct": 10, "y_pct": 20, "text": "smaller"}
+    first = ok(e.client.post(f"/api/v1/conversations/{cid}/notes", json=body, headers=h))
+    nid = first["note"]["id"]  # type: ignore[index]
+    ok(e.client.get(f"/api/v1/conversations/{cid}/notes"))
+    ok(e.client.patch(f"/api/v1/notes/{nid}", json={"text": "much smaller"}, headers=h))
+    ok(e.client.delete(f"/api/v1/notes/{nid}", headers=h))
+    ok(e.client.post(f"/api/v1/conversations/{cid}/notes", json=body, headers=h))
+    sent = ok(e.client.post(f"/api/v1/conversations/{cid}/notes/send",
+                            json={"version_id": vid}, headers=h))  # fmt: skip
+    assert sent == {"outcome": "delivered", "sent": 1} and typed.kinds() == ["paste", "enter"]
+    ok(e.client.put(f"/api/v1/conversations/{cid}/marks",
+                    json={"version_id": vid, "mark": "approved"}, headers=h))  # fmt: skip
+    url = "/api/v1/projects/demo/members/api"
+    listed = ok(e.client.get(f"{url}/memory"))["files"]
+    assert len(listed) == 5  # type: ignore[arg-type]
+    for f in listed:  # type: ignore[attr-defined]
+        ok(e.client.get(f"{url}/memory/{f['id']}"))
+    assert ok(e.client.get(f"{url}/prs"))["prs"] == []
+    assert gh_log.exists()  # gh really ran, in the member's folder
+    ok(e.client.post(f"{url}/partner", headers=h))
+    assert partner_tmux.created()  # a shell was opened
+    assert snapshot(root) == before

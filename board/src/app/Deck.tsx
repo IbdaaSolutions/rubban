@@ -81,7 +81,7 @@ export function Deck({ layout, owner }: { layout: Layout; owner: boolean }) {
         {members.length > 9 && (
           <div className="filters" role="group" aria-label={t("deck.filter_label")}>
             {FILTERS.map((f) => (
-              <button key={f} type="button" className="filter-chip" aria-pressed={filter === f} onClick={() => setFilter(f)}>
+              <button key={f} type="button" className="filter-chip touch-target" aria-pressed={filter === f} onClick={() => setFilter(f)}>
                 {t(FILTER_KEY[f])}
               </button>
             ))}

@@ -25,6 +25,7 @@ export interface StateInput {
   error?: boolean;
   source?: string | null;
   age_seconds?: number | null;
+  rate_limit_resets_at?: string | null; // 008: when a full plan window resets (Rate-limited only)
 }
 
 export interface Shown {
@@ -36,6 +37,8 @@ export interface Shown {
   /** When it happened (stop records), for an age measured on the service clock. */
   at: string | null;
   reason: string | null;
+  /** 008: when a Rate-limited session's full plan window resets (ISO); null or absent: not known. */
+  resetsAt?: string | null;
 }
 
 const STALE = new Set(["stale", "no_signal"]);
@@ -63,7 +66,7 @@ export function displayState(card: StateInput | null, stop: StopRecord | null): 
                   ? "starting"
                   : "unknown"
               : card.lane;
-  return { state, ...seen };
+  return { state, ...seen, resetsAt: state === "rate_limited" ? (card.rate_limit_resets_at ?? null) : null };
 }
 
 /** The lane colour a display state is drawn in (`status-*` classes), always beside its glyph

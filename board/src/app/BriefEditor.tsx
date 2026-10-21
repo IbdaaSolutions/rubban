@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type Brief, type ConversationItem } from "../api";
 import { Ltr } from "../components/Ltr";
+import { sizeText } from "../components/numbers";
 import { Confirm, refusalText } from "./ConversationActions";
 import { fullTime } from "./DateGroups";
 
@@ -11,12 +12,6 @@ import { fullTime } from "./DateGroups";
 // always gets it; members only when ticked (the member list below it). Each save is a new
 // revision. Saving over someone else's newer save is never silent: the editor shows theirs and
 // asks which to keep.
-
-/** A size as the locale writes it, with its unit (Constitution XI: numbers with units). */
-export function sizeText(bytes: number, locale: string): string {
-  const [value, unit] = bytes < 1024 ? [bytes, "byte"] : bytes < 1024 * 1024 ? [bytes / 1024, "kilobyte"] : [bytes / 1024 / 1024, "megabyte"];
-  return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: 1 }).format(value);
-}
 
 function Revision({ brief }: { brief: Brief }) {
   const { t, i18n } = useTranslation();

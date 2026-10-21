@@ -63,7 +63,7 @@ export function SessionControl({
       <button
         id={terminalId}
         type="button"
-        className="session-part"
+        className="session-part touch-target"
         aria-disabled={terminalWhy !== null || undefined}
         aria-describedby={terminalWhy ? `${id}-t` : undefined}
         title={terminalWhy ?? (icon ? t("session.terminal_named", { name: target.name }) : undefined)}
@@ -79,7 +79,7 @@ export function SessionControl({
       </button>
       {appWhy === null && target.remote_control_url ? (
         <a
-          className="session-part"
+          className="session-part touch-target"
           href={target.remote_control_url}
           target="_blank"
           rel="noreferrer noopener"
@@ -99,7 +99,7 @@ export function SessionControl({
       ) : (
         <button
           type="button"
-          className="session-part"
+          className="session-part touch-target"
           aria-disabled="true"
           aria-describedby={`${id}-a`}
           title={appWhy ?? undefined}

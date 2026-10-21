@@ -39,3 +39,10 @@ enabled = false
 # Answer a pending permission request from the board ("Allow once" / "Deny"), only for the
 # measured Bash dialog and only after re-checking that exact dialog on screen. Off by default.
 answer_permissions = false
+
+[board]
+# "Open on this computer": the board may ask macOS to open a file an agent named, only for a
+# request from this computer itself. Off unless you turn it on. A local reverse proxy (a web
+# server on this machine in front of Rubban) cannot be told apart from a browser here, so if
+# you run one, list it in trusted_proxies above before turning this on.
+open_locally = false

@@ -16,6 +16,10 @@ import { ConversationList } from "./ConversationList";
 import { Header } from "./Header";
 import { cardFor, LiveProvider, ROOM, useLive } from "./live";
 import { ContextPane } from "./ContextPane";
+import { FileDialog } from "./FileViewer";
+import { closeFile, useOpenFile } from "./fileView";
+import { ToolDialog } from "./WorkbenchPanes";
+import { closeTool, useOpenTool } from "./workbench";
 import { Login } from "./Login";
 import { CommandPalette } from "./CommandPalette";
 import { Home } from "./Home";
@@ -29,6 +33,7 @@ import { Thread } from "./Thread";
 import { ThreadList } from "./ThreadList";
 import { useLayout } from "./layout";
 import { applyTheme } from "./theme";
+import { Usage } from "./Usage";
 import { Users } from "./Users";
 
 export function App() {
@@ -75,6 +80,11 @@ function Shell({ me }: { me: Me }) {
   const layout = useLayout();
   const { cards, workspace, projects, project, view } = useLive();
   const contextHidden = useContextHidden();
+  const file = useOpenFile(); // 004 US4: a file a reply named, open now
+  // Another place closes it: the file belongs to the reply it was opened from.
+  useEffect(() => closeFile(false), [route]);
+  const tool = useOpenTool(); // 007: a workbench tool opened from a thread's toolbar
+  useEffect(() => closeTool(false), [route]);
   const wanted =
     route.name === "list" || route.name === "thread" || route.name === "history" || route.name === "settings"
       ? route.project
@@ -96,7 +106,12 @@ function Shell({ me }: { me: Me }) {
   const unknownProject = wanted !== null && projects !== null && !projects.some((p) => p.project === wanted);
   // Home and search span every project: no one project's list beside them.
   const home =
-    route.name === "home" || route.name === "queue" || route.name === "search" || route.name === "spaces" || route.name === "more";
+    route.name === "home" ||
+    route.name === "queue" ||
+    route.name === "search" ||
+    route.name === "spaces" ||
+    route.name === "more" ||
+    route.name === "usage";
   // More is the phone's; wider screens have the icon navigation and the account menu instead.
   useEffect(() => {
     if (route.name === "more" && layout !== "phone") go({ name: "home" }, true);
@@ -143,8 +158,10 @@ function Shell({ me }: { me: Me }) {
       );
     if (route.name === "history") return <ConversationList key={`${project}-${route.thread ?? ""}`} thread={route.thread} />;
     if (route.name === "list") return <Deck layout={layout} owner={me.is_owner} />;
-    return <Thread key={`${project}-${shown}`} thread={shown} />;
+    return <Thread key={`${project}-${shown}`} thread={shown} owner={me.is_owner} />;
   };
+  // Beside a thread at wide widths: the live session pane (also showing an open file).
+  const paneShown = route.name === "thread" && layout === "wide" && !unknownProject && cards !== null;
   const tabs = layout === "wide" && route.name === "thread" && !unknownProject && workspace?.workspace;
 
   return (
@@ -185,6 +202,8 @@ function Shell({ me }: { me: Me }) {
           {tabs && <TabStrip current={route.thread} />}
           {route.name === "more" ? (
             <More owner={me.is_owner} />
+          ) : route.name === "usage" ? (
+            <Usage query={route.query} />
           ) : route.name === "search" ? (
             <Search key={route.query} query={route.query} />
           ) : route.name === "spaces" && me.is_owner ? (
@@ -195,8 +214,11 @@ function Shell({ me }: { me: Me }) {
             main()
           )}
         </main>
-        {route.name === "thread" && layout === "wide" && !unknownProject && cards !== null && !contextHidden && (
+        {paneShown && (!contextHidden || file || tool) && (
           <ContextPane
+            file={file}
+            tool={tool}
+            local={me.local === true}
             onHide={() => setContextHidden(true)}
             key={`${project}-${route.thread}`}
             project={project}
@@ -205,6 +227,8 @@ function Shell({ me }: { me: Me }) {
             card={cardFor(cards, route.thread)}
           />
         )}
+        {tool && !paneShown && <ToolDialog tool={tool} phone={layout === "phone"} />}
+        {file && !paneShown && <FileDialog open={file} local={me.local === true} phone={layout === "phone"} />}
         {route.name === "thread" && route.terminal && <TerminalHost thread={route.thread} cardId={route.card ?? null} />}
       </div>
       {layout === "wide" && <AppFooter />}

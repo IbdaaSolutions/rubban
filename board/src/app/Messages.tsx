@@ -5,7 +5,10 @@ import { useTranslation } from "react-i18next";
 import type { RoomMessage } from "../api";
 import { Icon } from "../components/Icon";
 import { Ltr } from "../components/Ltr";
+import { Markdown } from "../components/Markdown";
 import { messageTime } from "../components/time";
+import { SentAttachments } from "./Attachments";
+import { FileChips } from "./FileViewer";
 import { ROOM } from "./live";
 
 // A thread's record (FR-086, FR-090, FR-097): your messages at the inline end, everyone else's
@@ -17,9 +20,12 @@ export function Messages({
   thread,
   messages,
   annotate,
+  conversation = null,
 }: {
   thread: string;
   messages: RoomMessage[];
+  /** The conversation the record is of: where the files its replies name are served from. */
+  conversation?: string | null;
   /** Extra marks under a message (a plan conversation's Plan label and Reviewed mark). */
   annotate?: (m: RoomMessage) => ReactNode;
 }) {
@@ -102,11 +108,34 @@ export function Messages({
               <p className="message-text message-note">
                 {thread === ROOM ? t("room.missed") : t("thread.missed_agent", { name: thread })}
               </p>
-            ) : (
-              <p className="message-text" dir="auto">
-                {m.text}
+            ) : m.kind === "retry" ? (
+              // A Retry press (006 US3): the tag says what it was; the word it typed is not shown.
+              <p className="message-text">
+                <span className="message-tag">
+                  <Icon name="retry" size={14} />
+                  <span>{t("retry.tag")}</span>
+                </span>
               </p>
+            ) : (
+              // Images alone (006): no empty paragraph for a message sent with images only.
+              (m.text !== "" || m.attachments.length === 0) &&
+              (m.author === "user" ? (
+                // Your own messages stay plain text, exactly as typed (004 US5).
+                <p className="message-text" dir="auto">
+                  {m.text}
+                </p>
+              ) : (
+                <>
+                  <div className="message-text message-md">
+                    <Markdown text={m.text} />
+                  </div>
+                  {m.text !== "" && <CopyReply text={m.text} />}
+                </>
+              ))
             )}
+            {!m.missed && <SentAttachments attachments={m.attachments} />}
+            {/* 004 US4: files the reply names in its conversation's folder (never your own messages). */}
+            {!m.missed && m.author !== "user" && <FileChips conversation={conversation} files={m.files} />}
             {m.truncated && <p className="message-note">{t("room.truncated")}</p>}
             {annotate?.(m)}
             </div>
@@ -120,6 +149,39 @@ export function Messages({
         </button>
       )}
     </div>
+  );
+}
+
+/** Copies the reply exactly as stored (004 US5): never the rendered text. */
+function CopyReply({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => {
+    if (state === "idle") return;
+    const timer = setTimeout(() => setState("idle"), 2000);
+    return () => clearTimeout(timer);
+  }, [state]);
+  const copy = () => {
+    const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
+    if (!clipboard) {
+      setState("failed");
+      return;
+    }
+    clipboard.writeText(text).then(
+      () => setState("copied"),
+      () => setState("failed"),
+    );
+  };
+  return (
+    <p className="message-actions">
+      <button type="button" className="button button-quiet message-copy" onClick={copy}>
+        <Icon name="copy" size={16} />
+        <span>{t("message.copy")}</span>
+      </button>
+      <span className="message-copy-status" role="status">
+        {state === "copied" ? t("message.copied") : state === "failed" ? t("message.copy_failed") : ""}
+      </span>
+    </p>
   );
 }
 

@@ -3,15 +3,21 @@ compose by conversation, and the refusals (US2; T044, T046)."""
 
 from __future__ import annotations
 
+import asyncio
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from rubban import paths
+from rubban import paths, versioncheck
 from rubban.config import models as cfg
+from rubban.launch import argv as argv_mod
+from rubban.launch import conversation, lock, resumable, tmux
+from rubban.service import composer as comp
 from rubban.service.app import Board, create_app
 from rubban.store import repo
 
@@ -64,6 +70,23 @@ def test_start_stop_resume_branch(client) -> None:  # type: ignore[no-untyped-de
     c.post(f"/api/v1/conversations/{cid}/stop")
     b = c.post(f"/api/v1/conversations/{cid}/branch")
     assert b.status_code == 202 and b.json()["conversation"]["origin_id"] == cid
+
+
+def test_stop_and_resume_still_work_while_locked(client) -> None:  # type: ignore[no-untyped-def]
+    """006 R3: the lock blocks typing only; Stop and Resume are lifecycle actions, and the lock
+    stays on the conversation across them (it is keyed by conversation, not launch)."""
+    c, board = client
+    r = c.post("/api/v1/projects/demo/conversations", json={"member": "api", "mode": "normal"})
+    assert r.status_code == 202, r.text
+    cid = r.json()["conversation"]["id"]
+    assert wait(lambda: seen_running(c, board, cid))
+    assert c.post(f"/api/v1/conversations/{cid}/lock").status_code == 200
+    assert c.post(f"/api/v1/conversations/{cid}/stop").status_code == 202
+    assert c.post(f"/api/v1/conversations/{cid}/resume").status_code == 202
+    assert wait(lambda: started(board, cid))
+    conv = c.get(f"/api/v1/conversations/{cid}").json()["conversation"]
+    assert conv["session_lock"]["by"] == "owner"
+    assert c.post(f"/api/v1/conversations/{cid}/stop").status_code == 202
 
 
 def test_lead_plan_and_related(client) -> None:  # type: ignore[no-untyped-def]
@@ -259,11 +282,15 @@ def test_clear_takes_plans_and_reviews_with_the_record(client, route: str) -> No
     assert v is not None
     c.post(f"/api/v1/conversations/{cid}/reviews",
            json={"target_kind": "plan_file", "target_ref": f"plan.md@{v.sha256}"})  # fmt: skip
+    repo.lock_conversation(board.conn, cid, "u1")  # a past lock: its record goes too
+    repo.unlock_conversation(board.conn, cid, "u1")
+    held = repo.lock_conversation(board.conn, cid, "u2")  # the lock now: clearing never unlocks
     assert c.delete(route.format(cid=cid)).status_code == 200
     for table in ("plan_version", "plan_review", "room_message"):  # the rows themselves
         n = board.conn.execute(f"SELECT COUNT(*) FROM {table} WHERE conversation_id = ?",
                                (cid,)).fetchone()[0]  # fmt: skip
         assert n == 0, (route, table)
+    assert repo.session_locks(board.conn, cid) == [held], route
     got = c.get(f"/api/v1/conversations/{cid}").json()
     assert got["plan"] is None and got["reviews"] == []
     assert not folder.exists() and not (board.locs.plan_versions / cid).exists()
@@ -447,3 +474,363 @@ def test_a_refused_board_start_never_probes_for_other_sessions(  # type: ignore[
     )
     r = c.post("/api/v1/projects/demo/conversations", json={"member": "api"})
     assert (r.status_code, r.json()["error"]["code"]) == (403, "board_start_disabled")
+
+
+# --- 006 US4: Restart (contracts "Restart", research R5; T026) --------------------------------
+
+
+def running(c: TestClient, board: Board, **body: object) -> tuple[str, str]:
+    """A member conversation seen running: (conversation, its launch)."""
+    r = c.post("/api/v1/projects/demo/conversations", json={"member": "api", **body})
+    assert r.status_code == 202, r.text
+    cid = r.json()["conversation"]["id"]
+    assert wait(lambda: seen_running(c, board, cid))
+    # The stand-in claude has written its transcript: resumable as Claude Code's store goes.
+    conv = repo.get_conversation(board.conn, cid)
+    assert conv is not None and conv.claude_session_id is not None
+    transcript = resumable.transcript_path(Path(conv.folder), conv.claude_session_id)
+    assert wait(transcript.is_file)
+    live = conversation.live_launch(board.conn, cid)
+    assert live is not None
+    return cid, live.id
+
+
+def alive(board: Board, lid: str) -> bool:
+    """The launch is still recorded running and its claude window is up: nothing was stopped."""
+    launch = repo.get_launch(board.conn, lid)
+    assert launch is not None
+    return launch.ended_at is None and not tmux.claude_dead(launch.tmux_session, launch.tmux_window)
+
+
+def code_of(r) -> tuple[int, str, dict[str, object]]:  # type: ignore[no-untyped-def]
+    err = r.json()["error"]
+    return r.status_code, err["code"], err.get("params", {})
+
+
+FORBIDDEN = ("--dangerously-skip-permissions", "bypass", "--permission-mode=auto",
+             "--allow-dangerously-skip-permissions")  # fmt: skip
+
+
+def test_restart_stops_then_resumes_with_the_same_choices(client) -> None:  # type: ignore[no-untyped-def]
+    c, board = client
+    cid, lid = running(c, board, mode="plan", remote_control_name="Review")
+    r = c.post(f"/api/v1/cards/{lid}/restart")
+    assert r.status_code == 202, r.text
+    new = r.json()["card"]
+    assert r.json() == {"outcome": "restarted", "card": new} and new != lid
+    row = board.conn.execute("SELECT ended_at, ended_by FROM launch_record WHERE id = ?", (lid,))
+    old = row.fetchone()
+    assert old["ended_at"] is not None and old["ended_by"] == "board"
+    live = conversation.live_launch(board.conn, cid)
+    assert live is not None and live.id == new and live.launch_mode == "resume"
+    conv = repo.get_conversation(board.conn, cid)
+    assert conv is not None and conv.start_mode == "plan"  # a resume restores it (002 F3)
+    assert f"--resume={conv.claude_session_id}" in live.argv
+    assert "--remote-control=Review" in live.argv  # the stopped launch's own choice
+    assert not [a for a in live.argv if any(f in a for f in FORBIDDEN)]
+    assert not [a for a in live.argv if a.startswith("--permission-mode")]  # no flag added
+    kinds = [
+        k
+        for (k,) in board.conn.execute(
+            "SELECT kind FROM lifecycle_event WHERE conversation_id = ? ORDER BY at, id", (cid,)
+        )
+    ]
+    assert kinds[-2:] == ["stopped", "resumed"]
+    assert wait(lambda: seen_running(c, board, cid))
+
+
+def test_restart_keeps_the_stopped_launchs_own_model(client) -> None:  # type: ignore[no-untyped-def]
+    """006 review: a launch started with a model other than the member's configured one is
+    relaunched with that same model, read from its own command line, never today's config."""
+    c, board = client
+    ws = board.workspace("demo")
+    assert ws is not None
+    preset = cfg.Preset(name="deep", model="opus")
+    cfg.save_workspace(board.locs, ws.model_copy(update={"presets": (*ws.presets, preset)}))
+    cid, lid = running(c, board, preset="deep")
+    old = repo.get_launch(board.conn, lid)
+    member = next(m for m in ws.members if m.name == "api")
+    assert old is not None and old.model == "opus" and member.model != "opus"
+    r = c.post(f"/api/v1/cards/{lid}/restart")
+    assert r.status_code == 202, r.text
+    live = repo.get_launch(board.conn, r.json()["card"])
+    assert live is not None and live.model == "opus", live.argv if live else None
+    assert wait(lambda: seen_running(c, board, cid))
+
+
+def test_restart_is_allowed_while_locked_and_the_lock_stays(client) -> None:  # type: ignore[no-untyped-def]
+    c, board = client
+    cid, lid = running(c, board)
+    assert c.post(f"/api/v1/conversations/{cid}/lock").status_code == 200
+    r = c.post(f"/api/v1/conversations/{cid}/restart", json={})
+    assert r.status_code == 202, r.text
+    assert not alive(board, lid)
+    assert c.get(f"/api/v1/conversations/{cid}").json()["conversation"]["session_lock"]["by"] == (
+        "owner"
+    )
+
+
+def test_restart_is_refused_while_a_request_is_pending(client) -> None:  # type: ignore[no-untyped-def]
+    c, board = client
+    cid, lid = running(c, board)
+    repo.add_observation(board.conn, launch_id=lid, source="hook:x", kind="permission_requested")
+    for path in (f"conversations/{cid}/restart", f"cards/{lid}/restart"):
+        assert code_of(c.post(f"/api/v1/{path}"))[:2] == (409, "waiting_on_me")
+    assert alive(board, lid)
+
+
+def _plan_too_new(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(versioncheck.CAPABILITIES, "plan_mode", (99, 0, 0))
+
+
+@pytest.mark.parametrize(
+    ("why", "code", "params"),
+    [
+        ("resume_failed", "not_resumable", {"reason": "failed"}),
+        ("board_off", "board_start_disabled", {}),
+        ("member_removed", "unknown_member", {"member": "api"}),
+        ("folder_moved", "missing_path", {"member": "api"}),
+        ("copy_without_opt_in", "worktrees_not_enabled", {"member": "api"}),
+        ("cli_too_old", "unsupported", {"capability": "plan_mode"}),
+        ("archived", "archived", {}),
+        ("claude_missing", "claude_missing", {}),  # never stopped, then found it cannot start
+    ],
+)
+def test_restart_refuses_before_stopping(  # type: ignore[no-untyped-def]
+    client, ws: cfg.Workspace, locs: paths.Locations, monkeypatch: pytest.MonkeyPatch,
+    why: str, code: str, params: dict[str, object],
+) -> None:  # fmt: skip
+    """Every predictable resume refusal is found before the stop (Codex review): the window is
+    still alive, and the refusal is Resume's own (resume_preflight, so they never drift)."""
+    c, board = client
+    cid, lid = running(c, board, mode="plan" if why == "cli_too_old" else "normal")
+    conv = repo.get_conversation(board.conn, cid)
+    assert conv is not None and conv.claude_session_id is not None
+    if why == "resume_failed":
+        repo.set_resume_failed(board.conn, cid, "launch_failed")
+    elif why == "board_off":
+        off = ws.board.model_copy(update={"start_conversations": False})
+        cfg.save_workspace(locs, ws.model_copy(update={"board": off}))
+    elif why == "member_removed":
+        kept = [m for m in ws.members if m.name != "api"]
+        cfg.save_workspace(locs, ws.model_copy(update={"members": tuple(kept)}))
+    elif why == "folder_moved":
+        Path(conv.folder).rename(Path(conv.folder).with_name("api-moved"))
+    elif why == "copy_without_opt_in":
+        board.conn.execute("UPDATE conversation SET worktree = 'fix-1' WHERE id = ?", (cid,))
+        copy = conversation.copy_folder(Path(conv.folder), "fix-1")
+        t = resumable.transcript_path(copy, conv.claude_session_id)
+        t.parent.mkdir(parents=True, exist_ok=True)
+        t.write_text("{}\n")  # resumable as far as Claude Code's store goes
+    elif why == "cli_too_old":
+        _plan_too_new(monkeypatch)
+    elif why == "archived":
+        board.conn.execute("UPDATE conversation SET state = 'archived' WHERE id = ?", (cid,))
+    elif why == "claude_missing":
+
+        def missing() -> str:
+            raise argv_mod.ClaudeMissingError
+
+        monkeypatch.setattr(argv_mod, "claude_executable", missing)
+    r = c.post(f"/api/v1/conversations/{cid}/restart")
+    assert code_of(r) == (409, code, params), r.text
+    assert alive(board, lid)
+    assert conversation.live_launch(board.conn, cid) is not None
+
+
+def test_a_relaunch_failure_after_the_stop_is_restart_failed(client, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    c, board = client
+    cid, lid = running(c, board)
+    broken = {"on": True}
+    real_create, real_add = tmux.create_session, tmux.add_window_argv
+
+    def create(**kw: object) -> None:
+        if broken["on"]:
+            raise tmux.TmuxError("tmux_failed")
+        real_create(**kw)  # type: ignore[arg-type]
+
+    def add(**kw: object) -> None:
+        if broken["on"]:
+            raise tmux.TmuxError("tmux_failed")
+        real_add(**kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(tmux, "create_session", create)
+    monkeypatch.setattr(tmux, "add_window_argv", add)
+    r = c.post(f"/api/v1/conversations/{cid}/restart")
+    assert code_of(r) == (409, "restart_failed", {"code": "tmux_failed"}), r.text
+    assert not alive(board, lid) and conversation.live_launch(board.conn, cid) is None
+    item = c.get(f"/api/v1/conversations/{cid}").json()["conversation"]
+    assert item["running"] is False and item["resumable"]["value"] != "no"  # Resume is offered
+    rows = board.conn.execute(
+        "SELECT kind FROM lifecycle_event WHERE conversation_id = ? ORDER BY at, id", (cid,)
+    )
+    kinds = [k for (k,) in rows]
+    # The launch failed, not the conversation: never "resume failed", which it is not.
+    assert kinds[-2:] == ["stopped", "start_refused"] and "resume_failed" not in kinds
+    broken["on"] = False
+    assert c.post(f"/api/v1/conversations/{cid}/resume").status_code == 202
+
+
+def test_restart_whose_target_never_settles_is_launch_busy(  # type: ignore[no-untyped-def]
+    client, monkeypatch
+) -> None:
+    """Review: the same code as the lock route when what it holds kept moving."""
+    from rubban.service import composer as comp
+
+    c, board = client
+    cid, lid = running(c, board)
+    monkeypatch.setattr(comp, "HOLD_TRIES", 0)
+    assert code_of(c.post(f"/api/v1/conversations/{cid}/restart"))[:2] == (409, "launch_busy")
+    assert alive(board, lid)
+
+
+def test_restart_is_launch_busy_while_another_start_holds_the_member(  # type: ignore[no-untyped-def]
+    client, monkeypatch
+) -> None:
+    c, board = client
+    cid, lid = running(c, board)
+    monkeypatch.setattr(lock, "LAUNCH_WAIT", 0.2)
+    with lock.launching(board.locs, "demo", "api"):
+        assert code_of(c.post(f"/api/v1/conversations/{cid}/restart"))[:2] == (409, "launch_busy")
+    assert alive(board, lid)
+
+
+def test_restart_with_unknown_resumability_needs_the_owners_confirmation(client) -> None:  # type: ignore[no-untyped-def]
+    c, board = client
+    cid, lid = running(c, board)
+    projects = resumable.claude_home() / "projects"
+    projects.chmod(0)  # Claude Code's store cannot be read: resumability is unknown
+    try:
+        r = c.post(f"/api/v1/conversations/{cid}/restart")
+        assert code_of(r) == (409, "not_resumable", {"reason": "unknown"}), r.text
+        assert alive(board, lid)
+        r = c.post(f"/api/v1/conversations/{cid}/restart", json={"confirm_unknown": True})
+        assert r.status_code == 202, r.text
+    finally:
+        projects.chmod(0o700)
+
+
+def test_restart_needs_a_running_conversation_and_a_good_body(client) -> None:  # type: ignore[no-untyped-def]
+    c, board = client
+    cid, lid = running(c, board)
+    assert code_of(c.post(f"/api/v1/conversations/{cid}/restart", json={"confirm_unknown": 1}))[
+        :2
+    ] == (400, "bad_request")
+    assert c.post(f"/api/v1/conversations/{cid}/stop").status_code == 202
+    assert code_of(c.post(f"/api/v1/conversations/{cid}/restart"))[:2] == (409, "not_running")
+    assert c.post("/api/v1/conversations/nope/restart").status_code == 404
+    assert c.post(f"/api/v1/cards/{lid}/restart").status_code == 404  # an ended launch
+
+
+def test_restart_rechecks_the_request_right_before_the_stop(client, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """A request asked while Restart's checks run (after the first look) still refuses it:
+    looked at again right before the stop, so nothing is stopped under a question."""
+    c, board = client
+    cid, lid = running(c, board)
+    real = conversation._resumed_brief  # pyright: ignore[reportPrivateUsage]
+
+    def asked_meanwhile(locs, conn, ws, conv):  # type: ignore[no-untyped-def]
+        repo.add_observation(conn, launch_id=lid, source="hook:x", kind="permission_requested")
+        return real(locs, conn, ws, conv)
+
+    monkeypatch.setattr(conversation, "_resumed_brief", asked_meanwhile)
+    assert code_of(c.post(f"/api/v1/conversations/{cid}/restart"))[:2] == (409, "waiting_on_me")
+    assert alive(board, lid)
+
+
+def test_a_stop_that_tmux_fails_is_restart_failed(client, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    c, board = client
+    cid, _lid = running(c, board)
+
+    def broken(*_a: object, **_k: object) -> None:
+        raise tmux.TmuxError("tmux_failed")
+
+    monkeypatch.setattr(tmux, "kill_window", broken)
+    r = c.post(f"/api/v1/conversations/{cid}/restart")
+    assert code_of(r) == (409, "restart_failed", {"code": "tmux_failed"}), r.text
+
+
+def _gated_restart(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, threading.Event]:
+    """Restart, held at its start (on its worker thread) until ``release`` is set."""
+    inside, release = threading.Event(), threading.Event()
+    real = conversation.restart
+
+    def gated(*a, **k):  # type: ignore[no-untyped-def]
+        inside.set()
+        assert release.wait(10)
+        return real(*a, **k)
+
+    monkeypatch.setattr(conversation, "restart", gated)
+    return inside, release
+
+
+def _async_client(c: TestClient) -> httpx.AsyncClient:
+    """One event loop for every request, as in the service (the composer's locks are its)."""
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=c.app), base_url="http://testserver",
+                             cookies=c.cookies, headers=dict(c.headers))  # fmt: skip
+
+
+def test_a_lock_asked_during_a_restart_waits_and_applies_to_the_conversation(  # type: ignore[no-untyped-def]
+    client, monkeypatch
+) -> None:
+    """Review: one mutex per conversation, held by Restart from its checks to the relaunch. A
+    lock pressed meanwhile is written after it, on the conversation, so the new launch is
+    locked too."""
+    c, board = client
+    cid, lid = running(c, board)
+    inside, release = _gated_restart(monkeypatch)
+
+    async def go() -> tuple[bool, httpx.Response, httpx.Response]:
+        async with _async_client(c) as ac:
+            restart = asyncio.create_task(ac.post(f"/api/v1/cards/{lid}/restart"))
+            assert await asyncio.to_thread(inside.wait, 10)
+            locking = asyncio.create_task(ac.post(f"/api/v1/cards/{lid}/lock"))
+            await asyncio.sleep(0.2)
+            waited = not locking.done() and repo.open_lock(board.conn, cid) is None
+            release.set()
+            return waited, await restart, await locking
+
+    waited, restarted, locked = asyncio.run(go())
+    assert waited
+    assert restarted.status_code == 202 and locked.status_code == 200, (restarted.text, locked.text)
+    new = restarted.json()["card"]
+    assert repo.open_lock(board.conn, cid) is not None
+    assert repo.launch_conversation_of(board.conn, new) == cid  # the lock is the new launch's
+    assert c.post(f"/api/v1/cards/{new}/compose", json={"text": "hi"}).json()["error"][
+        "code"] == "locked"  # fmt: skip
+
+
+def test_a_compose_queued_behind_a_restart_never_types_into_the_new_launch(  # type: ignore[no-untyped-def]
+    client, monkeypatch
+) -> None:
+    """The old card's compose waits for the restart, then finds its launch ended: refused
+    ``not_running`` with no key, never pasted into the new session as the old launch."""
+    c, board = client
+    board.service = cfg.Service.model_validate({"composer": {"enabled": True}})
+    board.composer = None
+    cid, lid = running(c, board)
+    repo.add_observation(board.conn, launch_id=lid, source="hook:x", kind="session_started")
+    keys: list[str] = []
+    monkeypatch.setattr(comp.tmux, "paste", lambda *_a, **_k: keys.append("paste"))
+    monkeypatch.setattr(comp.tmux, "press_enter", lambda *_a, **_k: keys.append("enter"))
+    inside, release = _gated_restart(monkeypatch)
+
+    async def go() -> tuple[bool, httpx.Response, httpx.Response]:
+        async with _async_client(c) as ac:
+            restart = asyncio.create_task(ac.post(f"/api/v1/conversations/{cid}/restart"))
+            assert await asyncio.to_thread(inside.wait, 10)
+            sending = asyncio.create_task(
+                ac.post(f"/api/v1/cards/{lid}/compose", json={"text": "hello"})
+            )
+            await asyncio.sleep(0.2)
+            queued = not sending.done()
+            release.set()
+            return queued, await restart, await sending
+
+    queued, restarted, sent = asyncio.run(go())
+    assert queued
+    assert restarted.status_code == 202, restarted.text
+    assert sent.status_code == 409 and sent.json()["error"]["code"] == "not_running", sent.text
+    assert keys == []
+    rows = board.conn.execute("SELECT outcome FROM composer_entry WHERE launch_id = ?", (lid,))
+    assert [r["outcome"] for r in rows] == []

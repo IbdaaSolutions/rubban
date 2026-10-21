@@ -65,3 +65,18 @@ def test_meets_pads_a_shorter_version_with_zeros() -> None:
     assert vc.meets((2, 1, 1), (2, 1, 0))
     assert not vc.meets((2, 0, 9), (2, 1, 0))
     assert not vc.meets((2,), (2, 1))
+
+
+@pytest.mark.parametrize("capability", ["image_path_read", "typed_compact"])
+def test_006_capabilities_were_measured_on_2_1_306(capability: str) -> None:
+    """006 research R1 (an image named by path is read), R2 (a pasted /compact runs)."""
+    assert not vc.supports(capability, (2, 1, 305))
+    assert vc.supports(capability, (2, 1, 306))
+
+
+def test_the_status_line_reading_was_measured_on_2_1_306() -> None:
+    """008 research U1: the status-line input and ``--settings`` statusLine, on 2.1.306."""
+    assert vc.CAPABILITIES["statusline_usage"] == (2, 1, 306)
+    assert not vc.supports("statusline_usage", (2, 1, 305))
+    assert not vc.supports("statusline_usage", None)
+    assert vc.supports("statusline_usage", (2, 1, 306))

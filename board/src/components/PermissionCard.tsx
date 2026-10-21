@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type CardData, type RoomMessage } from "../api";
@@ -6,6 +6,10 @@ import { errorText } from "../app/ConversationList";
 import { ROOM } from "../app/live";
 import { openTerminal } from "../app/router";
 import { Icon } from "./Icon";
+import { LockLine } from "./LockMark";
+import { Ltr, slot, withIslands } from "./Ltr";
+import { RetryButton } from "./RetryButton";
+import { displayState } from "./displayState";
 import { visible } from "./visible";
 
 // What a session needs from you, with the ways to act (FR-100, FR-103; 005 FR-021). Allow once
@@ -13,7 +17,9 @@ import { visible } from "./visible";
 // see. The command shown is the one the hook reported (FR-104); the answer carries its digest, so
 // it can only approve that command. No key or gesture answers (005 FR-023): only these buttons,
 // pressed on purpose. Forms: full (thread, queue item), compact (rail, band), touch (phone).
-// A failed turn shows here too, with "Send it again" (the failed form).
+// A failed turn shows here too, with "Send it again" (the failed form); a rate-limited one also
+// offers Retry (006 US3) where the card allows it. While the conversation is locked (006 US5),
+// every answer and send here is off, saying who locked it and when; "Answer in terminal" stays.
 type PermissionForm = "full" | "compact" | "touch";
 
 export function PermissionCard({
@@ -37,24 +43,36 @@ export function PermissionCard({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const terminal = card.terminal_available && (
-    <button type="button" className="button perm-terminal" onClick={() => openTerminal(project, thread, card.id)}>
+    <button type="button" className="button perm-terminal touch-target" onClick={() => openTerminal(project, thread, card.id)}>
       <Icon name="terminal" size={18} />
       <span>{t("perm.answer_in_terminal")}</span>
     </button>
   );
-  const fail = (err: unknown) => setResult(errorText(t, err, ["answer.result", "composer.result"]));
+  const fail = (err: unknown) => setResult(errorText(t, err, ["answer.result", "composer.result", "errors"]));
   const heading = `perm-title-${card.id}-${form}`;
+  const lockId = useId();
+  const imagesId = useId();
+  const locked = card.session_lock != null;
+  const lockLine = <LockLine lock={card.session_lock} id={lockId} className="action-locked" />;
 
   if (card.error) {
+    // Retry only where the card says it may be pressed now (Rate-limited, nothing in its way).
+    const retry = displayState(card, null).state === "rate_limited" && card.retry_block_reason === null;
     const last = [...messages].reverse().find((m) => m.author === "user" && m.mine);
+    // Images are never sent again (their uploads are used up): an image-only message cannot be
+    // resent, and one with text resends its text alone; either way the card says so first.
+    const hadImages = (last?.attachments.length ?? 0) > 0;
+    const imagesOnly = hadImages && !last?.text.trim();
+    const againOff = busy || locked || imagesOnly;
+    const againWhy = locked ? lockId : hadImages ? imagesId : undefined;
     const again = async () => {
-      if (!last) return;
+      if (!last || imagesOnly) return;
       setBusy(true);
       try {
         if (thread === ROOM) {
           if (!project) throw new ApiError(0, "unknown_error");
-          await api.roomSend(project, last.mentions, last.text);
-        } else await api.compose(card.id, last.text);
+          await api.roomSend(project, last.mentions, last.text, []); // never its images
+        } else await api.compose(card.id, last.text, []);
         setResult(t("action_card.sent_again"));
         onDone(t("action_card.sent_again"));
       } catch (err) {
@@ -71,9 +89,30 @@ export function PermissionCard({
           })}
         </h2>
         <p className="action-body">{t("action_card.failed_body", { name })}</p>
+        {retry && (
+          <>
+            <p className="action-body">
+              {withIslands(t("retry.note", { name: slot("name") }), { name: thread === ROOM ? name : <Ltr value={name} /> })}
+            </p>
+            <p className="action-body">{t("retry.limit")}</p>
+          </>
+        )}
+        {lockLine}
+        {last && hadImages && (
+          <p id={imagesId} className="action-body">
+            {t(imagesOnly ? "action_card.images_not_resent" : "action_card.text_only_resent")}
+          </p>
+        )}
         <div className="action-buttons">
+          {retry && <RetryButton card={card.id} name={name} onResult={onDone} />}
           {last && (
-            <button type="button" className="button button-primary" disabled={busy} onClick={() => void again()}>
+            <button
+              type="button"
+              className={`button touch-target${retry ? "" : " button-primary"}`}
+              disabled={againOff}
+              aria-describedby={againWhy}
+              onClick={() => void again()}
+            >
               {t("action_card.send_again")}
             </button>
           )}
@@ -138,20 +177,33 @@ export function PermissionCard({
           {t(card.remote_control ? "action_card.answer_elsewhere" : "action_card.answer_elsewhere_no_app")}
         </p>
       )}
+      {canAnswer && lockLine}
       <div className="action-buttons perm-answers">
         {canAnswer && (
           <>
-            <button type="button" className="button button-primary perm-allow" disabled={busy} onClick={() => void decide("allow")}>
+            <button
+              type="button"
+              className="button button-primary perm-allow touch-target"
+              disabled={busy || locked}
+              aria-describedby={locked ? lockId : undefined}
+              onClick={() => void decide("allow")}
+            >
               {t("answer.allow_once")}
             </button>
-            <button type="button" className="button button-danger perm-deny" disabled={busy} onClick={() => void decide("deny")}>
+            <button
+              type="button"
+              className="button button-danger perm-deny touch-target"
+              disabled={busy || locked}
+              aria-describedby={locked ? lockId : undefined}
+              onClick={() => void decide("deny")}
+            >
               {t("answer.deny")}
             </button>
           </>
         )}
         {terminal}
         {!canAnswer && card.remote_control && (
-          <a className="button" href={card.remote_control.url} target="_blank" rel="noreferrer noopener">
+          <a className="button touch-target" href={card.remote_control.url} target="_blank" rel="noreferrer noopener">
             {t("action_card.answer_in_claude")}{" "}
             <span className="ext" aria-hidden="true">
               ↗

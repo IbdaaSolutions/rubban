@@ -7,13 +7,17 @@ import json
 import os
 import sqlite3
 import unicodedata
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 from typing import Literal
 
 from rubban.service.state import Obs, moves_past
 from rubban.store.db import NO_SESSION, clean_detail, new_id, now
+
+# Launches that are not sessions: a member's start-command window and (007) its partner shell.
+# Nothing is typed into them, and no session filter counts them (research W6).
+SIDE_KINDS = frozenset({"aux_window", "partner_shell"})
 
 
 @dataclass(frozen=True)
@@ -37,10 +41,18 @@ class Launch:
     permission_mode_at: str | None = None
     brief_revision: int | None = None
     board_origin: bool = False
+    # 008: what its status line was decided to be (installed, too_old, owner_off,
+    # owner_unsupported, managed); None for a launch from before v14.
+    statusline: str | None = None
 
     @property
     def name(self) -> str:
         return self.member or "lead"
+
+    @property
+    def side(self) -> bool:
+        """Not a session: a start-command window or a partner shell (``SIDE_KINDS``)."""
+        return self.kind in SIDE_KINDS
 
     @property
     def remote_control(self) -> bool:
@@ -89,6 +101,7 @@ def _launch(r: sqlite3.Row) -> Launch:
         permission_mode_at=r["permission_mode_at"],
         brief_revision=r["brief_revision"],
         board_origin=bool(r["board_origin"]),
+        statusline=r["statusline"],
     )
 
 
@@ -498,6 +511,7 @@ class RoomMessage:
     created_at: str
     missed: bool = False
     origin: str | None = None  # for a reply: where its turn came from (e.g. "message:<sender>")
+    kind: str | None = None  # "retry" for the "continue" a Retry press sent (006), else None
 
 
 def add_room_message(
@@ -516,18 +530,22 @@ def add_room_message(
     created_at: str | None = None,
     max_age_days: int | None = None,
     max_messages: int | None = None,
-) -> None:
+    kind: str | None = None,
+) -> str:
     """001 thread writer, kept for callers not yet moved to add_conversation_message: the row
-    still gets a conversation (thread_conversation), so the record and search stay whole."""
+    still gets a conversation (thread_conversation), so the record and search stay whole.
+    Returns the new row's id (006: a message's attachments are marked sent with it)."""
+    mid = new_id()
     conn.execute(
         "INSERT INTO room_message (id, workspace, thread, launch_id, author, user_id, mentions,"
-        " text, truncated, missed, origin, created_at, conversation_id)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (new_id(), workspace, thread, launch_id, author, user_id, json.dumps(list(mentions)),
+        " text, truncated, missed, origin, created_at, conversation_id, kind)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (mid, workspace, thread, launch_id, author, user_id, json.dumps(list(mentions)),
          text, int(truncated), int(missed), origin, created_at or now(),
-         thread_conversation(conn, workspace, thread, launch_id)),
+         thread_conversation(conn, workspace, thread, launch_id), kind),
     )  # fmt: skip
     prune_room(conn, workspace, thread, max_age_days=max_age_days, max_messages=max_messages)
+    return mid
 
 
 def prune_room(
@@ -655,6 +673,7 @@ def _room_message(r: sqlite3.Row) -> RoomMessage:
         created_at=r["created_at"],
         missed=bool(r["missed"]),
         origin=r["origin"],
+        kind=r["kind"],
     )
 
 
@@ -900,6 +919,34 @@ def link_launch(
         " VALUES (?, ?, ?, ?)",
         (launch_id, conversation_id, claude_session_id or NO_SESSION, at or now()),
     )
+    if claude_session_id:
+        _adopt_usage(conn, launch_id, claude_session_id, conversation_id)
+
+
+def _adopt_usage(
+    conn: sqlite3.Connection, launch_id: str, session_id: str, conversation_id: str
+) -> None:
+    """Once a launch's session is bound to a conversation, the usage rows recorded for it
+    before (with none) join it (review), so the page counts them and its clear removes them.
+    A row that already has a conversation keeps it."""
+    for table in ("usage_sample", "usage_daily"):
+        conn.execute(
+            f"UPDATE {table} SET conversation_id = ? WHERE session_id = ?"  # noqa: S608 — fixed names
+            " AND launch_id = ? AND conversation_id IS NULL",
+            (conversation_id, session_id, launch_id),
+        )
+
+
+def first_launch_session(conn: sqlite3.Connection, launch_id: str) -> tuple[str, str | None] | None:
+    """(conversation id, its bound Claude session id or None) of the conversation a launch was
+    started in: its first ``launch_conversation`` row."""
+    r = conn.execute(
+        "SELECT c.id, c.claude_session_id FROM launch_conversation lc"
+        " JOIN conversation c ON c.id = lc.conversation_id WHERE lc.launch_id = ?"
+        " ORDER BY lc.rowid LIMIT 1",
+        (launch_id,),
+    ).fetchone()
+    return (r["id"], r["claude_session_id"]) if r is not None else None
 
 
 def session_conversation(conn: sqlite3.Connection, launch_id: str, session_id: str) -> str | None:
@@ -946,6 +993,7 @@ def bind_launch_session(
         " WHERE launch_id = ? AND claude_session_id = ?",
         (session_id, at or now(), launch_id, NO_SESSION),
     )
+    _adopt_usage(conn, launch_id, session_id, r["conversation_id"])
     return r["conversation_id"]
 
 
@@ -958,16 +1006,20 @@ def open_launch_session(
 ) -> bool:
     """A new session on a running launch (after /clear): the current row closes and a new one
     opens for ``conversation_id``. False, changing nothing, when the launch already had this
-    session id: a replayed or late SessionStart never reopens or rebinds."""
+    session id: a replayed or late SessionStart never reopens or rebinds. A board lock carries
+    over (``_carry_lock``)."""
     if not session_id or session_conversation(conn, launch_id, session_id) is not None:
         return False
     at = at or now()
+    before = current_session(conn, launch_id)
     close_launch_sessions(conn, launch_id, at)
     conn.execute(
         "INSERT INTO launch_conversation (launch_id, conversation_id, claude_session_id, from_at)"
         " VALUES (?, ?, ?, ?)",
         (launch_id, conversation_id, session_id, at),
     )
+    _adopt_usage(conn, launch_id, session_id, conversation_id)
+    _carry_lock(conn, before[0] if before else None, conversation_id, at)
     return True
 
 
@@ -980,13 +1032,31 @@ def reopen_launch_session(
     if conv is None:
         return None
     at = at or now()
+    before = current_session(conn, launch_id)
     close_launch_sessions(conn, launch_id, at)
     conn.execute(
         "UPDATE launch_conversation SET to_at = NULL, from_at = ?"
         " WHERE launch_id = ? AND claude_session_id = ?",
         (at, launch_id, session_id),
     )
+    _carry_lock(conn, before[0] if before else None, conv, at)
     return conv
+
+
+def _carry_lock(conn: sqlite3.Connection, old: str | None, new: str, at: str) -> None:
+    """006 review: the board lock is per conversation, and a ``/clear`` or ``/resume`` in the
+    terminal moves the launch to another one. Had the one it leaves an open lock, the one it
+    now works in is locked too, by the same user, at the time it was bound, so a terminal
+    command never silently unlocks the board. Nothing changes when it is locked already."""
+    if old is None or old == new or open_lock(conn, new) is not None:
+        return
+    held = open_lock(conn, old)
+    if held is not None:
+        conn.execute(
+            "INSERT INTO session_lock (id, conversation_id, locked_by, locked_at)"
+            " VALUES (?, ?, ?, ?)",
+            (new_id(), new, held.locked_by, at),
+        )
 
 
 def add_past_launch_session(
@@ -994,11 +1064,13 @@ def add_past_launch_session(
 ) -> None:
     """Record that this launch carried ``session_id`` at ``at`` without making it current: a
     late announcement of an older switch, so its own events still route correctly."""
-    conn.execute(
+    added = conn.execute(
         "INSERT OR IGNORE INTO launch_conversation"
         " (launch_id, conversation_id, claude_session_id, from_at, to_at) VALUES (?, ?, ?, ?, ?)",
         (launch_id, conversation_id, session_id, at, at),
-    )
+    ).rowcount
+    if added:
+        _adopt_usage(conn, launch_id, session_id, conversation_id)
 
 
 def launch_sessions(conn: sqlite3.Connection, launch_id: str) -> list[tuple[str, str, str | None]]:
@@ -1211,18 +1283,20 @@ def add_conversation_message(
     missed: bool = False,
     origin: str | None = None,
     created_at: str | None = None,
+    kind: str | None = None,
 ) -> str:
     """Add a row to a conversation's record and apply the project's retention (R10). The 001
-    ``thread`` column is filled with the member's name (or "room") so 001 views keep working."""
+    ``thread`` column is filled with the member's name (or "room") so 001 views keep working.
+    ``kind`` is "retry" only for the text a Retry press sent (006 R4)."""
     c = _require(conn, conversation_id)
     mid = new_id()
     conn.execute(
         "INSERT INTO room_message (id, workspace, thread, launch_id, author, user_id, mentions,"
-        " text, truncated, missed, origin, created_at, conversation_id)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " text, truncated, missed, origin, created_at, conversation_id, kind)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (mid, c.workspace, c.member or ROOM, launch_id, author, user_id,
          json.dumps(list(mentions)), text, int(truncated), int(missed), origin,
-         created_at or now(), conversation_id),
+         created_at or now(), conversation_id, kind),
     )  # fmt: skip
     if max_age_days is not None and max_messages is not None:  # unknown limits never delete
         prune_conversation(
@@ -1247,8 +1321,32 @@ def prune_conversation(
     removed = cur.rowcount
     if removed > 0:
         conn.execute("UPDATE conversation SET pruned_at = ? WHERE id = ?", (now(), conversation_id))
+    _prune_workbench(conn, conversation_id, cutoff)
     _wipe(conn, cur)
     return removed
+
+
+def _prune_workbench(conn: sqlite3.Connection, conversation_id: str, cutoff: str) -> None:
+    """007: the Files tool's rows follow the conversation's retention. Notes and marks older
+    than its age limit expire; then a version whose reply went (or, named by none, first seen
+    before the limit) goes once no note or mark keeps it. Nothing is left pointing at nothing.
+    A note being sent now stays (its Send marks it sent or gives it back; the next sweep then
+    decides), so retention never deletes what is being typed into a session."""
+    conn.execute(
+        "DELETE FROM file_note WHERE conversation_id = ? AND created_at < ? AND state != 'sending'",
+        (conversation_id, cutoff),
+    )
+    conn.execute(
+        "DELETE FROM file_mark WHERE conversation_id = ? AND at < ?", (conversation_id, cutoff)
+    )
+    conn.execute(
+        "DELETE FROM file_version WHERE id IN (SELECT v.id FROM file_version v"  # noqa: S608
+        " WHERE v.conversation_id = ? AND CASE WHEN v.message_id IS NULL"
+        " THEN v.first_seen_at < ?"
+        " ELSE NOT EXISTS (SELECT 1 FROM room_message r WHERE r.id = v.message_id) END"
+        f" AND NOT ({_ANNOTATED}))",
+        (conversation_id, cutoff),
+    )
 
 
 def clear_plan_versions(conn: sqlite3.Connection, conversation_id: str) -> int:
@@ -1776,4 +1874,1190 @@ def conversation_timeline(
          "detail": json.loads(r["detail"] or "{}")}
         for r in rows
     ]  # fmt: skip
+    # 006 R3: each session lock, as "locked" and "unlocked" with who (a user id: the service
+    # shows the name). Kept in session_lock, not as lifecycle kinds (no CHECK rebuild).
+    for lk in session_locks(conn, conversation_id):
+        events.append({"at": lk.locked_at, "kind": "locked", "source": "board", "detail": {},
+                       "user_id": lk.locked_by})  # fmt: skip
+        if lk.unlocked_at is not None:
+            events.append({"at": lk.unlocked_at, "kind": "unlocked", "source": "board",
+                           "detail": {}, "user_id": lk.unlocked_by})  # fmt: skip
     return sorted(events, key=lambda e: str(e["at"]))
+
+
+# --- 006: saved prompts, attachments and session locks (006 data-model.md, schema v13) -------
+
+PROMPT_LIMIT = 50  # per (project, scope, member)
+
+
+class PromptError(RuntimeError):
+    """A refused saved-prompt change; ``code`` is language-neutral (Constitution XI)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class SavedPrompt:
+    id: str
+    workspace: str
+    scope: str  # "project" | "member" | "lead"
+    member: str | None  # set only for scope "member"
+    label: str
+    text: str
+    created_by: str
+    created_at: str
+    updated_by: str | None
+    updated_at: str | None
+
+
+def _prompt(r: sqlite3.Row) -> SavedPrompt:
+    return SavedPrompt(
+        r["id"], r["workspace"], r["scope"], r["member"], r["label"], r["text"],
+        r["created_by"], r["created_at"], r["updated_by"], r["updated_at"],
+    )  # fmt: skip
+
+
+def list_prompts(conn: sqlite3.Connection, workspace: str) -> list[SavedPrompt]:
+    """Every saved prompt of a project, by label (the board puts the scope's own first)."""
+    rows = conn.execute(
+        "SELECT * FROM saved_prompt WHERE workspace = ? ORDER BY label, id", (workspace,)
+    ).fetchall()
+    return [_prompt(r) for r in rows]
+
+
+def get_prompt(conn: sqlite3.Connection, workspace: str, prompt_id: str) -> SavedPrompt | None:
+    """One of the project's saved prompts; another project's id is not found."""
+    r = conn.execute(
+        "SELECT * FROM saved_prompt WHERE id = ? AND workspace = ?", (prompt_id, workspace)
+    ).fetchone()
+    return _prompt(r) if r else None
+
+
+def add_prompt(
+    conn: sqlite3.Connection,
+    *,
+    workspace: str,
+    scope: str,
+    member: str | None,
+    label: str,
+    text: str,
+    user_id: str,
+    at: str | None = None,
+) -> SavedPrompt:
+    """Save a prompt (already validated by the service). PromptError("prompt_limit") when its
+    (project, scope, member) holds PROMPT_LIMIT already, counted in the insert's transaction."""
+    pid = new_id()
+    with transaction(conn):
+        n = conn.execute(
+            "SELECT COUNT(*) FROM saved_prompt WHERE workspace = ? AND scope = ? AND member IS ?",
+            (workspace, scope, member),
+        ).fetchone()[0]
+        if n >= PROMPT_LIMIT:
+            raise PromptError("prompt_limit")
+        conn.execute(
+            "INSERT INTO saved_prompt (id, workspace, scope, member, label, text, created_by,"
+            " created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (pid, workspace, scope, member, label, text, user_id, at or now()),
+        )
+    found = get_prompt(conn, workspace, pid)
+    assert found is not None
+    return found
+
+
+def update_prompt(
+    conn: sqlite3.Connection,
+    workspace: str,
+    prompt_id: str,
+    *,
+    user_id: str,
+    label: str | None = None,
+    text: str | None = None,
+    at: str | None = None,
+) -> SavedPrompt | None:
+    """Change a prompt's label and/or text (its scope is fixed at creation); None if not found."""
+    cur = conn.execute(
+        "UPDATE saved_prompt SET label = COALESCE(?, label), text = COALESCE(?, text),"
+        " updated_by = ?, updated_at = ? WHERE id = ? AND workspace = ?",
+        (label, text, user_id, at or now(), prompt_id, workspace),
+    )
+    return get_prompt(conn, workspace, prompt_id) if cur.rowcount else None
+
+
+def delete_prompt(conn: sqlite3.Connection, workspace: str, prompt_id: str) -> bool:
+    cur = conn.execute(
+        "DELETE FROM saved_prompt WHERE id = ? AND workspace = ?", (prompt_id, workspace)
+    )
+    return cur.rowcount == 1
+
+
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024  # 10,485,760, as the table's CHECK
+UNSENT_PER_USER = 20  # uploads not yet sent, per user (Codex review: quota)
+UNSENT_TOTAL_BYTES = 200 * 1024 * 1024  # and their size, all users together
+
+
+class AttachmentError(RuntimeError):
+    """A refused attachment change (``upload_quota``, ``bad_attachment``); language-neutral."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Attachment:
+    id: str
+    conversation_id: str
+    launch_id: str
+    state: str  # "uploaded" | "sending" | "sent"
+    message_id: str | None  # set once sent
+    uploaded_by: str
+    uploaded_at: str
+    media_type: str
+    size: int
+    name: str  # display only, never part of a path
+    reserved_at: str | None = None
+
+
+def _attachment(r: sqlite3.Row) -> Attachment:
+    return Attachment(
+        r["id"], r["conversation_id"], r["launch_id"], r["state"], r["message_id"],
+        r["uploaded_by"], r["uploaded_at"], r["media_type"], r["size"], r["name"],
+        r["reserved_at"],
+    )  # fmt: skip
+
+
+def unsent_usage(conn: sqlite3.Connection, user_id: str) -> tuple[int, int]:
+    """(this user's unsent uploads, the size of all unsent uploads): what the quota counts."""
+    r = conn.execute(
+        "SELECT COALESCE(SUM(uploaded_by = ?), 0) AS mine, COALESCE(SUM(size), 0) AS total"
+        " FROM attachment WHERE state != 'sent'",
+        (user_id,),
+    ).fetchone()
+    return int(r["mine"]), int(r["total"])
+
+
+def add_attachment(
+    conn: sqlite3.Connection,
+    *,
+    conversation_id: str,
+    launch_id: str,
+    uploaded_by: str,
+    media_type: str,
+    size: int,
+    name: str,
+    attachment_id: str | None = None,
+    at: str | None = None,
+) -> Attachment:
+    """Record an upload whose file is already in place (pass its ``attachment_id``). The quota
+    is checked in the insert's transaction: AttachmentError("upload_quota") when the user has
+    UNSENT_PER_USER unsent uploads, or all unsent ones would pass UNSENT_TOTAL_BYTES."""
+    aid = attachment_id or new_id()
+    with transaction(conn):
+        mine, total = unsent_usage(conn, uploaded_by)
+        if mine >= UNSENT_PER_USER or total + size > UNSENT_TOTAL_BYTES:
+            raise AttachmentError("upload_quota")
+        conn.execute(
+            "INSERT INTO attachment (id, conversation_id, launch_id, state, uploaded_by,"
+            " uploaded_at, media_type, size, name) VALUES (?, ?, ?, 'uploaded', ?, ?, ?, ?, ?)",
+            (aid, conversation_id, launch_id, uploaded_by, at or now(), media_type, size, name),
+        )
+    found = get_attachment(conn, aid)
+    assert found is not None
+    return found
+
+
+def get_attachment(conn: sqlite3.Connection, attachment_id: str) -> Attachment | None:
+    r = conn.execute("SELECT * FROM attachment WHERE id = ?", (attachment_id,)).fetchone()
+    return _attachment(r) if r else None
+
+
+def _ids(ids: Sequence[str]) -> str:
+    return json.dumps(list(ids))
+
+
+def reserve_attachments(
+    conn: sqlite3.Connection,
+    ids: Sequence[str],
+    *,
+    conversation_id: str,
+    user_id: str,
+    at: str | None = None,
+) -> None:
+    """Take uploads for one compose, all or none: each must be this user's, in this
+    conversation and still ``uploaded``, with no id twice. Otherwise
+    AttachmentError("bad_attachment") and nothing is reserved, so two composes naming the same
+    upload never both send it (Codex review)."""
+    if not ids:
+        return
+    if len(set(ids)) != len(ids):
+        raise AttachmentError("bad_attachment")
+    with transaction(conn):
+        cur = conn.execute(
+            "UPDATE attachment SET state = 'sending', reserved_at = ?"
+            " WHERE id IN (SELECT value FROM json_each(?)) AND state = 'uploaded'"
+            " AND uploaded_by = ? AND conversation_id = ?",
+            (at or now(), _ids(ids), user_id, conversation_id),
+        )
+        if cur.rowcount != len(ids):
+            raise AttachmentError("bad_attachment")
+
+
+def release_attachments(conn: sqlite3.Connection, ids: Sequence[str]) -> int:
+    """A refused or failed compose gives its reserved uploads back; a sent one never goes back."""
+    cur = conn.execute(
+        "UPDATE attachment SET state = 'uploaded', reserved_at = NULL"
+        " WHERE id IN (SELECT value FROM json_each(?)) AND state = 'sending'",
+        (_ids(ids),),
+    )
+    return cur.rowcount
+
+
+def mark_sent(conn: sqlite3.Connection, ids: Sequence[str], *, message_id: str) -> None:
+    """Reserved uploads become part of their message. Call it in the message's own transaction:
+    AttachmentError("bad_attachment") unless every id was reserved, which rolls both back."""
+    if not ids:
+        return
+    if len(set(ids)) != len(ids):
+        raise AttachmentError("bad_attachment")
+    with transaction(conn):
+        cur = conn.execute(
+            "UPDATE attachment SET state = 'sent', message_id = ?, reserved_at = NULL"
+            " WHERE id IN (SELECT value FROM json_each(?)) AND state = 'sending'",
+            (message_id, _ids(ids)),
+        )
+        if cur.rowcount != len(ids):
+            raise AttachmentError("bad_attachment")
+
+
+def message_exists(conn: sqlite3.Connection, message_id: str) -> bool:
+    """Whether a record row is still kept (retention may have removed it)."""
+    return (
+        conn.execute("SELECT 1 FROM room_message WHERE id = ?", (message_id,)).fetchone()
+        is not None
+    )
+
+
+def attachments_for_messages(
+    conn: sqlite3.Connection, message_ids: Sequence[str]
+) -> dict[str, list[Attachment]]:
+    """The attachments of each message that has any, in upload order."""
+    if not message_ids:
+        return {}
+    rows = conn.execute(
+        "SELECT * FROM attachment WHERE message_id IN (SELECT value FROM json_each(?))"
+        " ORDER BY uploaded_at, id",
+        (_ids(message_ids),),
+    ).fetchall()
+    out: dict[str, list[Attachment]] = {}
+    for r in rows:
+        out.setdefault(r["message_id"], []).append(_attachment(r))
+    return out
+
+
+def orphaned_attachments(
+    conn: sqlite3.Connection, *, unsent_before: str | None = None
+) -> list[Attachment]:
+    """What a sweep may remove: sent attachments whose message retention removed and, with
+    ``unsent_before``, uploads never sent since then. Never a reserved (``sending``) one."""
+    rows = conn.execute(
+        "SELECT * FROM attachment a WHERE (a.state = 'sent' AND NOT EXISTS"
+        " (SELECT 1 FROM room_message m WHERE m.id = a.message_id))"
+        " OR (? IS NOT NULL AND a.state = 'uploaded' AND a.uploaded_at < ?)"
+        " ORDER BY a.uploaded_at, a.id",
+        (unsent_before, unsent_before),
+    ).fetchall()
+    return [_attachment(r) for r in rows]
+
+
+def release_stale_reservations(conn: sqlite3.Connection, *, reserved_before: str) -> int:
+    """Reservations a compose never finished (the service stopped mid-send) go back."""
+    cur = conn.execute(
+        "UPDATE attachment SET state = 'uploaded', reserved_at = NULL"
+        " WHERE state = 'sending' AND reserved_at < ?",
+        (reserved_before,),
+    )
+    return cur.rowcount
+
+
+def delete_attachment_rows(
+    conn: sqlite3.Connection,
+    ids: Sequence[str],
+    *,
+    state: Literal["uploaded", "sent"] | None = None,
+    uploaded_by: str | None = None,
+) -> int:
+    """Delete attachment rows (their files are the caller's), only in ``state`` and only
+    ``uploaded_by`` when given; a reserved (``sending``) row is never deleted."""
+    cur = conn.execute(
+        "DELETE FROM attachment WHERE id IN (SELECT value FROM json_each(?))"
+        " AND state != 'sending' AND (? IS NULL OR state = ?) AND (? IS NULL OR uploaded_by = ?)",
+        (_ids(ids), state, state, uploaded_by, uploaded_by),
+    )
+    return cur.rowcount
+
+
+def delete_conversation_attachments(conn: sqlite3.Connection, conversation_id: str) -> int:
+    """Clearing a conversation's record removes all of its attachments (the folder is the
+    caller's)."""
+    cur = conn.execute("DELETE FROM attachment WHERE conversation_id = ?", (conversation_id,))
+    return cur.rowcount
+
+
+@dataclass(frozen=True)
+class SessionLock:
+    id: str
+    conversation_id: str
+    locked_by: str
+    locked_at: str
+    unlocked_by: str | None
+    unlocked_at: str | None
+
+
+def _session_lock(r: sqlite3.Row) -> SessionLock:
+    return SessionLock(
+        r["id"], r["conversation_id"], r["locked_by"], r["locked_at"], r["unlocked_by"],
+        r["unlocked_at"],
+    )  # fmt: skip
+
+
+def launch_conversation_of(conn: sqlite3.Connection, launch_id: str) -> str | None:
+    """The conversation a launch works in now (its lock is that conversation's)."""
+    current = current_session(conn, launch_id)
+    return current[0] if current else None
+
+
+def open_lock(conn: sqlite3.Connection, conversation_id: str) -> SessionLock | None:
+    """The conversation's lock while it is locked, else None."""
+    r = conn.execute(
+        "SELECT * FROM session_lock WHERE conversation_id = ? AND unlocked_at IS NULL",
+        (conversation_id,),
+    ).fetchone()
+    return _session_lock(r) if r else None
+
+
+def session_locks(conn: sqlite3.Connection, conversation_id: str) -> list[SessionLock]:
+    """Every lock of a conversation, oldest first (its timeline's ``locked``/``unlocked``)."""
+    rows = conn.execute(
+        "SELECT * FROM session_lock WHERE conversation_id = ? ORDER BY locked_at, id",
+        (conversation_id,),
+    ).fetchall()
+    return [_session_lock(r) for r in rows]
+
+
+def clear_session_locks(conn: sqlite3.Connection, conversation_id: str) -> int:
+    """Clear (FR-035): the conversation's past locks (its timeline's ``locked``/``unlocked``,
+    who and when) go with its record. An open lock is the conversation's state now, not its
+    record, and stays: clearing never unlocks. Returns the rows removed."""
+    return conn.execute(
+        "DELETE FROM session_lock WHERE conversation_id = ? AND unlocked_at IS NOT NULL",
+        (conversation_id,),
+    ).rowcount
+
+
+def lock_conversation(
+    conn: sqlite3.Connection, conversation_id: str, user_id: str, at: str | None = None
+) -> SessionLock:
+    """Lock a conversation against typing from the board. ConversationError ``not_found``, or
+    ``already_locked`` (the unique open-lock index decides, so two presses lock once). Only that
+    index's violation means locked: a foreign-key failure means the conversation is gone."""
+    try:
+        with transaction(conn):
+            _require(conn, conversation_id)
+            r = conn.execute(
+                "INSERT INTO session_lock (id, conversation_id, locked_by, locked_at)"
+                " VALUES (?, ?, ?, ?) RETURNING *",
+                (new_id(), conversation_id, user_id, at or now()),
+            ).fetchone()
+    except sqlite3.IntegrityError as e:
+        code = "already_locked" if e.sqlite_errorname == "SQLITE_CONSTRAINT_UNIQUE" else "not_found"
+        raise ConversationError(code, conversation_id) from e
+    return _session_lock(r)
+
+
+def unlock_conversation(
+    conn: sqlite3.Connection, conversation_id: str, user_id: str, at: str | None = None
+) -> SessionLock:
+    """End the open lock; ConversationError ``not_found`` or ``not_locked``."""
+    _require(conn, conversation_id)
+    r = conn.execute(
+        "UPDATE session_lock SET unlocked_by = ?, unlocked_at = ?"
+        " WHERE conversation_id = ? AND unlocked_at IS NULL RETURNING *",
+        (user_id, at or now(), conversation_id),
+    ).fetchone()
+    if r is None:
+        raise ConversationError("not_locked", conversation_id)
+    return _session_lock(r)
+
+
+# --- 008: usage readings from the status line (data-model.md, research U4) ----------------------
+
+# usage key (research U3) -> column; the same names in usage_sample, usage_daily and plan_usage.
+USAGE_COLUMNS: dict[str, str] = {
+    "model": "model", "effort": "effort", "version": "version", "cost": "cost_usd",
+    "lines_added": "lines_added", "lines_removed": "lines_removed", "duration_ms": "duration_ms",
+    "context_size": "context_size", "context_tokens": "context_tokens",
+    "context_pct": "context_pct", "cur_input": "cur_input", "cur_output": "cur_output",
+    "cur_cache_write": "cur_cache_write", "cur_cache_read": "cur_cache_read",
+    "five_pct": "five_pct", "five_resets_at": "five_resets_at", "week_pct": "week_pct",
+    "week_resets_at": "week_resets_at",
+}  # fmt: skip
+_CUMULATIVE = ("cost", "lines_added", "lines_removed", "duration_ms")
+_PLAN = ("five_pct", "five_resets_at", "week_pct", "week_resets_at")
+
+
+@dataclass(frozen=True)
+class UsageSample:
+    session_id: str
+    launch_id: str
+    conversation_id: str | None
+    at: str
+    model: str | None
+    effort: str | None
+    version: str | None
+    cost_usd: float | None
+    lines_added: int | None
+    lines_removed: int | None
+    duration_ms: int | None
+    context_size: int | None
+    context_tokens: int | None
+    context_pct: int | None
+    cur_input: int | None
+    cur_output: int | None
+    cur_cache_write: int | None
+    cur_cache_read: int | None
+    five_pct: int | None
+    five_resets_at: int | None
+    week_pct: int | None
+    week_resets_at: int | None
+    baseline: bool
+
+
+@dataclass(frozen=True)
+class PlanUsage:
+    at: str
+    launch_id: str | None
+    five_pct: int | None
+    five_resets_at: int | None
+    week_pct: int | None
+    week_resets_at: int | None
+
+
+def record_usage(
+    conn: sqlite3.Connection,
+    launch_id: str,
+    session_id: str,
+    usage: Mapping[str, object],
+    at: str,
+    *,
+    branch_first: bool,
+    local: tzinfo | None = None,
+) -> bool:
+    """One validated reading (research U3) of ``session_id`` on ``launch_id``, received ``at``,
+    in one transaction: the session's newest sample, the amounts it adds to its daily row (the
+    host's local day of ``at``, by model) and the plan windows (when it has any).
+
+    Claude Code's cost, lines and duration are cumulative per session (U1), so the daily row
+    holds **amounts**: each counter's increase over the session's previous reading, or the value
+    itself when it went down (a counter reset). A session's first reading adds its whole value,
+    except on a branch (``branch_first``: a fork may carry its parent's totals, U5), where each
+    counter's first value, in whichever reading it first comes, is only its baseline (amount
+    0). So a switch back to an earlier model the same day adds to that model's row again, never
+    to the other's.
+
+    An older reading than the one kept changes neither the sample nor the amounts. A counter a
+    reading does not carry keeps its last value in the sample, so the next reading's amount is
+    measured from it. The conversation comes from the launch's own binding
+    (``launch_conversation``); an unbound session is kept without one. ``local`` is the host's
+    zone (None: the system's). False when the launch is unknown (nothing is written)."""
+    launch = conn.execute(
+        "SELECT workspace, member FROM launch_record WHERE id = ?", (launch_id,)
+    ).fetchone()
+    if launch is None:
+        return False
+    # A time ahead of the service's clock is taken as now (review): a skewed or forged one
+    # would otherwise make every later, true reading look older and be ignored.
+    received = now()
+    if datetime.fromisoformat(at) > datetime.fromisoformat(received):
+        at = received
+    conversation = session_conversation(conn, launch_id, session_id)
+    values = {col: usage.get(key) for key, col in USAGE_COLUMNS.items()}
+    when = datetime.fromisoformat(at).astimezone(local)
+    offset = when.utcoffset()
+    day, offset_min = when.date().isoformat(), int(offset.total_seconds() // 60) if offset else 0
+    cols = ", ".join(values)
+    marks = ", ".join("?" * len(values))
+    cumulative = {USAGE_COLUMNS[k] for k in _CUMULATIVE}
+    # A counter the reading lacks keeps the session's last value (its next amount's base).
+    updates = ", ".join(
+        f"{c} = COALESCE(excluded.{c}, usage_sample.{c})" if c in cumulative
+        else f"{c} = excluded.{c}"
+        for c in values
+    )  # fmt: skip
+    # Column names are this module's own constants (USAGE_COLUMNS); every value is a parameter.
+    sample = (
+        "INSERT INTO usage_sample (session_id, launch_id, conversation_id, at, baseline,"  # noqa: S608
+        f" {cols}) VALUES (?, ?, ?, ?, ?, {marks}) ON CONFLICT (session_id) DO UPDATE SET"
+        f" launch_id = excluded.launch_id, at = excluded.at, {updates},"
+        " conversation_id = COALESCE(excluded.conversation_id, usage_sample.conversation_id)"
+    )
+    with transaction(conn):
+        prev = conn.execute(
+            "SELECT at, baseline, cost_usd, lines_added, lines_removed, duration_ms"
+            " FROM usage_sample"
+            " WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()
+        late = prev is not None and datetime.fromisoformat(prev["at"]) > datetime.fromisoformat(at)
+        if not late:
+            conn.execute(
+                sample,
+                (session_id, launch_id, conversation, at, int(branch_first and prev is None),
+                 *values.values()),
+            )  # fmt: skip
+        if not late and any(usage.get(k) is not None for k in _CUMULATIVE):
+            # The baseline is per counter: a branch's first value of each counter, whenever it
+            # first comes (a first reading may carry only the model), not its first reading.
+            branch = bool(prev["baseline"]) if prev is not None else branch_first
+            before = {k: prev[USAGE_COLUMNS[k]] if prev is not None else None for k in _CUMULATIVE}
+            amounts = {
+                USAGE_COLUMNS[k]: _amount(
+                    usage.get(k), before[k], first=before[k] is None, baseline=branch
+                )
+                for k in _CUMULATIVE
+            }  # fmt: skip
+            add = ", ".join(
+                f"{c} = CASE WHEN excluded.{c} IS NULL THEN usage_daily.{c}"
+                f" ELSE COALESCE(usage_daily.{c}, 0) + excluded.{c} END"
+                for c in amounts
+            )
+            conn.execute(
+                "INSERT INTO usage_daily (session_id, day, model, utc_offset_min, conversation_id,"  # noqa: S608
+                " launch_id, workspace, member, at, cost_usd, lines_added, lines_removed,"
+                " duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (session_id, day, model) DO UPDATE SET"
+                " utc_offset_min = excluded.utc_offset_min, launch_id = excluded.launch_id,"
+                " conversation_id ="
+                " COALESCE(excluded.conversation_id, usage_daily.conversation_id),"
+                f" at = excluded.at, {add}",
+                (session_id, day, usage.get("model") or "", offset_min, conversation, launch_id,
+                 launch["workspace"], launch["member"], at, *amounts.values()),
+            )  # fmt: skip
+        if any(usage.get(k) is not None for k in _PLAN):
+            # A window Claude Code no longer reports has passed its reset (docs): it goes.
+            conn.execute(
+                "INSERT INTO plan_usage (id, at, launch_id, five_pct, five_resets_at, week_pct,"
+                " week_resets_at) VALUES (1, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET"
+                " at = excluded.at, launch_id = excluded.launch_id,"
+                " five_pct = excluded.five_pct, five_resets_at = excluded.five_resets_at,"
+                " week_pct = excluded.week_pct, week_resets_at = excluded.week_resets_at"
+                " WHERE excluded.at >= plan_usage.at",
+                (at, launch_id, *(usage.get(k) for k in _PLAN)),
+            )
+    return True
+
+
+def _amount(cur: object, prev: object, *, first: bool, baseline: bool) -> float | int | None:
+    """What one cumulative counter adds (U5): None when the reading lacks it; 0 for a branch's
+    first value of this counter (its baseline, ``first``: none was kept before); the increase
+    over the previous value; the value itself when it went down (a reset, a new epoch) or when
+    there is no previous value."""
+    if not isinstance(cur, int | float):
+        return None
+    if first and baseline:
+        return 0
+    if not isinstance(prev, int | float) or cur < prev:
+        return cur
+    return round(cur - prev, 9) if isinstance(cur, float) or isinstance(prev, float) else cur - prev
+
+
+def _usage_sample(r: sqlite3.Row) -> UsageSample:
+    return UsageSample(
+        session_id=r["session_id"], launch_id=r["launch_id"],
+        conversation_id=r["conversation_id"], at=r["at"],
+        **{col: r[col] for col in USAGE_COLUMNS.values()},
+        baseline=bool(r["baseline"]),
+    )  # fmt: skip
+
+
+def usage_for_session(conn: sqlite3.Connection, session_id: str) -> UsageSample | None:
+    """The newest reading of one Claude session, if any."""
+    r = conn.execute("SELECT * FROM usage_sample WHERE session_id = ?", (session_id,)).fetchone()
+    return _usage_sample(r) if r is not None else None
+
+
+def plan_usage(conn: sqlite3.Connection) -> PlanUsage | None:
+    """The newest plan windows seen from any session (account-wide), if any."""
+    r = conn.execute("SELECT * FROM plan_usage WHERE id = 1").fetchone()
+    if r is None:
+        return None
+    return PlanUsage(
+        at=r["at"], launch_id=r["launch_id"], five_pct=r["five_pct"],
+        five_resets_at=r["five_resets_at"], week_pct=r["week_pct"],
+        week_resets_at=r["week_resets_at"],
+    )  # fmt: skip
+
+
+_CONVERSATION_SESSIONS = (
+    "SELECT claude_session_id FROM launch_conversation WHERE conversation_id = ?"
+    " AND claude_session_id != ''"
+)
+
+
+def clear_usage(conn: sqlite3.Connection, conversation_id: str) -> int:
+    """A conversation's usage rows go with its record (research U4, C5): its samples and daily
+    rows, also those of its sessions recorded before they were bound. The plan windows are the
+    account's and stay; only their link to this conversation's launches goes."""
+    with transaction(conn):
+        removed = 0
+        for table in ("usage_sample", "usage_daily"):
+            cur = conn.execute(
+                f"DELETE FROM {table} WHERE conversation_id = ?"  # noqa: S608 — fixed names
+                f" OR session_id IN ({_CONVERSATION_SESSIONS})",
+                (conversation_id, conversation_id),
+            )
+            removed += cur.rowcount
+        conn.execute(
+            "UPDATE plan_usage SET launch_id = NULL WHERE launch_id IN"
+            " (SELECT launch_id FROM launch_conversation WHERE conversation_id = ?)",
+            (conversation_id,),
+        )
+    return removed
+
+
+def prune_usage(conn: sqlite3.Connection, conversation_id: str, *, max_age_days: int) -> int:
+    """Retention for a conversation's daily amounts: by age only (they hold no text, so the
+    message count does not apply). Returns how many rows went. Its samples stay: each is the
+    base of its session's next amount (U9), and pruning one would count a late resume's whole
+    total again; they go with the conversation, its launch, or the clear."""
+    cutoff = (datetime.fromisoformat(now()) - timedelta(days=max_age_days)).isoformat()
+    return conn.execute(
+        "DELETE FROM usage_daily WHERE conversation_id = ? AND julianday(at) < julianday(?)",
+        (conversation_id, cutoff),
+    ).rowcount
+
+
+def prune_unbound_usage(conn: sqlite3.Connection, workspace: str, *, max_age_days: int) -> int:
+    """The same age limit for a project's daily amounts no conversation was bound to (their
+    samples stay, as above)."""
+    cutoff = (datetime.fromisoformat(now()) - timedelta(days=max_age_days)).isoformat()
+    return conn.execute(
+        "DELETE FROM usage_daily WHERE conversation_id IS NULL AND workspace = ?"
+        " AND julianday(at) < julianday(?)",
+        (workspace, cutoff),
+    ).rowcount
+
+
+def usage_workspaces(conn: sqlite3.Connection) -> list[str]:
+    """Every project with usage rows (the retention sweep reaches projects with none left in
+    ``conversation``, too)."""
+    return [r[0] for r in conn.execute("SELECT DISTINCT workspace FROM usage_daily")]
+
+
+# --- 008: the usage page's batched reads (research U5; never one query per conversation) ------
+
+
+def _in(values: Sequence[str]) -> str:
+    """Only "?" placeholders, one per value: every value is a parameter."""
+    return ",".join("?" * len(values))
+
+
+def usage_daily_rows(
+    conn: sqlite3.Connection,
+    workspaces: Sequence[str],
+    *,
+    since: date | None,
+    member: str | None,
+) -> list[sqlite3.Row]:
+    """The daily amounts of these projects from ``since`` (None: all), of one member when
+    given, each with its conversation's title."""
+    if not workspaces:
+        return []
+    where, params = [f"d.workspace IN ({_in(workspaces)})"], list[object](workspaces)
+    if since is not None:
+        where.append("d.day >= ?")
+        params.append(since.isoformat())
+    if member is not None:
+        where.append("d.member = ?")
+        params.append(member)
+    query = (
+        "SELECT d.day, d.model, d.workspace, d.member, d.conversation_id, d.cost_usd,"  # noqa: S608
+        " d.lines_added, d.lines_removed, d.duration_ms, c.title FROM usage_daily d"
+        f" LEFT JOIN conversation c ON c.id = d.conversation_id WHERE {' AND '.join(where)}"
+    )
+    return conn.execute(query, params).fetchall()
+
+
+def latest_conversation_samples(
+    conn: sqlite3.Connection,
+    workspaces: Sequence[str],
+    *,
+    member: str | None,
+    model: str | None,
+) -> dict[str, UsageSample]:
+    """The newest kept reading of each conversation of these projects (over all its sessions),
+    of one model when given: a conversation with none of that model is absent."""
+    if not workspaces:
+        return {}
+    where, params = [f"c.workspace IN ({_in(workspaces)})"], list[object](workspaces)
+    if member is not None:
+        where.append("c.member = ?")
+        params.append(member)
+    if model is not None:
+        where.append("s.model = ?")
+        params.append(model)
+    query = (
+        "SELECT * FROM (SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.conversation_id"  # noqa: S608
+        " ORDER BY julianday(s.at) DESC, s.session_id) AS pick FROM usage_sample s"
+        f" JOIN conversation c ON c.id = s.conversation_id WHERE {' AND '.join(where)})"
+        " WHERE pick = 1"
+    )
+    return {r["conversation_id"]: _usage_sample(r) for r in conn.execute(query, params)}
+
+
+def stop_counts(
+    conn: sqlite3.Connection,
+    workspaces: Sequence[str],
+    *,
+    member: str | None,
+    since: datetime | None,
+) -> dict[str, int]:
+    """Turns Rubban saw per conversation of these projects: its Stop observations since
+    ``since`` (None: all), selected as its timeline selects them. Times are compared as
+    instants, never as text."""
+    if not workspaces:
+        return {}
+    where, params = [f"c.workspace IN ({_in(workspaces)})"], list[object](workspaces)
+    if member is not None:
+        where.append("c.member = ?")
+        params.append(member)
+    if since is not None:
+        where.append("julianday(o.received_at) >= julianday(?)")
+        params.append(since.isoformat())
+    query = (
+        "SELECT lc.conversation_id AS cid, COUNT(DISTINCT o.received_at) AS n"  # noqa: S608
+        " FROM conversation c JOIN launch_conversation lc ON lc.conversation_id = c.id"
+        " JOIN observation o ON o.launch_id = lc.launch_id AND o.source = 'hook:Stop'"
+        " AND (o.claude_session_id = lc.claude_session_id OR (o.claude_session_id IS NULL"
+        " AND o.received_at >= lc.from_at AND (lc.to_at IS NULL OR o.received_at <= lc.to_at)))"
+        f" WHERE {' AND '.join(where)} GROUP BY lc.conversation_id"
+    )
+    return {r["cid"]: r["n"] for r in conn.execute(query, params)}
+
+
+def active_conversations(
+    conn: sqlite3.Connection,
+    workspaces: Sequence[str],
+    *,
+    member: str | None,
+    since: datetime | None,
+) -> list[tuple[str, str | None]]:
+    """(id, title) of each conversation of these projects a launch worked in since ``since``
+    (None: ever): still current, or ended at or after it."""
+    if not workspaces:
+        return []
+    where, params = [f"c.workspace IN ({_in(workspaces)})"], list[object](workspaces)
+    if member is not None:
+        where.append("c.member = ?")
+        params.append(member)
+    if since is not None:
+        where.append("(lc.to_at IS NULL OR julianday(lc.to_at) >= julianday(?))")
+        params.append(since.isoformat())
+    query = (
+        "SELECT DISTINCT c.id, c.title FROM conversation c JOIN launch_conversation lc"  # noqa: S608
+        f" ON lc.conversation_id = c.id WHERE {' AND '.join(where)}"
+    )
+    return [(r["id"], r["title"]) for r in conn.execute(query, params)]
+
+
+# --- 007: settings record, file versions, notes and marks (data-model.md; research W1, W9.6) ---
+
+MAX_VERSIONS = 20  # per (conversation, rel); only versions with no notes or mark are evicted
+MAX_UNSENT = 20  # unsent notes per (conversation, rel)
+
+
+class NoteError(RuntimeError):
+    """A refused note change (``too_many_notes``, ``note_sent``); language-neutral."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class SettingsChange:
+    workspace: str
+    key: str
+    value: object  # decoded JSON
+    user_id: str | None
+    at: str
+
+
+def add_settings_change(
+    conn: sqlite3.Connection,
+    workspace: str,
+    key: str,
+    value: object,
+    user_id: str | None,
+    *,
+    at: str | None = None,
+) -> None:
+    conn.execute(
+        "INSERT INTO settings_change (id, workspace, key, value, user_id, at)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (new_id(), workspace, key, json.dumps(value), user_id, at or now()),
+    )
+
+
+def settings_changes(
+    conn: sqlite3.Connection, workspace: str, *, limit: int = 20
+) -> list[SettingsChange]:
+    """The project's newest settings changes first."""
+    rows = conn.execute(
+        "SELECT * FROM settings_change WHERE workspace = ? ORDER BY at DESC, id DESC LIMIT ?",
+        (workspace, limit),
+    )
+    return [
+        SettingsChange(r["workspace"], r["key"], json.loads(r["value"]), r["user_id"], r["at"])
+        for r in rows
+    ]
+
+
+@dataclass(frozen=True)
+class FileVersion:
+    id: str
+    conversation_id: str
+    rel: str
+    mtime_ns: int
+    size: int
+    first_seen_at: str
+    message_id: str | None
+
+
+def _file_version(r: sqlite3.Row) -> FileVersion:
+    return FileVersion(r["id"], r["conversation_id"], r["rel"], r["mtime_ns"], r["size"],
+                       r["first_seen_at"], r["message_id"])  # fmt: skip
+
+
+_ANNOTATED = (
+    "EXISTS (SELECT 1 FROM file_note n WHERE n.version_id = v.id)"
+    " OR EXISTS (SELECT 1 FROM file_mark m WHERE m.version_id = v.id)"
+)
+
+
+def record_file_version(
+    conn: sqlite3.Connection,
+    conversation_id: str,
+    rel: str,
+    mtime_ns: int,
+    size: int,
+    *,
+    message_id: str | None = None,
+    at: str | None = None,
+) -> str | None:
+    """The version a reply's named file had when seen (W9.7): the existing row when this
+    (modified time, size) was seen before, else a new one, then the oldest versions of that
+    path beyond MAX_VERSIONS go, never one with notes or a mark and never this one (W9.6).
+    None when the conversation is gone."""
+    with transaction(conn):
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO file_version (id, conversation_id, rel, mtime_ns, size,"
+            " first_seen_at, message_id) SELECT ?, ?, ?, ?, ?, ?, ?"
+            " WHERE EXISTS (SELECT 1 FROM conversation WHERE id = ?)",
+            (new_id(), conversation_id, rel, mtime_ns, size, at or now(), message_id,
+             conversation_id),
+        )  # fmt: skip
+        row = conn.execute(
+            "SELECT id FROM file_version WHERE conversation_id = ? AND rel = ? AND mtime_ns = ?"
+            " AND size = ?",
+            (conversation_id, rel, mtime_ns, size),
+        ).fetchone()
+        if row is None:
+            return None
+        if cur.rowcount:
+            _evict_versions(conn, conversation_id, rel, keep=row["id"])
+        elif message_id is not None:
+            _renamed_by(conn, row["id"], message_id)
+    return row["id"]
+
+
+def _renamed_by(conn: sqlite3.Connection, version_id: str, message_id: str) -> None:
+    """A version seen again in a newer reply is that reply's now, so retention keeps it while
+    any reply naming it is kept (an older reply served later never takes it back)."""
+    conn.execute(
+        "UPDATE file_version SET message_id = ? WHERE id = ? AND ("
+        " message_id IS NULL"
+        " OR NOT EXISTS (SELECT 1 FROM room_message r WHERE r.id = file_version.message_id)"
+        " OR (SELECT created_at FROM room_message WHERE id = file_version.message_id)"
+        " < (SELECT created_at FROM room_message WHERE id = ?))",
+        (message_id, version_id, message_id),
+    )
+
+
+def conversation_has_message(
+    conn: sqlite3.Connection, conversation_id: str, message_id: str
+) -> bool:
+    """The message is still in that conversation's record (a Clear or retention takes it)."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM room_message WHERE id = ? AND conversation_id = ?",
+            (message_id, conversation_id),
+        ).fetchone()
+        is not None
+    )
+
+
+def _evict_versions(conn: sqlite3.Connection, conversation_id: str, rel: str, keep: str) -> None:
+    total = conn.execute(
+        "SELECT COUNT(*) FROM file_version WHERE conversation_id = ? AND rel = ?",
+        (conversation_id, rel),
+    ).fetchone()[0]
+    over = total - MAX_VERSIONS
+    if over <= 0:
+        return
+    conn.execute(
+        "DELETE FROM file_version WHERE id IN (SELECT v.id FROM file_version v"  # noqa: S608
+        f" WHERE v.conversation_id = ? AND v.rel = ? AND v.id != ? AND NOT ({_ANNOTATED})"
+        " ORDER BY v.first_seen_at, v.id LIMIT ?)",
+        (conversation_id, rel, keep, over),
+    )
+
+
+def file_versions(
+    conn: sqlite3.Connection, conversation_id: str, rel: str | None = None
+) -> list[FileVersion]:
+    """A conversation's recorded versions (of one path), oldest first within each path."""
+    query = "SELECT * FROM file_version WHERE conversation_id = ?"
+    params: list[object] = [conversation_id]
+    if rel is not None:
+        query += " AND rel = ?"
+        params.append(rel)
+    rows = conn.execute(query + " ORDER BY rel, first_seen_at, id", params)
+    return [_file_version(r) for r in rows]
+
+
+def get_file_version(conn: sqlite3.Connection, version_id: str) -> FileVersion | None:
+    r = conn.execute("SELECT * FROM file_version WHERE id = ?", (version_id,)).fetchone()
+    return _file_version(r) if r else None
+
+
+@dataclass(frozen=True)
+class FileNote:
+    id: str
+    conversation_id: str
+    rel: str
+    version_id: str
+    state: str  # unsent | sending | sent
+    kind: str
+    x_pct: float
+    y_pct: float
+    t_ms: int | None
+    page: int | None
+    text: str
+    author: str
+    created_at: str
+    sent_at: str | None
+
+
+def _file_note(r: sqlite3.Row) -> FileNote:
+    return FileNote(
+        r["id"], r["conversation_id"], r["rel"], r["version_id"], r["state"], r["kind"],
+        r["x_pct"], r["y_pct"], r["t_ms"], r["page"], r["text"], r["author"], r["created_at"],
+        r["sent_at"],
+    )  # fmt: skip
+
+
+def add_file_note(
+    conn: sqlite3.Connection,
+    *,
+    version_id: str,
+    kind: str,
+    x_pct: float,
+    y_pct: float,
+    t_ms: int | None,
+    page: int | None,
+    text: str,
+    author: str,
+    at: str | None = None,
+) -> FileNote:
+    """A note on one recorded version, in that version's conversation and path. NoteError
+    ``too_many_notes`` once the path holds MAX_UNSENT unsent notes; ``not_found`` without the
+    version."""
+    with transaction(conn):
+        v = get_file_version(conn, version_id)
+        if v is None:
+            raise NoteError("not_found")
+        unsent = conn.execute(
+            "SELECT COUNT(*) FROM file_note WHERE conversation_id = ? AND rel = ?"
+            " AND state = 'unsent'",
+            (v.conversation_id, v.rel),
+        ).fetchone()[0]
+        if unsent >= MAX_UNSENT:
+            raise NoteError("too_many_notes")
+        nid = new_id()
+        conn.execute(
+            "INSERT INTO file_note (id, conversation_id, rel, version_id, kind, x_pct, y_pct,"
+            " t_ms, page, text, author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (nid, v.conversation_id, v.rel, v.id, kind, x_pct, y_pct, t_ms, page, text, author,
+             at or now()),
+        )  # fmt: skip
+    note = get_file_note(conn, nid)
+    assert note is not None
+    return note
+
+
+def get_file_note(conn: sqlite3.Connection, note_id: str) -> FileNote | None:
+    r = conn.execute("SELECT * FROM file_note WHERE id = ?", (note_id,)).fetchone()
+    return _file_note(r) if r else None
+
+
+def file_notes(
+    conn: sqlite3.Connection,
+    conversation_id: str,
+    *,
+    rel: str | None = None,
+    version_id: str | None = None,
+) -> list[FileNote]:
+    """A conversation's notes (on one path, or one version), in the order they were placed."""
+    query, params = "SELECT * FROM file_note WHERE conversation_id = ?", [conversation_id]
+    if rel is not None:
+        query += " AND rel = ?"
+        params.append(rel)
+    if version_id is not None:
+        query += " AND version_id = ?"
+        params.append(version_id)
+    return [_file_note(r) for r in conn.execute(query + " ORDER BY created_at, id", params)]
+
+
+_NOTE_FIELDS = frozenset({"text", "x_pct", "y_pct", "t_ms", "page"})
+
+
+def update_file_note(conn: sqlite3.Connection, note_id: str, **fields: object) -> FileNote:
+    """Change an unsent note. NoteError ``not_found``, or ``note_sent`` once a Send took it."""
+    assert fields and fields.keys() <= _NOTE_FIELDS
+    sets = ", ".join(f"{k} = ?" for k in fields)
+    with transaction(conn):
+        cur = conn.execute(
+            f"UPDATE file_note SET {sets} WHERE id = ? AND state = 'unsent'",  # noqa: S608 — fixed names
+            (*fields.values(), note_id),
+        )
+        if not cur.rowcount:
+            raise NoteError("note_sent" if get_file_note(conn, note_id) else "not_found")
+    note = get_file_note(conn, note_id)
+    assert note is not None
+    return note
+
+
+def delete_file_note(conn: sqlite3.Connection, note_id: str) -> None:
+    """Remove an unsent note, its text gone from every file. NoteError as ``update_file_note``."""
+    cur = conn.execute("DELETE FROM file_note WHERE id = ? AND state = 'unsent'", (note_id,))
+    if not cur.rowcount:
+        raise NoteError("note_sent" if get_file_note(conn, note_id) else "not_found")
+    _wipe(conn, cur)
+
+
+def reserve_file_notes(
+    conn: sqlite3.Connection, conversation_id: str, version_id: str
+) -> list[FileNote]:
+    """Take every unsent note of one version for one Send, in one statement (W9.9): a second
+    Send meanwhile finds none."""
+    rows = conn.execute(
+        "UPDATE file_note SET state = 'sending' WHERE conversation_id = ? AND version_id = ?"
+        " AND state = 'unsent' RETURNING *",
+        (conversation_id, version_id),
+    ).fetchall()
+    return sorted((_file_note(r) for r in rows), key=lambda n: (n.created_at, n.id))
+
+
+def release_file_notes(conn: sqlite3.Connection, ids: Sequence[str]) -> int:
+    """A refused or failed Send gives its notes back; a sent note never goes back."""
+    cur = conn.execute(
+        "UPDATE file_note SET state = 'unsent' WHERE id IN (SELECT value FROM json_each(?))"
+        " AND state = 'sending'",
+        (_ids(ids),),
+    )
+    return cur.rowcount
+
+
+def mark_file_notes_sent(
+    conn: sqlite3.Connection, ids: Sequence[str], *, at: str | None = None
+) -> int:
+    cur = conn.execute(
+        "UPDATE file_note SET state = 'sent', sent_at = ? WHERE id IN"
+        " (SELECT value FROM json_each(?)) AND state = 'sending'",
+        (at or now(), _ids(ids)),
+    )
+    return cur.rowcount
+
+
+def release_sending_file_notes(conn: sqlite3.Connection) -> int:
+    """At service start: a Send the stopped service left half done gives its notes back."""
+    return conn.execute("UPDATE file_note SET state = 'unsent' WHERE state = 'sending'").rowcount
+
+
+@dataclass(frozen=True)
+class FileMark:
+    version_id: str
+    rel: str
+    mark: str  # approved | changes
+    user_id: str
+    at: str
+
+
+def set_mark(
+    conn: sqlite3.Connection,
+    conversation_id: str,
+    version_id: str,
+    mark: str | None,
+    user_id: str,
+) -> FileMark | None:
+    """Approved or Needs changes on one version (None removes it). NoteError ``not_found``
+    unless the version is this conversation's."""
+    with transaction(conn):
+        v = get_file_version(conn, version_id)
+        if v is None or v.conversation_id != conversation_id:
+            raise NoteError("not_found")
+        if mark is None:
+            conn.execute(
+                "DELETE FROM file_mark WHERE conversation_id = ? AND version_id = ?",
+                (conversation_id, version_id),
+            )
+            return None
+        at = now()
+        conn.execute(
+            "INSERT INTO file_mark (conversation_id, rel, version_id, mark, user_id, at)"
+            " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (conversation_id, version_id) DO UPDATE"
+            " SET mark = excluded.mark, user_id = excluded.user_id, at = excluded.at",
+            (conversation_id, v.rel, version_id, mark, user_id, at),
+        )
+    return FileMark(version_id, v.rel, mark, user_id, at)
+
+
+def file_marks(conn: sqlite3.Connection, conversation_id: str) -> dict[str, FileMark]:
+    rows = conn.execute("SELECT * FROM file_mark WHERE conversation_id = ?", (conversation_id,))
+    return {
+        r["version_id"]: FileMark(r["version_id"], r["rel"], r["mark"], r["user_id"], r["at"])
+        for r in rows
+    }
+
+
+def clear_workbench(conn: sqlite3.Connection, conversation_id: str) -> int:
+    """Clear (FR-035) takes a conversation's notes, marks and versions with its record."""
+    with transaction(conn):
+        cur = conn.execute("DELETE FROM file_note WHERE conversation_id = ?", (conversation_id,))
+        removed = cur.rowcount
+        conn.execute("DELETE FROM file_mark WHERE conversation_id = ?", (conversation_id,))
+        conn.execute("DELETE FROM file_version WHERE conversation_id = ?", (conversation_id,))
+    _wipe(conn, cur)
+    return removed
+
+
+def copy_folders(conn: sqlite3.Connection) -> list[tuple[str, str]]:
+    """Every recorded separate copy, as (member folder, slug): where Claude Code keeps a
+    copy's own memory is decided by the copy's path (007 W9.1)."""
+    rows = conn.execute(
+        "SELECT DISTINCT folder, worktree FROM conversation"
+        " WHERE folder IS NOT NULL AND worktree IS NOT NULL"
+    ).fetchall()
+    return [(r["folder"], r["worktree"]) for r in rows]

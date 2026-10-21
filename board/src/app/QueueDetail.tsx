@@ -123,7 +123,17 @@ export function QueueDetail({
   const failed = card?.key === key && card.failed;
   // Only a card that still waits shows its command (Principle VI): the summary says what waits.
   const waiting = live && live.lane === "waiting_on_me" ? live : null;
-  const shown = displayState({ lane: entry.item.lane, reason: entry.item.reason, error: entry.item.error ?? false, source: entry.item.source ?? null, age_seconds: entry.item.age_seconds ?? null }, null);
+  const shown = displayState(
+    {
+      lane: entry.item.lane,
+      reason: entry.item.reason,
+      error: entry.item.error ?? false,
+      source: entry.item.source ?? null,
+      age_seconds: entry.item.age_seconds ?? null,
+      rate_limit_resets_at: entry.item.rate_limit_resets_at ?? live?.rate_limit_resets_at ?? null,
+    },
+    null,
+  );
   const observed = text.observed({ ...shown, ageSeconds: null, at: entry.item.observed_at ?? null });
   const reason = text.detail(shown); // Stale, Rate-limited and the like say why in a sentence
   // A permission seen to be answered meanwhile: the summary's words would contradict the body.

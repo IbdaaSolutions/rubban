@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Modal } from "../components/Modal";
 import { useLayout } from "./layout";
 import { cardFor, ROOM, useLive } from "./live";
 import { closeTerminal } from "./router";
@@ -47,7 +48,6 @@ export function TerminalHost({ thread, cardId = null }: { thread: string; cardId
   const { t } = useTranslation();
   const { cards, project } = useLive();
   const wide = useLayout() === "wide";
-  const dialog = useRef<HTMLDialogElement>(null);
   // A launch named by the address (005 research R2) is that launch or none: never another one
   // of the same name.
   const card = cardId ? (cards?.find((c) => c.id === cardId) ?? null) : cardFor(cards, thread);
@@ -91,11 +91,6 @@ export function TerminalHost({ thread, cardId = null }: { thread: string; cardId
   };
 
   const hookFrame = () => leaveWithCtrlBracket(frame.current, () => closeButton.current?.focus());
-
-  useEffect(() => {
-    const d = dialog.current;
-    if (!wide && d && !d.open) d.showModal();
-  }, [wide]);
 
   // However it closes (Close, Esc, Back), focus returns to the button that opened it.
   const [opener] = useState(() => document.activeElement);
@@ -202,17 +197,10 @@ export function TerminalHost({ thread, cardId = null }: { thread: string; cardId
       </aside>
     );
   }
+  // Focus goes back to the Terminal button through the effect above, in either form.
   return (
-    <dialog
-      ref={dialog}
-      className="terminal-sheet"
-      aria-label={t("terminal.title")}
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
-      }}
-    >
+    <Modal className="terminal-sheet" label={t("terminal.title")} onClose={close} returnFocus={false}>
       {body}
-    </dialog>
+    </Modal>
   );
 }

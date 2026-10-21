@@ -41,12 +41,25 @@ class Action(StrEnum):
     PLAN_REVIEW = "plan.review"
     BRIEF_EDIT = "brief.edit"
     SPACE_EDIT = "space.edit"
+    # 006: shared saved prompts, locking a session against typing from the board, restart.
+    PROMPT_EDIT = "prompt.edit"
+    SESSION_LOCK = "session.lock"
+    # Stop then resume as one action (006 R5): a role given this must hold both
+    # conversation.stop and conversation.resume.
+    CONVERSATION_RESTART = "conversation.restart"
+    # 007: place, change and remove notes and marks on a file's versions (Rubban's own record;
+    # sending them is session.type).
+    FILE_NOTE = "file.note"
+    # 007 W9.4: open the member's partner shell, a login shell on the host outside any session.
+    PARTNER_SHELL = "partner.shell"
 
 
 # What changes Rubban's own configuration is the owner's (D-11 keeps everything else open).
+# A partner shell is full shell access with no session around it: the owner's too (W9.4).
 OWNER_ONLY = frozenset(
-    {Action.USERS_MANAGE, Action.PROJECT_SETTINGS, Action.BRIEF_EDIT, Action.SPACE_EDIT}
-)
+    {Action.USERS_MANAGE, Action.PROJECT_SETTINGS, Action.BRIEF_EDIT, Action.SPACE_EDIT,
+     Action.PARTNER_SHELL}
+)  # fmt: skip
 
 
 def authorize(user: User, action: Action, target: str | None = None) -> bool:

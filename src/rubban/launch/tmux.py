@@ -4,6 +4,11 @@ Session names are ``rub_<workspace>_<member>``; slugs contain no ``_`` so names 
 but the ``@rubban_workspace`` / ``@rubban_member`` user options are what decide ownership.
 The user's default tmux server is used so plain ``tmux attach`` works (FR-017). Tests set
 ``RUBBAN_TMUX_SOCKET`` to run against a private server.
+
+Partner shells (007) run on a server of their own (``partner_server``, socket name
+``PARTNER_SOCKET``, or ``<RUBBAN_TMUX_SOCKET>-partner`` under a private one): any client of the
+main server, such as a member's web terminal, could otherwise reach them with ``Ctrl-b :`` then
+``switch-client`` (007 review P1). No session on the main server is ever a partner shell.
 """
 
 from __future__ import annotations
@@ -14,7 +19,9 @@ import shutil
 import subprocess
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,6 +31,9 @@ TAG_WS = "@rubban_workspace"
 TAG_MEMBER = "@rubban_member"
 CLAUDE_WINDOW = "claude"
 _SEP = "\x1f"  # unit separator: safe delimiter for tmux format output
+PARTNER_SOCKET = "rubban-partner"  # the partner shells' own server (``tmux -L``)
+# Which server this thread's (or task's) calls go to; ``partner_server`` switches it.
+_on_partner: ContextVar[bool] = ContextVar("rubban_tmux_partner", default=False)
 
 
 class TmuxError(RuntimeError):
@@ -56,11 +66,31 @@ class Session:
         return self.workspace is not None
 
 
+def partner_socket() -> str:
+    """The partner shells' server: never the main one, and private when the main one is."""
+    sock = os.environ.get("RUBBAN_TMUX_SOCKET")
+    return f"{sock}-partner" if sock else PARTNER_SOCKET
+
+
+@contextmanager
+def partner_server() -> Generator[None]:
+    """Every tmux call inside goes to the partner shells' server (on this thread or task)."""
+    token = _on_partner.set(True)
+    try:
+        yield
+    finally:
+        _on_partner.reset(token)
+
+
+def on_partner_server() -> bool:
+    return _on_partner.get()
+
+
 def _base() -> list[str]:
     exe = shutil.which("tmux")
     if exe is None:
         raise TmuxError("tmux_missing")
-    sock = os.environ.get("RUBBAN_TMUX_SOCKET")
+    sock = partner_socket() if _on_partner.get() else os.environ.get("RUBBAN_TMUX_SOCKET")
     # Tests and the demo set RUBBAN_TMUX_CONF=/dev/null so a private server never runs the
     # user's tmux configuration. Real use keeps the user's own server and configuration.
     conf = os.environ.get("RUBBAN_TMUX_CONF")
@@ -229,20 +259,57 @@ def windows(session: str) -> list[Window]:
     return out
 
 
+def _viewers(name: str) -> list[str]:
+    """On the partner shells' server: the untagged sessions grouped with ``name``, the web
+    terminal's viewers (``view_argv``). They share its window, so while one is left the shell
+    outlives a kill of ``name`` alone. Every session there is Rubban's (never the user's
+    server), and only those of that group are named."""
+    if not _on_partner.get():
+        return []
+    fmt = _SEP.join(["#{session_name}", "#{session_group}", f"#{{{TAG_WS}}}"])
+    r = _run("list-sessions", "-F", fmt, check=False)
+    if r.returncode != 0:
+        if _no_server(r):
+            return []
+        raise TmuxError("tmux_failed", r.stderr.strip())
+    rows = [[*line.split(_SEP), "", ""][:3] for line in r.stdout.splitlines()]
+    group = next((g for n, g, _ws in rows if n == name), "")
+    if not group:
+        return []
+    return [n for n, g, ws in rows if g == group and n != name and not ws]
+
+
+def _kill_with_viewers(name: str) -> None:
+    for viewer in _viewers(name):
+        _run("kill-session", "-t", f"={viewer}", check=False)  # gone already: fine
+    _run("kill-session", "-t", f"={name}")  # raises if tmux could not kill it
+
+
 def kill_owned(workspace: str) -> list[str]:
-    """Kill only sessions tagged for ``workspace``. Returns the names killed."""
+    """Kill only sessions tagged for ``workspace``, on the main server and the partner shells'
+    server, where the viewers grouped with them go too (``_viewers``). Returns the names
+    killed."""
     killed: list[str] = []
-    for s in owned_sessions(workspace):
-        _run("kill-session", "-t", f"={s.name}")  # raises if tmux could not kill it
-        killed.append(s.name)
+
+    def here() -> None:
+        for s in owned_sessions(workspace):
+            _kill_with_viewers(s.name)
+            killed.append(s.name)
+
+    here()
+    if not _on_partner.get():
+        with partner_server():
+            here()
     return killed
 
 
 def kill_session(name: str, workspace: str) -> bool:
+    """End a session Rubban started for ``workspace`` (with its viewers, on the partner
+    shells' server)."""
     s = find(name)
     if s is None or s.workspace != workspace:
         return False
-    _run("kill-session", "-t", f"={name}")
+    _kill_with_viewers(name)
     _wait_gone(lambda: find(name) is not None)
     return True
 

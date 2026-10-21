@@ -461,3 +461,59 @@ def test_thread_meta_says_when_its_conversation_started(locs, tmp_path, monkeypa
     with e.client.websocket_connect("/api/v1/live", headers={"origin": "http://testserver"}) as ws:
         threads = [ws.receive_json() for _ in range(5)][4]
         assert threads["meta"]["api"]["started_at"] == at
+
+
+def test_an_image_goes_to_the_lead_with_the_room_message(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """006 US2: uploaded to the lead's card, named by path after the mentions and the text, and
+    listed on the room's record; the lead's other conversation's uploads are refused."""
+    from tests.contract.test_composer import MEASURED_006, PNG
+
+    e, fake, csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
+    assert lead_id is not None
+    monkeypatch.setattr(type(e.board), "claude_version", lambda _self: MEASURED_006)
+    lead_conversation = repo.create_conversation(e.board.conn, workspace="demo", member=None,
+                                                 folder=str(tmp_path / "lead"))  # fmt: skip
+    repo.link_launch(e.board.conn, lead_id, lead_conversation, "lead-conv")
+    r = e.client.post(f"/api/v1/cards/{lead_id}/attachments", params={"name": "plan.png"},
+                      content=PNG, headers={"x-rubban-csrf": csrf})  # fmt: skip
+    assert r.status_code == 201, r.text
+    aid = r.json()["id"]
+    r = send(e, csrf, {"mentions": ["api"], "text": ARABIC, "attachments": [aid]})
+    assert r.status_code == 202, r.text
+    (_, pasted), _enter = fake.events
+    first, path = pasted.split("\n")
+    assert first == f"@api {ARABIC}" and Path(path).is_file()
+    assert Path(path).resolve().is_relative_to(locs.attachments.resolve())
+    (msg,) = e.client.get("/api/v1/room").json()["messages"]
+    assert msg["text"] == ARABIC and [a["id"] for a in msg["attachments"]] == [aid]
+    fake.events.clear()
+    r = send(e, csrf, {"mentions": [], "text": "again", "attachments": [aid]})  # sent already
+    assert r.status_code == 400 and r.json()["error"]["code"] == "bad_attachment"
+    member_upload = repo.add_attachment(
+        e.board.conn, conversation_id=repo.create_conversation(
+            e.board.conn, workspace="demo", member="api", folder="/f"),
+        launch_id=e.launch_id, uploaded_by=e.owner.id, media_type="image/png", size=3,
+        name="x.png",
+    ).id  # fmt: skip
+    r = send(e, csrf, {"mentions": [], "text": "", "attachments": [member_upload]})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "bad_attachment"
+    assert fake.events == []
+    assert repo.get_attachment(e.board.conn, member_upload).state == "uploaded"  # type: ignore[union-attr]
+
+
+def test_a_room_message_of_exactly_compact_compacts_the_lead(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """006 R7: "/compact" alone goes through Compact (command=True); with mentions or more text
+    it is refused, and any other "/" text is the owner's own message, sent as typed."""
+    e, fake, csrf, _ = room_env(locs, tmp_path, monkeypatch)
+    monkeypatch.setattr(type(e.board), "claude_version", lambda _self: (2, 1, 306))
+    for body in ({"mentions": ["api"], "text": "/compact"}, {"text": "/compact all of it"}):
+        r = send(e, csrf, body)
+        assert r.status_code == 400 and r.json()["error"]["code"] == "slash_not_allowed", body
+    assert fake.events == []
+    r = send(e, csrf, {"mentions": [], "text": " /compact "})
+    assert r.status_code == 202 and r.json() == {"outcome": "sent"}, r.text
+    assert fake.events == [("paste", "/compact"), ("enter", "rub_demo_lead")]
+    assert e.client.get("/api/v1/room").json()["messages"] == []  # a command, not a message
+    monkeypatch.setattr(type(e.board), "claude_version", lambda _self: (2, 1, 305))
+    r = send(e, csrf, {"text": "/compact"})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "too_old"

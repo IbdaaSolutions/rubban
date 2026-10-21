@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError, RC_NAME_MAX, rcNameProblem, type ProjectDetail } from "../api";
+import { Modal } from "../components/Modal";
 
 // Claude Code's Remote Control (D-27; 002 research F-rc): its session can be given a name, which
 // is its title on claude.ai and in the Claude app. Left empty, it is named after the session.
@@ -118,26 +119,21 @@ export function RemoteControlDialog({
   label,
   onTurnOn,
   onClose,
+  returnFocus,
 }: {
   session: string;
   label: string;
   onTurnOn: (name: string) => Promise<void>;
   onClose: () => void;
+  /** Where focus goes once it has closed; default: what opened it. */
+  returnFocus?: RefObject<HTMLElement | null>;
 }) {
   const { t } = useTranslation();
-  const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const [name, setName] = useState(session);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  useEffect(() => {
-    const d = dialog.current;
-    if (d && !d.open) d.showModal?.();
-  }, []);
-  const close = () => {
-    dialog.current?.close?.();
-    onClose();
-  };
+  const close = onClose;
   const usable = rcNameProblem(name) === null;
   const submit = async () => {
     if (!usable) return;
@@ -158,15 +154,7 @@ export function RemoteControlDialog({
     }
   };
   return (
-    <dialog
-      ref={dialog}
-      className="sheet"
-      aria-labelledby={title}
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
-      }}
-    >
+    <Modal className="sheet" labelledBy={title} onClose={close} returnFocus={returnFocus}>
       <form
         className="sheet-body"
         onSubmit={(e) => {
@@ -193,6 +181,6 @@ export function RemoteControlDialog({
           </button>
         </div>
       </form>
-    </dialog>
+    </Modal>
   );
 }

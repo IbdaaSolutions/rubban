@@ -4,20 +4,31 @@ import { join } from "node:path";
 
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import i18next from "i18next";
-import { initReactI18next } from "react-i18next";
+import { I18nextProvider, initReactI18next } from "react-i18next";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
 import { fireEvent, waitFor } from "@testing-library/react";
 
-import type { CardData, ConversationItem, RoomMessage } from "../../src/api";
+import { ApiError, setCsrf, uploadAttachment, type CardData, type UsageReport, type ConversationItem, type Prompt, type RoomMessage } from "../../src/api";
+import { MAX_ATTACHMENTS, planChips, readyIds, sendState, type Chip } from "../../src/app/Attachments";
+import { insertAtCaret, orderPrompts } from "../../src/app/SavedPrompts";
 import { ConversationActions, destination, followWhenRunning } from "../../src/app/ConversationActions";
 import { ConversationState } from "../../src/components/ConversationState";
 import { Conversation, mergeNewest, prunedSince } from "../../src/app/Conversation";
 import { LiveContext, type Live } from "../../src/app/live";
 import { NewConversationDialog } from "../../src/app/NewConversation";
 import { useLiveRefresh } from "../../src/app/refresh";
+import { Messages } from "../../src/app/Messages";
+import { PromptEditor } from "../../src/app/PromptEditor";
+import { PermissionCard } from "../../src/components/PermissionCard";
 import { Thread } from "../../src/app/Thread";
 import { ThreadList } from "../../src/app/ThreadList";
+import { PlanWindows } from "../../src/app/AppFooter";
+import { AgentTile } from "../../src/components/AgentTile";
+import { ContextMeter } from "../../src/components/ContextMeter";
+import { knownSum } from "../../src/components/usage";
+import { Report } from "../../src/app/Usage";
+import { displayState } from "../../src/components/displayState";
 import { INTERPOLATION } from "../../src/i18n";
 
 // G003: history views follow the live feed (throttled), and the live thread says when retention
@@ -55,6 +66,7 @@ const live = (over: Partial<Live> = {}): Live => ({
   view: () => undefined,
   changed: null,
   summaryRevision: 0,
+  plan: null,
   ...over,
 });
 
@@ -97,7 +109,7 @@ test("the live thread says when retention shortened its record, and only then", 
 
 const msg = (id: string): RoomMessage => ({
   id, author: "user", user: null, user_removed: false, mine: true, mentions: [], text: id,
-  truncated: false, missed: false, origin: null, created_at: "2026-10-20T10:00:00Z",
+  truncated: false, missed: false, origin: null, created_at: "2026-10-20T10:00:00Z", attachments: [],
 });
 const ids = (r: { messages: RoomMessage[] }) => r.messages.map((m) => m.id);
 
@@ -148,7 +160,7 @@ const item = (over: Partial<ConversationItem> = {}): ConversationItem => ({
   state: "stopped", start_mode: "normal", origin: "new", origin_id: null, worktree: null,
   created_at: "2026-10-19T10:00:00Z", last_activity_at: "2026-10-19T10:00:00Z", pinned: false,
   pruned: false, running: false, starting: false, resume_failed: null, state_source: "board", state_at: "2026-10-19T10:00:00Z",
-  resumable: { value: "available", reason: null }, ...over,
+  resumable: { value: "available", reason: null }, session_lock: null, ...over,
 });
 
 function answer(status: number, body: unknown) {
@@ -336,7 +348,7 @@ test("start implementation: one confirmation, per-member outcomes, the plan as a
   const lead = item({ member: null, start_mode: "plan", state: "running", running: true, resumable: null });
   const reply: RoomMessage = {
     id: "m2", author: "lead", user: null, user_removed: false, mine: false, mentions: [], text: "the plan",
-    truncated: false, missed: false, origin: null, created_at: "2026-10-19T10:00:00Z",
+    truncated: false, missed: false, origin: null, created_at: "2026-10-19T10:00:00Z", attachments: [],
   };
   render(
     <LiveContext.Provider value={live({ setDraft })}>
@@ -372,7 +384,7 @@ test("start implementation waits for a review; only the newest plan reply can be
   const member = item({ member: "app", start_mode: "plan" });
   const msg = (id: string): RoomMessage => ({
     id, author: "agent", user: null, user_removed: false, mine: false, mentions: [], text: id, truncated: false,
-    missed: false, origin: null, created_at: "2026-10-19T10:00:00Z",
+    missed: false, origin: null, created_at: "2026-10-19T10:00:00Z", attachments: [],
   });
   const messages = [msg("m1"), msg("m2")];
   function Marks() {
@@ -467,7 +479,7 @@ test("a holder that changed since step 1: nothing stopped, step 1 again with wha
         conversation={member}
         plan={null}
         reviews={[{ target_kind: "reply", target_ref: "m1", user: "owner", at: "2026-10-19T10:05:00Z" }]}
-        messages={[{ id: "m1", author: "agent", user: null, user_removed: false, mine: false, mentions: [], text: "p", truncated: false, missed: false, origin: null, created_at: "2026-10-19T10:00:00Z" }]}
+        messages={[{ id: "m1", author: "agent", user: null, user_removed: false, mine: false, mentions: [], text: "p", truncated: false, missed: false, origin: null, created_at: "2026-10-19T10:00:00Z", attachments: [] }]}
         onReviewed={vi.fn()}
       />
     </LiveContext.Provider>,
@@ -775,7 +787,8 @@ const card = (over: Partial<CardData> = {}): CardData => ({
   interrupt_block_reason: "not_working", remote_control_state: "on", remote_control_name: null,
   remote_control_source: "hook:Stop", remote_control_observed_at: null, remote_control_requested: null, remote_control_requested_at: null,
   remote_control_on_block_reason: "already_on", remote_control_off_block_reason: null, turn_from: null,
-  message_policy: "accept", tool: null, permission: null, can_answer: false, ...over,
+  message_policy: "accept", tool: null, permission: null, can_answer: false,
+  session_lock: null, retry_block_reason: null, compact_block_reason: null, restart_block_reason: null, attach_block_reason: null, ...over,
 });
 
 test("an empty conversation says so, and how to start: write below, or how writing is turned on", () => {
@@ -1153,12 +1166,13 @@ test("interrupt: one request per tap, what was sent, and no stale notice after a
   const button = screen.getByRole("button", { name: "Interrupt" }) as HTMLButtonElement;
   fireEvent.click(button);
   fireEvent.click(button);
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  // POSTs only: the composer also reads the project's saved prompts (006).
+  await waitFor(() => expect(posts(fetchMock)).toHaveLength(1));
   expect(button.disabled).toBe(true);
   await act(async () => release(new Response(JSON.stringify({ outcome: "interrupted" }), { status: 202 })));
   expect(await screen.findByText(INTERRUPT_SENT)).toBeTruthy();
   expect(fetchMock).toHaveBeenCalledWith("/api/v1/cards/k1/interrupt", expect.objectContaining({ method: "POST" }));
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(posts(fetchMock)).toHaveLength(1);
   expect(button.disabled).toBe(false);
   // Waiting on you: the notice gives way to the card, and does not return when the wait ends.
   rerender(threadAt({ ...working, lane: "waiting_on_me", interrupt_block_reason: "waiting_on_me" }));
@@ -1491,4 +1505,731 @@ test("Arabic counts pick Arabic plural forms and digits", async () => {
   );
   expect(forms).toEqual(expected);
   expect(new Set(forms).size).toBe(5);
+});
+
+// 006 T008: an image upload sends the raw bytes with its own type, the display name in the query
+// and the CSRF header; an old token is refreshed and retried once; a refusal keeps its code.
+test("uploadAttachment sends raw bytes with CSRF, retries a stale token once, and keeps the code", async () => {
+  type Sent = { method: string; url: string; headers: Record<string, string>; body: unknown };
+  const sent: Sent[] = [];
+  const answers: { status: number; body: unknown }[] = [
+    { status: 403, body: { error: { code: "csrf" } } },
+    { status: 201, body: { id: "a1", name: "shot 1.png", size: 3, media_type: "image/png" } },
+    { status: 413, body: { error: { code: "attachment_too_large", params: { max: 10485760 } } } },
+  ];
+  class FakeXhr {
+    status = 0;
+    responseText = "";
+    withCredentials = false;
+    upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null };
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    private req: Sent = { method: "", url: "", headers: {}, body: null };
+    open(method: string, url: string) {
+      this.req = { method, url, headers: {}, body: null };
+    }
+    setRequestHeader(k: string, v: string) {
+      this.req.headers[k] = v;
+    }
+    abort() {
+      this.onabort?.();
+    }
+    send(body: unknown) {
+      this.req.body = body;
+      sent.push(this.req);
+      const answer = answers.shift() ?? { status: 500, body: {} };
+      queueMicrotask(() => {
+        this.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 2 });
+        this.status = answer.status;
+        this.responseText = JSON.stringify(answer.body);
+        this.onload?.();
+      });
+    }
+  }
+  vi.stubGlobal("XMLHttpRequest", FakeXhr);
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify({ csrf: "fresh" }), { status: 200 }))));
+  setCsrf("stale");
+  const file = new File(["abc"], "shot 1.png", { type: "image/png" });
+  const progress: number[] = [];
+  try {
+    const got = await uploadAttachment({ card: "k1" }, file, (f) => progress.push(f));
+    expect(got.id).toBe("a1");
+    expect(sent.map((r) => [r.method, r.url, r.headers["x-rubban-csrf"], r.headers["content-type"]])).toEqual([
+      ["POST", "/api/v1/cards/k1/attachments?name=shot%201.png", "stale", "image/png"],
+      ["POST", "/api/v1/cards/k1/attachments?name=shot%201.png", "fresh", "image/png"],
+    ]);
+    expect(sent.every((r) => r.body === file)).toBe(true);
+    expect(progress.at(-1)).toBe(1);
+    const refused = await uploadAttachment({ conversation: "c1" }, file).catch((e: unknown) => e);
+    expect(sent.at(-1)?.url).toBe("/api/v1/conversations/c1/attachments?name=shot%201.png");
+    expect(refused).toBeInstanceOf(ApiError);
+    expect([(refused as ApiError).status, (refused as ApiError).code, (refused as ApiError).params]).toEqual([
+      413, "attachment_too_large", { max: 10485760 },
+    ]);
+  } finally {
+    setCsrf(null);
+    vi.unstubAllGlobals();
+  }
+});
+
+// 006 T013: a saved prompt goes in at the caret (or is the box, when empty), never altered; a
+// thread shows its own prompts first (the member's, or the lead's in the room), then the
+// project's, each by label; other members' never.
+const prompt = (id: string, scope: Prompt["scope"], label: string, member: string | null = null): Prompt => ({
+  id, scope, member, label, text: `${label} text`, created_by: "owner", created_at: "2026-10-21T10:00:00Z", updated_at: null,
+});
+
+test("saved prompts: insert at the caret, and this thread's own first, then the project's, by label", () => {
+  expect(insertAtCaret("", 0, 0, "Run the tests")).toEqual({ value: "Run the tests", caret: 13 });
+  expect(insertAtCaret("Hello world", 5, 5, ", ")).toEqual({ value: "Hello,  world", caret: 7 });
+  expect(insertAtCaret("Hello world", 6, 11, "there")).toEqual({ value: "Hello there", caret: 11 }); // over a selection
+  expect(insertAtCaret("abc", 99, 99, "!")).toEqual({ value: "abc!", caret: 4 }); // a stale caret stays inside
+  const arabic = "  شغّل الاختبارات\n"; // spaces and the new line kept: never trimmed (FR-013)
+  expect(insertAtCaret("x", 1, 1, arabic).value).toBe(`x${arabic}`);
+
+  const all = [
+    prompt("p1", "project", "Summarise"),
+    prompt("m1", "member", "Zed", "app"),
+    prompt("o1", "member", "Other", "web"),
+    prompt("l1", "lead", "Plan"),
+    prompt("p2", "project", "Open a PR"),
+    prompt("m2", "member", "Check", "app"),
+  ];
+  const labels = (ps: Prompt[]) => ps.map((p) => p.id);
+  expect(labels(orderPrompts(all, { kind: "member", name: "app" }, "en"))).toEqual(["m2", "m1", "p2", "p1"]);
+  expect(labels(orderPrompts(all, { kind: "lead" }, "en"))).toEqual(["l1", "p2", "p1"]);
+});
+
+const chip = (over: Partial<Chip>): Chip => ({
+  key: "k", name: "shot.png", size: 3, url: null, state: "done", progress: 1, id: "a", error: null, ...over,
+});
+
+// 006 T018: Send waits for every upload, may carry images alone, and a sixth image is refused
+// here with its reason; the rest keep their order.
+test("send rule with images: never while uploading, images alone are enough, at most five", () => {
+  expect(sendState("", [])).toBe("empty");
+  expect(sendState("  ", [])).toBe("empty");
+  expect(sendState("hi", [])).toBe("ready");
+  expect(sendState("", [chip({ id: "a1" })])).toBe("ready");
+  expect(sendState("hi", [chip({ id: "a1" }), chip({ key: "u", state: "uploading", id: null, progress: 0.4 })])).toBe("uploading");
+  expect(sendState("", [chip({ state: "failed", id: null, error: { code: "not_an_image", params: {} } })])).toBe("empty");
+  expect(readyIds([chip({ id: "a2" }), chip({ state: "failed", id: null }), chip({ id: "a1" })])).toEqual(["a2", "a1"]);
+
+  let n = 0;
+  const png = (name: string, size = 10) => new File(["x".repeat(size)], name, { type: "image/png" });
+  const four = Array.from({ length: 4 }, (_, i) => chip({ key: `c${i}`, id: `a${i}` }));
+  const planned = planChips(four, [png("five.png"), png("six.png"), new File(["x"], "notes.txt", { type: "text/plain" })], () => `n${(n += 1)}`);
+  expect(planned.map((p) => [p.chip.name, p.chip.state, p.chip.error?.code ?? null, p.file !== null])).toEqual([
+    ["five.png", "uploading", null, true],
+    ["six.png", "failed", "too_many_attachments", false],
+    ["notes.txt", "failed", "not_an_image", false],
+  ]);
+  expect(planned[1]?.chip.error?.params).toEqual({ max: MAX_ATTACHMENTS });
+  // A refused chip does not take a place: four plus a failed one still leaves room for a fifth.
+  expect(planChips([...four, chip({ key: "f", state: "failed", id: null })], [png("five.png")], () => "z")[0]?.chip.state).toBe("uploading");
+  const big = new File([], "big.png", { type: "image/png" });
+  Object.defineProperty(big, "size", { value: 10_485_761 });
+  expect(planChips([], [big], () => "b")[0]?.chip.error).toEqual({ code: "attachment_too_large", params: { max: 10_485_760 } });
+});
+
+test("composer: a chip fills the box without sending; Send waits for the upload, then sends the image alone", async () => {
+  const listed = [prompt("p1", "project", "Run the tests"), prompt("m1", "member", "Check", "app"), prompt("o1", "member", "Other", "web")];
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
+    url.endsWith("/prompts") && (init?.method ?? "GET") === "GET"
+      ? new Response(JSON.stringify({ prompts: listed }))
+      : new Response(JSON.stringify({ outcome: "delivered" }), { status: 202 }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  let finish: (() => void) | null = null;
+  class HeldXhr {
+    status = 0;
+    responseText = "";
+    withCredentials = false;
+    upload = { onprogress: null as ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null };
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    open() {}
+    setRequestHeader() {}
+    abort() {
+      this.onabort?.();
+    }
+    send() {
+      finish = () => {
+        this.status = 201;
+        this.responseText = JSON.stringify({ id: "a1", name: "shot.png", size: 2048, media_type: "image/png" });
+        this.onload?.();
+      };
+    }
+  }
+  vi.stubGlobal("XMLHttpRequest", HeldXhr);
+  try {
+    const { container } = render(threadAt(card()));
+    const group = await screen.findByRole("group", { name: "Saved prompts" });
+    await within(group).findByRole("button", { name: "Check" });
+    const uses = Array.from(group.querySelectorAll(".prompt-chip-use")).map((b) => b.textContent);
+    expect(uses).toEqual(["Check", "Run the tests"]); // the member's own, then the project's; never web's
+    const box = screen.getByLabelText(`Message to ${"⁨app⁩"}`) as HTMLTextAreaElement;
+    fireEvent.click(within(group).getByRole("button", { name: "Run the tests" }));
+    expect(box.value).toBe("Run the tests text"); // an empty box becomes the text
+    fireEvent.focus(box);
+    box.setSelectionRange(3, 3);
+    fireEvent.click(within(group).getByRole("button", { name: "Check" }));
+    expect(box.value).toBe("RunCheck text the tests text"); // at the caret, as written
+    expect(posts(fetchMock)).toHaveLength(0); // nothing sent by a chip
+    fireEvent.change(box, { target: { value: "" } });
+
+    const send = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true); // nothing to send yet
+    const input = container.querySelector("input[type=file]") as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["xy"], "shot.png", { type: "image/png" })] } });
+    expect(await screen.findByText(/^Uploading, /)).toBeTruthy();
+    expect(send.disabled).toBe(true); // in flight: Send waits, and says why
+    expect(screen.getByText("Uploading… Send is available once every image is attached.")).toBeTruthy();
+    expect(send.getAttribute("aria-describedby")).toBeTruthy();
+    await act(async () => finish?.());
+    await waitFor(() => expect(send.disabled).toBe(false)); // an image alone is enough
+    expect(screen.getByRole("list", { name: "Images to send" }).textContent).toContain("shot.png");
+    fireEvent.click(send);
+    await waitFor(() => expect(posts(fetchMock)).toHaveLength(1));
+    const [url, init] = posts(fetchMock)[0] as [string, RequestInit];
+    expect(url).toBe("/api/v1/cards/k1/compose");
+    expect(JSON.parse(String(init.body))).toEqual({ text: "", attachments: ["a1"] });
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Images to send" })).toBeNull()); // cleared after delivery
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("Attach is off with the card's reason, said to screen readers too", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ prompts: [] }))));
+  try {
+    render(threadAt(card({ attach_block_reason: "too_old" })));
+    const attach = screen.getByRole("button", { name: "Attach image" }) as HTMLButtonElement;
+    expect(attach.disabled).toBe(true);
+    const reason = document.getElementById(attach.getAttribute("aria-describedby") ?? "");
+    expect(reason?.textContent).toBe("Attaching images needs a newer Claude Code on the host.");
+    expect(await screen.findByRole("button", { name: "New saved prompt" })).toBeTruthy(); // none yet: only "+ New"
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+// 006 T021/T022: a locked conversation turns off everything on the board that would type into
+// its session, each saying why through the lock line; Answer in terminal, Stop and the record stay.
+const LOCK = { by: "owner", by_removed: false, at: "2026-10-21T09:30:00Z" };
+const LOCK_LINE = /^Locked from the board by owner at /;
+const describedText = (el: Element) =>
+  (el.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .join(" ");
+
+test("locked: box, Send, Attach and prompts are off with the lock line; Unlock is offered; the toolbar's Lock is pressed", async () => {
+  const fetchMock = vi.fn(async (url: string) =>
+    url.endsWith("/prompts") ? new Response(JSON.stringify({ prompts: [] })) : new Response(JSON.stringify({ session_lock: null })),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    const locked = card({ session_lock: LOCK, composer_available: false, composer_block_reason: "locked", attach_block_reason: "locked" });
+    render(threadAt(locked));
+    const box = screen.getByLabelText(`Message to ${"⁨app⁩"}`) as HTMLTextAreaElement;
+    expect(box.disabled).toBe(true);
+    const send = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    expect(describedText(send)).toMatch(LOCK_LINE);
+    const attach = screen.getByRole("button", { name: "Attach image" }) as HTMLButtonElement;
+    expect(attach.disabled).toBe(true);
+    expect(describedText(attach)).toMatch(LOCK_LINE); // the lock line, not a second sentence
+    // The user's name is an LTR island inside the sentence; the header says it too.
+    const lines = screen.getAllByText((_, el) => el?.tagName === "SPAN" && LOCK_LINE.test(el.textContent ?? "") && el.querySelector("bdi[dir='ltr']") !== null);
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    const lockTool = screen.getByRole("button", { name: "Lock" });
+    expect(lockTool.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
+    await waitFor(() => expect(posts(fetchMock).map(([u]) => u)).toEqual(["/api/v1/cards/k1/unlock"]));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("locked: Interrupt and Remote Control are off with the lock line; Allow and Deny too, Answer in terminal stays", () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ prompts: [] }))));
+  try {
+    const working = card({ lane: "working", session_lock: LOCK, composer_available: false, composer_block_reason: "locked", interrupt_block_reason: "locked" });
+    const { rerender } = render(threadAt(working));
+    const interrupt = screen.getByRole("button", { name: "Interrupt" }) as HTMLButtonElement;
+    expect(interrupt.disabled).toBe(true);
+    expect(describedText(interrupt)).toMatch(LOCK_LINE);
+    rerender(threadAt(card({ session_lock: LOCK, composer_available: false, composer_block_reason: "locked", remote_control: null, remote_control_state: "off", remote_control_on_block_reason: "locked" })));
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    const rcOn = screen.getByRole("button", { name: "Turn on Remote Control" }) as HTMLButtonElement;
+    expect(rcOn.disabled).toBe(true);
+    expect(describedText(rcOn)).toMatch(LOCK_LINE);
+    rerender(
+      threadAt(
+        card({
+          lane: "waiting_on_me", session_lock: LOCK, composer_available: false, composer_block_reason: "locked",
+          can_answer: true, terminal_available: true, terminal_state: "ready", tool: "Bash",
+          permission: { request: "r1", tool: "Bash", command: "ls", digest: "d1" },
+        }),
+      ),
+    );
+    for (const name of ["Allow once", "Deny"]) {
+      const b = screen.getByRole("button", { name }) as HTMLButtonElement;
+      expect(b.disabled).toBe(true);
+      expect(describedText(b)).toMatch(LOCK_LINE);
+    }
+    expect((screen.getByRole("button", { name: "Answer in terminal" }) as HTMLButtonElement).disabled).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+// 006 review: images are never sent again. "Send it again" is off for a message that was only
+// images, saying why; with text it resends the text alone, saying so before the press.
+test("Send it again: off with a reason for images alone; text only, said first, for text and images", async () => {
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ outcome: "sent" })));
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    const failed = card({ error: true, reason: "api_error" });
+    const shot = { id: "a1", name: "shot.png", size: 2, media_type: "image/png" };
+    const { rerender } = render(<PermissionCard project="p" thread="app" name="app" card={failed} messages={[{ ...msg(""), attachments: [shot] }]} />);
+    const off = screen.getByRole("button", { name: "Send it again" }) as HTMLButtonElement;
+    expect(off.disabled).toBe(true);
+    expect(describedText(off)).toBe("Images aren't sent again; attach them anew.");
+    rerender(<PermissionCard project="p" thread="app" name="app" card={failed} messages={[{ ...msg("look"), attachments: [shot] }]} />);
+    const on = screen.getByRole("button", { name: "Send it again" }) as HTMLButtonElement;
+    expect(on.disabled).toBe(false);
+    expect(describedText(on)).toBe("Only the text is sent again; attach the images anew.");
+    expect(fetchMock).not.toHaveBeenCalled(); // a press, never automatic
+    fireEvent.click(on);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ text: "look" });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+/** An XMLHttpRequest stand-in that answers each upload at once with ``status`` and ``body``. */
+const answeringXhr = (status: number, body: object) =>
+  class {
+    status = 0;
+    responseText = "";
+    withCredentials = false;
+    upload = { onprogress: null };
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    open() {}
+    setRequestHeader() {}
+    abort() {
+      this.onabort?.();
+    }
+    send() {
+      this.status = status;
+      this.responseText = JSON.stringify(body);
+      queueMicrotask(() => this.onload?.());
+    }
+  };
+
+test("chips belong to one conversation: a new one starts empty; thumbnails are released on refusal, removal and change", async () => {
+  const fetchMock = vi.fn(async (url: string) =>
+    url.endsWith("/prompts") ? new Response(JSON.stringify({ prompts: [] })) : new Response(null, { status: 204 }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const revoked: string[] = [];
+  let n = 0;
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => `blob:t${(n += 1)}`, revokeObjectURL: (u: string) => revoked.push(u) }));
+  const at = (conversation: string, c = card()) => (
+    <LiveContext.Provider value={live({ cards: [c], project: "lockp", threadMeta: { app: { conversation, pruned: false } } })}>
+      <Thread thread="app" />
+    </LiveContext.Provider>
+  );
+  const png = (name: string) => new File(["xy"], name, { type: "image/png" });
+  try {
+    vi.stubGlobal("XMLHttpRequest", answeringXhr(413, { error: { code: "attachment_too_large", params: { max: 10_485_760 } } }));
+    const { container, rerender } = render(at("c1"));
+    const input = () => container.querySelector("input[type=file]") as HTMLInputElement;
+    fireEvent.change(input(), { target: { files: [png("big.png")] } });
+    await waitFor(() => expect(revoked).toEqual(["blob:t1"])); // refused: its thumbnail goes at once
+
+    vi.stubGlobal("XMLHttpRequest", answeringXhr(201, { id: "a2", name: "shot.png", size: 2, media_type: "image/png" }));
+    fireEvent.change(input(), { target: { files: [png("shot.png")] } });
+    const list = await screen.findByRole("list", { name: "Images to send" });
+    await waitFor(() => expect(within(list).getByText("shot.png")).toBeTruthy());
+    await waitFor(() => expect(list.textContent).not.toContain("Uploading"));
+
+    // Locked: removing a chip is off too, saying why.
+    rerender(at("c1", card({ session_lock: LOCK, composer_available: false, composer_block_reason: "locked", attach_block_reason: "locked" })));
+    const remove = screen.getByRole("button", { name: `Remove ${"⁨shot.png⁩"}` }) as HTMLButtonElement;
+    expect(remove.disabled).toBe(true);
+    expect(describedText(remove)).toMatch(LOCK_LINE);
+
+    // Another conversation: the old chips go, and the unsent image is deleted on the service.
+    rerender(at("c2"));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Images to send" })).toBeNull());
+    expect(revoked).toContain("blob:t2");
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/v1/attachments/a2", expect.objectContaining({ method: "DELETE" })),
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+// 006 T025: Retry where the card allows it, with what it does said first; the record tags a
+// Retry message instead of showing the word it typed.
+test("rate-limited: Retry with its note, one request per press, and its result; absent when the card says no", async () => {
+  let release: (r: Response) => void = () => undefined;
+  const fetchMock = vi.fn((url: string) =>
+    url.endsWith("/prompts") ? Promise.resolve(new Response(JSON.stringify({ prompts: [] }))) : new Promise<Response>((r) => (release = r)),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    const limited = card({ error: true, reason: "rate_limit" });
+    const { rerender } = render(threadAt(limited));
+    const note = screen.getByText((_, el) => el?.tagName === "P" && (el.textContent ?? "").startsWith("Retry sends"));
+    expect(note.textContent).toBe("Retry sends “continue” to app when you press it. Rubban never retries on its own.");
+    expect(note.querySelector("bdi[dir='ltr']")?.textContent).toBe("app"); // the name an LTR island
+    expect(screen.getByText("The limit may still apply.")).toBeTruthy();
+    const retry = screen.getByRole("button", { name: "Retry" }) as HTMLButtonElement;
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    await waitFor(() => expect(posts(fetchMock).map(([u]) => u)).toEqual(["/api/v1/cards/k1/retry"]));
+    expect(retry.disabled).toBe(true);
+    expect(retry.textContent).toBe("Sending “continue”…");
+    await act(async () => release(new Response(JSON.stringify({ outcome: "delivered" }), { status: 202 })));
+    expect(await screen.findAllByText("“continue” sent to ⁨app⁩.")).toBeTruthy();
+    rerender(threadAt({ ...limited, retry_block_reason: "locked", session_lock: LOCK }));
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("the rail offers a compact Retry beside a rate-limited agent, outside its link, and marks a locked one", () => {
+  render(
+    <LiveContext.Provider value={live({ cards: [card({ error: true, reason: "rate_limit", session_lock: LOCK, retry_block_reason: "locked" })] })}>
+      <ThreadList selected={null} />
+    </LiveContext.Provider>,
+  );
+  expect(screen.queryByRole("button", { name: `Retry ${"⁨app⁩"}` })).toBeNull(); // the card says no (null reason only)
+  expect(screen.getAllByText("Locked").length).toBeGreaterThan(0);
+  cleanup();
+  render(
+    <LiveContext.Provider value={live({ cards: [card({ error: true, reason: "rate_limit" })] })}>
+      <ThreadList selected={null} />
+    </LiveContext.Provider>,
+  );
+  const compact = screen.getAllByRole("button", { name: `Retry ${"⁨app⁩"}` });
+  expect(compact.length).toBeGreaterThan(0);
+  for (const b of compact) expect(b.closest("a")).toBeNull();
+});
+
+test("a Retry message shows the Retry tag, never the word it typed", () => {
+  render(<Messages thread="app" messages={[{ ...msg("r1"), text: "continue", kind: "retry" }, { ...msg("t1"), text: "continue" }]} />);
+  expect(screen.getByText("Retry")).toBeTruthy();
+  expect(screen.getAllByText("continue")).toHaveLength(1); // only the typed one
+});
+
+test("a saved prompt's author: an LTR island, the removed wording, or Someone", () => {
+  const p = prompt("p1", "member", "Check", "app");
+  const { rerender } = render(<PromptEditor project="harbour" scope={{ kind: "member", name: "app" }} name="app" prompt={p} onSaved={vi.fn()} onClose={vi.fn()} />);
+  const saved = () => screen.getByText((_, el) => el?.tagName === "P" && (el.textContent ?? "").startsWith("Saved by"));
+  expect(saved().textContent).toBe("Saved by owner");
+  expect(saved().querySelector("bdi[dir='ltr']")?.textContent).toBe("owner");
+  expect(screen.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Only app")?.querySelector("bdi[dir='ltr']")).toBeTruthy();
+  rerender(<PromptEditor project="harbour" scope={{ kind: "member", name: "app" }} name="app" prompt={{ ...p, created_by_removed: true }} onSaved={vi.fn()} onClose={vi.fn()} />);
+  expect(saved().textContent).toBe("Saved by owner (removed)");
+  rerender(<PromptEditor project="harbour" scope={{ kind: "member", name: "app" }} name="app" prompt={{ ...p, created_by: null }} onSaved={vi.fn()} onClose={vi.fn()} />);
+  expect(saved().textContent).toBe("Saved by Someone");
+});
+
+// 008: usage facts. The meter is a meter with its % as text; unknown is "—" with the reason;
+// stale says "as of"; money is Claude Code's estimate; Rate-limited says when it resets.
+const USAGE = {
+  at: "2026-10-20T09:58:00Z", age_seconds: 120, stale: false, source: "statusline" as const, model: "claude-opus-4", effort: "high",
+  context_pct: 61, context_tokens: 122_000, context_size: 200_000, lines_added: 412, lines_removed: 96, cost_usd: null,
+};
+
+test("status bar: effort, a context meter with its text, lines labelled as Claude Code's count; cost only when shown", () => {
+  const { rerender } = render(threadAt(card({ usage: USAGE, usage_missing: null, effort: "high" })));
+  const meter = screen.getByRole("meter", { name: "Context" });
+  expect(meter.getAttribute("aria-valuenow")).toBe("61");
+  expect(meter.getAttribute("aria-valuetext")).toContain("61%");
+  expect(document.body.textContent).toContain("61%"); // the % as text, never colour alone
+  expect(screen.getAllByText("high").length).toBeGreaterThan(0);
+  expect(screen.getByText("Added: ⁨412⁩, removed: ⁨96⁩")).toBeTruthy();
+  expect(document.querySelector("[title^=\"Claude Code's count of this session's edits\"]")).not.toBeNull();
+  expect(screen.queryByText("Claude Code's estimate")).toBeNull(); // cost hidden: no money at all
+  // Not shown: no cost fact even if a figure arrived.
+  rerender(threadAt(card({ usage: { ...USAGE, cost_usd: 3.12 }, usage_missing: null, cost_shown: false })));
+  expect(screen.queryByText("Claude Code's estimate")).toBeNull();
+  rerender(threadAt(card({ usage: { ...USAGE, cost_usd: 3.12 }, usage_missing: null, cost_shown: true })));
+  expect(screen.getByText("Claude Code's estimate")).toBeTruthy();
+  // The catalogue's words in the page direction, only the amount an LTR island (XI).
+  const shownCost = screen.getByText("Claude Code's estimate").parentElement?.querySelector("dd");
+  expect(shownCost?.textContent).toBe("≈ $3.12");
+  expect(shownCost?.querySelector("bdi[dir='ltr']")?.textContent).toBe("$3.12");
+  // Shown but not reported: "—" with why, never hidden and never 0.
+  rerender(threadAt(card({ usage: USAGE, usage_missing: null, cost_shown: true })));
+  const costFact = screen.getByText("Claude Code's estimate").parentElement;
+  expect(costFact?.querySelector("dd")?.textContent).toBe("—");
+  expect(costFact?.getAttribute("title")).toBe("Not reported by Claude Code");
+  // Stale: said in words beside the dimmed figures.
+  rerender(threadAt(card({ usage: { ...USAGE, stale: true }, usage_missing: null })));
+  expect(screen.getAllByText(/^as of /).length).toBeGreaterThan(0);
+});
+
+test("status bar and tile: no sample shows a dash with the reason, never a number", () => {
+  const why = "Rubban can't read context use from this Claude Code version.";
+  render(threadAt(card({ usage: null, usage_missing: "too_old" })));
+  expect(screen.queryByRole("meter")).toBeNull();
+  expect(screen.getAllByText(why).length).toBeGreaterThan(0);
+  cleanup();
+  const c = card({ usage: null, usage_missing: "not_reported" });
+  render(
+    <LiveContext.Provider value={live({ cards: [c] })}>
+      <ul>
+        <AgentTile project="harbour" name="app" role="" index={0} card={c} shown={displayState(c, null)} last={undefined} />
+      </ul>
+    </LiveContext.Provider>,
+  );
+  const unknown = document.querySelector(".tile-ctx .ctx-unknown");
+  expect(unknown?.textContent).toContain("Context");
+  expect(unknown?.textContent).toContain("—");
+  expect(unknown?.getAttribute("title")).toBe("Claude Code hasn't reported usage for this session yet.");
+  cleanup();
+  // A sample with a null field: that field only, "not reported by Claude Code".
+  render(threadAt(card({ usage: { ...USAGE, lines_added: null }, usage_missing: null })));
+  expect(screen.getByRole("meter", { name: "Context" })).toBeTruthy();
+  expect(document.querySelector("[title='Not reported by Claude Code']")).not.toBeNull();
+});
+
+// XI: the context sentence is the catalogue's own, in the page direction; only its numbers are
+// LTR islands. One island around the whole sentence would reverse "used of size" in Arabic.
+test("context text in Arabic: the sentence in the page direction, numbers as islands, used before size", async () => {
+  const ar = JSON.parse(readFileSync(join(process.cwd(), "..", "i18n", "ar", "board.json"), "utf-8")) as object;
+  const i = i18next.createInstance();
+  await i.init({ lng: "ar", resources: { ar: { board: ar } }, defaultNS: "board", interpolation: INTERPOLATION });
+  render(
+    <I18nextProvider i18n={i}>
+      <LiveContext.Provider value={live()}>
+        <ContextMeter usage={USAGE} missing={null} />
+      </LiveContext.Provider>
+    </I18nextProvider>,
+  );
+  const text = document.querySelector(".ctx-text");
+  expect(text).not.toBeNull();
+  const islands = [...(text?.querySelectorAll("bdi[dir='ltr']") ?? [])];
+  const whole = text?.textContent ?? "";
+  // Not one island holding the whole sentence: the words around the numbers are outside every island.
+  expect(islands.some((b) => b.textContent === whole)).toBe(false);
+  expect(islands.length).toBe(3);
+  const used = new Intl.NumberFormat("ar", { notation: "compact", maximumFractionDigits: 0 }).format(122_000);
+  const size = new Intl.NumberFormat("ar", { notation: "compact", maximumFractionDigits: 0 }).format(200_000);
+  expect(islands.map((b) => b.textContent)).toEqual([expect.any(String), used, size]);
+  expect(whole.indexOf(used)).toBeLessThan(whole.indexOf(size)); // the catalogue's order, kept
+  expect(text?.closest("[dir='ltr']")).toBeNull();
+  // Assistive tech still hears the whole value.
+  expect(screen.getByRole("meter").getAttribute("aria-valuetext")).toContain(used);
+});
+
+test("status bar and tile: model and effort from the sample, with its age; launch model only as a labelled fallback", () => {
+  const { rerender } = render(threadAt(card({ usage: { ...USAGE, model: "claude-sonnet-4" }, usage_missing: null, model: "opus", effort: "high" })));
+  const modelFact = screen.getByText("Model").parentElement;
+  expect(modelFact?.querySelector("dd")?.textContent).toBe("claude-sonnet-4");
+  expect(modelFact?.getAttribute("title")).toMatch(/^From Claude Code's status line, /);
+  rerender(threadAt(card({ usage: { ...USAGE, model: null }, usage_missing: null, model: "opus" })));
+  const fallback = screen.getByText("Model").parentElement;
+  expect(fallback?.querySelector("dd")?.textContent).toBe("opus");
+  expect(fallback?.getAttribute("title")).toBe("From the launch settings");
+  rerender(threadAt(card({ usage: null, usage_missing: "too_old", model: null })));
+  const none = screen.getByText("Model").parentElement;
+  expect(none?.querySelector("dd")?.textContent).toBe("—");
+  expect(none?.getAttribute("title")).toBe("Started without a model choice: Claude Code's default");
+  cleanup();
+  const c = card({ usage: USAGE, usage_missing: null, effort: "high" });
+  render(
+    <LiveContext.Provider value={live({ cards: [c] })}>
+      <ul>
+        <AgentTile project="harbour" name="app" role="" index={0} card={c} shown={displayState(c, null)} last={undefined} />
+      </ul>
+    </LiveContext.Provider>,
+  );
+  const effort = [...document.querySelectorAll(".tile-model")].find((e) => e.textContent?.includes("high"));
+  expect(effort?.getAttribute("title")).toMatch(/^From Claude Code's status line, .+/);
+  expect(effort?.getAttribute("title")).not.toBe("From Claude Code's status line");
+});
+
+// V: lines and active time never reported are "—", never 0, like cost.
+test("usage page: lines and active time never reported read as a dash, never 0", () => {
+  const data: UsageReport = {
+    range: "30d", from: "2026-10-01", to: "2026-10-20", cost_shown: false, source: "statusline", turns_source: "hooks",
+    headline: { cost: null, last7: null, prev7: null, change_pct: null, lines: null, lines_last7: null, lines_prev7: null, lines_change_pct: null, cache_ratio: null },
+    days: [{ day: "2026-10-20", cost: null, lines_added: null, lines_removed: null, active_ms: null }],
+    models: [{ model: "claude-opus-4", cost: null, active_ms: null, conversations: 1 }],
+    projects: [{ project: "harbour", cost: null, lines_added: null, conversations: 1 }],
+    members: [{ project: "harbour", member: "app", cost: null, lines_added: null, conversations: 1 }],
+    conversations: [],
+    without_usage: 0,
+  };
+  render(
+    <LiveContext.Provider value={live()}>
+      <Report data={data} />
+    </LiveContext.Provider>,
+  );
+  const cards = [...document.querySelectorAll(".usage-card-value")];
+  // Lines changed (total, and added/removed beneath it) and lines in the last 7 days.
+  expect(cards[0]?.childNodes[0]?.textContent).toBe("—");
+  expect(cards[0]?.querySelector(".usage-card-sub")?.textContent).toBe("—");
+  expect(cards[1]?.childNodes[0]?.textContent).toBe("—");
+  for (const b of screen.getAllByRole("button", { name: "Show as table" })) fireEvent.click(b);
+  const rows = [...document.querySelectorAll(".usage-table tbody tr")];
+  expect(rows.length).toBeGreaterThan(0);
+  for (const r of rows) {
+    const tds = [...r.querySelectorAll("td")];
+    // The day table has no count column; a breakdown's last column is its conversation count.
+    const figures = r.closest("table")?.querySelector("caption") ? tds : tds.slice(0, -1);
+    for (const td of figures) expect(td.textContent).toBe("—");
+  }
+  expect(knownSum([null, null])).toBeNull();
+  expect(knownSum([null, 3, 0])).toBe(3);
+});
+
+test("Rate-limited says when it resets, only for a time still ahead", () => {
+  const ahead = new Date(Date.now() + 2 * 3600_000).toISOString();
+  const { rerender } = render(
+    <LiveContext.Provider value={live({ cards: [card({ error: true, reason: "rate_limit", rate_limit_resets_at: ahead })] })}>
+      <ThreadList selected={null} />
+    </LiveContext.Provider>,
+  );
+  expect(screen.getAllByText(/usage limit · resets /).length).toBeGreaterThan(0);
+  const past = new Date(Date.now() - 60_000).toISOString();
+  rerender(
+    <LiveContext.Provider value={live({ cards: [card({ error: true, reason: "rate_limit", rate_limit_resets_at: past })] })}>
+      <ThreadList selected={null} />
+    </LiveContext.Provider>,
+  );
+  expect(screen.queryByText(/resets/)).toBeNull();
+  expect(screen.getAllByText("Claude Code reported a usage limit").length).toBeGreaterThan(0);
+});
+
+test("footer plan windows: shown with their meters, a passed reset as a dash, hidden after 6 h with no new message", () => {
+  vi.useFakeTimers();
+  const start = Date.parse("2026-10-20T10:00:00Z");
+  vi.setSystemTime(start);
+  const plan = {
+    value: {
+      five: { pct: 41, resets_at: new Date(start + 3 * 3600_000).toISOString() },
+      week: { pct: 12, resets_at: new Date(start + 3600_000).toISOString() },
+      at: new Date(start - 3600_000).toISOString(),
+      age_seconds: 3600,
+    },
+    receivedAt: start,
+  };
+  render(
+    <LiveContext.Provider value={live({ plan, serviceNow: () => new Date(Date.now()) })}>
+      <PlanWindows />
+    </LiveContext.Provider>,
+  );
+  expect(screen.getByRole("meter", { name: "5-hour" }).getAttribute("aria-valuenow")).toBe("41");
+  expect(screen.getByRole("meter", { name: "Week" })).toBeTruthy();
+  expect(screen.getAllByText(/^resets /).length).toBe(2);
+  // The weekly window's reset passes: that window shows a dash, the 5-hour one stays.
+  act(() => vi.advanceTimersByTime(3600_000 + 1000));
+  expect(screen.queryByRole("meter", { name: "Week" })).toBeNull();
+  expect(screen.getByTitle("This window has reset since Claude Code last reported it")).toBeTruthy();
+  // Six hours old: gone, with no new message, at the boundary itself (not at the next 30 s tick).
+  act(() => vi.advanceTimersByTime(4 * 3600_000 - 10_000));
+  expect(screen.getByRole("group", { name: "Plan usage" })).toBeTruthy();
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(screen.queryByRole("group", { name: "Plan usage" })).toBeNull();
+});
+
+// 006 review fix: the box, toolbar and status bar are keyed by the conversation the thread shows,
+// so a Restart, Clear or Resume into another conversation leaves no result of the last one.
+test("a new conversation in the thread starts the box and status bar afresh; the typed draft stays", async () => {
+  const fetchMock = vi.fn(async (url: string) =>
+    url.endsWith("/prompts")
+      ? new Response(JSON.stringify({ prompts: [] }))
+      : new Response(JSON.stringify({ error: { code: "unknown_error" } }), { status: 500 }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const drafts = new Map<string, { text: string; mentions: string[] }>();
+  const busy = card({ compact_block_reason: "working" });
+  const at = (conversation: string) => (
+    <LiveContext.Provider value={live({ cards: [busy], drafts, threadMeta: { app: { conversation, pruned: false } } })}>
+      <Thread thread="app" />
+    </LiveContext.Provider>
+  );
+  try {
+    const { rerender } = render(at("c1"));
+    const box = screen.getByLabelText(`Message to ${"⁨app⁩"}`) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    const failed = i18next.t("errors.unknown_error");
+    await waitFor(() => expect(document.querySelector(".composer-status")?.textContent).toBe(failed));
+    // Compact while busy: the status bar says why.
+    fireEvent.click(screen.getByRole("button", { name: i18next.t("statusbar.compact") }));
+    const why = i18next.t("statusbar.compact_blocked.working");
+    expect(document.querySelector(".statusbar-result")?.textContent).toBe(why);
+    fireEvent.change(screen.getByLabelText(`Message to ${"⁨app⁩"}`), { target: { value: "next" } });
+    rerender(at("c2"));
+    expect(document.querySelector(".composer-status")?.textContent).not.toBe(failed);
+    expect(document.querySelector(".statusbar-result")?.textContent).toBe("");
+    expect((screen.getByLabelText(`Message to ${"⁨app⁩"}`) as HTMLTextAreaElement).value).toBe("next"); // FR-091
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+// The one Modal (XII): portalled to the body, named by its title, focus in on open, Escape
+// closes, Tab stays inside, and focus goes back to what opened it.
+import { Modal } from "../../src/components/Modal";
+import { useState } from "react";
+
+function ModalHarness() {
+  const [open, setOpen] = useState(false);
+  return (
+    <form data-testid="outer" onSubmit={() => { throw new Error("the opener's form must not hear the dialog's submit"); }}>
+      <button type="button" onClick={() => setOpen(true)}>open</button>
+      {open && (
+        <Modal className="sheet" labelledBy="m-title" onClose={() => setOpen(false)}>
+          <h2 id="m-title">title</h2>
+          <form onSubmit={(e) => e.preventDefault()}>
+            <input aria-label="first" />
+            <button type="submit">last</button>
+          </form>
+        </Modal>
+      )}
+    </form>
+  );
+}
+
+test("Modal: portalled to the body, labelled and modal, focus in, Tab trapped, Escape closes, focus returns", async () => {
+  render(<ModalHarness />);
+  const opener = screen.getByRole("button", { name: "open" });
+  opener.focus();
+  fireEvent.click(opener);
+  const dialog = document.querySelector("dialog") as HTMLDialogElement;
+  expect(dialog.parentElement).toBe(document.body); // portalled: never inside the opener's form
+  expect(screen.getByTestId("outer").contains(dialog)).toBe(false);
+  expect(dialog.getAttribute("aria-modal")).toBe("true");
+  expect(dialog.getAttribute("aria-labelledby")).toBe("m-title");
+  const first = screen.getByLabelText("first");
+  expect(document.activeElement).toBe(first); // focus moved in
+  const last = screen.getByRole("button", { name: "last", hidden: true });
+  last.focus();
+  fireEvent.keyDown(last, { key: "Tab" });
+  expect(document.activeElement).toBe(first); // trapped: wraps to the first
+  fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+  expect(document.activeElement).toBe(last);
+  fireEvent.submit(last.closest("form") as HTMLFormElement); // stays in the dialog's own form
+  fireEvent.keyDown(last, { key: "Escape" });
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(document.activeElement).toBe(opener); // back to what opened it
 });

@@ -858,3 +858,116 @@ def test_project_stop_names_the_copies_it_leaves(  # akhiq review E4, FR-072
     assert stopped.copies == [{"conversation": s.conversation_id, "member": "api",
                                "worktree": "fix-1", "copy_path": str(copy)}]  # fmt: skip
     assert copy.is_dir()
+
+
+# --- 008: each launch's status line, from its own folder's settings (research U2, T104) -------
+
+
+def _owner_layer(path: Path, value: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"statusLine": value}))
+
+
+def _status(launch: repo.Launch | None) -> tuple[str | None, object]:
+    assert launch is not None and launch.settings_path
+    line = json.loads(Path(launch.settings_path).read_text()).get("statusLine")
+    owner = None
+    if isinstance(line, dict):
+        import shlex
+
+        args = shlex.split(str(line["command"]))  # pyright: ignore[reportUnknownArgumentType]
+        owner = next((a.split("=", 1)[1] for a in args if a.startswith("--owner-command=")), "")
+    return launch.statusline, owner
+
+
+@pytest.fixture
+def new_cli(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(conv, "claude_version", lambda: (2, 1, 306))
+
+
+def test_a_member_launch_wraps_its_own_status_line(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, new_cli: None
+) -> None:
+    conn = db.connect(locs.database)
+    api = ws.members[0].path
+    user = tmp_path / "claude-config" / "settings.json"
+    _owner_layer(user, {"type": "command", "command": "u"})
+    _owner_layer(api / ".claude" / "settings.json", {"type": "command", "command": "printf api"})
+    s = conv.start(locs, conn, ws, member="api")
+    assert _status(repo.get_launch(conn, s.launch_id)) == ("installed", "printf api")
+    web = conv.start(locs, conn, ws, member="web")  # no project layer: the user's
+    assert _status(repo.get_launch(conn, web.launch_id)) == ("installed", "u")
+
+
+def test_the_lead_reads_its_own_folder_and_the_users_settings(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, new_cli: None
+) -> None:
+    conn = db.connect(locs.database)
+    member = {"type": "command", "command": "member"}  # never the lead's: III
+    _owner_layer(ws.members[0].path / ".claude" / "settings.json", member)
+    _owner_layer(tmp_path / "claude-config" / "settings.json", None)  # turned off by the owner
+    s = conv.start(locs, conn, ws, member=None)
+    assert _status(repo.get_launch(conn, s.launch_id)) == ("owner_off", None)
+
+
+def test_a_resume_follows_the_settings_of_its_own_time(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, new_cli: None
+) -> None:
+    conn = db.connect(locs.database)
+    api = ws.members[0].path
+    _owner_layer(api / ".claude" / "settings.json", {"type": "command", "command": "first"})
+    first = conv.start(locs, conn, ws, member="api")
+    assert started(tmp_path, 1)
+    conv.stop(conn, ws, first.conversation_id)
+    _owner_layer(api / ".claude" / "settings.local.json", {"type": "static", "text": "x"})
+    again = conv.resume(locs, conn, ws, first.conversation_id, allow_unknown=True)
+    assert _status(repo.get_launch(conn, again.launch_id)) == ("owner_unsupported", None)
+    assert _status(repo.get_launch(conn, first.launch_id)) == ("installed", "first")
+    assert started(tmp_path, 2)
+    conv.stop(conn, ws, first.conversation_id)
+    (tmp_path / "managed-settings.json").write_text(json.dumps({"statusLine": None}))
+    third = conv.resume(locs, conn, ws, first.conversation_id, allow_unknown=True)
+    assert _status(repo.get_launch(conn, third.launch_id)) == ("managed", None)
+
+
+def test_a_copy_launch_reads_the_copys_own_settings(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, new_cli: None
+) -> None:
+    conn = db.connect(locs.database)
+    ws = _copies_on(locs, ws)
+    api = ws.members[0].path
+    _owner_layer(api / ".claude" / "settings.json", {"type": "command", "command": "own"})
+    copy = api / ".claude" / "worktrees" / "fix-1"
+    _owner_layer(copy / ".claude" / "settings.json", {"type": "command", "command": "copy"})
+    s = conv.start(locs, conn, ws, member="api", worktree="fix-1")
+    assert _status(repo.get_launch(conn, s.launch_id)) == ("installed", "copy")
+
+
+def test_a_first_copy_launch_reads_the_members_project_layer_and_no_local_one(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, new_cli: None
+) -> None:
+    """research U9: before Claude Code creates the copy, its committed project settings are the
+    member's; the member's local layer is not the copy's, so it is skipped."""
+    conn = db.connect(locs.database)
+    ws = _copies_on(locs, ws)
+    api = ws.members[0].path
+    _owner_layer(api / ".claude" / "settings.local.json", {"type": "command", "command": "mine"})
+    _owner_layer(api / ".claude" / "settings.json", {"type": "command", "command": "committed"})
+    _owner_layer(tmp_path / "claude-config" / "settings.json", {"type": "command", "command": "u"})
+    copy = api / ".claude" / "worktrees" / "fix-1"
+    assert not copy.exists()
+    s = conv.start(locs, conn, ws, member="api", worktree="fix-1")
+    assert _status(repo.get_launch(conn, s.launch_id)) == ("installed", "committed")
+    assert not copy.exists()  # read only: nothing created there by Rubban
+    (api / ".claude" / "settings.json").unlink()  # no project layer: the user's, never local
+    other = conv.start(locs, conn, ws, member="api", worktree="fix-2")
+    assert _status(repo.get_launch(conn, other.launch_id)) == ("installed", "u")
+
+
+def test_an_older_cli_gets_no_status_line_and_says_so(
+    locs: paths.Locations, ws: cfg.Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(conv, "claude_version", lambda: (2, 1, 305))
+    conn = db.connect(locs.database)
+    s = conv.start(locs, conn, ws, member="api")
+    assert _status(repo.get_launch(conn, s.launch_id)) == ("too_old", None)

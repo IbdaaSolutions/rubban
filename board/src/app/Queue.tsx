@@ -1,10 +1,12 @@
 import { useRef, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { NeedsYouItem, ProjectSummary, SessionRow } from "../api";
+import type { CardData, NeedsYouItem, ProjectSummary, SessionLock, SessionRow } from "../api";
 import { displayState, stateClass, type DisplayState } from "../components/displayState";
 import { typing } from "../components/keys";
+import { LockMark } from "../components/LockMark";
 import { Ltr } from "../components/Ltr";
+import { RetryButton } from "../components/RetryButton";
 import { StateIcon } from "../components/LaneIcon";
 import { SessionControl, type SessionTarget } from "../components/SessionControl";
 import { StateBadge } from "../components/StateBadge";
@@ -87,6 +89,17 @@ function restOf(projects: ProjectSummary[]): { running: { project: string; row: 
   };
 }
 
+/** A row's lock and Retry state (006): the summary's own, or the live card's for the project shown. */
+function actionFacts(
+  row: NeedsYouItem | SessionRow,
+  live: CardData | undefined,
+): { lock: SessionLock | null; retryBlock: string | null | undefined } {
+  return {
+    lock: row.session_lock !== undefined ? row.session_lock : (live?.session_lock ?? null),
+    retryBlock: row.retry_block_reason !== undefined ? row.retry_block_reason : live?.retry_block_reason,
+  };
+}
+
 export function queueHref(e: Pick<QueueEntry, "project" | "item">): string {
   return href({ name: "queue", project: e.project, card: e.item.card });
 }
@@ -115,7 +128,9 @@ export function Queue({
   selected: string | null;
 }) {
   const { t, i18n } = useTranslation();
-  const { projects, serviceNow, online } = useLive();
+  const { projects, serviceNow, online, cards, project: viewed } = useLive();
+  const liveCard = (project: string, card: string | null) =>
+    project === viewed && card !== null ? (cards?.find((c) => c.id === card) ?? undefined) : undefined;
   const layout = useLayout();
   const list = useRef<HTMLDivElement>(null);
   const text = useStateText();
@@ -160,8 +175,23 @@ export function Queue({
     const key = `${e.project}\u0000${e.item.card}`;
     const isSelected = selected === key;
     // Where the state came from and how old it is (Constitution V), said once to assistive tech.
-    const shown = displayState({ lane: e.item.lane, reason: e.item.reason, error: e.item.error ?? false, source: e.item.source ?? null, age_seconds: e.item.age_seconds ?? null }, null);
+    const cardNow = liveCard(e.project, e.item.card);
+    const shown = displayState(
+      {
+        lane: e.item.lane,
+        reason: e.item.reason,
+        error: e.item.error ?? false,
+        source: e.item.source ?? null,
+        age_seconds: e.item.age_seconds ?? null,
+        rate_limit_resets_at: e.item.rate_limit_resets_at ?? cardNow?.rate_limit_resets_at ?? null,
+      },
+      null,
+    );
     const seen = text.observed({ ...shown, ageSeconds: null, at: e.item.observed_at ?? null });
+    const resets = text.resets(shown); // 008: Rate-limited says when its window resets, when known
+    const facts = actionFacts(e.item, cardNow);
+    // Retry only where the card says it may be pressed now; never guessed when it is not said.
+    const retry = e.kind === "rate_limited" && facts.retryBlock === null;
     return (
       <li key={key} className={`queue-item${isSelected ? " is-selected" : ""}${e.kind === "permission" ? " is-attention" : ""}`}>
         <a
@@ -178,6 +208,8 @@ export function Queue({
           <span className="queue-main">
             <span className="queue-top">
               <span className={`queue-kind ${stateClass(e.state)}`}>{kindText}</span>
+              {resets && <span className="queue-resets">{resets}</span>}
+              <LockMark lock={facts.lock} />
               <span className="queue-age">{ageOf(e.item.observed_at)}</span>
             </span>
             <span className="queue-title">{title}</span>
@@ -189,6 +221,7 @@ export function Queue({
             )}
           </span>
         </a>
+        {retry && <RetryButton card={e.item.card} name={name} compact />}
         <SessionControl target={targetOf(e.project, e.item, name)} variant="icon" />
       </li>
     );
@@ -200,6 +233,7 @@ export function Queue({
     const line = row.lane === "working" && row.turn_from ? t(`nav.turn.${row.turn_from.kind}`, { name: row.turn_from.name ?? "" }) : null;
     // Where the state came from and how old it is (Constitution V), said once to assistive tech.
     const seen = text.observed({ ...shown, ageSeconds: null, at: row.stopped?.at ?? row.observed_at ?? null });
+    const lock = row.card === null ? null : actionFacts(row, liveCard(project, row.card)).lock;
     return (
       <li key={`${project}\u0000${row.kind}\u0000${row.name}`} className="queue-item">
         <a
@@ -215,6 +249,7 @@ export function Queue({
           <span className="queue-main">
             <span className="queue-top">
               <strong className="queue-name">{row.kind === "lead_session" ? name : <Ltr value={name} />}</strong>
+              <LockMark lock={lock} />
               <span className="queue-age">{ageOf(row.stopped?.at ?? row.observed_at)}</span>
             </span>
             <span className="queue-line">

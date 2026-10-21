@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from fastapi import FastAPI, Request, WebSocket
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
 
@@ -36,14 +36,23 @@ from rubban import messages, paths, versioncheck
 from rubban.config import brief as brief_mod
 from rubban.config import models as cfg
 from rubban.config import spaces as spaces_mod
-from rubban.launch import agents_probe, conversation, lock, tmux
+from rubban.launch import agents_probe, conversation, lock, partner, resumable, tmux
 from rubban.launch import argv as argv_mod
 from rubban.launch import project as project_mod
-from rubban.service import auth, plans, proxyheaders
+from rubban.service import attachments, auth, files, plans, proxyheaders
+from rubban.service import memory as memory_mod
+from rubban.service import prompts as prompts_mod
+from rubban.service import prs as prs_mod
+from rubban.service import usage as usage_mod
+from rubban.service import workbench_files as wb
 from rubban.service.authz import Action, authorize
 from rubban.service.composer import (
+    COMPACT_TEXT,
     MAX_CHARS,
+    RETRY_TEXT,
     Composer,
+    UnsettledError,
+    attach_block,
     text_problem,
 )
 from rubban.service.live import (
@@ -55,9 +64,10 @@ from rubban.service.live import (
     close_sessions,
     close_socket,
     conversation_json,
+    found_files,
     history,
     live_snapshot,
-    message_json,
+    messages_json,
     plan_json,
     plan_ref,
     project_config,
@@ -68,6 +78,7 @@ from rubban.service.live import (
     review_json,
     reviewed_plan_text,
     room_json,
+    session_lock_json,
     thread_conversation,
     thread_meta,
     thread_names,
@@ -105,6 +116,15 @@ class Board:
     )
     # The project each live viewer is looking at (002 US3); None follows the default.
     views: dict[WebSocket, str | None] = field(default_factory=dict[WebSocket, str | None])
+    # 006: uploads streaming now, so the quota holds before a body is read (review boundary 2).
+    uploads: attachments.UploadSlots = field(default_factory=attachments.UploadSlots)
+    # 007 US2: the owner's own gh, found once when the service starts (W9.5), and its cache.
+    prs: prs_mod.Prs = field(default_factory=lambda: prs_mod.Prs(None))
+    # 007 review P2: per project, one of a partner open, a settings change (with the ending of
+    # partner shells it may bring) and a partner terminal's registration at a time.
+    partner_locks: defaultdict[str, asyncio.Lock] = field(
+        default_factory=lambda: defaultdict(asyncio.Lock)
+    )
 
     _claude: tuple[float, tuple[int, ...] | None] = (float("-inf"), None)
 
@@ -258,11 +278,57 @@ def active_locales() -> list[dict[str, str]]:
 
 
 BRIEF_BODY_MAX = 64 * 1024  # PUT …/brief: {instructions (≤ 16 KB of UTF-8), base_revision}
+# GET /api/v1/attachments/{id} (006 contracts): shown as an image, never run, guessed or kept.
+# no-store stays: a cleared record must leave no copy in the browser's cache (Principle VI).
+ATTACHMENT_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Content-Disposition": "inline",
+    "Cache-Control": "private, no-store",
+    "Content-Security-Policy": "default-src 'none'; img-src 'self'; sandbox",
+}
+PROMPT_BODY_MAX = 64 * 1024  # a saved prompt: a label and at most MAX_CHARS of text, as JSON
+
+
+def tool_on(ws: cfg.Workspace | None, name: str) -> bool:
+    """The one guard of every 007 route (research W1): is the project's tool on? A route whose
+    tool is off answers 404 ``not_found``, as if it did not exist (SC-002)."""
+    return ws is not None and ws.board.tools.on(name)
+
+
+def tool_switches(tools: object) -> bool:
+    """``tools`` in a settings change: known names only, each a real boolean."""
+    if not isinstance(tools, dict):
+        return False
+    given = cast(dict[object, object], tools)
+    return all(k in cfg.TOOL_NAMES and isinstance(v, bool) for k, v in given.items())
+
+
+def settings_values(data: Mapping[str, object]) -> dict[str, object]:
+    """A project definition's board-editable settings, flat (``history.max_age_days``,
+    ``tools.files``…): what the settings record compares and keeps."""
+    out: dict[str, object] = {}
+    for section in ("history", "board"):
+        part = data.get(section)
+        if not isinstance(part, dict):
+            continue
+        for key, value in cast(dict[str, object], part).items():
+            if key == "tools" and isinstance(value, dict):
+                for name, on in cast(dict[str, object], value).items():
+                    out[f"tools.{name}"] = on
+            else:
+                out[f"history.{key}" if section == "history" else key] = value
+    for key in ("remote_control", "show_cost"):
+        out[key] = data.get(key)
+    return out
 
 
 def create_app(board: Board) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.board = board
+    # Uploads never sent, and reservations a stopped service left, go when it starts (006 R6).
+    with contextlib.suppress(OSError, paths.UnsafeLocationError):
+        attachments.sweep_unsent(board.conn, board.locs)
+    repo.release_sending_file_notes(board.conn)  # 007: a Send the stopped service left (W9.9)
 
     @app.middleware("http")
     async def security(
@@ -278,18 +344,29 @@ def create_app(board: Board) -> FastAPI:
         return auth.session_for(board.conn, request.cookies.get(COOKIE))
 
     def guard(
-        request: Request, action: Action | None, *, write: bool = False
+        request: Request,
+        action: Action | None,
+        *,
+        write: bool = False,
+        target: str | None = None,
     ) -> auth.Session | JSONResponse:
-        """Signed in (and the CSRF header for a change), then ``action`` authorised. ``None``
-        only for a route that authorises each action itself once it knows them."""
+        """Signed in (and the CSRF header for a change), then ``action`` authorised (on
+        ``target``, a project, when the route names one). ``None`` only for a route that
+        authorises itself once it knows its action or target (``allowed``)."""
         session = session_of(request)
         if session is None:
             return error(401, "signed_out")
         if write and not auth.csrf_ok(session, request.headers.get(CSRF_HEADER)):
             return error(403, "csrf")
-        if action is not None and not authorize(session.user, action):
+        if action is not None and not authorize(session.user, action, target):
             return error(403, "forbidden")
         return session
+
+    def allowed(s: auth.Session, action: Action, target: str | None) -> JSONResponse | None:
+        """The one ``authorize`` of a route that first had to look up its target (006: an
+        attachment's project). Asked even when nothing was found, so a refusal is 403 whatever
+        exists, and a missing thing is 404 only to a user who may ask."""
+        return None if authorize(s.user, action, target) else error(403, "forbidden")
 
     def composer() -> Composer:
         """The one composer: its per-session locks and its Escape cooldown are shared."""
@@ -300,9 +377,29 @@ def create_app(board: Board) -> FastAPI:
     def live_launch(card_id: str) -> repo.Launch | None:
         """A running session's launch a card action may type into, or None (404)."""
         launch = repo.get_launch(board.conn, card_id)
-        if launch is None or launch.ended_at is not None or launch.kind == "aux_window":
-            return None
+        if launch is None or launch.ended_at is not None or launch.side:
+            return None  # nothing is typed into a start-command window or a partner shell
         return launch
+
+    def card_conversation(launch_id: str, asked: str) -> str | None:
+        """The conversation a card's launch works in now. Ended since (a Restart stopped it),
+        the one it worked in last, when that is still the one asked for: the conversation goes
+        on, in its new launch."""
+        now_in = repo.launch_conversation_of(board.conn, launch_id)
+        launch = repo.get_launch(board.conn, launch_id)
+        if now_in is None and launch is not None and launch.ended_at is not None:
+            past = repo.launch_sessions(board.conn, launch_id)
+            return asked if past and past[-1][0] == asked else None
+        return now_in
+
+    def running_in(conversation_id: str) -> Callable[[], tuple[str | None, str | None]]:
+        """For ``Composer.holding``: the conversation, with the launch running in it now."""
+
+        def target() -> tuple[str | None, str | None]:
+            live = conversation.live_launch(board.conn, conversation_id)
+            return (live.id if live else None), conversation_id
+
+        return target
 
     def conversation_launch(conversation_id: str) -> str | JSONResponse:
         """The live launch an action addressed by conversation goes to, or the refusal."""
@@ -400,6 +497,9 @@ def create_app(board: Board) -> FastAPI:
         return JSONResponse({
             "username": u.username, "display_name": u.display_name, "locale": u.locale,
             "theme": u.theme, "is_owner": u.is_owner, "csrf": s.csrf_token,
+            # 004 US4: whether this viewer may "Open on this computer" (the open route's own
+            # check: the owner's setting, and a raw loopback peer that is no trusted proxy).
+            "local": opens_locally(request),
         })  # fmt: skip
 
     @app.get("/api/v1/about")
@@ -483,28 +583,144 @@ def create_app(board: Board) -> FastAPI:
         body = await json_object(request)
         if body is None:
             return error(400, "bad_request")
-        text = body.get("text")
-        if not isinstance(text, str):
-            return error(400, "empty_text")
-        problem = text_problem(text)
-        if problem is not None:
-            return error(400, problem, max=MAX_CHARS)
-        result = await composer().deliver(s.user.id, launch, text)
-        if result.outcome == "delivered" and launch.member:
-            # The agent's thread holds what you sent it (FR-090); undelivered text is not kept.
-            repo.add_room_message(
-                board.conn, workspace=launch.workspace, thread=launch.member, launch_id=launch.id,
+        ids = attachment_ids(body)
+        if isinstance(ids, JSONResponse):
+            return ids
+        text = message_text(body.get("text"), ids)
+        if isinstance(text, JSONResponse):
+            return text
+        command = compact_command(text, ids)
+        if command is not False:
+            return command if isinstance(command, JSONResponse) else await compact_as(s, launch)
+        return await send_message(s, launch, text, ids, sent_record(s, launch, text, ids))
+
+    def sent_record(
+        s: auth.Session, launch: repo.Launch, text: str, ids: list[str]
+    ) -> Callable[[], str | None]:
+        """How a delivered board message is kept. The agent's thread holds what you sent it
+        (FR-090); undelivered text is not kept. A message with images is kept in the lead's
+        record too: its images belong to a message."""
+        thread = launch.member or (repo.ROOM if ids else None)
+
+        def record() -> str | None:
+            if thread is None:
+                return None
+            mid = repo.add_room_message(
+                board.conn, workspace=launch.workspace, thread=thread, launch_id=launch.id,
                 author="user", user_id=s.user.id, text=text, **history(board, launch.workspace),
             )  # fmt: skip
             repo.title_from_first_message(  # FR-032: titled by what the user first sent
                 board.conn,
-                repo.thread_conversation(board.conn, launch.workspace, launch.member, launch.id),
+                repo.thread_conversation(board.conn, launch.workspace, thread, launch.id),
                 text,
             )
+            return mid
+
+        return record
+
+    def attachment_ids(body: dict[str, object]) -> list[str] | JSONResponse:
+        """A compose's ``attachments``: 0-5 upload ids (006 contracts "Compose")."""
+        raw = body.get("attachments", [])
+        if not isinstance(raw, list) or not all(
+            isinstance(i, str) for i in cast(list[object], raw)
+        ):
+            return error(400, "bad_request")
+        ids = cast(list[str], raw)
+        if len(ids) > attachments.MAX_PER_MESSAGE:
+            return error(400, "too_many_attachments", max=attachments.MAX_PER_MESSAGE)
+        return ids
+
+    def message_text(text: object, ids: list[str]) -> str | JSONResponse:
+        """The owner's text, checked; it may be empty when the message carries images."""
+        if not isinstance(text, str) and not (text is None and ids):
+            return error(400, "empty_text")
+        text = text if isinstance(text, str) else ""
+        if ids and not text.strip():
+            return ""
+        problem = text_problem(text)
+        return text if problem is None else error(400, problem, max=MAX_CHARS)
+
+    def compact_command(text: str, ids: list[str], *, more: bool = False) -> bool | JSONResponse:
+        """006 R7: a message that is exactly ``/compact`` (trimmed) with nothing else (``ids``:
+        no images; ``more``: no mentions) is sent through Compact, the button's guarded path:
+        True. ``/compact`` with anything else is refused, before an upload is reserved. Any
+        other text, ``/`` or not, is the owner's own message: False."""
+        words = text.split()
+        if not words or words[0] != COMPACT_TEXT:
+            return False
+        if len(words) == 1 and not ids and not more:
+            return True
+        return error(400, "slash_not_allowed")
+
+    async def send_message(
+        s: auth.Session,
+        launch: repo.Launch,
+        message: str,
+        ids: list[str],
+        record: Callable[[], str | None],
+        *,
+        conversation: str | None = None,
+    ) -> Response:
+        """Deliver ``message`` and its images to ``launch`` (006 R6): the uploads are reserved
+        first (all or none, so two composes never send one), named by absolute path after the
+        text, given back on any refusal or failure, and marked sent in the transaction that
+        records the message (``record``, which returns its row id). ``conversation``: the one
+        the message was written for (else the launch's now), read before any wait and checked
+        again under the composer's mutexes: a launch moved meanwhile gets nothing."""
+        cid = conversation or repo.launch_conversation_of(board.conn, launch.id)
+        try:
+            if ids and cid is None:
+                raise repo.AttachmentError("bad_attachment")
+            files = attachments.resolve_for_send(
+                board.conn, board.locs, ids, conversation_id=cid or "", user_id=s.user.id
+            )
+        except repo.AttachmentError as exc:
+            return error(400, exc.code)
+        try:
+            wire = attachments.delivered_text(message, files)
+            if len(wire) > MAX_CHARS:  # the paths count: the session receives them all
+                attachments.release(board.conn, ids)
+                return error(400, "text_too_long", max=MAX_CHARS)
+            result = await composer().deliver(s.user.id, launch, wire, conversation=cid)
+        except BaseException:
+            attachments.release(board.conn, ids)
+            raise
+        if result.outcome != "delivered":
+            attachments.release(board.conn, ids)
+            await broadcast(board)
+            return error(409, result.code)
+        delivered(launch, ids, record)
         await broadcast(board)
-        if result.outcome == "delivered":
-            return JSONResponse({"outcome": "delivered"}, status_code=202)
-        return error(409, result.code)
+        return JSONResponse({"outcome": "delivered"}, status_code=202)
+
+    def delivered(launch: repo.Launch, ids: list[str], record: Callable[[], str | None]) -> None:
+        """Record a message the session got, its reserved images marked sent with it. If that
+        fails the session has the text all the same: the answer stays "delivered", the images
+        go back to ``uploaded`` (never left reserved) and the failure is logged."""
+        try:
+            with repo.transaction(board.conn):
+                mid = record()
+                if mid is not None and ids:
+                    # Cleared while it was being typed: the message stays, its images are gone.
+                    with contextlib.suppress(repo.AttachmentError):
+                        repo.mark_sent(board.conn, ids, message_id=mid)
+        except Exception:
+            log.exception("delivered to launch %s but not recorded", launch.id)
+            attachments.release(board.conn, ids)
+            return
+        if ids:
+            sweep_attachments()  # retention may just have removed an older message's images
+
+    async def clear_record(conversation_id: str) -> int:
+        """``plans.clear_record``, its images' folder removed off the event loop (rmtree)."""
+        removed = plans.clear_record(board.conn, board.locs, conversation_id,
+                                     attachment_folder=False)  # fmt: skip
+        await asyncio.to_thread(attachments.remove_folder, board.locs, conversation_id)
+        return removed
+
+    def sweep_attachments() -> None:
+        with contextlib.suppress(OSError, paths.UnsafeLocationError):
+            attachments.sweep(board.conn, board.locs)
 
     @app.post("/api/v1/cards/{card_id}/interrupt")
     async def interrupt(card_id: str, request: Request) -> Response:
@@ -525,6 +741,141 @@ def create_app(board: Board) -> FastAPI:
         if result.outcome in ("interrupted", "uncertain"):  # one Escape was sent
             return JSONResponse({"outcome": result.code}, status_code=202)
         return error(409, result.code)
+
+    # --- 006 US3: Retry (contracts/service-api.md "Retry", research R4) ----------------------
+
+    @app.post("/api/v1/cards/{card_id}/retry")
+    async def retry(card_id: str, request: Request) -> Response:
+        """Type RETRY_TEXT into a Rate-limited session, through the composer's guards."""
+        s = guard(request, Action.SESSION_TYPE, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        return await retry_as(s, card_id)
+
+    async def retry_as(s: auth.Session, card_id: str) -> Response:
+        """Retry for a request authorized once already (FR-064): both routes end here. The
+        record keeps it like any message the user sent, marked ``kind = 'retry'``; the board's
+        draft is never read or cleared."""
+        launch = live_launch(card_id)
+        if launch is None:
+            return error(404, "not_found")
+        result = await composer().retry(s.user.id, launch)
+        log.info("retry: user %s, launch %s: %s", s.user.id, launch.id, result.code)
+        if result.outcome != "delivered":
+            await broadcast(board)
+            return error(409, result.code)
+
+        def record() -> str:
+            return repo.add_room_message(
+                board.conn, workspace=launch.workspace, thread=launch.member or repo.ROOM,
+                launch_id=launch.id, author="user", user_id=s.user.id, text=RETRY_TEXT,
+                kind="retry", **history(board, launch.workspace),
+            )  # fmt: skip
+
+        delivered(launch, [], record)
+        await broadcast(board)
+        return JSONResponse({"outcome": "delivered"}, status_code=202)
+
+    # --- 006 US4: Compact (contracts/service-api.md "Compact", research R2) --------------------
+
+    @app.post("/api/v1/cards/{card_id}/compact")
+    async def compact(card_id: str, request: Request) -> Response:
+        """Type Claude Code's ``/compact`` into an idle session, through the composer's guards."""
+        s = guard(request, Action.SESSION_TYPE, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        launch = live_launch(card_id)
+        if launch is None:
+            return error(404, "not_found")
+        return await compact_as(s, launch)
+
+    async def compact_as(s: auth.Session, launch: repo.Launch) -> Response:
+        """Compact for a request authorized once already (FR-064): the routes and a compose of
+        exactly ``/compact`` end here. Nothing is kept in the thread: it is a command (the
+        composer's audit keeps who, when and the outcome), and "sent" never claims the
+        compaction finished (Principle V)."""
+        capable = versioncheck.supports("typed_compact", board.claude_version())
+        result = await composer().compact(s.user.id, launch, capable=capable)
+        log.info("compact: user %s, launch %s: %s", s.user.id, launch.id, result.code)
+        await broadcast(board)
+        if result.outcome == "sent":
+            return JSONResponse({"outcome": "sent"}, status_code=202)
+        return error(409, result.code)
+
+    # --- 006 US5: the session lock (contracts/service-api.md "Session lock", research R3) -----
+
+    @app.post("/api/v1/cards/{card_id}/lock")
+    async def card_lock(card_id: str, request: Request) -> Response:
+        return await session_lock_route(request, card_id=card_id, lock=True)
+
+    @app.post("/api/v1/cards/{card_id}/unlock")
+    async def card_unlock(card_id: str, request: Request) -> Response:
+        return await session_lock_route(request, card_id=card_id, lock=False)
+
+    @app.post("/api/v1/conversations/{conversation_id}/lock")
+    async def conversation_lock(conversation_id: str, request: Request) -> Response:
+        return await session_lock_route(request, conversation_id=conversation_id, lock=True)
+
+    @app.post("/api/v1/conversations/{conversation_id}/unlock")
+    async def conversation_unlock(conversation_id: str, request: Request) -> Response:
+        return await session_lock_route(request, conversation_id=conversation_id, lock=False)
+
+    async def session_lock_route(
+        request: Request,
+        *,
+        lock: bool,
+        card_id: str | None = None,
+        conversation_id: str | None = None,
+    ) -> Response:
+        """Lock a conversation against typing from the board, or unlock it; a card resolves to
+        the conversation its launch works in now. Written under the composer's mutexes of the
+        launch (a card's own; by conversation, the one running in it) and of that conversation
+        (``Composer.holding``), so an action in flight (a paste settling, Remote Control's
+        panel, a Restart's stop and relaunch) ends first, also one typed for the conversation
+        the launch has just left, and no key is pressed after the lock is recorded. Both are
+        read again once held: a card whose launch moved meanwhile locks the conversation it
+        works in now, never the one it left, and one that works in none is 409 ``not_running``.
+        Stop, Restart, Resume and the terminal are not affected."""
+        s = guard(request, None, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        if card_id is not None:
+            bound = live_launch(card_id)
+            denied = allowed(s, Action.SESSION_LOCK, bound.workspace if bound else None)
+            if denied is not None:
+                return denied
+            if bound is None:
+                return error(404, "not_found")
+            asked = repo.launch_conversation_of(board.conn, bound.id)
+            if asked is None:
+                return error(409, "no_conversation")
+            lid = bound.id
+
+            def target() -> tuple[str | None, str | None]:
+                return lid, card_conversation(lid, asked)
+        else:
+            c = repo.get_conversation(board.conn, conversation_id or "")
+            denied = allowed(s, Action.SESSION_LOCK, c.workspace if c else None)
+            if denied is not None:
+                return denied
+            if c is None:
+                return error(404, "not_found")
+            target = running_in(c.id)
+        change = repo.lock_conversation if lock else repo.unlock_conversation
+        try:
+            async with composer().holding(target) as cid:
+                if cid is None:
+                    return error(409, "not_running")
+                change(board.conn, cid, s.user.id)
+        except UnsettledError:  # it kept moving: as Restart says (launch_busy)
+            return error(409, "launch_busy")
+        except repo.ConversationError as exc:
+            return error(404 if exc.code == "not_found" else 409, exc.code)
+        log.info("session %s: user %s, conversation %s", "lock" if lock else "unlock",
+                 s.user.id, cid)  # fmt: skip
+        await push_conversation(board, cid)
+        await broadcast(board)
+        return JSONResponse({"session_lock": session_lock_json(board, cid)})
 
     @app.post("/api/v1/cards/{card_id}/remote-control")
     async def remote_control_on(card_id: str, request: Request) -> Response:
@@ -598,6 +949,663 @@ def create_app(board: Board) -> FastAPI:
             return JSONResponse({"outcome": result.outcome}, status_code=202)
         return error(400 if result.code == "bad_request" else 409, result.code)
 
+    # --- attachments (006 US2, contracts/service-api.md "Attachments", research R6) -----------
+
+    @app.post("/api/v1/cards/{card_id}/attachments")
+    async def attachment_upload(card_id: str, request: Request) -> Response:
+        """One image as the raw body (no multipart). Its type is read from its first bytes,
+        never from Content-Type; ``?name=`` is display text only."""
+        s = guard(request, None, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        launch = live_launch(card_id)
+        denied = allowed(s, Action.SESSION_TYPE, launch.workspace if launch else None)
+        if denied is not None:
+            return denied
+        if launch is None:
+            return error(404, "not_found")
+        return await upload_as(s, launch, request)
+
+    @app.post("/api/v1/conversations/{conversation_id}/attachments")
+    async def conversation_attachment_upload(conversation_id: str, request: Request) -> Response:
+        """An upload addressed by conversation: it is kept for that conversation's live launch."""
+        s = guard(request, None, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        c = repo.get_conversation(board.conn, conversation_id)
+        denied = allowed(s, Action.SESSION_TYPE, c.workspace if c else None)
+        if denied is not None:
+            return denied
+        live = conversation_launch(conversation_id)
+        if isinstance(live, JSONResponse):
+            return live
+        launch = live_launch(live)
+        if launch is None:
+            return error(409, "not_running")
+        return await upload_as(s, launch, request)
+
+    async def upload_as(s: auth.Session, launch: repo.Launch, request: Request) -> Response:
+        """Refused as the card's Attach is (``attach_block``), before a byte is read; then
+        streamed to disk, capped, and recorded with the quota (409 ``upload_quota``)."""
+        cid = repo.launch_conversation_of(board.conn, launch.id)
+        blocked = attach_block(
+            board.service.composer.enabled,
+            locked=cid is not None and repo.open_lock(board.conn, cid) is not None,
+            capable=versioncheck.supports("image_path_read", board.claude_version()),
+            conversation=cid is not None,
+        )
+        if blocked is not None or cid is None:
+            return error(409, blocked or "no_conversation")
+        declared = request.headers.get("content-length", "")
+        size = int(declared) if declared.isdecimal() else attachments.MAX_BYTES
+        if size > attachments.MAX_BYTES:  # said to be too large: not one byte is read
+            return error(413, "attachment_too_large", max=attachments.MAX_BYTES)
+        with contextlib.suppress(OSError, paths.UnsafeLocationError):
+            # Day-old uploads never sent; strays wait for the reconciler (it lists every folder).
+            attachments.sweep_unsent(board.conn, board.locs, strays=False)
+        try:
+            # A slot first (per user, a byte budget, and the unsent quota with what streams now
+            # counted), then the body, capped at the size it said it had.
+            with board.uploads.hold(board.conn, s.user.id, size):
+                a = await attachments.store(
+                    board.conn, board.locs, request.stream(), conversation_id=cid,
+                    launch_id=launch.id, user_id=s.user.id,
+                    name=request.query_params.get("name"), limit=size,
+                )  # fmt: skip
+        except repo.AttachmentError as exc:
+            if exc.code == "attachment_too_large":
+                return error(413, exc.code, max=attachments.MAX_BYTES)
+            return error(415 if exc.code == "not_an_image" else 409, exc.code)
+        log.info("attachment: user %s, launch %s: %s bytes", s.user.id, launch.id, a.size)
+        body = {"id": a.id, "name": a.name, "size": a.size, "media_type": a.media_type}
+        return JSONResponse(body, status_code=201)
+
+    def attachment_target(attachment_id: str) -> tuple[repo.Attachment | None, str | None]:
+        """An attachment and its project (the authorisation target), while its conversation
+        exists."""
+        a = repo.get_attachment(board.conn, attachment_id)
+        c = repo.get_conversation(board.conn, a.conversation_id) if a else None
+        return (a, c.workspace) if a and c else (None, None)
+
+    @app.get("/api/v1/attachments/{attachment_id}")
+    async def attachment_get(attachment_id: str, request: Request) -> Response:
+        """A sent image, to every user who may read its project, while its message is kept; an
+        unsent one only to its uploader. Served so a browser never runs or guesses it."""
+        s = guard(request, None)
+        if isinstance(s, JSONResponse):
+            return s
+        a, project = attachment_target(attachment_id)
+        denied = allowed(s, Action.BOARD_READ, project)
+        if denied is not None:
+            return denied
+        visible = a is not None and (
+            repo.message_exists(board.conn, a.message_id)
+            if a.message_id is not None
+            else a.uploaded_by == s.user.id
+        )
+        data = await asyncio.to_thread(attachments.read, board.locs, a) if a and visible else None
+        if a is None or data is None:
+            return error(404, "not_found")
+        return Response(content=data, media_type=a.media_type, headers=ATTACHMENT_HEADERS)
+
+    @app.delete("/api/v1/attachments/{attachment_id}")
+    async def attachment_delete(attachment_id: str, request: Request) -> Response:
+        """Its uploader removes an upload not sent yet; anything else is not found."""
+        s = guard(request, None, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        a, project = attachment_target(attachment_id)
+        denied = allowed(s, Action.SESSION_TYPE, project)
+        if denied is not None:
+            return denied
+        if a is None or not attachments.delete_upload(board.conn, board.locs, a, s.user.id):
+            return error(404, "not_found")
+        return Response(status_code=204)
+
+    # --- files named in agent replies (004 US4; research P3, P5) ------------------------------
+
+    def opens_locally(request: Request) -> bool:
+        """P5.2: one predicate for /me and the open route."""
+        peer = request.client.host if request.client else ""
+        return board.service.board.open_locally and files.is_local(peer, board.trusted)
+
+    def file_answer(response: Response) -> Response:
+        response.headers.update(files.HEADERS)  # every answer, errors and partials too
+        return response
+
+    def file_target(cid: object) -> tuple[repo.Conversation | None, str | None]:
+        c = repo.get_conversation(board.conn, cid) if isinstance(cid, str) and cid else None
+        return c, (c.workspace if c is not None else None)
+
+    async def open_named(c: repo.Conversation | None, path: object) -> files.Opened | None:
+        root = files.conversation_root(c)
+        if root is None or not isinstance(path, str) or not path:
+            return None
+        try:
+            return await asyncio.to_thread(files.open_file, root, path)
+        except files.NotFoundError:
+            return None
+
+    @app.get("/api/v1/files")
+    async def file_get(request: Request) -> Response:
+        """A file an agent named, inside its conversation's own folder, re-checked on every
+        request: inline only for magic-byte media and plain text, else a download; one Range;
+        a text preview as JSON. Every refusal is the same 404, which never echoes the path."""
+        s = guard(request, None)
+        if isinstance(s, JSONResponse):
+            return file_answer(s)
+        q = request.query_params
+        c, project = file_target(q.get("conversation"))
+        denied = allowed(s, Action.BOARD_READ, project)
+        if denied is not None:
+            return file_answer(denied)
+        want_preview, download = q.get("preview") == "1", q.get("download") == "1"
+        version = wb.parse_token(q["v"]) if "v" in q else None
+        if (want_preview and download) or ("v" in q and version is None):
+            return file_answer(error(400, "bad_request"))
+        opened = await open_named(c, q.get("path"))
+        if opened is None:
+            return file_answer(error(404, "not_found"))
+        # 007 W9.8: the version the board shows, checked on the very descriptor served.
+        if version is not None and not wb.matches(opened.fd, version):
+            opened.close()
+            return file_answer(error(409, "stale_version"))
+        if want_preview:
+            if opened.kind != "text":
+                opened.close()
+                return file_answer(error(409, "not_previewable"))
+            try:
+                shown = await asyncio.to_thread(files.preview, opened)
+            except files.NotFoundError:  # looks like credentials: the one refusal (SC-003)
+                return file_answer(error(404, "not_found"))
+            if shown is None:
+                return file_answer(error(409, "not_previewable"))
+            return file_answer(JSONResponse(shown))
+        size = opened.size
+        span = files.byte_range(request.headers.get("range"), size)
+        if span == files.UNSATISFIABLE or isinstance(span, str):
+            opened.close()
+            r = error(416, "range_not_satisfiable")
+            r.headers["Content-Range"] = f"bytes */{size}"
+            return file_answer(r)
+        inline = opened.media is not None and opened.kind in files.INLINE
+        start, end = span if span is not None else (0, size - 1)
+        length = max(0, end - start + 1)
+        headers = {
+            "Content-Disposition": files.disposition(inline and not download, opened.name),
+            "Accept-Ranges": "bytes",
+            "Content-Length": str(length),
+        }
+        if span is not None:
+            headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+        return file_answer(StreamingResponse(
+            files.chunks(opened.fd, start, length),
+            status_code=206 if span is not None else 200,
+            media_type=opened.media if inline else "application/octet-stream",
+            headers=headers,
+        ))  # fmt: skip
+
+    @app.post("/api/v1/files/open")
+    async def file_open(request: Request) -> Response:
+        """Open on this computer (P5.2, P5.3): only when the owner turned it on and the raw peer
+        is loopback and no trusted proxy; only inline-safe kinds; macOS ``open`` with the
+        validated real path as one argument, no shell. Rubban writes nothing (Principle II).
+        ``{conversation, path, v?}``: with ``v`` (the version token GET /files takes), a file no
+        longer that version is 409 ``stale_version`` and not opened; a bad token is 400."""
+        s = guard(request, None, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        body = await json_object(request)
+        c, project = file_target(body.get("conversation") if body else None)
+        denied = allowed(s, Action.SESSION_TYPE, project)
+        if denied is not None:
+            return denied
+        if not opens_locally(request):
+            return error(403, "not_local")
+        if body is None:
+            return error(400, "bad_request")
+        raw_v = body.get("v")  # the version the board shows, as GET /files takes it (W9.8)
+        version = wb.parse_token(raw_v) if isinstance(raw_v, str) else None
+        if "v" in body and version is None:
+            return error(400, "bad_request")
+        opened = await open_named(c, body.get("path"))
+        if opened is None:
+            return error(404, "not_found")
+        try:
+            if version is not None and not wb.matches(opened.fd, version):
+                return error(409, "stale_version")  # changed since it was shown: not opened
+            if not files.openable(opened):  # an inline kind under a name of that kind (P5.3)
+                return error(409, "not_openable")
+            real = files.real_path(opened)
+        finally:
+            opened.close()
+        if real is None:
+            return error(404, "not_found")
+        try:
+            await asyncio.to_thread(files.launch, real)
+        except OSError, files.subprocess.SubprocessError:
+            return error(502, "open_failed")
+        return JSONResponse({"outcome": "opened"}, status_code=202)
+
+    # --- 007 US1: Files and notes (research W2, W3, W9.6 to W9.10) ---------------------------
+
+    def workbench(
+        s: auth.Session, conversation_id: str, action: Action, tool: str
+    ) -> repo.Conversation | JSONResponse:
+        """A workbench route's conversation, once ``action`` is authorised on its project and
+        its ``tool`` is on there (``tool_on``); 404 ``not_found`` before anything else when the
+        tool is off (SC-002)."""
+        c = repo.get_conversation(board.conn, conversation_id)
+        denied = allowed(s, action, c.workspace if c else None)
+        if denied is not None:
+            return denied
+        if c is None or not tool_on(board.workspace(c.workspace), tool):
+            return error(404, "not_found")
+        return c
+
+    def note_target(s: auth.Session, note_id: str) -> repo.FileNote | JSONResponse:
+        note = repo.get_file_note(board.conn, note_id)
+        c = workbench(s, note.conversation_id if note else "", Action.FILE_NOTE, "notes")
+        if isinstance(c, JSONResponse):
+            return c
+        return note if note is not None else error(404, "not_found")
+
+    def own_version(c: repo.Conversation, version_id: object) -> repo.FileVersion | None:
+        v = repo.get_file_version(board.conn, version_id) if isinstance(version_id, str) else None
+        return v if v is not None and v.conversation_id == c.id else None
+
+    async def note_body(request: Request) -> dict[str, object] | JSONResponse:
+        try:
+            body = await capped_json(request, wb.NOTE_BODY_MAX)
+        except BodyTooLargeError:
+            return error(413, "note_too_long", max=wb.NOTE_MAX)
+        return body if body is not None else error(400, "bad_request")
+
+    async def still_present(c: repo.Conversation, v: repo.FileVersion) -> bool:
+        seen = await asyncio.to_thread(wb.stat_files, files.conversation_root(c), [v.rel])
+        now = seen.get(v.rel)
+        return now is not None and (now.mtime_ns, now.size) == (v.mtime_ns, v.size)
+
+    @app.get("/api/v1/conversations/{conversation_id}/files")
+    async def workbench_files_list(conversation_id: str, request: Request) -> Response:
+        """Every file the conversation's replies named, by path, with the versions seen,
+        newest first; only the one the file matches now is ``present`` (W2, W9.7)."""
+        s = guard(request, None)
+        if isinstance(s, JSONResponse):
+            return s
+        c = workbench(s, conversation_id, Action.BOARD_READ, "files")
+        if isinstance(c, JSONResponse):
+            return c
+        groups = wb.grouped(repo.file_versions(board.conn, c.id))
+        listed = groups[: wb.MAX_LISTED]
+        rels = [g[0].rel for g in listed]
+        seen = await asyncio.to_thread(wb.stat_files, files.conversation_root(c), rels)
+        out = wb.files_json(listed, seen, repo.file_marks(board.conn, c.id), s.user,
+                            auth.display_names(board.conn))  # fmt: skip
+        # ``at``: the service's time of this look, so the board says when it checked.
+        return JSONResponse({"files": out, "more": len(groups) > len(listed),
+                             "at": datetime.now(UTC).isoformat(timespec="seconds")})  # fmt: skip
+
+    @app.get("/api/v1/conversations/{conversation_id}/notes")
+    async def workbench_notes_list(conversation_id: str, request: Request) -> Response:
+        s = guard(request, None)
+        if isinstance(s, JSONResponse):
+            return s
+        c = workbench(s, conversation_id, Action.BOARD_READ, "notes")
+        if isinstance(c, JSONResponse):
+            return c
+        q = request.query_params
+        notes = repo.file_notes(board.conn, c.id, rel=q.get("rel") or None,
+                                version_id=q.get("version") or None)  # fmt: skip
+        names = auth.display_names(board.conn)
+        return JSONResponse({"notes": [wb.note_json(n, s.user, names) for n in notes]})
+
+    @app.post("/api/v1/conversations/{conversation_id}/notes")
+    async def workbench_note_add(conversation_id: str, request: Request) -> Response:
+        """Pin a note on a version the file still matches (W9.8): kept as typed, never sent
+        until Send is pressed."""
+        s = guard(request, None, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        c = workbench(s, conversation_id, Action.FILE_NOTE, "notes")
+        if isinstance(c, JSONResponse):
+            return c
+        body = await note_body(request)
+        if isinstance(body, JSONResponse):
+            return body
+        text, kind, vid = body.get("text"), body.get("kind"), body.get("version_id")
+        where = wb.position(body)
+        # Types first: an unhashable value is never looked up in a set (400, never a 500).
+        if (
+            where is None
+            or not isinstance(kind, str)
+            or kind not in wb.NOTE_KINDS
+            or not isinstance(vid, str)
+        ):
+            return error(400, "bad_request")
+        if (problem := wb.note_problem(text)) is not None:
+            return error(400, problem, max=wb.NOTE_MAX)
+        assert isinstance(text, str) and isinstance(kind, str)
+        v = own_version(c, vid)
+        if v is None:
+            return error(404, "not_found")
+        if not await still_present(c, v):
+            return error(409, "stale_version")
+        try:
+            note = repo.add_file_note(
+                board.conn, version_id=v.id, kind=kind, x_pct=cast(float, where["x_pct"]),
+                y_pct=cast(float, where["y_pct"]), t_ms=cast(int | None, where["t_ms"]),
+                page=cast(int | None, where["page"]), text=text, author=s.user.id,
+            )  # fmt: skip
+        except repo.NoteError as exc:
+            if exc.code == "not_found":
+                return error(404, exc.code)
+            return error(409, exc.code, max=repo.MAX_UNSENT)
+        names = auth.display_names(board.conn)
+        return JSONResponse({"note": wb.note_json(note, s.user, names)}, status_code=201)
+
+    @app.patch("/api/v1/notes/{note_id}")
+    async def workbench_note_edit(note_id: str, request: Request) -> Response:
+        """Change an unsent note's text or place (its version stays)."""
+        s = guard(request, None, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        note = note_target(s, note_id)
+        if isinstance(note, JSONResponse):
+            return note
+        body = await note_body(request)
+        if isinstance(body, JSONResponse):
+            return body
+        where = wb.position(body, partial=True)
+        change = dict(where or {})
+        if "text" in body:
+            if (problem := wb.note_problem(body["text"])) is not None:
+                return error(400, problem, max=wb.NOTE_MAX)
+            change["text"] = body["text"]
+        if where is None or not change or not body.keys() <= {*change, "text"}:
+            return error(400, "bad_request")
+        try:
+            note = repo.update_file_note(board.conn, note.id, **change)
+        except repo.NoteError as exc:
+            return error(404 if exc.code == "not_found" else 409, exc.code)
+        names = auth.display_names(board.conn)
+        return JSONResponse({"note": wb.note_json(note, s.user, names)})
+
+    @app.delete("/api/v1/notes/{note_id}")
+    async def workbench_note_delete(note_id: str, request: Request) -> Response:
+        s = guard(request, None, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        note = note_target(s, note_id)
+        if isinstance(note, JSONResponse):
+            return note
+        try:
+            repo.delete_file_note(board.conn, note.id)
+        except repo.NoteError as exc:
+            return error(404 if exc.code == "not_found" else 409, exc.code)
+        return Response(status_code=204)
+
+    sending: set[asyncio.Task[Response]] = set()  # notes deliveries under way (kept referenced)
+
+    def finished_send(task: asyncio.Task[Response]) -> None:
+        sending.discard(task)
+        if not task.cancelled() and (exc := task.exception()) is not None:
+            log.error("notes send failed", exc_info=exc)  # its request may have gone already
+
+    @app.post("/api/v1/conversations/{conversation_id}/notes/send")
+    async def workbench_notes_send(conversation_id: str, request: Request) -> Response:
+        """Send a version's unsent notes as one message (W3, W9.9, W9.10), through the compose
+        path (``send_message``): the lock, waiting and state guards and both mutexes apply,
+        and a refusal types nothing. The notes are reserved first, so a second press finds
+        none (409 ``no_notes``); given back on any refusal or failure; sent on delivery."""
+        s = guard(request, None, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        c = workbench(s, conversation_id, Action.SESSION_TYPE, "notes")
+        if isinstance(c, JSONResponse):
+            return c
+        body = await note_body(request)
+        if isinstance(body, JSONResponse):
+            return body
+        if not isinstance(body.get("version_id"), str):
+            return error(400, "bad_request")
+        v = own_version(c, body["version_id"])
+        if v is None:
+            return error(404, "not_found")
+        live = conversation_launch(c.id)
+        launch = live_launch(live) if isinstance(live, str) else None
+        if launch is None:
+            return live if isinstance(live, JSONResponse) else error(409, "not_running")
+        notes = repo.reserve_file_notes(board.conn, c.id, v.id)
+        if not notes:
+            return error(409, "no_notes")
+        ids = [n.id for n in notes]
+        try:
+            n, _of = wb.numbered(repo.file_versions(board.conn, c.id, v.rel))[v.id]
+            text = wb.wire(v.rel, n, v.mtime_ns, notes)
+            if len(text) > MAX_CHARS:
+                repo.release_file_notes(board.conn, ids)
+                fit = wb.fitting(v.rel, n, v.mtime_ns, notes, MAX_CHARS)
+                return error(400, "notes_too_long", fit=fit, max=MAX_CHARS)
+            kept = sent_record(s, launch, text, [])
+        except BaseException:
+            repo.release_file_notes(board.conn, ids)
+            raise
+
+        def record() -> str | None:
+            mid = kept()
+            repo.mark_file_notes_sent(board.conn, ids)  # with the message, all or nothing
+            return mid
+
+        async def deliver() -> Response:
+            try:
+                answer = await send_message(s, launch, text, [], record, conversation=c.id)
+            except asyncio.CancelledError:
+                # Only the service stopping cancels this task: whether the text was typed is
+                # not known, so the notes stay reserved (the next start gives them back).
+                raise
+            except BaseException:
+                repo.release_file_notes(board.conn, ids)
+                raise
+            if answer.status_code != 202:  # not delivered: confirmed, so given back
+                repo.release_file_notes(board.conn, ids)
+                return answer
+            # The session has the text even if keeping it failed (``delivered`` logs that).
+            repo.mark_file_notes_sent(board.conn, ids)
+            log.info("notes sent: user %s, conversation %s: %d", s.user.id, c.id, len(ids))
+            return JSONResponse({"outcome": "delivered", "sent": len(ids)}, status_code=202)
+
+        # 007 review P2: a request that goes away (the browser closed) never cancels a delivery
+        # under way. Typing and recording finish in a task of their own; the route waits for it.
+        task = asyncio.create_task(deliver())
+        sending.add(task)
+        task.add_done_callback(finished_send)
+        return await asyncio.shield(task)
+
+    @app.put("/api/v1/conversations/{conversation_id}/marks")
+    async def workbench_mark(conversation_id: str, request: Request) -> Response:
+        """Approved, Needs changes, or none, on one version: recorded and shown, never sent."""
+        s = guard(request, None, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        c = workbench(s, conversation_id, Action.FILE_NOTE, "notes")
+        if isinstance(c, JSONResponse):
+            return c
+        body = await note_body(request)
+        if isinstance(body, JSONResponse):
+            return body
+        mark, vid = body.get("mark", ...), body.get("version_id")
+        if not isinstance(vid, str) or not (
+            mark is None or (isinstance(mark, str) and mark in wb.MARKS)
+        ):
+            return error(400, "bad_request")
+        try:
+            done = repo.set_mark(board.conn, c.id, vid, mark, s.user.id)
+        except repo.NoteError:
+            return error(404, "not_found")
+        names = auth.display_names(board.conn)
+        return JSONResponse({"mark": wb.mark_json(done, s.user, names)})
+
+    # --- 007 US2 to US4: PRs & CI, Memory, Partner (research W4 to W6, W9.1 to W9.5) ---------
+
+    def member_tool(
+        project: str, member: str, tool: str
+    ) -> tuple[cfg.Workspace, cfg.Member] | JSONResponse:
+        """A member route's project and member, once its ``tool`` is on there; 404 otherwise,
+        whatever exists (SC-002)."""
+        ws = board.workspace(project) if project in board.projects() else None
+        if ws is None or not tool_on(ws, tool):
+            return error(404, "not_found")
+        m = ws.member(member)
+        return (ws, m) if m is not None else error(404, "not_found")
+
+    prs_locks: defaultdict[tuple[str, str], asyncio.Lock] = defaultdict(asyncio.Lock)
+
+    @app.get("/api/v1/projects/{project}/members/{member}/prs")
+    async def member_prs(project: str, member: str, request: Request) -> Response:
+        """The member's open PRs and their checks from the owner's own gh, at most once a
+        minute per member; an outcome code when gh cannot say (W4, W9.5)."""
+        s = guard(request, Action.BOARD_READ, target=project)
+        if isinstance(s, JSONResponse):
+            return s
+        found = member_tool(project, member, "prs")
+        if isinstance(found, JSONResponse):
+            return found
+        ws, m = found
+        key = (ws.name, m.name)
+        async with prs_locks[key]:  # one gh run per member at a time; the rest share it
+            result = board.prs.cached(key)
+            if result is None:
+                result = await asyncio.to_thread(prs_mod.fetch, board.prs.gh, m.path)
+                board.prs.keep(key, result)
+        if not prs_locks[key].locked():
+            prs_locks.pop(key, None)
+        return JSONResponse(result, headers={"Cache-Control": "private, no-store"})
+
+    def memory_others() -> tuple[list[Path], bool]:
+        """Every other folder Claude Code may keep memory for (members of every project, their
+        separate copies, the leads), and whether every project could be read: one that could
+        not might hold a folder of the same name (W9.1 fails closed)."""
+        folders: list[Path] = []
+        complete = True
+        for name in board.projects():
+            w = board.workspace(name)
+            if w is None:
+                complete = False
+                continue
+            folders += [m.path for m in w.members]
+            folders.append(board.locs.lead_dir(name))
+        return folders, complete
+
+    async def memory_target(project: str, member: str) -> tuple[cfg.Member, bool] | JSONResponse:
+        found = member_tool(project, member, "memory")
+        if isinstance(found, JSONResponse):
+            return found
+        m = found[1]
+        copies = [argv_mod.copy_folder(Path(f), slug) for f, slug in repo.copy_folders(board.conn)]
+
+        def unclear() -> bool:
+            others, complete = memory_others()
+            return not complete or memory_mod.ambiguous(m.path, [*others, *copies])
+
+        return m, await asyncio.to_thread(unclear)
+
+    @app.get("/api/v1/projects/{project}/members/{member}/memory")
+    async def member_memory(project: str, member: str, request: Request) -> Response:
+        """The member's instruction files and its folder's auto-memory, read-only (W5, W9.1)."""
+        s = guard(request, Action.BOARD_READ, target=project)
+        if isinstance(s, JSONResponse):
+            return s
+        found = await memory_target(project, member)
+        if isinstance(found, JSONResponse):
+            return found
+        m, unclear = found
+        listed = await asyncio.to_thread(
+            memory_mod.listing, m.path, resumable.claude_home(), ambiguous=unclear
+        )
+        now = datetime.now(UTC)
+        return JSONResponse({"files": [e.json(now) for e in listed], "memory_ambiguous": unclear,
+                             "at": now.isoformat(timespec="seconds")},
+                            headers={"Cache-Control": "private, no-store"})  # fmt: skip
+
+    @app.get("/api/v1/projects/{project}/members/{member}/memory/{file_id}")
+    async def member_memory_file(
+        project: str, member: str, file_id: str, request: Request
+    ) -> Response:
+        """One listed file's first 256 KB as text (W5, W9.2); 404 for anything not listed."""
+        s = guard(request, Action.BOARD_READ, target=project)
+        if isinstance(s, JSONResponse):
+            return s
+        found = await memory_target(project, member)
+        if isinstance(found, JSONResponse):
+            return found
+        m, unclear = found
+
+        def read() -> dict[str, object] | None:
+            fd = memory_mod.open_entry(m.path, resumable.claude_home(), file_id,
+                                       ambiguous=unclear)  # fmt: skip
+            return memory_mod.content(fd, memory_mod.entry_name(file_id))
+
+        try:
+            shown = await asyncio.to_thread(read)
+        except memory_mod.NotFoundError:
+            return error(404, "not_found")
+        except memory_mod.CredentialsError as exc:  # Principle I: listed as refused, not served
+            code = "too_large" if exc.code == memory_mod.TOO_LARGE else "looks_like_credentials"
+            return error(409, code)
+        if shown is None:
+            return error(409, "not_text")
+        return JSONResponse(shown, headers={"Cache-Control": "private, no-store"})
+
+    @app.post("/api/v1/projects/{project}/members/{member}/partner")
+    async def member_partner(project: str, member: str, request: Request) -> Response:
+        """Open (or reuse) the member's partner shell: the owner's, with the partner tool and
+        the web terminal both on (W6, W9.3, W9.4). The open is recorded."""
+        s = guard(request, Action.PARTNER_SHELL, write=True, target=project)
+        if isinstance(s, JSONResponse):
+            return s
+        # Under the project's partner lock, with the config read afresh inside it: a change
+        # turning partner off either ends this shell after it is made or is seen here (P2).
+        async with board.partner_locks[project]:
+            found = member_tool(project, member, "partner")
+            if isinstance(found, JSONResponse):
+                return found
+            ws, m = found
+            if not board.service.terminal.enabled:
+                return error(409, "terminal_off")
+
+            def run() -> partner.Opened:
+                conn = db.connect(board.locs.database)
+                try:
+                    return partner.open_shell(board.locs, conn, ws, m)
+                finally:
+                    conn.close()
+
+            try:
+                opened = await asyncio.to_thread(run)
+            except partner.PartnerError as exc:
+                return error(409, exc.code)
+            except lock.WorkspaceLockedError:
+                return error(409, "launch_busy")
+            except tmux.TmuxError:
+                return error(503, "tmux_failed")
+            repo.add_settings_change(board.conn, ws.name, "partner_opened", m.name, s.user.id)
+        return JSONResponse({"card": opened.card, "reused": opened.reused}, status_code=201)
+
+    async def end_partners(project: str) -> None:
+        """The partner tool was turned off (W9.3): the project's partner shells end and their
+        terminal sockets close (4403). One tmux could not end stays recorded, for reconcile."""
+        for launch in repo.active_launches(board.conn, project):
+            if launch.kind != partner.KIND:
+                continue
+            if board.terminal is not None:
+                await board.terminal.close_launch(launch.id, WS_CLOSE_FORBIDDEN)
+            try:
+                await asyncio.to_thread(partner.kill, launch)
+            except tmux.TmuxError:
+                continue
+            repo.end_launch(board.conn, launch.id)
+
     # --- the room: the lead's conversation (FR-083 to FR-087) --------------------------------
 
     @app.get("/api/v1/room")
@@ -606,7 +1614,7 @@ def create_app(board: Board) -> FastAPI:
         if isinstance(s, JSONResponse):
             return s
         ws = viewed(request)
-        return JSONResponse({"messages": room_json(board, ws.name, s.user) if ws else []})
+        return JSONResponse({"messages": await room_json(board, ws.name, s.user) if ws else []})
 
     @app.post("/api/v1/room")
     async def room_send(request: Request) -> Response:
@@ -621,35 +1629,39 @@ def create_app(board: Board) -> FastAPI:
         lead = next((lch for lch in launches if lch.kind == "lead_session"), None)
         if ws is None or lead is None:
             return error(409, "no_lead")
-        text, raw_mentions = body.get("text"), body.get("mentions", [])
-        if not isinstance(text, str) or not text.strip():
-            return error(400, "empty_text")
-        problem = text_problem(text)
-        if problem is not None:
-            return error(400, problem, max=MAX_CHARS)
+        ids = attachment_ids(body)
+        if isinstance(ids, JSONResponse):
+            return ids
+        text, raw_mentions = message_text(body.get("text"), ids), body.get("mentions", [])
+        if isinstance(text, JSONResponse):
+            return text
         if not isinstance(raw_mentions, list):
             return error(400, "bad_request")
         allowed = {m.name for m in ws.members} | {ROOM_EVERYONE}
         mentions = tuple(dict.fromkeys(str(m) for m in cast(list[object], raw_mentions)))
         if not set(mentions) <= allowed or (ROOM_EVERYONE in mentions and len(mentions) > 1):
             return error(400, "bad_mention")
+        command = compact_command(text, ids, more=bool(mentions))
+        if command is not False:
+            return command if isinstance(command, JSONResponse) else await compact_as(s, lead)
         # The text goes exactly as typed (FR-084); mentions are prefixed, never mixed in.
         message = "".join(f"@{m} " for m in mentions) + text
         if len(message) > MAX_CHARS:
             return error(400, "text_too_long", max=MAX_CHARS)
-        result = await composer().deliver(s.user.id, lead, message)
-        if result.outcome == "delivered":
-            repo.add_room_message(
-                board.conn, workspace=ws.name, launch_id=lead.id, author="user",
-                user_id=s.user.id, mentions=mentions, text=text, **history(board, ws.name),
+        project = ws.name
+
+        def record() -> str:
+            mid = repo.add_room_message(
+                board.conn, workspace=project, launch_id=lead.id, author="user",
+                user_id=s.user.id, mentions=mentions, text=text, **history(board, project),
             )  # fmt: skip
             repo.title_from_first_message(  # FR-032 (the mentions are not part of the title)
-                board.conn, repo.thread_conversation(board.conn, ws.name, repo.ROOM, lead.id), text
+                board.conn, repo.thread_conversation(board.conn, project, repo.ROOM, lead.id), text
             )
-        await broadcast(board)
-        if result.outcome == "delivered":
-            return JSONResponse({"outcome": "delivered"}, status_code=202)
-        return error(409, result.code)
+            return mid
+
+        # Images go to the lead's current conversation, uploaded to the lead's card (006).
+        return await send_message(s, lead, message, ids, record)
 
     # --- projects (002 US3, contracts/service-api.md "Projects and spaces") ---------------
 
@@ -795,6 +1807,8 @@ def create_app(board: Board) -> FastAPI:
             "history": ws.history.model_dump(), "board": ws.board.model_dump(),
             "remote_control": ws.remote_control,
             "lead_remote_control_effective": ws.remote_control_for(None)[0],
+            "show_cost": ws.show_cost,  # 008: Claude Code's cost estimate on the board
+            "tools": ws.board.tools.model_dump(),  # 007: the workbench switches (W9.12)
         })  # fmt: skip
 
     async def project_action(request: Request, project: str, *, start: bool) -> Response:
@@ -820,6 +1834,10 @@ def create_app(board: Board) -> FastAPI:
             finally:
                 conn.close()
 
+        # A stop ends the partner shells too (W9.3): their open terminal sockets close (4403).
+        partners = [] if start else [
+            lch.id for lch in repo.active_launches(board.conn, ws.name) if lch.kind == partner.KIND
+        ]  # fmt: skip
         try:
             result = await asyncio.to_thread(run)
         except lock.WorkspaceLockedError:
@@ -828,6 +1846,9 @@ def create_app(board: Board) -> FastAPI:
             return refused(exc)
         except tmux.TmuxError:
             return error(503, "tmux_failed")
+        if board.terminal is not None:
+            for launch_id in partners:
+                await board.terminal.close_launch(launch_id, WS_CLOSE_FORBIDDEN)
         await broadcast(board)
         return JSONResponse(result | {"summary": project_summary(board, s.user, project)},
                             status_code=202)  # fmt: skip
@@ -881,31 +1902,77 @@ def create_app(board: Board) -> FastAPI:
         if isinstance(s, JSONResponse):
             return s
         body = await json_object(request)
-        if body is None or not ({"history", "start_conversations", "remote_control"} & body.keys()):
+        known = {"history", "start_conversations", "remote_control", "show_cost", "tools"}
+        if body is None or not (known & body.keys()):
             return error(400, "bad_request")
-        history = body.get("history")
-        if not strict_bools(body, "start_conversations", "remote_control") or (
-            "history" in body and not isinstance(history, dict)
+        history, tools = body.get("history"), body.get("tools")
+        if (
+            not strict_bools(body, "start_conversations", "remote_control", "show_cost")
+            or ("history" in body and not isinstance(history, dict))
+            or ("tools" in body and not tool_switches(tools))
         ):
             return error(400, "bad_request")
+        before: dict[str, object] = {}
 
         def change(data: dict[str, object]) -> JSONResponse | None:
+            before.update(settings_values(data))
             if isinstance(history, dict):  # merged: an omitted limit keeps its value (G006-4)
                 current = data["history"]
                 assert isinstance(current, dict)
                 data["history"] = current | history
+            # The board section is merged (W9.12): a start_conversations edit keeps the tools,
+            # and a tools edit keeps every switch it does not name.
+            current_board = data["board"]
+            assert isinstance(current_board, dict)
+            board_cfg = cast(dict[str, object], current_board)
             if "start_conversations" in body:
-                data["board"] = {"start_conversations": body["start_conversations"]}
+                board_cfg = board_cfg | {"start_conversations": body["start_conversations"]}
+            if isinstance(tools, dict):
+                current_tools = board_cfg["tools"]
+                assert isinstance(current_tools, dict)
+                merged = cast(dict[str, object], current_tools) | cast(dict[str, object], tools)
+                if merged["notes"] and not merged["files"]:  # notes are pinned on files
+                    return error(400, "needs_files")
+                board_cfg = board_cfg | {"tools": merged}
+            data["board"] = board_cfg
             if "remote_control" in body:  # new sessions only; running ones keep theirs (D-27)
                 data["remote_control"] = body["remote_control"]
+            if "show_cost" in body:  # 008: what the board shows; nothing a session gets
+                data["show_cost"] = body["show_cost"]
             return None
 
-        new = await asyncio.to_thread(mutate_config, project, change)
-        if isinstance(new, JSONResponse):
-            return new
+        # The project's partner lock (P2): no partner open or partner terminal is half way
+        # through while the switch changes and the shells it turned off end.
+        async with board.partner_locks[project]:
+            new = await asyncio.to_thread(mutate_config, project, change)
+            if isinstance(new, JSONResponse):
+                return new
+            after = settings_values(new.model_dump(by_alias=True))
+            with repo.transaction(board.conn):  # each change, who and when (research W1)
+                for key, value in after.items():
+                    if before.get(key) != value:
+                        repo.add_settings_change(board.conn, project, key, value, s.user.id)
+            if not new.board.tools.on("partner"):
+                await end_partners(project)  # off: no partner shell outlives its switch (W9.3)
         await broadcast(board)
         return JSONResponse({"history": new.history.model_dump(), "board": new.board.model_dump(),
-                             "remote_control": new.remote_control})  # fmt: skip
+                             "remote_control": new.remote_control,
+                             "show_cost": new.show_cost,
+                             "tools": new.board.tools.model_dump()})  # fmt: skip
+
+    @app.get("/api/v1/projects/{project}/settings/history")
+    async def project_settings_history(project: str, request: Request) -> Response:
+        """The project's newest settings changes (research W1): the owner's, never tool-gated."""
+        s = owned_project(request, project)
+        if isinstance(s, JSONResponse):
+            return s
+        names = auth.display_names(board.conn)
+        changes: list[dict[str, object]] = []
+        for c in repo.settings_changes(board.conn, project):
+            name, removed = names.get(c.user_id, (None, False)) if c.user_id else (None, False)
+            changes.append({"key": c.key, "value": c.value, "user": name,
+                            "user_removed": removed, "at": c.at})  # fmt: skip
+        return JSONResponse({"changes": changes})
 
     @app.get("/api/v1/projects/{project}/presets")
     async def presets_list(project: str, request: Request) -> Response:
@@ -1095,6 +2162,91 @@ def create_app(board: Board) -> FastAPI:
         return await brief_call(project, lambda conn: brief_mod.remove_doc(
             board.locs, conn, project, name, user_id=s.user.id))  # fmt: skip
 
+    # --- saved prompts (006 US1, contracts/service-api.md "Saved prompts") -----------------
+
+    def prompt_project(project: str) -> cfg.Workspace | None:
+        return project_config(board, project) if project in board.projects() else None
+
+    def prompt_refused(exc: prompts_mod.PromptInvalidError) -> JSONResponse:
+        limit = {"text_too_long": MAX_CHARS, "label_too_long": prompts_mod.LABEL_MAX}.get(exc.code)
+        return error(400, exc.code) if limit is None else error(400, exc.code, max=limit)
+
+    async def prompt_body(request: Request) -> dict[str, object] | JSONResponse:
+        try:
+            body = await capped_json(request, PROMPT_BODY_MAX)
+        except BodyTooLargeError:
+            return error(400, "text_too_long", max=MAX_CHARS)
+        return error(400, "bad_request") if body is None else body
+
+    @app.get("/api/v1/projects/{project}/prompts")
+    async def prompts_list(project: str, request: Request) -> Response:
+        s = guard(request, Action.BOARD_READ, target=project)
+        if isinstance(s, JSONResponse):
+            return s
+        if prompt_project(project) is None:
+            return error(404, "not_found")
+        names = auth.display_names(board.conn)
+        found = repo.list_prompts(board.conn, project)
+        return JSONResponse({"prompts": [prompts_mod.prompt_json(p, names) for p in found]})
+
+    @app.post("/api/v1/projects/{project}/prompts")
+    async def prompt_create(project: str, request: Request) -> Response:
+        """Saved, never sent: no prompt route reaches a session (FR-003)."""
+        s = guard(request, Action.PROMPT_EDIT, write=True, target=project)
+        if isinstance(s, JSONResponse):
+            return s
+        ws = prompt_project(project)
+        if ws is None:
+            return error(404, "not_found")
+        body = await prompt_body(request)
+        if isinstance(body, JSONResponse):
+            return body
+        try:
+            new = prompts_mod.check_new(body, ws)
+            made = repo.add_prompt(
+                board.conn, workspace=project, scope=new.scope, member=new.member,
+                label=new.label, text=new.text, user_id=s.user.id,
+            )  # fmt: skip
+        except prompts_mod.PromptInvalidError as exc:
+            return prompt_refused(exc)
+        except repo.PromptError as exc:
+            return error(409, exc.code, max=repo.PROMPT_LIMIT)
+        names = auth.display_names(board.conn)
+        return JSONResponse(prompts_mod.prompt_json(made, names), status_code=201)
+
+    @app.patch("/api/v1/projects/{project}/prompts/{prompt_id}")
+    async def prompt_update(project: str, prompt_id: str, request: Request) -> Response:
+        s = guard(request, Action.PROMPT_EDIT, write=True, target=project)
+        if isinstance(s, JSONResponse):
+            return s
+        if (
+            prompt_project(project) is None
+            or repo.get_prompt(board.conn, project, prompt_id) is None
+        ):
+            return error(404, "not_found")
+        body = await prompt_body(request)
+        if isinstance(body, JSONResponse):
+            return body
+        try:
+            label, text = prompts_mod.check_change(body)
+        except prompts_mod.PromptInvalidError as exc:
+            return prompt_refused(exc)
+        changed = repo.update_prompt(
+            board.conn, project, prompt_id, user_id=s.user.id, label=label, text=text
+        )
+        if changed is None:
+            return error(404, "not_found")
+        return JSONResponse(prompts_mod.prompt_json(changed, auth.display_names(board.conn)))
+
+    @app.delete("/api/v1/projects/{project}/prompts/{prompt_id}")
+    async def prompt_delete(project: str, prompt_id: str, request: Request) -> Response:
+        s = guard(request, Action.PROMPT_EDIT, write=True, target=project)
+        if isinstance(s, JSONResponse):
+            return s
+        if not repo.delete_prompt(board.conn, project, prompt_id):
+            return error(404, "not_found")
+        return Response(status_code=204)
+
     # --- find and organise (002 US4) -------------------------------------------------------
 
     @app.get("/api/v1/search")
@@ -1146,6 +2298,56 @@ def create_app(board: Board) -> FastAPI:
         return JSONResponse(
             {"hits": hits, "next_cursor": page.next_cursor, "scope": "records_and_titles"}
         )
+
+    # --- usage (008, contracts/service-api.md) ---------------------------------------------
+
+    @app.get("/api/v1/usage/plan")
+    async def usage_plan(request: Request) -> Response:
+        s = guard(request, Action.BOARD_READ)
+        if isinstance(s, JSONResponse):
+            return s
+        return JSONResponse(usage_mod.plan_json(board.conn))
+
+    @app.get("/api/v1/usage")
+    async def usage_report(request: Request) -> Response:
+        q = request.query_params
+        # One authorisation, on the project asked for (none: every project). The MVP policy reads
+        # no target; per-project roles later narrow this in authorize alone.
+        s = guard(request, Action.BOARD_READ, target=q.get("project") or None)
+        if isinstance(s, JSONResponse):
+            return s
+        range_ = q.get("range") or "30d"
+        if range_ not in usage_mod.RANGES:
+            return error(400, "bad_request")
+        names = board.projects()
+        project = q.get("project") or None
+        if project is not None and project not in names:
+            return error(404, "not_found")
+        space = q.get("space") or None
+        if space is not None:
+            found = next((x for x in board_spaces(board) if x.name == space), None)
+            if found is None:
+                return error(404, "unknown_space", name=space)
+            names = [n for n in names if n in found.projects]
+        if project is not None:
+            names = [n for n in names if n == project]
+        show_cost = {
+            n: ws.show_cost for n in names if (ws := board.workspace(n)) is not None
+        }  # fmt: skip
+        scope = usage_mod.Scope(
+            projects=names, show_cost=show_cost, member=q.get("member") or None,
+            model=q.get("model") or None, q=q.get("q") or None,
+        )  # fmt: skip
+
+        def run() -> dict[str, object]:
+            # The page sums every reading in scope: off the event loop, on its own connection.
+            conn = db.connect(board.locs.database)
+            try:
+                return usage_mod.report(conn, scope, range_)
+            finally:
+                conn.close()
+
+        return JSONResponse(await asyncio.to_thread(run))
 
     @app.patch("/api/v1/conversations/{conversation_id}")
     async def conversation_patch(conversation_id: str, request: Request) -> Response:
@@ -1220,7 +2422,7 @@ def create_app(board: Board) -> FastAPI:
             return s
         if repo.get_conversation(board.conn, conversation_id) is None:
             return error(404, "not_found")
-        removed = plans.clear_record(board.conn, board.locs, conversation_id)
+        removed = await clear_record(conversation_id)
         repo.add_lifecycle_event(board.conn, conversation_id, "cleared", "board",
                                  user_id=s.user.id)  # fmt: skip
         await push_conversation(board, conversation_id)
@@ -1234,7 +2436,13 @@ def create_app(board: Board) -> FastAPI:
             return s
         if repo.get_conversation(board.conn, conversation_id) is None:
             return error(404, "not_found")
-        return JSONResponse({"events": repo.conversation_timeline(board.conn, conversation_id)})
+        events = repo.conversation_timeline(board.conn, conversation_id)
+        names = auth.display_names(board.conn)
+        for ev in events:
+            if "user_id" in ev:  # 006: who locked or unlocked it, by display name
+                name, removed = names.get(str(ev.pop("user_id")), (None, False))
+                ev["user"], ev["user_removed"] = name, removed
+        return JSONResponse({"events": events})
 
     # --- conversations (002 US1, contracts/service-api.md "Conversations") ---------------
 
@@ -1262,7 +2470,8 @@ def create_app(board: Board) -> FastAPI:
         except ValueError:
             return error(400, "bad_cursor")
         pins = repo.pinned_conversations(board.conn, s.user.id)
-        items = [conversation_json(board, c, s.user, pins, ws) for c in page.items]
+        names = auth.display_names(board.conn)
+        items = [conversation_json(board, c, s.user, pins, ws, names) for c in page.items]
         return JSONResponse({"items": items, "next_cursor": page.next_cursor})
 
     @app.get("/api/v1/conversations/{conversation_id}")
@@ -1284,12 +2493,14 @@ def create_app(board: Board) -> FastAPI:
         await refresh_plan(board, c.id)
         pins = repo.pinned_conversations(board.conn, s.user.id)
         names = auth.display_names(board.conn)
+        found = await found_files(page.messages, files.conversation_root(c))
+        wb.record_found(board.conn, c.id, found)  # 007 W9.7: served, so seen
         return JSONResponse({
             "conversation": conversation_json(
-                board, c, s.user, pins, project_config(board, c.workspace)
+                board, c, s.user, pins, project_config(board, c.workspace), names
             ),
             "record": {
-                "messages": [message_json(m, s.user, names) for m in page.messages],
+                "messages": messages_json(board, page.messages, s.user, names, found),
                 "before": page.before,
             },
             "plan": plan_json(board, c.id, names),
@@ -1528,6 +2739,76 @@ def create_app(board: Board) -> FastAPI:
         await broadcast(board)
         return JSONResponse({"conversation": item(s, conversation_id)}, status_code=202)
 
+    # --- 006 US4: Restart (contracts/service-api.md "Restart", research R5) -------------------
+
+    @app.post("/api/v1/conversations/{conversation_id}/restart")
+    async def conversation_restart(conversation_id: str, request: Request) -> Response:
+        return await restart_route(request, conversation_id=conversation_id)
+
+    @app.post("/api/v1/cards/{card_id}/restart")
+    async def card_restart(card_id: str, request: Request) -> Response:
+        """A card resolves to the conversation its launch works in now."""
+        return await restart_route(request, card_id=card_id)
+
+    async def restart_route(
+        request: Request, *, conversation_id: str | None = None, card_id: str | None = None
+    ) -> Response:
+        """Stop and resume, as one lifecycle action (conversation.restart), authorised once on
+        the conversation's project. Not a typing action: the lock and the composer switch
+        do not apply, and it never presses a key in the session. It holds the composer's
+        mutexes of the launch running in it and of the conversation from its checks to the
+        relaunch, so a lock or a typing action asked
+        meanwhile waits for it: the lock is then the conversation's, and an action for the old
+        launch is refused ``not_running``. Every refusal found before the stop is 409 with
+        Resume's own code; nothing was stopped for any of them."""
+        s = guard(request, None, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        if card_id is not None:
+            launch = live_launch(card_id)
+            cid = repo.launch_conversation_of(board.conn, launch.id) if launch else None
+        else:
+            cid = conversation_id
+        found = owned(cid) if cid is not None else None
+        denied = allowed(s, Action.CONVERSATION_RESTART, found[1].name if found else None)
+        if denied is not None:
+            return denied
+        if found is None:
+            return error(404, "not_found")
+        c, ws = found
+        body = await json_object(request) if await request.body() else {}
+        confirm = (body or {}).get("confirm_unknown", False)
+        if body is None or not isinstance(confirm, bool):
+            return error(400, "bad_request")
+
+        def run() -> conversation.Started:
+            conn = db.connect(board.locs.database)
+            try:
+                return conversation.restart(
+                    board.locs, conn, ws, c.id, origin="board", user_id=s.user.id,
+                    allow_unknown=confirm,
+                )  # fmt: skip
+            finally:
+                conn.close()
+
+        try:
+            try:
+                async with composer().holding(running_in(c.id)):  # always this conversation
+                    started = await asyncio.to_thread(run)
+            except UnsettledError as exc:  # it kept moving: as the lock says (launch_busy)
+                raise conversation.LaunchRefusedError("launch_busy") from exc
+        except conversation.LaunchRefusedError as exc:
+            await broadcast(board)
+            code = exc.code
+            status = 404 if code == "not_found" else 409
+            params = refusal_params(code, exc.params)  # restart_failed carries a ``code``
+            return JSONResponse({"error": {"code": code, "params": params}}, status_code=status)
+        log.info("restart: user %s, conversation %s: launch %s", s.user.id, c.id,
+                 started.launch_id)  # fmt: skip
+        await broadcast(board)
+        await push_conversation(board, c.id)
+        return JSONResponse({"outcome": "restarted", "card": started.launch_id}, status_code=202)
+
     # --- plans (002 US5, FR-042, FR-044) -----------------------------------------------------
 
     @app.post("/api/v1/conversations/{conversation_id}/reviews")
@@ -1667,6 +2948,31 @@ def create_app(board: Board) -> FastAPI:
             return live
         return await interrupt_as(s, live)
 
+    @app.post("/api/v1/conversations/{conversation_id}/retry")
+    async def conversation_retry(conversation_id: str, request: Request) -> Response:
+        """Retry, addressed by conversation: it goes to that conversation's live launch."""
+        s = guard(request, Action.SESSION_TYPE, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        live = conversation_launch(conversation_id)
+        if isinstance(live, JSONResponse):
+            return live
+        return await retry_as(s, live)
+
+    @app.post("/api/v1/conversations/{conversation_id}/compact")
+    async def conversation_compact(conversation_id: str, request: Request) -> Response:
+        """Compact, addressed by conversation: it goes to that conversation's live launch."""
+        s = guard(request, Action.SESSION_TYPE, write=True)
+        if isinstance(s, JSONResponse):
+            return s
+        live = conversation_launch(conversation_id)
+        if isinstance(live, JSONResponse):
+            return live
+        launch = live_launch(live)
+        if launch is None:
+            return error(409, "not_running")
+        return await compact_as(s, launch)
+
     @app.post("/api/v1/conversations/{conversation_id}/remote-control")
     async def conversation_remote_control(conversation_id: str, request: Request) -> Response:
         """Turn Remote Control on, addressed by conversation: its live launch."""
@@ -1697,7 +3003,7 @@ def create_app(board: Board) -> FastAPI:
         if ws is None or thread not in thread_names(ws):
             return error(404, "not_found")
         return JSONResponse({
-            "messages": room_json(board, ws.name, s.user, thread),
+            "messages": await room_json(board, ws.name, s.user, thread),
             **thread_meta(board, ws.name, thread),
         })  # fmt: skip
 
@@ -1711,7 +3017,7 @@ def create_app(board: Board) -> FastAPI:
             return error(404, "not_found")
         cid = thread_conversation(board, ws.name, thread)
         if cid is not None:  # FR-035: one conversation's record, never every past one
-            plans.clear_record(board.conn, board.locs, cid)
+            await clear_record(cid)
             repo.add_lifecycle_event(board.conn, cid, "cleared", "board", user_id=s.user.id)
         await broadcast(board)
         return JSONResponse({"ok": True})
@@ -1724,7 +3030,7 @@ def create_app(board: Board) -> FastAPI:
         ws = viewed(request)
         cid = thread_conversation(board, ws.name, repo.ROOM) if ws is not None else None
         if cid is not None:
-            plans.clear_record(board.conn, board.locs, cid)
+            await clear_record(cid)
             repo.add_lifecycle_event(board.conn, cid, "cleared", "board", user_id=s.user.id)
         await broadcast(board)
         return JSONResponse({"ok": True})
@@ -1814,7 +3120,7 @@ def create_app(board: Board) -> FastAPI:
         code = 1000
         try:
             await ws.send_json({"type": "hello", "server_time": datetime.now(UTC).isoformat()})
-            for message in live_snapshot(board, session.user, ws):
+            for message in await live_snapshot(board, session.user, ws):
                 await ws.send_json(message)
             while True:
                 try:
@@ -1833,7 +3139,7 @@ def create_app(board: Board) -> FastAPI:
                     wanted = cast(dict[str, object], msg).get("project")
                     board.views[ws] = wanted if isinstance(wanted, str) and wanted else None
                     board.room_seen.pop(ws, None)
-                    for message in live_snapshot(board, session.user, ws):
+                    for message in await live_snapshot(board, session.user, ws):
                         await ws.send_json(message)
         except WebSocketDisconnect:
             pass  # the viewer went away

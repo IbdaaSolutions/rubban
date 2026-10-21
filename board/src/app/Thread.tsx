@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type CardData } from "../api";
 import { Ltr } from "../components/Ltr";
+import { useLockLine } from "../components/LockMark";
 import { Menu } from "../components/Menu";
 import { Icon } from "../components/Icon";
 import { SessionControl, cardTarget } from "../components/SessionControl";
@@ -10,6 +11,7 @@ import { StateBadge } from "../components/StateBadge";
 import { useStateText } from "../components/stateText";
 import { relativeAge } from "../components/time";
 import { PermissionCard } from "../components/PermissionCard";
+import { ProgressLine } from "../components/ProgressLine";
 import { Composer } from "./Composer";
 import { errorText } from "./ConversationList";
 import { cardFor, ROOM, shownFor, useLive } from "./live";
@@ -19,15 +21,18 @@ import { useLayout } from "./layout";
 import { StatusBar } from "./StatusBar";
 import { ContextDrawer, ContextPane } from "./ContextPane";
 import { Toolbar } from "./Toolbar";
+import { useLockAction } from "./LockToggle";
 import { RemoteControlDialog } from "./RemoteControl";
 import { historyHref, openTerminal, projectHref, threadHref } from "./router";
 import { TeamStrip } from "../components/TeamStrip";
 import { setContextHidden, takeContextFocus, useContextHidden } from "./contextHidden";
+import { TOOL_ICONS } from "./Toolbar";
+import { openTool, toolsFor, useProjectTools } from "./workbench";
 
 // One conversation (FR-088 to FR-092, FR-100, FR-103): the lead's room or one agent. The header
 // says what the session is doing; an action card says what it needs from you and lets you act;
 // the terminal opens over the board, never instead of it.
-export function Thread({ thread, variant = "full" }: { thread: string; variant?: "full" | "room-column" }) {
+export function Thread({ thread, variant = "full", owner = false }: { thread: string; variant?: "full" | "room-column"; owner?: boolean }) {
   const { t, i18n } = useTranslation();
   const { cards, workspace, threads, elapsed, threadMeta, project } = useLive();
   const [confirm, setConfirm] = useState(false);
@@ -36,6 +41,7 @@ export function Thread({ thread, variant = "full" }: { thread: string; variant?:
   // A failed clear is shown whatever else the thread shows (akhiq T090 cycle 5).
   const [clearFailed, setClearFailed] = useState(false);
   const card = cardFor(cards, thread);
+  const tools = useProjectTools(project); // 007: the project's, so a stopped session keeps them
   const shown = shownFor(cards, workspace, thread);
   const text = useStateText();
   const messages = threads[thread] ?? [];
@@ -52,6 +58,14 @@ export function Thread({ thread, variant = "full" }: { thread: string; variant?:
   // header's "Live session" brings it back, and takes focus when the pane is hidden.
   const contextHidden = useContextHidden();
   const showContext = useRef<HTMLButtonElement>(null);
+  // 006: who locked this conversation and when; controls it turns off point at this line.
+  const lockId = useId();
+  const lockLine = useLockLine(card?.session_lock ?? null);
+  const say = (text: string) => {
+    setNotice(text);
+    setSeenAt(messages.length);
+  };
+  const lock = useLockAction(card, thread === ROOM ? t("room.lead") : thread, say);
   useEffect(() => {
     if (contextHidden && takeContextFocus("opener")) showContext.current?.focus();
   }, [contextHidden]);
@@ -159,8 +173,16 @@ export function Thread({ thread, variant = "full" }: { thread: string; variant?:
   const rcWritable = card !== null && card.remote_control_on_block_reason !== "composer_disabled";
   const rcOnBlock = card?.remote_control_on_block_reason ?? null;
   const rcOffBlock = card?.remote_control_off_block_reason ?? null;
+  // Why an action is off, in words: the lock line while locked (who and when), else the reason.
+  const blockText = (code: string): ReactNode =>
+    code === "locked" && lockLine ? lockLine.node : t(`composer.blocked.${code}`, { defaultValue: t("composer.blocked.unknown") });
+  const locked = card?.session_lock != null;
+  // Interrupt off: said by the lock line while locked, by the waiting note while it asks.
+  const interruptWhy = (waitingId: string) => (locked ? lockId : waiting ? waitingId : undefined);
+  // The toolbar (and its Lock) is not shown on a phone or in the deck's room column: Lock is in ⋯.
+  const toolbarShown = variant === "full" && layout !== "phone";
   const rcFailed = (err: unknown) => {
-    setNotice(errorText(t, err, ["thread.remote_control.failed", "composer.result"], { name }));
+    setNotice(errorText(t, err, ["thread.remote_control.failed", "composer.result", "errors"], { name }));
     setSeenAt(messages.length);
   };
   const remoteOn = async (title: string) => {
@@ -210,6 +232,12 @@ export function Thread({ thread, variant = "full" }: { thread: string; variant?:
                 {observed}
               </span>
             )}
+            {/* 004 US3: what the open turn did last. A stale card's own words are said above. */}
+            {card?.progress && shown.state !== "stale" && (
+              <span className="thread-progress">
+                <ProgressLine progress={card.progress} shown={shown} />
+              </span>
+            )}
             {card?.remote_control &&
               (card.remote_control_name ? (
                 // A long name shrinks with an ellipsis on a phone; the whole of it, and what it
@@ -227,6 +255,12 @@ export function Thread({ thread, variant = "full" }: { thread: string; variant?:
               ))}
             {rcRequested && (
               <span className="thread-rc">{rcPending}</span>
+            )}
+            {lockLine && (
+              <span className="thread-lock">
+                <Icon name="lock" size={14} />
+                <span id={lockId}>{lockLine.node}</span>
+              </span>
             )}
             {/* Where the Remote Control state came from: said to assistive technology, shown on hover. */}
             {rcObserved && <span className="thread-rc-age visually-hidden">{rcObserved}</span>}
@@ -250,7 +284,7 @@ export function Thread({ thread, variant = "full" }: { thread: string; variant?:
               disabled={card.interrupt_block_reason !== null || interrupting}
               aria-busy={interrupting}
               title={t("thread.interrupt_hint", { name })}
-              aria-describedby={waiting ? "interrupt-why" : undefined}
+              aria-describedby={interruptWhy("interrupt-why")}
               onClick={() => void interrupt()}
             >
               <Icon name="interrupt" size={18} />
@@ -319,6 +353,20 @@ export function Thread({ thread, variant = "full" }: { thread: string; variant?:
                       <a className="menu-item" href={historyHref(project, thread)}>
                         {t("history.open")}
                       </a>
+                      {/* 007: the toolbar is not shown on a phone; its tools are here. */}
+                      {toolsFor(tools, card, thread, owner).map((tool) => (
+                        <button
+                          key={tool}
+                          type="button"
+                          className="menu-item"
+                          onClick={() => {
+                            close();
+                            openTool({ tool, project, thread });
+                          }}
+                        >
+                          {t(TOOL_ICONS[tool].label)}
+                        </button>
+                      ))}
                       <button
                         type="button"
                         className="menu-item"
@@ -336,7 +384,7 @@ export function Thread({ thread, variant = "full" }: { thread: string; variant?:
                             className="menu-item"
                             disabled={card.interrupt_block_reason !== null || interrupting}
                             aria-busy={interrupting}
-                            aria-describedby={waiting ? "interrupt-menu-why" : undefined}
+                            aria-describedby={interruptWhy("interrupt-menu-why")}
                             onClick={() => {
                               close();
                               void interrupt();
@@ -373,7 +421,7 @@ export function Thread({ thread, variant = "full" }: { thread: string; variant?:
                       <p className="menu-note" id="rc-on-why">
                         {rcOnBlock === null
                           ? t("thread.remote_control.turn_on_hint", { name })
-                          : t(`composer.blocked.${rcOnBlock}`, { defaultValue: t("composer.blocked.unknown") })}
+                          : blockText(rcOnBlock)}
                       </p>
                       <hr className="menu-rule" />
                     </>
@@ -395,7 +443,7 @@ export function Thread({ thread, variant = "full" }: { thread: string; variant?:
                       <p className="menu-note" id="rc-off-why">
                         {rcOffBlock === null
                           ? t("thread.remote_control.turn_off_hint", { name })
-                          : t(`composer.blocked.${rcOffBlock}`, { defaultValue: t("composer.blocked.unknown") })}
+                          : blockText(rcOffBlock)}
                       </p>
                       <hr className="menu-rule" />
                     </>
@@ -410,6 +458,32 @@ export function Thread({ thread, variant = "full" }: { thread: string; variant?:
                   {card !== null && card.lane !== "offline" && !rcRequested && rcState === "unknown" && (
                     <>
                       <p className="menu-note">{t("thread.remote_control.unknown", { name })}</p>
+                      <hr className="menu-rule" />
+                    </>
+                  )}
+                  {!toolbarShown && card && (
+                    <>
+                      <button
+                        type="button"
+                        className="menu-item"
+                        disabled={lock.busy}
+                        aria-busy={lock.busy}
+                        aria-describedby={`${lockId}-menu`}
+                        onClick={() => {
+                          close();
+                          void lock.toggle();
+                        }}
+                      >
+                        {t(lock.locked ? "lock.unlock" : "lock.lock")}
+                      </button>
+                      {/* What it does, and while it is off (on its way) why, in words (XII). */}
+                      <p className="menu-note" id={`${lockId}-menu`}>
+                        {lock.busy
+                          ? t(lock.locked ? "lock.unlocking" : "lock.locking", { name })
+                          : lockLine
+                            ? lockLine.node
+                            : t("lock.hint", { name })}
+                      </p>
                       <hr className="menu-rule" />
                     </>
                   )}
@@ -431,6 +505,7 @@ export function Thread({ thread, variant = "full" }: { thread: string; variant?:
         <NewConversationDialog
           project={project}
           thread={thread}
+          returnFocus={more}
           onClose={() => {
             setStarting(false);
             more.current?.focus();
@@ -447,6 +522,7 @@ export function Thread({ thread, variant = "full" }: { thread: string; variant?:
           session={session}
           label={name}
           onTurnOn={remoteOn}
+          returnFocus={more}
           onClose={() => {
             setNaming(false);
             more.current?.focus(); // back where it was opened from
@@ -525,15 +601,19 @@ export function Thread({ thread, variant = "full" }: { thread: string; variant?:
           )}
         </div>
       ) : (
-        <Messages thread={thread} messages={messages} />
+        <Messages thread={thread} messages={messages} conversation={threadMeta[thread]?.conversation ?? null} />
       )}
       <p className="thread-activity" role="status">
         {activity}
       </p>
-      {/* Thread itself is keyed per conversation (App), so these remount with it. */}
-      <Composer thread={thread} card={card} members={members} />
-      {variant === "full" && layout !== "phone" && <Toolbar project={project} thread={thread} name={name} card={card} />}
-      {variant === "full" && <StatusBar card={card} meta={threadMeta[thread]} />}
+      {/* Keyed by the conversation shown: a Restart, Clear or Resume into another one starts the
+          box, toolbar and status bar afresh, so no result or dialog of the last one stays. The
+          draft itself is the thread's (FR-091) and stays. */}
+      <Fragment key={threadMeta[thread]?.conversation ?? ""}>
+        <Composer thread={thread} card={card} members={members} />
+        {toolbarShown && <Toolbar project={project} thread={thread} name={name} card={card} owner={owner} onNotice={say} />}
+        {variant === "full" && <StatusBar card={card} meta={threadMeta[thread]} name={name} />}
+      </Fragment>
     </section>
   );
 }

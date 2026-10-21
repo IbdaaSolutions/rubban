@@ -28,7 +28,7 @@ from fastapi.responses import Response
 from starlette.websockets import WebSocketDisconnect
 
 from rubban import paths
-from rubban.launch import tmux
+from rubban.launch import partner, tmux
 from rubban.service import auth, proxyheaders
 from rubban.service.authz import Action, authorize
 from rubban.store import repo
@@ -93,7 +93,7 @@ class TerminalProxy:
             "-b", f"{PREFIX}/{launch.id}",
             # The board's terminal colours and a readable size (client options, not the session).
             "-t", f"theme={TERMINAL_THEME}", "-t", "fontSize=14",
-            *tmux.view_argv(launch.tmux_session, launch.tmux_window or tmux.CLAUDE_WINDOW),
+            *self._view(launch),
         ]  # fmt: skip
         proc = subprocess.Popen(  # noqa: S603 — fixed argv, no shell
             argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
@@ -104,6 +104,13 @@ class TerminalProxy:
         while not os.path.exists(sock) and time.monotonic() < deadline and proc.poll() is None:
             await asyncio.sleep(0.02)  # never block the loop that also ingests hooks
         return t
+
+    @staticmethod
+    def _view(launch: repo.Launch) -> list[str]:
+        """A partner shell is viewed on its own tmux server, every session on the main one."""
+        if launch.kind == partner.KIND:
+            return partner.view_argv(launch)
+        return tmux.view_argv(launch.tmux_session, launch.tmux_window or tmux.CLAUDE_WINDOW)
 
     async def stop_idle(self) -> None:
         limit = self.idle_minutes * 60
@@ -141,8 +148,21 @@ class TerminalProxy:
                     with contextlib.suppress(Exception):
                         await ws.close(code=4401)
 
+    async def close_launch(self, launch_id: str, code: int) -> None:
+        """Close every terminal socket open on one launch with ``code`` and stop its ttyd
+        (007 W9.3: a partner shell whose tool was turned off)."""
+        for ws in list(self.sockets.get(launch_id, ())):
+            with contextlib.suppress(Exception):
+                await ws.close(code=code)
+        await self._kill(launch_id)
+
     def mount(self, app: FastAPI, board: Board) -> None:
-        from rubban.service.app import COOKIE, error  # local: avoid import cycle
+        from rubban.service.app import (  # local: avoid import cycle
+            COOKIE,
+            WS_CLOSE_FORBIDDEN,
+            error,
+            tool_on,
+        )
 
         def session_launch(
             cookie: str | None, card_id: str
@@ -150,11 +170,17 @@ class TerminalProxy:
             session = auth.session_for(board.conn, cookie)
             if session is None:
                 return "signed_out"
-            if not authorize(session.user, Action.SESSION_TERMINAL, card_id):
-                return "forbidden"
             launch = repo.get_launch(board.conn, card_id)
+            # A partner shell (007 W9.4) is the owner's: its action is asked instead, once.
+            # (``is_partner``: the ``partner`` module is imported here and stays unshadowed.)
+            is_partner = launch is not None and launch.kind == partner.KIND
+            action = Action.PARTNER_SHELL if is_partner else Action.SESSION_TERMINAL
+            if not authorize(session.user, action, card_id):
+                return "forbidden"
             if launch is None or launch.ended_at is not None or launch.kind == "aux_window":
                 return "not_found"
+            if is_partner and not tool_on(board.workspace(launch.workspace), "partner"):
+                return "not_found"  # only while the project's partner tool is on (W9.3)
             return session, launch
 
         @app.websocket(PREFIX + "/{card_id}/ws")
@@ -182,7 +208,18 @@ class TerminalProxy:
                 return
             await ws.accept(subprotocol="tty")
             ws.state.rubban_session = session.id
-            self.sockets[card_id].add(ws)
+            if launch.kind == partner.KIND:
+                # Registered under the project's partner lock, then checked again (007 review
+                # P2): a change that turned partner off meanwhile closed only the sockets it
+                # knew of, so this one closes itself, and its ttyd stops.
+                async with board.partner_locks[launch.workspace]:
+                    self.sockets[card_id].add(ws)
+                    if not isinstance(session_launch(ws.cookies.get(COOKIE), card_id), tuple):
+                        await self.close_launch(card_id, WS_CLOSE_FORBIDDEN)
+                        self.sockets[card_id].discard(ws)
+                        return
+            else:
+                self.sockets[card_id].add(ws)
             try:
                 async with websockets.unix_connect(
                     t.socket,

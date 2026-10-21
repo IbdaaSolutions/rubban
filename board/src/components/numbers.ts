@@ -16,3 +16,9 @@ export function countOptions(
   for (const [k, v] of Object.entries(values)) replace[k] = typeof v === "number" ? formatCount(v, locale) : v;
   return { count: n, replace: { ...replace, count: formatCount(n, locale) } };
 }
+
+/** A size as the locale writes it, with its unit (Constitution XI: numbers with units). */
+export function sizeText(bytes: number, locale: string): string {
+  const [value, unit] = bytes < 1024 ? [bytes, "byte"] : bytes < 1024 * 1024 ? [bytes / 1024, "kilobyte"] : [bytes / 1024 / 1024, "megabyte"];
+  return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: 1 }).format(value);
+}

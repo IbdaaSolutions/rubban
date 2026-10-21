@@ -1,10 +1,11 @@
 # Feature Specification: Follow and use the agents' work from the board
 
-**Feature Branch**: `004-follow-agent-work` (not created yet; this spec is written ahead)
+**Feature Branch**: `006-session-actions` (shared branch; US3–US5 only, 2026-10-21)
 
 **Created**: 2026-10-20
 
-**Status**: Draft (future; not clarified, not planned)
+**Status**: Partly active: US3–US5 clarified and planned 2026-10-21. US1 and US2 parked until the
+maintainer approves the Principle VI amendment and the D-26 change.
 
 **Input**: Maintainer, 2026-10-20, using 002 on a real workspace: "I want to be able to have
 multiple different conversations with the lead … all AI desktop apps allow many sessions with
@@ -57,9 +58,44 @@ depends on one.
 | US4 Files in replies | VI covers threads, not files. II allows reads | None expected. VIII applies to the new file route |
 | US5 Markdown | XI: conversation text is never reshaped or reordered | None expected: rendering marks changes no characters. Confirm at clarify |
 
+## Clarifications
+
+### Session 2026-10-21
+
+The maintainer delegated clarify answers to Codex for this overnight run, after noting that the
+board "still shows raw markdown". Each answer below was Codex's choice among proposed options.
+
+- Q: Scope now? → A: Deliver US3 (progress), US4 (files) and US5 (Markdown) on the shared branch.
+  US1 (handoffs) and US2 (several lead conversations) stay parked. They need the Principle VI
+  amendment and the D-26 change, which only the maintainer can approve.
+- Q: Markdown renderer? → A: `react-markdown` with `remark-gfm`. It renders React elements, never
+  `innerHTML`; raw HTML is not rendered; links are restricted to http, https and mailto. Versions
+  are checked at plan time, and licences are recorded.
+- Q: Which text is rendered as Markdown? → A: Agent replies only. The owner's own messages stay
+  plain text, exactly as typed.
+- Q: How are file references found and served? → A: Detected when a reply is shown, never
+  stored. They come from path-like tokens (absolute, or relative to the member folder, inside
+  backticks too) that are existing regular files inside the replying member's folder or its separate
+  copy. Links below the folder are refused, not followed (plan research P5.1, a narrower and
+  safer rule than "after following links"). One signed-in route re-checks on every request and
+  supports Range, with CSP, nosniff and no-store. Only video, audio, raster images, PDF and
+  plain text are served inline, with text previews capped at 1 MB. Everything else downloads.
+- Q: Open on this computer? → A: Included. It is offered and accepted only when the request's
+  peer is loopback (never from a forwarded header). It runs macOS `open` with the path as one
+  argument, with no shell, after the same checks.
+- Q: Where does progress come from? → A: The tool hook observations Rubban already stores (tool
+  names only): the current tool, the count this turn and the turn's elapsed time. It is stale
+  after the existing threshold, and shows on the thread, the rail row and the deck tile. Nothing
+  new is stored.
+- Q: Where do files open? → A: In 005's context-pane viewer on wide screens, and in a full-screen
+  sheet on phones, with Download and Open in a new tab.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - See what a member was asked (Priority: P1)
+
+**Parked — not in this delivery.** It needs the Principle VI handoff exception, which only the
+maintainer can approve. Delivered here: US3–US5.
 
 The lead sends a media member a request. The member's thread shows it at once, labelled
 **From the lead** (or the sending member's name), with the time. When the member replies, the
@@ -88,6 +124,9 @@ order. The database holds only the handoff text and the reply.
 ---
 
 ### User Story 2 - Several conversations with the lead (Priority: P1)
+
+**Parked — not in this delivery.** It needs the D-26 change, which only the maintainer can
+approve. Delivered here: US3–US5.
 
 The owner starts a second lead conversation from **New conversation** while the first is still
 running. The sidebar shows the lead's running conversations under Lead, each with its title.
@@ -121,8 +160,9 @@ other running.
 ### User Story 3 - Progress while an agent works (Priority: P2)
 
 While an agent works, its thread and card show live progress: the tool now running, and how many
-tools this turn has run. For example: "Running Bash · 7 tools so far · 3 min". It clears when the
-turn ends. Nothing about progress is kept after the turn.
+tools this turn has run. For example: "Last: Bash · 7 tools · 3 min" (the board's progress line;
+it names the last observed tool and does not claim it is still running, research P5.5). It clears
+when the turn ends. Nothing about progress is kept after the turn.
 
 **Why this priority**: it answers "is it stuck?" without opening the terminal.
 
@@ -145,7 +185,7 @@ for that turn beyond the observations it already kept.
 
 A reply that names `content/2026-10-20-reel/final.mp4` shows that path as a file chip. Tapping
 it opens a side panel (a sheet on a phone) that plays the video. Images, audio and PDF open the
-same way. Text files open as read-only text. Anything else offers a download. When the board is
+same way, except a PDF, which opens in a new browser tab. Text files open as read-only text. Anything else offers a download. When the board is
 opened on the same machine, an **Open on this computer** button opens the file in the operating
 system's own application.
 
@@ -216,7 +256,9 @@ reply gives back exactly the original characters.
 
 ### Functional Requirements
 
-- **FR-001**: A handoff MUST be taken only from the receiving session's own secret-verified
+*FR-001 to FR-004 and FR-012 are **parked, not in this delivery** (they belong to US1 and US2).*
+
+- **FR-001** (*parked*): A handoff MUST be taken only from the receiving session's own secret-verified
   `UserPromptSubmit` hook: the prompt Claude Code delivers there starts with the sender's marker,
   which 002 already resolves to the sending session (the marker names a socket path ending in
   the sender's process id, matched to its tmux pane; 002 research) and records as the turn's
@@ -224,20 +266,21 @@ reply gives back exactly the original characters.
   sessions. [NEEDS CLARIFICATION: re-measure on the installed Claude Code that the full message
   text, not just the marker, is in that prompt, and how the sender's lead conversation can be
   told apart when several run (US2).]
-- **FR-002**: Handoffs MUST be labelled as from another session, with the sender's name and its
+- **FR-002** (*parked*): Handoffs MUST be labelled as from another session, with the sender's name and its
   conversation's title. They follow the receiving thread's retention and clear action, and are
   never spooled to disk.
-- **FR-003**: Up to `lead.max_conversations` lead conversations (default 3, range 1 to 10) MAY run
+- **FR-003** (*parked*): Up to `lead.max_conversations` lead conversations (default 3, range 1 to 10) MAY run
   at once. Each MUST have its own session, its own record and its own Remote Control name. The
   one-per-folder rule MUST still apply to every member folder.
-- **FR-004**: Every lead conversation MUST be instructed (lead template) that other lead
+- **FR-004** (*parked*): Every lead conversation MUST be instructed (lead template) that other lead
   conversations may be working with the same members, and to say which one it is when it hands
   off work.
 - **FR-005**: Progress MUST show only tool names, a count and elapsed time for the current turn.
   It is derived from hook events Rubban already receives. It MUST NOT show or keep tool input or
   output, and it is never kept past the turn.
 - **FR-006**: File references MUST be found only in a reply's text. A file is offered only if it
-  resolves, after following links, to an existing regular file inside the replying member's folder
+  is an existing regular file inside the replying member's folder, reached without following any
+  link below that folder (research P5.1),
   (or its separate copy).
 - **FR-007**: The file route MUST require sign-in and read access to the project. It MUST re-check
   the path on every request, serve only what is read from disk at that moment, and support range
@@ -253,7 +296,7 @@ reply gives back exactly the original characters.
   (Principle XI).
 - **FR-011**: Every new string MUST be in every locale. Paths, tool names, commands and sizes are
   direction-isolated (Principle XI). Every new view works at phone width by touch (Principle XII).
-- **FR-012**: A non-owner MUST NOT start a lead conversation unless the project's settings allow
+- **FR-012** (*parked*): A non-owner MUST NOT start a lead conversation unless the project's settings allow
   them to start conversations (002 `board.start_conversations`).
 
 ### Key Entities
@@ -268,9 +311,9 @@ reply gives back exactly the original characters.
 
 ### Measurable Outcomes
 
-- **SC-001**: A handoff appears in the receiving thread within 2 seconds of being sent, in 20 out
+- **SC-001** (*parked, with US1*): A handoff appears in the receiving thread within 2 seconds of being sent, in 20 out
   of 20 runs with the fake agent.
-- **SC-002**: Three lead conversations run at once and each hands work to a different member,
+- **SC-002** (*parked, with US2*): Three lead conversations run at once and each hands work to a different member,
   with every handoff labelled with the right lead conversation.
 - **SC-003**: Fifty crafted paths (traversal, links, encoded separators, absolute paths, other
   members' folders, device files) are all refused by the file route, and none is named in a

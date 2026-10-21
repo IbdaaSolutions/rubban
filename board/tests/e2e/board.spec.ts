@@ -2,7 +2,24 @@
 // behaviour kept). The demo's seeded states are in tests/fixtures/board_demo.py's docstring.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { axeClean, HAS_TTYD, hook, iso, layoutOf, noOverflow, PASSWORD, prefer, rewriteCards, signIn } from "./demo";
+import {
+  axeClean,
+  compose,
+  HAS_GH,
+  HAS_TTYD,
+  hook,
+  iso,
+  layoutOf,
+  noOverflow,
+  paneFolder,
+  PASSWORD,
+  prefer,
+  rewriteCards,
+  say,
+  settled,
+  signIn,
+} from "./demo";
+import { sizeText } from "../../src/components/numbers";
 
 const exact = (name: string) => new RegExp(`^${name}$`);
 // The rail beside a thread (768 px and up; a phone has the deck instead).
@@ -428,7 +445,7 @@ test("Arabic: right-to-left, no English UI text, names stay left-to-right", asyn
   await expect(page.locator(".wordmark")).toHaveText("ربّان");
   const en = (await (await page.request.get("/i18n/en/board.json")).json()) as Record<string, unknown>;
   const ar = (await (await page.request.get("/i18n/ar/board.json")).json()) as Record<string, unknown>;
-  const same = new Set<string>(); // key names and brands are the same in both: not English UI text
+  const same = new Set<string>(); // key names and brands are the same in both: not English UI text (Remote Control is a Claude Code feature name, kept as is)
   const collect = (o: unknown) => {
     if (typeof o === "string") same.add(o);
     else if (o && typeof o === "object") Object.values(o).forEach(collect);
@@ -437,7 +454,7 @@ test("Arabic: right-to-left, no English UI text, names stay left-to-right", asyn
   const phrases: string[] = [];
   const walk = (o: unknown) => {
     if (typeof o === "string") {
-      if (/[A-Za-z]{4,}/.test(o) && !o.includes("{{") && !/Claude|Rubban/.test(o) && !same.has(o)) phrases.push(o);
+      if (/[A-Za-z]{4,}/.test(o) && !o.includes("{{") && !/Claude|Rubban|Remote Control/.test(o) && !same.has(o)) phrases.push(o);
     } else if (o && typeof o === "object") Object.values(o).forEach(walk);
   };
   walk(en);
@@ -446,7 +463,18 @@ test("Arabic: right-to-left, no English UI text, names stay left-to-right", asyn
     await page.goto(path);
     await expect(page.locator("header.header")).toBeVisible();
     await expect(page.locator(path.includes("/t/") ? ".thread-head" : ".deck-grid").first()).toBeVisible();
-    const ui = await page.locator(surfaces).allInnerTexts();
+    // UI text only: conversation text (a reply naming `missing.png`, in a dir="auto" block) is
+    // the session's own words, never the board's, so it is left out of the check.
+    const ui = await page.evaluate((sel) => {
+      const quoted = [...document.querySelectorAll<HTMLElement>("[dir=auto]")];
+      const was = quoted.map((el) => el.style.display);
+      quoted.forEach((el) => (el.style.display = "none"));
+      // Only what is on screen: a hidden surface's innerText is its whole text content (the rail is
+      // not shown on a phone, yet holds every reply's snippet).
+      const texts = [...document.querySelectorAll<HTMLElement>(sel)].filter((el) => el.checkVisibility()).map((el) => el.innerText);
+      quoted.forEach((el, i) => (el.style.display = was[i]));
+      return texts;
+    }, surfaces);
     // Whole words only: a hook's own name ("PermissionRequest") is data, not UI text.
     for (const p of phrases) {
       const word = new RegExp(`(^|[^A-Za-z])${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z])`);
@@ -470,9 +498,9 @@ test("system theme follows the device setting", async ({ page }) => {
   await signIn(page);
   const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect.poll(bg).toBe("rgb(12, 21, 28)"); // --bg, dark
+  await expect.poll(bg).toBe("rgb(11, 22, 30)"); // --bg, dark (#0b161e)
   await page.emulateMedia({ colorScheme: "light" });
-  await expect.poll(bg).toBe("rgb(238, 242, 243)"); // --bg, light
+  await expect.poll(bg).toBe("rgb(231, 238, 241)"); // --bg, light (#e7eef1)
 });
 
 test("removing a user asks first", async ({ page }, info) => {
@@ -753,6 +781,51 @@ test("2000: messages keep their measure, the extra width goes to the panes (T039
   expect((await page.locator("aside.context").boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(700); // FR-004
 });
 
+// A reply's table (004 US5) keeps whole words: the reply's text may break anywhere, a cell may
+// not, so a short first column is never squeezed letter by letter. A table wider than the card
+// takes the card past the reading measure, up to the thread, then scrolls inside its own frame;
+// the page never scrolls sideways. Built as Markdown.tsx renders a table (div.md-table > table).
+test("a reply's table keeps whole words, may widen its card past the measure, and scrolls in its own frame", async ({ page }) => {
+  await signIn(page, "/#/p/harbour/t/room");
+  const log = page.getByRole("log", { name: `Conversation with ${iso("Lead")}` });
+  await expect(log.locator(".message-body").first()).toBeVisible();
+  const m = await log.evaluate((el) => {
+    const body = el.querySelector(".message-lead .message-body, .message-body");
+    if (!body) return null;
+    const md = document.createElement("div");
+    md.className = "message-text message-md markdown";
+    // A long path, which has no place to break: wider than any card.
+    const rows = [["Backend", "Website", "Path"], ["Backend", "Website", `/srv/${"segment/".repeat(60)}`]];
+    md.innerHTML = `<div class="md-table" tabindex="0"><table><tbody>${rows
+      .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+      .join("")}</tbody></table></div>`;
+    body.appendChild(md);
+    const cell = md.querySelector("td") as HTMLElement;
+    const probe = document.createElement("div");
+    probe.style.inlineSize = "70ch";
+    body.appendChild(probe);
+    const measure = probe.getBoundingClientRect().width;
+    probe.remove();
+    const frame = md.querySelector(".md-table") as HTMLElement;
+    const lineHeight = parseFloat(getComputedStyle(cell).lineHeight) || 20;
+    return {
+      cellLines: Math.round((cell.getBoundingClientRect().height - 8) / lineHeight),
+      bodyWidth: body.getBoundingClientRect().width,
+      measure,
+      threadWidth: (el as HTMLElement).clientWidth,
+      scrolls: frame.scrollWidth > frame.clientWidth,
+    };
+  });
+  expect(m).not.toBeNull();
+  if (!m) return;
+  expect(m.cellLines).toBeLessThanOrEqual(1); // "Backend" on one line, never "Bac / ken / d"
+  // Where the thread has room beyond the measure, the table took the card past it.
+  if (m.threadWidth > m.measure + 64) expect(m.bodyWidth).toBeGreaterThan(m.measure);
+  expect(m.bodyWidth).toBeLessThanOrEqual(m.threadWidth); // up to the thread, no further
+  expect(m.scrolls).toBe(true); // the rest scrolls inside the table's own frame
+  await noOverflow(page);
+});
+
 test("1024: the live session opens as a drawer, Escape closes it and focus returns (T039)", async ({ page }, info) => {
   test.skip(info.project.name !== "tablet", "the split layout at 1024");
   await signIn(page, "/#/p/harbour/t/app");
@@ -847,22 +920,31 @@ test("Alt+1 opens the first agent and Alt+0 the Lead; in the message box it does
   await box.fill("");
 });
 
-test("the toolbar has only Terminal and Record; the status bar has no 006/008 facts (T051, SC-007)", async ({ page }) => {
+test("the toolbar has Terminal, Record and Lock; the status bar has 008's usage facts, and 006's Compact and Restart (T051, SC-007)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/app");
   if (!isPhone(page)) {
     const tools = page.getByRole("toolbar", { name: `Tools for ${iso("app")}` });
-    await expect(tools.locator(":scope > *")).toHaveCount(HAS_TTYD ? 2 : 1);
+    // 007: plus each workbench tool the card lists as on (none unless the project turned it on).
+    await expect(tools.locator(":scope > *")).toHaveCount((HAS_TTYD ? 3 : 2) + (await workbenchTools(page, "harbour", "app")).length);
     if (HAS_TTYD) await expect(tools.getByRole("button", { name: "Terminal" })).toBeVisible();
     await expect(tools.getByRole("link", { name: "Record" })).toBeVisible();
+    await expect(tools.getByRole("button", { name: "Lock" })).toBeVisible(); // 006, last
   }
   const bar = page.locator(".statusbar");
-  await expect(bar.locator("dt")).toHaveText(["Model", "Conversation"]);
-  await expect(bar.locator("dd").first()).toHaveText("opus"); // app's --model=opus
-  await expect(bar.locator("div").first()).toHaveAttribute("title", "From the launch settings");
-  await expect(bar).not.toContainText(/context|token|cost|lines|plan|compact|restart|effort/i);
-  await page.goto("/#/p/harbour/t/infra"); // started without a model choice: a dash and why
-  await expect(bar.locator("dd").first()).toHaveText("—");
-  await expect(bar.locator("div").first()).toHaveAttribute("title", "Started without a model choice: Claude Code's default");
+  await expect(bar.locator("dt").first()).toHaveText("Model");
+  await expect(bar.locator("dt").last()).toHaveText("Conversation");
+  // The model Claude Code reports wins over the launch's --model=opus, with its source and age.
+  await expect(bar.locator("dd").first()).toHaveText("claude-opus-5-5");
+  await expect(bar.locator("div").first()).toHaveAttribute("title", /^From Claude Code's status line, /);
+  // 008: effort, context and lines from Claude Code's status line (a value, or "—" with why).
+  for (const term of ["Effort", "Context", "Lines"]) await expect(bar.locator("dt", { hasText: new RegExp(`^${term}$`) })).toHaveCount(1);
+  await expect(bar.locator(".statusbar-facts")).not.toContainText(/token|plan/i); // no token totals, no plan windows here
+  await expect(bar.getByRole("button")).toHaveText(["Compact", "Restart"]); // 006 US4
+  // infra started without a model choice; Claude Code still reports one (the demo's reading is
+  // hours old), so that shows, with its source. A dash with why is proved in the unit tests.
+  await page.goto("/#/p/harbour/t/infra");
+  await expect(bar.locator("dd").first()).toHaveText("claude-opus-5-5");
+  await expect(bar.locator("div").first()).toHaveAttribute("title", /^From Claude Code's status line, /);
 });
 
 test("the footer says the connection and both versions (T051, FR-024)", async ({ page }) => {
@@ -871,7 +953,7 @@ test("the footer says the connection and both versions (T051, FR-024)", async ({
   const footer = page.locator("footer.app-footer");
   await expect(footer).toContainText("Board connected");
   await expect(footer).toContainText(/Rubban ⁨\S+⁩/);
-  await expect(footer).toContainText(/Claude Code ⁨2\.1\.304⁩ · (meets|below) ⁨\S+⁩/); // the demo's stand-in
+  await expect(footer).toContainText(/Claude Code ⁨2\.1\.306⁩ · (meets|below) ⁨\S+⁩/); // the demo's stand-in
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible(); // the icon navigation
 });
 
@@ -931,4 +1013,452 @@ test("touch: compact controls are 44px targets too (FR-025, WCAG 2.5.5)", async 
   await expect(page.locator(".team-strip")).toBeVisible();
   await tall(".team-chip");
   await noOverflow(page);
+});
+
+// 008 (T117): Claude Code's own figures from its status line, seeded over 14 days for harbour
+// (tests/fixtures/board_demo.py seed_usage). harbour shows cost; atlas does not.
+const fact = (page: Page, term: string | RegExp) =>
+  page.locator(".statusbar div", { has: page.locator("dt", { hasText: typeof term === "string" ? exact(term) : term }) });
+
+test("008: studio's status bar shows effort, a context meter, lines and cost as Claude Code's estimate (T117)", async ({ page }) => {
+  await signIn(page, "/#/p/harbour/t/studio");
+  await expect(fact(page, "Effort").locator("dd").first()).toHaveText("high");
+  const meter = fact(page, "Context").getByRole("meter", { name: "Context" });
+  await expect(meter).toHaveAttribute("aria-valuenow", "61");
+  await expect(fact(page, "Context").locator(".ctx-text")).toHaveText(/61%.*122K.*200K/); // the % as text too
+  const lines = fact(page, "Lines");
+  await expect(lines.locator("dd").first()).toContainText("+412");
+  await expect(lines.locator("dd").first()).toContainText(/[-−]96/);
+  await expect(lines).toHaveAttribute("title", /^Claude Code's count of this session's edits/);
+  // harbour shows cost: one fact, labelled as Claude Code's estimate, an LTR island.
+  const cost = fact(page, "Claude Code's estimate");
+  await expect(cost).toHaveCount(1);
+  await expect(cost.locator("dd").first()).toContainText("$14.86");
+  await expect(cost.locator("dd bdi[dir=ltr]").first()).toBeVisible();
+  await expect(cost).toHaveAttribute("title", /^Claude Code's estimate at list price, not a bill/);
+});
+
+test("008: a Rate-limited session says when its full 5-hour window resets (T117)", async ({ page }) => {
+  hook("billing", { hook_event_name: "StopFailure", prompt_id: "p4", error: "rate_limit" });
+  await signIn(page, "/#/p/harbour/t/billing");
+  await expect(head(page).locator(".thread-detail")).toHaveText(/^Claude Code reported a usage limit · resets ⁨.+⁩$/);
+});
+
+test("008: the wide footer shows the plan windows with their reset times (T117)", async ({ page }) => {
+  test.skip(layoutOf(page) !== "wide", "the footer is from 1280px; a phone has it in More");
+  await signIn(page, "/#/p/harbour/t/app");
+  const plan = page.locator("footer.app-footer").getByRole("group", { name: "Plan usage" });
+  await expect(plan).toBeVisible();
+  await expect(plan.getByRole("meter", { name: "5-hour" })).toHaveAttribute("aria-valuenow", "41");
+  await expect(plan.getByRole("meter", { name: "Week" })).toHaveAttribute("aria-valuenow", "12");
+  await expect(plan).toContainText(/resets ⁨.+⁩/);
+  await expect(plan).toHaveAttribute("title", /^Account-wide, from Claude Code's status line/);
+});
+
+test("008: the usage page at 1440 and 390: cards, a chart as a table, the conversations, axe light and dark (T117)", async ({ page }, info) => {
+  test.skip(!["desktop", "phone-390"].includes(info.project.name), "1440 and the 390 phone");
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+  await signIn(page, "/#/usage");
+  await expect(page.getByRole("heading", { level: 1, name: "Usage" })).toBeVisible();
+  const cards = page.locator(".usage-card");
+  await expect(cards).toHaveCount(3);
+  await expect(cards.nth(0).locator(".usage-card-label")).toHaveText("Cost to date");
+  await expect(cards.nth(0).locator(".usage-card-note")).toHaveText("Claude Code's estimate");
+  await expect(cards.nth(0).locator(".usage-card-value")).toContainText("$");
+  await expect(cards.nth(1).locator(".usage-card-label")).toHaveText("Last 7 days");
+  await expect(cards.nth(1)).toContainText(/against the 7 days before/); // the seed's weeks differ
+  await expect(cards.nth(2).locator(".usage-card-label")).toHaveText("Cache efficiency");
+  // A chart is never a picture alone: its figures as a table on request.
+  const chart = page.locator(".usage-chart").first();
+  await expect(chart.locator("svg[role=img]")).toBeVisible();
+  const toggle = chart.getByRole("button", { name: "Show as table" });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(chart.locator("table")).toBeVisible();
+  expect(await chart.locator("tbody tr").count()).toBeGreaterThan(1);
+  // The conversations: a list on a phone, a table on a desktop; each row opens that conversation.
+  const convs = page.locator("section.usage-convs");
+  if (layoutOf(page) === "phone") {
+    await expect(convs.locator("table")).toHaveCount(0);
+    expect(await convs.locator("ul.usage-conv-list > li a.usage-conv").count()).toBeGreaterThan(1);
+    await expect(convs.locator("a.usage-conv").first()).toHaveAttribute("href", /^#\/c\//);
+  } else {
+    expect(await convs.locator("table.usage-conv-table tbody tr").count()).toBeGreaterThan(1);
+  }
+  await expect(page.locator(".usage-without")).toBeVisible(); // atlas' backend: without usage, never 0
+  // "≈ $42.11" is one unit: the sign never wraps onto its own line above the amount.
+  for (const amount of await page.locator(".usage-card .usage-amount").all()) {
+    const lines = await amount.evaluate((el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      return new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size;
+    });
+    expect(lines).toBe(1);
+  }
+  await noOverflow(page);
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await axeClean(page);
+  }
+});
+
+test("008: the usage filters never overlap, from 360 to 2000 wide", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "one run walks every width");
+  await signIn(page, "/#/usage");
+  await expect(page.locator(".usage-filters .space-filter")).toBeVisible(); // the demo has spaces
+  for (const width of [360, 390, 700, 768, 1024, 1280, 1440, 2000]) {
+    await page.setViewportSize({ width, height: 900 });
+    // Measured together, once the layout for this width has settled (two frames).
+    const problems = await page.evaluate(async () => {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const out: string[] = [];
+      const fields = [...document.querySelectorAll(".usage-filters > *")].map((f) => ({ f, b: f.getBoundingClientRect() }));
+      for (const { f, b } of fields)
+        for (const c of f.querySelectorAll("select, input[type=search]")) {
+          const cb = c.getBoundingClientRect();
+          if (cb.left < b.left - 1 || cb.right > b.right + 1) out.push(`${f.className}: control outside its field`);
+        }
+      for (let i = 0; i < fields.length; i++)
+        for (let j = i + 1; j < fields.length; j++) {
+          const [a, b] = [fields[i].b, fields[j].b];
+          const apart = a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1;
+          if (!apart) out.push(`${fields[i].f.className} overlaps ${fields[j].f.className}`);
+        }
+      return out;
+    });
+    expect(problems, `at ${width}`).toEqual([]);
+    await noOverflow(page);
+  }
+});
+
+// --- 004: following an agent's work (T212) --------------------------------------------------
+// The demo's members answer with Markdown (a heading, a list, inline and fenced code, a table, a
+// link, a raw <script> line, an Arabic sentence) naming out/promo.png and notes/summary.txt (in
+// its folder: chips) and ../outside.txt and missing.png (no chips), after PreToolUse/PostToolUse
+// for Read, Grep and Bash about half a second apart (tests/fixtures/demo_agent.py).
+
+const PROGRESS = /^Last: .+ · .*\d.* tools? · /;
+const agentLog = (page: Page) => page.getByRole("log", { name: `Conversation with ${iso("studio")}` });
+const lastReply = (page: Page) => agentLog(page).locator(".message-agent").last();
+
+/** Ask studio something and wait for its Markdown reply in the thread. */
+async function markdownReply(page: Page, label: string): Promise<void> {
+  const text = `Show me ${label} ${Date.now()}`;
+  await compose(page, "studio", text);
+  await expect(lastReply(page)).toContainText(text, { timeout: 15_000 });
+  await expect(lastReply(page).locator("ul.file-chips")).toBeVisible();
+  await settled(page, "studio");
+}
+
+/** studio's latest reply as stored, from the service. */
+async function storedReply(page: Page): Promise<string> {
+  const r = (await (await page.request.get("/api/v1/threads/studio?project=harbour")).json()) as { messages: { author: string; text: string }[] };
+  return r.messages.filter((m) => m.author === "agent").at(-1)?.text ?? "";
+}
+
+test("004 F1: an agent's progress shows on its thread, rail row and tile while it works, then goes", async ({ page }) => {
+  await signIn(page, "/#/p/harbour/t/studio");
+  await expect(agentLog(page).or(page.getByText("No messages yet."))).toBeVisible();
+  // The hooks Claude Code sends as a turn runs, through the real rub-hook path, held open here so
+  // each place can be looked at.
+  const turn = `e2e-progress-${Date.now()}`;
+  hook("studio", { hook_event_name: "UserPromptSubmit", prompt_id: turn, prompt: "progress probe" });
+  hook("studio", { hook_event_name: "PreToolUse", prompt_id: turn, tool_name: "Read" });
+  hook("studio", { hook_event_name: "PostToolUse", prompt_id: turn, tool_name: "Read" });
+  hook("studio", { hook_event_name: "PreToolUse", prompt_id: turn, tool_name: "Grep" });
+  const line = head(page).locator(".thread-progress");
+  await expect(line).toHaveText(PROGRESS, { timeout: 5000 });
+  await expect(line.locator("bdi[dir=ltr]").first()).toHaveText("Grep"); // as reported, LTR
+  if (!isPhone(page)) await expect(agentRow(page, "studio").locator(".thread-row-snippet")).toHaveText(PROGRESS);
+  await page.goto("/#/p/harbour");
+  await expect(tile(page, "studio").locator(".tile-last")).toHaveText(PROGRESS);
+  hook("studio", { hook_event_name: "Stop", prompt_id: turn, last_assistant_message: "(e2e) progress probe done" });
+  await expect(tile(page, "studio").locator(".tile-last")).not.toHaveText(/^Last: /, { timeout: 5000 });
+  await page.goto("/#/p/harbour/t/studio");
+  await expect(head(page).locator(".thread-progress")).toHaveCount(0);
+  // The stand-in's own turn: progress while it runs its tools, gone once it has answered.
+  await compose(page, "studio", `Progress ${Date.now()}`);
+  await expect(head(page).locator(".thread-progress")).toHaveText(PROGRESS, { timeout: 5000 });
+  await expect(head(page).locator(".thread-progress")).toHaveCount(0, { timeout: 15_000 });
+  await settled(page, "studio");
+});
+
+test("004 F2: a reply's Markdown renders, raw HTML stays inert text, Copy copies it exactly", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  let dialogs = 0;
+  page.on("dialog", (d) => {
+    dialogs += 1;
+    void d.dismiss();
+  });
+  await signIn(page, "/#/p/harbour/t/studio");
+  await markdownReply(page, "markdown");
+  const md = lastReply(page).locator(".markdown");
+  await expect(md.locator("h5")).toHaveText("What a reply can hold"); // "##" under the thread's h1
+  await expect(md.locator("ul li code").first()).toHaveText("inline code");
+  await expect(md.locator("pre code")).toHaveText("uv run pytest");
+  await expect(md.locator("pre")).toHaveAttribute("dir", "ltr");
+  await expect(md.locator("table th").first()).toHaveText("Step");
+  const link = md.getByRole("link", { name: "link", exact: true });
+  await expect(link).toHaveAttribute("href", "https://example.com");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(md.getByText("<script>alert(1)</script>")).toBeVisible();
+  await expect(page.locator(".markdown script")).toHaveCount(0);
+  expect(dialogs).toBe(0);
+  await lastReply(page).getByRole("button", { name: "Copy", exact: true }).click();
+  await expect(lastReply(page).getByRole("status")).toHaveText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await storedReply(page));
+});
+
+test("004 F3/F4: chips only for the reply's own files; the image and the text open in the viewer", async ({ page }, info) => {
+  await signIn(page, "/#/p/harbour/t/studio");
+  await markdownReply(page, "files");
+  const chips = lastReply(page).getByRole("list", { name: "Files in this reply" }).locator("button.file-chip");
+  await expect(chips.locator(".file-chip-name")).toHaveText(["promo.png", "summary.txt"]);
+  await expect(lastReply(page)).toContainText("../outside.txt"); // named, but outside its folder
+  await expect(lastReply(page)).toContainText("missing.png"); // named, but not there
+  const layout = layoutOf(page);
+  // Where the file opens: beside the thread at wide widths, a drawer from 768, a sheet on a phone.
+  const viewer = layout === "wide" ? page.locator(".context-file .file-viewer") : page.locator(layout === "phone" ? "dialog.file-sheet" : "dialog.file-drawer");
+  await chips.nth(0).click();
+  await expect(viewer.locator("img.file-media")).toBeVisible();
+  await expect(viewer.locator(".file-title")).toContainText("promo.png");
+  expect(await viewer.locator("img.file-media").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+  if (layout === "phone") {
+    // F4: the phone sheet covers the screen, with no sideways scroll.
+    const box = await viewer.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual((page.viewportSize()?.width ?? 0) - 1);
+    await noOverflow(page);
+  }
+  await viewer.getByRole("button", { name: layout === "wide" ? "Back to live session" : "Close", exact: true }).click();
+  await expect(viewer).toHaveCount(0);
+  if (layout !== "wide") await expect(chips.nth(0)).toBeFocused(); // back to the chip that opened it
+  await chips.nth(1).click();
+  await expect(viewer.locator("pre.file-text")).toHaveText(/Demo summary: invented text/);
+  await expect(viewer.locator("pre.file-text")).toHaveAttribute("dir", "auto");
+  await noOverflow(page);
+  // axe AA at 390, 1024 and 1440, light and dark: the thread with Markdown, chips and the viewer.
+  if (["phone-390", "tablet", "desktop"].includes(info.project.name)) {
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ reducedMotion: "reduce", colorScheme: scheme });
+      await axeClean(page);
+    }
+  }
+  await page.keyboard.press("Escape");
+});
+
+// --- 007 T313: the workbench tools (specs/007-workbench/quickstart.md K1 to K5, K7, K8) ----------
+
+type ToolCard = { id: string; name: string; tools?: string[]; terminal_available?: boolean };
+
+/** The workbench tools a member's toolbar offers the owner, as the card lists them (toolsFor). */
+async function workbenchTools(page: Page, project: string, member: string): Promise<string[]> {
+  const cards = ((await (await page.request.get(`/api/v1/cards?project=${project}`)).json()) as { cards: ToolCard[] }).cards;
+  const c = cards.find((x) => x.name === member);
+  const on = c?.tools ?? [];
+  return ["files", "prs", "memory", "partner"].filter((n) => on.includes(n) && (n !== "partner" || c?.terminal_available === true));
+}
+
+/** Open a workbench tool from the thread: its toolbar button, or on a phone the ⋯ menu. */
+async function openWorkbench(page: Page, member: string, label: string, more = "More actions"): Promise<void> {
+  if (isPhone(page)) {
+    await head(page).getByRole("button", { name: more }).click();
+    await head(page).locator(".menu-panel").getByRole("button", { name: label, exact: true }).click();
+  } else {
+    await page.getByRole("toolbar", { name: new RegExp(iso(member)) }).getByRole("button", { name: label, exact: true }).click();
+  }
+}
+
+/** The tool pane: beside the thread at wide widths, else the sheet or drawer over the board. */
+const toolPane = (page: Page, tool: "files" | "memory") => page.locator(tool === "files" ? ".files-pane:not(.tool-pane)" : ".tool-pane-memory");
+
+test("007 K1: studio's Files lists promo.png as v2 of 2, with v1 missing", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "quickstart K1 is at 1440");
+  await signIn(page, "/#/p/harbour/t/studio");
+  await openWorkbench(page, "studio", "Files");
+  const pane = page.getByRole("region", { name: `Files · ${iso("studio")}` });
+  await expect(pane).toBeVisible();
+  const promo = pane.getByRole("list", { name: "out/promo.png" });
+  const rows = promo.locator(".files-row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText(say("en", "workbench.files.version", { n: "2", of: "2" }));
+  await expect(rows.nth(0)).not.toContainText("missing");
+  await expect(rows.nth(0)).toHaveJSProperty("tagName", "BUTTON"); // the one on disk now opens
+  await expect(rows.nth(1)).toContainText(say("en", "workbench.files.version", { n: "1", of: "2" }));
+  await expect(rows.nth(1).locator(".files-missing")).toHaveText("missing");
+  await expect(rows.nth(1)).not.toHaveJSProperty("tagName", "BUTTON"); // never copied, so nothing to open
+  await expect(promo.locator(".files-name bdi[dir=ltr]").first()).toHaveText(/promo\.png/);
+  await axeClean(page);
+});
+
+test("007: a stopped member keeps Files, PRs & CI and Memory (the project's tools); Partner needs its terminal", async ({ page }, info) => {
+  test.skip(!["desktop", "phone-390"].includes(info.project.name), "one wide and one phone width");
+  await signIn(page, "/#/p/harbour/t/docs");
+  await expect(head(page).getByRole("heading", { name: "docs" })).toBeVisible();
+  const cards = ((await (await page.request.get("/api/v1/cards?project=harbour")).json()) as { cards: ToolCard[] }).cards;
+  expect(cards.find((c) => c.name === "docs")).toBeUndefined(); // stopped by `rub down`: no card
+  if (isPhone(page)) {
+    await head(page).getByRole("button", { name: "More actions" }).click();
+    const menu = head(page).locator(".menu-panel");
+    for (const label of ["Files", "PRs & CI", "Memory"]) await expect(menu.getByRole("button", { name: label, exact: true })).toBeVisible();
+    await expect(menu.getByRole("button", { name: "Partner", exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+  } else {
+    const bar = page.getByRole("toolbar", { name: new RegExp(iso("docs")) });
+    for (const label of ["Files", "PRs & CI", "Memory"]) await expect(bar.getByRole("button", { name: label, exact: true })).toBeVisible();
+    await expect(bar.getByRole("button", { name: "Partner", exact: true })).toHaveCount(0);
+  }
+  // Files reads the stopped session's conversation record; Memory the member's files.
+  await openWorkbench(page, "docs", "Files");
+  const files = page.getByRole("region", { name: `Files · ${iso("docs")}` });
+  await expect(files.locator(".files-checked")).toBeVisible();
+  await expect(files.getByRole("alert")).toHaveCount(0);
+  await files.getByRole("button", { name: "Close" }).click();
+  await openWorkbench(page, "docs", "Memory");
+  const memory = page.getByRole("region", { name: `Memory · ${iso("docs")}` });
+  await expect(memory.locator(".files-checked")).toBeVisible();
+  await expect(memory.getByRole("alert")).toHaveCount(0);
+  await axeClean(page);
+});
+
+test("007 K3: PRs & CI on a member that is not a GitHub repo explains there is no GitHub remote", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "quickstart K3 is at 1440");
+  test.skip(!HAS_GH, "gh is not installed here: PRs & CI says so before looking for a remote");
+  await signIn(page, "/#/p/harbour/t/app");
+  await openWorkbench(page, "app", "PRs & CI");
+  const pane = page.getByRole("region", { name: `PRs & CI · ${iso("app")}` });
+  await expect(pane.getByRole("alert")).toHaveText(say("en", "workbench.prs.errors.no_github_remote", { name: "app" }), { timeout: 15_000 });
+  await expect(pane).toContainText(say("en", "workbench.prs.footnote"));
+  await axeClean(page);
+});
+
+test("007 K4: Memory lists CLAUDE.md with size and age, and nothing from the config folder but memory files", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "quickstart K4 is at 1440");
+  await signIn(page, "/#/p/harbour/t/studio");
+  await openWorkbench(page, "studio", "Memory");
+  const pane = page.getByRole("region", { name: `Memory · ${iso("studio")}` });
+  const claude = pane.locator(".files-row", { has: page.locator(".files-name", { hasText: exact("CLAUDE.md") }) });
+  await expect(claude).toHaveCount(1);
+  await expect(claude).toContainText("Instructions");
+  const listed = (await (await page.request.get("/api/v1/projects/harbour/members/studio/memory")).json()) as { files: { label: string; size: number }[] };
+  const size = listed.files.find((f) => f.label === "CLAUDE.md")?.size;
+  expect(size).toBeGreaterThan(0);
+  await expect(claude.locator(".files-facts")).toContainText(sizeText(size ?? 0, "en")); // its size, as the board says it
+  await expect(claude.locator(".files-facts")).toContainText("Changed "); // and its age
+  // From the config folder only memory files: no transcript, settings or credentials.
+  const labels = await pane.locator(".files-name").allTextContents();
+  for (const l of labels) expect(l).not.toMatch(/\.jsonl$|settings\.json|credentials/);
+  const kinds = await pane.locator(".files-facts > span:first-child").allTextContents();
+  for (const k of kinds) expect(["Instructions", "Memory"]).toContain(k);
+  // An old memory file says it in words, not with the session "Stale".
+  const old = pane.locator(".files-row", { has: page.locator(".files-name", { hasText: exact("old-notes.md") }) });
+  await expect(old.locator(".memory-stale")).toHaveText(say("en", "workbench.memory.stale"));
+  // The seed's linked.md is a symbolic link out of the memory folder: never opened. The service
+  // lists a file with another name (a hard link) as refused "linked", and skips a symbolic link;
+  // either way, nothing opens it, and a listed one says why.
+  const linked = pane.locator(".files-row", { has: page.locator(".files-name", { hasText: exact("linked.md") }) });
+  if ((await linked.count()) > 0) {
+    await expect(linked).toContainText(say("en", "workbench.memory.refused.linked"));
+    await expect(linked).not.toHaveJSProperty("tagName", "BUTTON");
+  }
+  // Tap shows the text, read-only, as it is.
+  await claude.click();
+  const text = pane.locator("pre.memory-text");
+  await expect(text).toContainText("Use the brand palette");
+  await expect(text).toHaveAttribute("dir", "auto");
+  await expect(pane.getByRole("textbox")).toHaveCount(0);
+  await axeClean(page);
+  await pane.getByRole("button", { name: "Back to the list" }).click();
+  await expect(claude).toBeFocused();
+});
+
+test("007 K5: Partner opens the owner's own shell in the member folder, labelled as not the agent's", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "quickstart K5 is at 1440");
+  test.skip(!HAS_TTYD, "ttyd is not installed here");
+  await signIn(page, "/#/p/harbour/t/studio");
+  await openWorkbench(page, "studio", "Partner");
+  const pane = page.getByRole("region", { name: say("en", "workbench.partner.title") });
+  await expect(pane.getByRole("heading", { level: 2 })).toHaveText("Your shell, not the agent's");
+  await expect(pane.locator("iframe")).toHaveCount(0); // only when asked
+  await pane.getByRole("button", { name: "Open your shell" }).click();
+  const frame = pane.locator("iframe.context-terminal");
+  await expect(frame).toBeVisible({ timeout: 15_000 });
+  await expect(frame).toHaveAttribute("dir", "ltr"); // the terminal is always LTR
+  await expect(frame).toHaveAttribute("title", say("en", "workbench.partner.frame_title", { name: "studio" }));
+  // A shell of its own, in studio's folder: never studio's session window.
+  await expect.poll(() => paneFolder("rub_harbour_studio_partner", "shell", true), { timeout: 10_000 }).toMatch(/[/\\]ws[/\\]studio$/);
+});
+
+test("007 K7: with every tool off (atlas), no tool buttons, and each tool route answers 404", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "one run is enough: the routes do not depend on width");
+  await signIn(page, "/#/p/atlas/t/mobile");
+  await expect(page.getByRole("heading", { level: 1, name: "mobile" })).toBeVisible();
+  const tools = page.getByRole("toolbar", { name: `Tools for ${iso("mobile")}` });
+  await expect(tools.getByRole("link", { name: "Record" })).toBeVisible();
+  for (const name of ["Files", "PRs & CI", "Memory", "Partner"]) await expect(tools.getByRole("button", { name, exact: true })).toHaveCount(0);
+  const { csrf } = (await (await page.request.get("/api/v1/me")).json()) as { csrf: string };
+  const headers = { "x-rubban-csrf": csrf };
+  const { items } = (await (await page.request.get("/api/v1/projects/atlas/conversations")).json()) as { items: { id: string; member: string | null }[] };
+  const conv = items.find((i) => i.member === "mobile")?.id;
+  expect(conv).toBeTruthy();
+  const routes = async (project: string, member: string, cid: string): Promise<[string, number][]> => {
+    const m = `/api/v1/projects/${project}/members/${member}`;
+    const c = `/api/v1/conversations/${cid}`;
+    return [
+      [`GET ${c}/files`, (await page.request.get(`${c}/files`)).status()],
+      [`GET ${c}/notes`, (await page.request.get(`${c}/notes?rel=out%2Fpromo.png&version=x`)).status()],
+      [`POST ${c}/notes`, (await page.request.post(`${c}/notes`, { headers, data: { version_id: "x", kind: "image", x_pct: 1, y_pct: 1, text: "k7" } })).status()],
+      [`POST ${c}/notes/send`, (await page.request.post(`${c}/notes/send`, { headers, data: { version_id: "x" } })).status()],
+      [`PUT ${c}/marks`, (await page.request.put(`${c}/marks`, { headers, data: { version_id: "x", mark: "approved" } })).status()],
+      [`GET ${m}/prs`, (await page.request.get(`${m}/prs`)).status()],
+      [`GET ${m}/memory`, (await page.request.get(`${m}/memory`)).status()],
+      [`GET ${m}/memory/claude-md`, (await page.request.get(`${m}/memory/claude-md`)).status()],
+      [`POST ${m}/partner`, (await page.request.post(`${m}/partner`, { headers })).status()],
+    ];
+  };
+  for (const [route, status] of await routes("atlas", "mobile", conv as string)) expect(status, route).toBe(404);
+  // The same reads on harbour, tools on, are served: the 404 above is the tool being off.
+  const h = (await (await page.request.get("/api/v1/projects/harbour/conversations")).json()) as { items: { id: string; member: string | null; running: boolean }[] };
+  const studio = h.items.find((i) => i.member === "studio" && i.running)?.id;
+  expect(studio).toBeTruthy();
+  expect((await page.request.get(`/api/v1/conversations/${studio}/files`)).status()).toBe(200);
+  expect((await page.request.get("/api/v1/projects/harbour/members/studio/memory")).status()).toBe(200);
+});
+
+test("007 K8 and axe AA: the Files and Memory panes in English and Arabic, light and dark", async ({ page }, info) => {
+  test.skip(!["phone-390", "desktop"].includes(info.project.name), "quickstart K8 at 390; axe at 390 and 1440");
+  for (const code of ["en", "ar"] as const) {
+    await prefer(page, code);
+    await signIn(page, "/");
+    await page.goto("/#/p/harbour/t/studio");
+    await expect(page.getByRole("heading", { level: 1, name: "studio" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("dir", code === "ar" ? "rtl" : "ltr");
+    for (const [tool, label] of [
+      ["files", say(code, "toolbar.files")],
+      ["memory", say(code, "toolbar.memory")],
+    ] as const) {
+      await openWorkbench(page, "studio", label, say(code, "thread.more"));
+      const pane = toolPane(page, tool);
+      if (isPhone(page)) await expect(page.locator("dialog.file-sheet[open]")).toBeVisible();
+      await expect(pane.locator(".files-row").first()).toBeVisible();
+      // Names are LTR islands in either direction.
+      const name = (tool === "files" ? pane.getByRole("list", { name: "out/promo.png" }) : pane).locator(".files-name bdi").first();
+      await expect(name).toHaveAttribute("dir", "ltr");
+      await expect(name).toHaveText(tool === "files" ? /promo\.png$/ : /\.md$/);
+      if (code === "ar") {
+        // RTL layout: the row's icon sits at the start (right) edge.
+        const row = await pane.locator(".files-row").first().boundingBox();
+        const icon = await pane.locator(".files-row .files-icon").first().boundingBox();
+        expect(row && icon && icon.x + icon.width > row.x + row.width / 2).toBe(true);
+      }
+      await noOverflow(page);
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+        await axeClean(page);
+      }
+      await page.emulateMedia({ colorScheme: null });
+      await pane.getByRole("button", { name: say(code, "context.close"), exact: true }).click();
+      await expect(pane).toHaveCount(0);
+    }
+    await page.context().clearCookies();
+  }
 });

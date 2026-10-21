@@ -1,10 +1,11 @@
 # Feature Specification: Workbench panes around a session
 
-**Feature Branch**: `007-workbench` (not created yet; this spec is written ahead)
+**Feature Branch**: `006-session-actions` (shared branch for 006–008, 2026-10-21)
 
 **Created**: 2026-10-20
 
-**Status**: Draft (future; not clarified, not planned)
+**Status**: Active (clarified 2026-10-21). US5 (Browser preview) and US6 (Ask Rubban) are
+deferred (research W8, W9.11).
 
 **Input**: Maintainer, 2026-10-20, approving the proposed additions in
 `docs/design/screens/sample-*.png` and asking for a similar tool's session tabs (Snap, Terminal,
@@ -33,6 +34,58 @@ off (005 FR-018). Each must respect:
 
 "Logs" (a transcript viewer) is **not** included. The **Record** tool shows Rubban's own record of
 replies and the existing timeline (Principle VI).
+
+## Clarifications
+
+### Session 2026-10-21
+
+The maintainer delegated the clarify answers to Codex for this overnight run. Files build on
+004 US4's file references, planned on the same branch.
+
+- Q: How is each tool turned on? → A: One `[board.tools]` table in the project config holds a
+  boolean for each tool: files, notes, prs, memory, partner (ask_rubban was later deferred). All
+  are off by default.
+  The owner edits them in Project settings (owner only), and each change is recorded (who and
+  when). A tool that is off is absent from the toolbar, and its routes answer 404.
+- Q: How are file versions known? → A: Per (conversation, path), Rubban stores one row for each
+  distinct (modified time, size) seen when a reply naming the file was served, up to 20 per
+  path. These rows follow the conversation's retention and clear. Rubban never copies files, so
+  only the current file can be shown. An older version is listed as "missing" unless the file
+  still matches it.
+- Q: Where do notes live? → A: In Rubban state, per (conversation, path, version), with a
+  position:
+  - x% and y%;
+  - plus time for video, or page for PDF.
+
+  A note's text is at most 1,000 characters, and a file holds at most 20 notes. "Send notes to
+  <name>" composes one plain-text message through the existing guarded compose route, with the
+  lock, permission and state guards. Approved and Needs changes are stored and shown, and are
+  never sent unless the owner adds notes and presses Send.
+- Q: PRs & CI? → A: The owner's own `gh`, read only, with a fixed argv allow-list:
+  - `gh pr list --json number,title,url,headRefName,updatedAt,reviewDecision,statusCheckRollup --limit 20`;
+  - `gh repo view --json url`.
+
+  It runs with cwd set to the member folder, with no token injected by Rubban, a 10 s timeout,
+  at most once a minute per member, and only while the pane is open. A safety test proves that
+  only the allow-listed argv can run. A missing or signed-out `gh`, and a repository with no
+  GitHub remote, are each explained.
+- Q: Memory? → A: Read only. It lists the member's `CLAUDE.md`, `CLAUDE.local.md`,
+  `.claude/CLAUDE.md` and `AGENTS.md`, plus Claude Code's auto-memory files for that folder
+  (`projects/<encoded path>/memory/*.md` under the Claude config dir, never credential files),
+  with size and age. Files older than 30 days are marked stale, and the first 256 KB is shown.
+  The exact memory path is measured on the host first.
+- Q: Partner shell? → A: Built. It requires `[terminal] enabled` and the project's partner tool.
+  It runs the owner's login shell in a separate tmux window in the member folder, served
+  through the existing terminal route with the same sign-in. It is labelled "Your shell, not
+  the agent's", and opening it is recorded. Rubban never types into it.
+- Q: Browser preview? → A: **Deferred.** It is not in this delivery. Proxying a local port under
+  the board's origin needs research on origin isolation and auth first (Principle VIII).
+- Q: Ask Rubban? → A: **Deferred.** It is not in this delivery (research W9.11). The design
+  below is kept for a later delivery: a Claude Code session launched like the Lead (the
+  unmodified CLI, `--permission-mode=plan`), in a Rubban-owned folder under state holding a copy
+  of the installed package's public docs and README, with no member folders. Its replies would
+  show as a record, with the terminal one action away. The Claude app link would appear only
+  when Remote Control is on and observed.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -65,7 +118,8 @@ the browser.
 
 1. **Given** `gh` is installed and signed in on the host, **Then** the pane lists open PRs for the
    member's repository: number, title, checks (passing, failing with the failing check's name,
-   pending) and reviews, each with its age.
+   pending) and the review decision (approved, changes requested, review required), each with
+   its age.
 2. **Given** `gh` is missing or signed out, **Then** the pane says so and how to fix it on the
    host. Rubban never signs in for the owner.
 3. **Given** the pane is open, **Then** it refreshes at most once a minute, and only while open.
@@ -86,15 +140,17 @@ terminal, to run a quick command.
 
 **Acceptance Scenarios**:
 
-1. **Given** `[terminal] enabled` and the per-project `partner_shell` setting are both on,
-   **Then** Partner opens a shell whose working folder is the member's. Otherwise Partner is
-   absent.
+1. **Given** `[terminal] enabled` and the per-project partner tool are both on, and the viewer is
+   the owner, **Then** Partner opens a shell whose working folder is the member's. Otherwise
+   Partner is absent. Turning the tool off ends open partner shells.
 2. **Given** a Partner shell, **Then** it is labelled "Your shell, not the agent's" and is
-   recorded in the timeline (who opened it, when). It never types into the agent's session.
+   recorded in the project's settings history (who opened it, when; research W9.4). It never types into the agent's session.
 
 ---
 
 ### User Story 5 - Browser preview (Priority: P3)
+
+**Deferred — not in this delivery** (research W8). Kept for a later delivery.
 
 The owner previews a dev server the member started (for example port 5173), from a phone, through
 the board.
@@ -108,6 +164,8 @@ the board.
 ---
 
 ### User Story 6 - Ask Rubban (Priority: P3)
+
+**Deferred — not in this delivery** (research W9.11). Kept for a later delivery.
 
 The owner asks how to do something in Rubban. A help session that has read Rubban's own docs
 answers in a sheet.
@@ -143,9 +201,9 @@ answers in a sheet.
   path that holds credentials, and MUST never write.
 - **FR-006**: Partner MUST require both `[terminal] enabled` and the project's partner setting. It
   MUST be signed in like the terminal, and recorded.
-- **FR-007**: Browser MUST serve only ports on the host's loopback, chosen by the owner, through a
+- **FR-007** (*Deferred — not in this delivery*): Browser MUST serve only ports on the host's loopback, chosen by the owner, through a
   signed-in, sandboxed route that adds no public listener.
-- **FR-008**: Ask Rubban MUST be an ordinary Claude Code session (Principles I, III), in plan
+- **FR-008** (*Deferred — not in this delivery*): Ask Rubban MUST be an ordinary Claude Code session (Principles I, III), in plan
   mode, in a Rubban-owned folder.
 - **FR-009**: Every new string MUST be in every locale. Paths, PR titles and branch names are LTR
   islands.
@@ -168,7 +226,7 @@ answers in a sheet.
 - `gh pr list` and `gh pr checks` give what PRs & CI needs (INFERRED; measure).
 - Claude Code's memory files for a folder sit under the user's Claude config, outside credential
   files (INFERRED; measure and record the exact paths).
-- Ask Rubban ships Rubban's public `docs/` only. It never includes private config or state.
+- (Deferred with US6) Ask Rubban ships Rubban's public `docs/` only. It never includes private config or state.
 
 ## Out of Scope
 

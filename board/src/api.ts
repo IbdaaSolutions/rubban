@@ -58,6 +58,159 @@ export interface CardData {
   turn_started_at?: string | null; // when the open turn began (its prompt), else null
   session?: string; // its tmux session name
   path?: string | null; // the folder the session was started in
+  // 006: who locked the session's conversation and when; while set, every route that would touch
+  // the session answers 409 locked (stop, restart, resume and the terminal are not affected).
+  session_lock: SessionLock | null;
+  // Why Retry / Compact / Restart / attaching an image is unavailable now, or null when it is not.
+  retry_block_reason: string | null;
+  compact_block_reason: string | null;
+  restart_block_reason: string | null;
+  attach_block_reason: string | null;
+  // 008: the newest status-line sample of the card's current Claude session (research U1, U8a),
+  // or null with why (usage_missing). Absent from a service without 008, which reads as unknown.
+  usage?: CardUsage | null;
+  usage_missing?: UsageMissing | null;
+  // When a Rate-limited session's full plan window resets (ISO), only from a full window still in
+  // the future (research U6); else null.
+  rate_limit_resets_at?: string | null;
+  effort?: string | null;
+  // Whether the project shows cost: a null usage.cost_usd then reads "—, not reported" rather than
+  // the cost fact being hidden. Absent (a service without it) reads as not shown.
+  cost_shown?: boolean;
+  // 004 US3 (research P5.5): the open turn's last observed tool, how many tools it started and
+  // when it was asked (ISO); null when no turn is open. Absent from a service without 004.
+  progress?: CardProgress | null;
+  // 007: the project's workbench tools that are on (research W1); absent or empty: none.
+  tools?: string[];
+}
+
+/** What the open turn has done so far (004 US3): tool names only, never input or output. */
+export interface CardProgress {
+  tool: string | null;
+  count: number;
+  since: string;
+}
+
+/** Why a card has no usage sample (008 research U6). */
+export type UsageMissing = "too_old" | "started_before" | "owner_off" | "owner_unsupported" | "managed" | "not_reported";
+
+/** A session's newest usage sample (008 data-model "Card fields"): Claude Code's own figures from
+ * its status-line input. A null field was not reported. cost_usd is null unless the project shows
+ * cost. Context is the current window, lines are cumulative for the session. */
+export interface CardUsage {
+  at: string;
+  age_seconds: number | null;
+  stale: boolean;
+  source: "statusline";
+  model: string | null;
+  effort: string | null;
+  context_pct: number | null;
+  context_tokens: number | null;
+  context_size: number | null;
+  lines_added: number | null;
+  lines_removed: number | null;
+  cost_usd: number | null;
+}
+
+/** One plan window (5-hour or weekly): used % (an integer) and its reset time (ISO, or null). */
+export interface PlanWindow {
+  pct: number;
+  resets_at: string | null;
+  /** Where the reading came from: Claude Code's status line, the one source there is (said in
+   *  usage.plan.source beside the windows). Absent from a service older than 008's final form. */
+  source?: "statusline";
+}
+
+/** The account-wide plan windows from the newest sample (008 US4), with when it was received. */
+export interface PlanUsage {
+  five: PlanWindow | null;
+  week: PlanWindow | null;
+  at: string;
+  age_seconds: number | null;
+}
+
+export type UsageRange = "7d" | "30d" | "all";
+
+export interface UsageQuery {
+  range: UsageRange;
+  space?: string;
+  project?: string;
+  member?: string;
+  model?: string;
+  q?: string;
+}
+
+/** GET /api/v1/usage (008 contracts/service-api.md). Days are sample-attributed (research U5);
+ * cost fields are null where the project does not show cost; turns are Stop observations Rubban
+ * saw. There are no token totals (research U1). */
+export interface UsageReport {
+  range: UsageRange;
+  from: string | null;
+  to: string | null;
+  cost_shown: boolean;
+  source: string;
+  turns_source: string;
+  // Lines are added plus removed. Lines and active time are null where Claude Code never reported
+  // them (never 0, Constitution V), like cost; the cost fields are null when no project in scope
+  // shows cost. A change is null when the earlier week is zero.
+  headline: {
+    cost: number | null;
+    last7: number | null;
+    prev7: number | null;
+    change_pct: number | null;
+    lines: number | null;
+    lines_last7: number | null;
+    lines_prev7: number | null;
+    lines_change_pct: number | null;
+    cache_ratio: number | null;
+  };
+  days: { day: string; cost: number | null; lines_added: number | null; lines_removed: number | null; active_ms: number | null }[];
+  models: { model: string; cost: number | null; active_ms: number | null; conversations: number }[];
+  projects: { project: string; cost: number | null; lines_added: number | null; conversations: number }[];
+  members: { project: string; member: string | null; cost: number | null; lines_added: number | null; conversations: number }[];
+  conversations: {
+    id: string;
+    title: string;
+    project: string;
+    member: string | null;
+    model: string | null;
+    cost: number | null;
+    lines_added: number | null;
+    lines_removed: number | null;
+    context_tokens: number | null;
+    turns: number | null;
+    last_day: string | null;
+  }[];
+  without_usage: number;
+}
+
+/** A conversation's session lock (006): a display name and an ISO time. */
+export interface SessionLock {
+  by: string;
+  by_removed?: boolean;
+  at: string;
+}
+
+/** An uploaded image (006): shown by name and size, fetched through attachmentUrl(id). */
+export interface Attachment {
+  id: string;
+  name: string;
+  size: number;
+  media_type: string;
+}
+
+/** A saved prompt (006). The scope is fixed at creation; created_by is a display name, null when
+ * the service cannot name its author, and created_by_removed says the author was removed. */
+export interface Prompt {
+  id: string;
+  scope: "project" | "member" | "lead";
+  member: string | null;
+  label: string;
+  text: string;
+  created_by: string | null;
+  created_by_removed?: boolean;
+  created_at: string;
+  updated_at: string | null;
 }
 
 /** Who ended a session, when Rubban ended it itself (005 FR-010): a rub command or the board. */
@@ -83,6 +236,20 @@ export interface RoomMessage {
   missed: boolean;
   origin: string | null; // for a reply: where its turn came from, e.g. "message:<sender>"
   created_at: string;
+  attachments: Attachment[]; // 006: images sent with the message, in order
+  kind?: string | null; // 006: "retry" on a Retry message, else null
+  // 004 US4: files a reply names inside its own conversation's folder, found when served; absent
+  // for your own messages and for replies with none.
+  files?: FileRef[];
+}
+
+/** A file named in a reply (004 US4, research P3). ``kind`` is a hint; serving decides. */
+export type FileKind = "video" | "audio" | "image" | "pdf" | "text" | "other";
+export interface FileRef {
+  path: string; // as written in the reply
+  rel: string; // relative to the conversation's folder: what the files route takes
+  size: number;
+  kind: FileKind;
 }
 
 // A durable conversation (002 data-model, contracts/service-api.md "Conversations"). `running` is
@@ -123,6 +290,7 @@ export interface ConversationItem {
   brief_revision_started?: number | null;
   brief_outdated?: boolean;
   brief_revision_current?: number | null;
+  session_lock: SessionLock | null; // 006: as on the card
 }
 
 /** A project's brief (US6, FR-050): kept in Rubban's own config, never in a member. */
@@ -205,6 +373,10 @@ export interface TimelineEvent {
   kind: string;
   source: string;
   detail: Record<string, unknown>;
+  // 006: who locked or unlocked the conversation (a display name; null when unknown), and
+  // whether that user was removed since.
+  user?: string | null;
+  user_removed?: boolean;
 }
 
 // Saved start settings (FR-019). There is deliberately no permission field.
@@ -233,6 +405,110 @@ export interface ProjectDetail extends WorkspaceInfo {
   board: { start_conversations: boolean };
   remote_control?: boolean;
   lead_remote_control_effective?: boolean;
+  show_cost?: boolean; // 008: show Claude Code's cost estimate for this project (default off)
+  tools?: Tools; // 007: the workbench switches (research W1, W9.12)
+}
+
+// 007 (research W1): the project's workbench tools, each off until the owner turns it on. Notes
+// are pinned on files, so the service refuses notes without files (needs_files).
+export const TOOL_NAMES = ["files", "notes", "prs", "memory", "partner"] as const;
+export type ToolName = (typeof TOOL_NAMES)[number];
+export type Tools = Record<ToolName, boolean>;
+
+// 007 US2 (research W4, W9.5): a member's open PRs, read through the owner's own gh on the host.
+export type PrChecks = "passing" | "failing" | "pending" | "none" | "unknown";
+export type PrReview = "approved" | "changes_requested" | "review_required";
+export interface PullRequest {
+  number: number;
+  title: string;
+  url: string | null; // https only, or null
+  branch: string | null;
+  updated_at: string | null;
+  review: PrReview | null;
+  checks: { state: PrChecks; failing: string[] };
+}
+export type PrsError = "gh_missing" | "gh_signed_out" | "no_github_remote" | "gh_timeout" | "gh_failed" | "missing_path";
+export type PrsResult = { prs: PullRequest[]; repo: string | null; at: string } | { error: PrsError; at: string };
+
+// 007 US3 (research W5, W9.1, W9.2): a member's instruction and auto-memory files, read-only.
+export interface MemoryFile {
+  id: string;
+  label: string;
+  kind: "instructions" | "memory";
+  size: number;
+  mtime: string;
+  stale: boolean;
+  /** Listed but not shown (the service will not open it): a link from elsewhere, or a file that
+   *  looks like sign-in credentials. Such a file has no open action. */
+  refused?: MemoryRefusal | null;
+}
+
+export type MemoryRefusal = "linked" | "credentials" | "too_large";
+
+/** One change to a project's settings, as the service recorded it (research W1). */
+export interface SettingsChange {
+  key: string; // "tools.files", "history.max_age_days", "show_cost", "partner_opened"…
+  value: unknown;
+  user: string | null;
+  user_removed: boolean;
+  at: string;
+}
+
+// 007 US1 (research W2, W9.6 to W9.8): the files a conversation's replies named, each with the
+// versions seen. Only the version the file matches now is ``present``: Rubban never copies files.
+export interface FileMark {
+  mark: "approved" | "changes";
+  user: string | null;
+  user_removed: boolean;
+  mine: boolean;
+  at: string;
+}
+export interface FileVersion {
+  id: string;
+  n: number;
+  of: number;
+  v: string; // "<mtime_ns>-<size>": the files route's ``v``
+  mtime: string;
+  size: number;
+  current: boolean;
+  present: boolean;
+  seen_at: string;
+  mark: FileMark | null;
+}
+export interface WorkbenchFile {
+  rel: string;
+  name: string;
+  kind: FileKind | null; // null while the file is missing
+  size: number;
+  present: boolean;
+  versions: FileVersion[];
+}
+export type NoteKind = "image" | "video" | "pdf" | "text" | "other";
+export interface FileNote {
+  id: string;
+  version_id: string;
+  rel: string;
+  kind: NoteKind;
+  x_pct: number;
+  y_pct: number;
+  t_ms: number | null;
+  page: number | null;
+  text: string;
+  state: "unsent" | "sending" | "sent";
+  author: string | null;
+  author_removed: boolean;
+  mine: boolean;
+  created_at: string;
+  sent_at: string | null;
+}
+export interface NewNote {
+  version_id: string;
+  kind: NoteKind;
+  x_pct: number;
+  y_pct: number;
+  t_ms?: number | null;
+  page?: number | null;
+  text: string;
 }
 
 export interface ConversationRecord {
@@ -249,6 +525,9 @@ export interface Me {
   theme: "system" | "light" | "dark";
   is_owner: boolean;
   csrf: string;
+  // 004 US4 (research P5.2): this browser is on the board's own computer and the owner turned
+  // "Open on this computer" on. Absent from a service without 004: not offered.
+  local?: boolean;
 }
 
 export interface LocaleInfo {
@@ -286,6 +565,10 @@ export interface SessionFacts {
   turn_from?: TurnFrom | null;
   terminal_state?: CardData["terminal_state"];
   remote_control_url?: string | null;
+  // 006, as on the card, when the summary carries them (otherwise read from the live card).
+  session_lock?: SessionLock | null;
+  retry_block_reason?: string | null;
+  rate_limit_resets_at?: string | null; // 008, as on the card, when the summary carries it
 }
 
 export interface NeedsYouItem extends SessionFacts {
@@ -397,6 +680,128 @@ async function putFile<T>(path: string, file: File): Promise<T> {
   return data as T;
 }
 
+/** An image's raw bytes (006), with upload progress, so XMLHttpRequest rather than fetch. Same
+ * session, CSRF, error codes and one CSRF retry as call(). */
+function postImage(path: string, file: File, onProgress?: (fraction: number) => void, signal?: AbortSignal, retried = false): Promise<Attachment> {
+  return new Promise<Attachment>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new ApiError(0, "aborted"));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", path);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader("content-type", file.type);
+    if (csrf) xhr.setRequestHeader("x-rubban-csrf", csrf);
+    const onAbort = () => xhr.abort();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const done = () => signal?.removeEventListener("abort", onAbort);
+    if (onProgress) {
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total);
+      };
+    }
+    xhr.onerror = () => {
+      done();
+      reject(new ApiError(0, "network"));
+    };
+    xhr.onabort = () => {
+      done();
+      reject(new ApiError(0, "aborted"));
+    };
+    xhr.onload = () => {
+      done();
+      let data: { error?: { code: string; params?: Record<string, unknown> } } & Record<string, unknown> = {};
+      try {
+        data = JSON.parse(xhr.responseText || "{}") as typeof data;
+      } catch {
+        data = {};
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(1);
+        resolve(data as unknown as Attachment);
+        return;
+      }
+      const code = data.error?.code ?? "unknown_error";
+      if (code === "csrf" && !retried) {
+        // As call(): an old token after a sign-in refresh; nothing was stored, so retrying is safe.
+        fetch("/api/v1/me", { credentials: "same-origin" })
+          .then(async (me) => {
+            if (!me.ok) throw new Error("me");
+            csrf = ((await me.json()) as { csrf: string }).csrf;
+            resolve(await postImage(path, file, onProgress, signal, true));
+          })
+          .catch((err: unknown) =>
+            reject(err instanceof ApiError ? err : new ApiError(xhr.status, code, data.error?.params ?? {})),
+          );
+        return;
+      }
+      reject(new ApiError(xhr.status, code, data.error?.params ?? {}));
+    };
+    xhr.send(file);
+  });
+}
+
+/** Uploads one image to a card's or a conversation's session (006): an unsent upload until a
+ * compose names its id. Progress is a fraction from 0 to 1. */
+export function uploadAttachment(
+  target: { card: string } | { conversation: string },
+  file: File,
+  onProgress?: (fraction: number) => void,
+  signal?: AbortSignal,
+): Promise<Attachment> {
+  const base = "card" in target ? `/api/v1/cards/${encodeURIComponent(target.card)}` : `/api/v1/conversations/${encodeURIComponent(target.conversation)}`;
+  return postImage(`${base}/attachments?name=${encodeURIComponent(file.name)}`, file, onProgress, signal);
+}
+
+/** Removes an unsent upload of one's own (006). */
+export function removeAttachment(id: string): Promise<unknown> {
+  return call<unknown>("DELETE", `/api/v1/attachments/${encodeURIComponent(id)}`);
+}
+
+/** Where an attachment's image is served (006), for an img src. */
+export function attachmentUrl(id: string): string {
+  return `/api/v1/attachments/${encodeURIComponent(id)}`;
+}
+
+/** Where a file named in a reply is served (004 US4): inline where the service allows it, or
+ *  as a download. */
+export function fileUrl(conversation: string, rel: string, download = false, version: string | null = null): string {
+  const q = new URLSearchParams({ conversation, path: rel });
+  if (version) q.set("v", version); // 007 W9.8: that version only, else 409 stale_version
+  if (download) q.set("download", "1");
+  return `/api/v1/files?${q.toString()}`;
+}
+
+/** Whether a named file is still there (one byte asked for, so nothing large is read): "gone"
+ *  on 404, never a copy kept from before; any other refusal is thrown with its code. */
+export async function fileStatus(conversation: string, rel: string, version: string | null = null): Promise<"ok" | "gone"> {
+  let response: Response;
+  try {
+    response = await fetch(fileUrl(conversation, rel, false, version), {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { range: "bytes=0-0" },
+    });
+  } catch {
+    throw new ApiError(0, "network");
+  }
+  // 416: an empty file, which is there.
+  if (response.ok || response.status === 416) {
+    await response.body?.cancel().catch(() => undefined);
+    return "ok";
+  }
+  if (response.status === 404) return "gone";
+  const data = (await response.json().catch(() => ({}))) as { error?: { code: string } };
+  throw new ApiError(response.status, data.error?.code ?? "unknown_error");
+}
+
+/** The attachments field of a compose body (006): ids of this user's unsent uploads to the same
+ * conversation, 0-5. Always passed by the caller (none: []); left out of the body when empty. */
+function withAttachments(attachments: readonly string[]): { attachments?: readonly string[] } {
+  return attachments.length > 0 ? { attachments } : {};
+}
+
 /** A launch's one-off Remote Control choice (D-27): left out, off, on, or on with a title. */
 function launchRemoteControl(choice: boolean | string | null): Record<string, unknown> {
   if (choice === null) return {};
@@ -422,6 +827,52 @@ export const api = {
     call<{ csrf: string }>("POST", "/api/v1/auth/login", { username, password }),
   logout: () => call<{ ok: boolean }>("POST", "/api/v1/auth/logout"),
   me: () => call<Me>("GET", "/api/v1/me"),
+  // 004 US4: a text file's read-only preview (at most 1 MB), and Open on this computer.
+  filePreview: (conversation: string, rel: string, version: string | null = null) =>
+    call<{ text: string; truncated: boolean }>(
+      "GET",
+      `/api/v1/files?${new URLSearchParams({ conversation, path: rel, preview: "1", ...(version ? { v: version } : {}) }).toString()}`,
+    ),
+  // 007 US1: the Files tool (versions), notes and marks; each 404s while its tool is off.
+  workbenchFiles: (conversation: string) =>
+    call<{ files: WorkbenchFile[]; more: boolean; at?: string }>("GET", `/api/v1/conversations/${encodeURIComponent(conversation)}/files`),
+  notes: (conversation: string, rel: string, version: string) =>
+    call<{ notes: FileNote[] }>(
+      "GET",
+      `/api/v1/conversations/${encodeURIComponent(conversation)}/notes?${new URLSearchParams({ rel, version }).toString()}`,
+    ),
+  addNote: (conversation: string, note: NewNote) =>
+    call<{ note: FileNote }>("POST", `/api/v1/conversations/${encodeURIComponent(conversation)}/notes`, note),
+  editNote: (id: string, change: { text?: string; x_pct?: number; y_pct?: number; t_ms?: number | null; page?: number | null }) =>
+    call<{ note: FileNote }>("PATCH", `/api/v1/notes/${encodeURIComponent(id)}`, change),
+  deleteNote: (id: string) => call<unknown>("DELETE", `/api/v1/notes/${encodeURIComponent(id)}`),
+  sendNotes: (conversation: string, version_id: string) =>
+    call<{ outcome: "delivered"; sent: number }>("POST", `/api/v1/conversations/${encodeURIComponent(conversation)}/notes/send`, { version_id }),
+  markVersion: (conversation: string, version_id: string, mark: FileMark["mark"] | null) =>
+    call<{ mark: FileMark | null }>("PUT", `/api/v1/conversations/${encodeURIComponent(conversation)}/marks`, { version_id, mark }),
+  // 007 US2 to US4: a member's PRs & CI, Memory and partner shell; each 404s while its tool is off.
+  memberPrs: (project: string, member: string) =>
+    call<PrsResult>("GET", `/api/v1/projects/${encodeURIComponent(project)}/members/${encodeURIComponent(member)}/prs`),
+  memberMemory: (project: string, member: string) =>
+    call<{ files: MemoryFile[]; memory_ambiguous: boolean; at?: string }>(
+      "GET",
+      `/api/v1/projects/${encodeURIComponent(project)}/members/${encodeURIComponent(member)}/memory`,
+    ),
+  memberMemoryFile: (project: string, member: string, id: string) =>
+    call<{ text: string; truncated: boolean; size: number }>(
+      "GET",
+      `/api/v1/projects/${encodeURIComponent(project)}/members/${encodeURIComponent(member)}/memory/${encodeURIComponent(id)}`,
+    ),
+  openPartner: (project: string, member: string) =>
+    call<{ card: string; reused: boolean }>(
+      "POST",
+      `/api/v1/projects/${encodeURIComponent(project)}/members/${encodeURIComponent(member)}/partner`,
+    ),
+  settingsHistory: (project: string) =>
+    call<{ changes: SettingsChange[] }>("GET", `/api/v1/projects/${encodeURIComponent(project)}/settings/history`),
+  // ``v``: the version shown (007), so a file changed since is refused (409 stale_version).
+  fileOpen: (conversation: string, rel: string, v: string | null = null) =>
+    call<{ outcome: "opened" }>("POST", "/api/v1/files/open", v === null ? { conversation, path: rel } : { conversation, path: rel, v }),
   updateMe: (patch: { locale?: string; theme?: string }) => call<{ ok: boolean }>("PATCH", "/api/v1/me", patch),
   locales: () => call<{ locales: LocaleInfo[]; source: string }>("GET", "/api/v1/locales"),
   workspace: () => call<WorkspaceInfo>("GET", "/api/v1/workspace"),
@@ -446,11 +897,58 @@ export const api = {
   // "requested_off": "Disconnect this session" was chosen; the session's next hook says it is off.
   remoteControlOff: (id: string) =>
     call<{ outcome: "requested_off" }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/remote-control/off`),
-  compose: (id: string, text: string) =>
-    call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/compose`, { text }),
+  // attachments (006): ids of this user's unsent uploads to the same conversation, 0-5.
+  compose: (id: string, text: string, attachments: readonly string[]) =>
+    call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/compose`, { text, ...withAttachments(attachments) }),
+  // 006: Retry, Compact, Restart and the session lock, for a card (its conversation) and for a
+  // conversation. Restart's confirmUnknown is the same choice as conversationAction's.
+  retry: (id: string) => call<{ outcome: "delivered" }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/retry`),
+  compact: (id: string) => call<{ outcome: "sent" }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/compact`),
+  restart: (id: string, confirmUnknown = false) =>
+    call<{ outcome: "restarted"; card: string }>(
+      "POST",
+      `/api/v1/cards/${encodeURIComponent(id)}/restart`,
+      confirmUnknown ? { confirm_unknown: true } : {},
+    ),
+  lock: (id: string) => call<{ session_lock: SessionLock | null }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/lock`),
+  unlock: (id: string) => call<{ session_lock: SessionLock | null }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/unlock`),
+  conversationCompose: (id: string, text: string, attachments: readonly string[]) =>
+    call<{ outcome: string }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/compose`, {
+      text,
+      ...withAttachments(attachments),
+    }),
+  conversationRetry: (id: string) =>
+    call<{ outcome: "delivered" }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/retry`),
+  conversationCompact: (id: string) =>
+    call<{ outcome: "sent" }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/compact`),
+  conversationRestart: (id: string, confirmUnknown = false) =>
+    call<{ outcome: "restarted"; card: string }>(
+      "POST",
+      `/api/v1/conversations/${encodeURIComponent(id)}/restart`,
+      confirmUnknown ? { confirm_unknown: true } : {},
+    ),
+  conversationLock: (id: string) =>
+    call<{ session_lock: SessionLock | null }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/lock`),
+  conversationUnlock: (id: string) =>
+    call<{ session_lock: SessionLock | null }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/unlock`),
   // Project-bound: always say which project, never rely on the service's default.
-  roomSend: (project: string, mentions: string[], text: string) =>
-    call<{ outcome: string }>("POST", `/api/v1/room?project=${encodeURIComponent(project)}`, { mentions, text }),
+  roomSend: (project: string, mentions: string[], text: string, attachments: readonly string[]) =>
+    call<{ outcome: string }>("POST", `/api/v1/room?project=${encodeURIComponent(project)}`, {
+      mentions,
+      text,
+      ...withAttachments(attachments),
+    }),
+  // Saved prompts (006): the project's, a member's and the lead's, in one list.
+  prompts: {
+    list: (project: string) =>
+      call<{ prompts: Prompt[] }>("GET", `/api/v1/projects/${encodeURIComponent(project)}/prompts`),
+    create: (project: string, body: { scope: Prompt["scope"]; member?: string; label: string; text: string }) =>
+      call<Prompt>("POST", `/api/v1/projects/${encodeURIComponent(project)}/prompts`, body),
+    update: (project: string, id: string, patch: { label?: string; text?: string }) =>
+      call<Prompt>("PATCH", `/api/v1/projects/${encodeURIComponent(project)}/prompts/${encodeURIComponent(id)}`, patch),
+    remove: (project: string, id: string) =>
+      call<unknown>("DELETE", `/api/v1/projects/${encodeURIComponent(project)}/prompts/${encodeURIComponent(id)}`),
+  },
   roomClear: (project: string) => call<{ ok: boolean }>("DELETE", `/api/v1/room?project=${encodeURIComponent(project)}`),
   threadClear: (project: string, thread: string) =>
     call<{ ok: boolean }>(
@@ -556,9 +1054,15 @@ export const api = {
     call<{ presets: Preset[] }>("DELETE", `/api/v1/projects/${encodeURIComponent(project)}/presets/${encodeURIComponent(name)}`),
   projectSettings: (
     project: string,
-    change: { history?: { max_age_days: number; max_messages: number }; start_conversations?: boolean; remote_control?: boolean },
+    change: {
+      history?: { max_age_days: number; max_messages: number };
+      start_conversations?: boolean;
+      remote_control?: boolean;
+      show_cost?: boolean;
+      tools?: Partial<Tools>;
+    },
   ) =>
-    call<{ history: ProjectDetail["history"]; board: ProjectDetail["board"]; remote_control: boolean }>(
+    call<{ history: ProjectDetail["history"]; board: ProjectDetail["board"]; remote_control: boolean; show_cost?: boolean; tools?: Tools }>(
       "PATCH",
       `/api/v1/projects/${encodeURIComponent(project)}/settings`,
       change,
@@ -610,6 +1114,16 @@ export const api = {
   // The space's whole list, in order; a project listed here leaves any other space.
   setSpaceProjects: (name: string, projects: string[]) =>
     call<unknown>("PUT", `/api/v1/spaces/${encodeURIComponent(name)}/projects`, { projects }),
+  // 008: the account-wide plan windows (null when no sample is newer than 6 h), and the usage page.
+  planUsage: () => call<PlanUsage | null>("GET", "/api/v1/usage/plan"),
+  usage: (query: UsageQuery) => {
+    const params = new URLSearchParams({ range: query.range });
+    for (const k of ["space", "project", "member", "model", "q"] as const) {
+      const v = query[k];
+      if (v) params.set(k, v);
+    }
+    return call<UsageReport>("GET", `/api/v1/usage?${params.toString()}`);
+  },
   users: () =>
     call<{ users: { id: string; username: string; display_name: string; is_owner: boolean }[] }>(
       "GET",
@@ -634,7 +1148,17 @@ export type LiveMessage =
   | { type: "cards"; project?: string | null; cards: CardData[] }
   | { type: "threads"; project?: string | null; threads: Record<string, RoomMessage[]>; meta?: Record<string, ThreadMeta> }
   | { type: "conversation"; project: string; conversation: ConversationItem }
+  // 008: the plan windows, on change and on connect; null when none is newer than 6 h. Carried
+  // as `plan`; a message with the windows' own fields at its top level is read the same.
+  | ({ type: "plan_usage"; plan?: PlanUsage | null } & Partial<PlanUsage>)
   | { type: "pong" };
+
+/** The plan windows a plan_usage message carries (null: none to show). */
+export function planOf(m: { plan?: PlanUsage | null } & Partial<PlanUsage>): PlanUsage | null {
+  if (m.plan !== undefined) return m.plan;
+  if (typeof m.at !== "string") return null;
+  return { five: m.five ?? null, week: m.week ?? null, at: m.at, age_seconds: m.age_seconds ?? null };
+}
 
 export interface LiveConnection {
   stop: () => void;

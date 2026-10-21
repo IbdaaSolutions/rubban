@@ -136,9 +136,32 @@ class History(_Strict):
     max_messages: int = Field(default=2000, ge=50, le=20000)
 
 
+class Tools(_Strict):
+    """The project's workbench tools (007 research W1), each off until the owner turns it on.
+    Notes are pinned on files, so they count only with files on (``on``; W9.13)."""
+
+    files: bool = False
+    notes: bool = False
+    prs: bool = False
+    memory: bool = False
+    partner: bool = False
+
+    def on(self, name: str) -> bool:
+        if name == "notes":
+            return self.notes and self.files
+        return self.model_dump().get(name) is True
+
+    def enabled(self) -> list[str]:
+        return [t for t in TOOL_NAMES if self.on(t)]
+
+
+TOOL_NAMES: tuple[str, ...] = tuple(Tools.model_fields)
+
+
 class BoardCfg(_Strict):
     # False: conversations start, resume and branch only from the CLI (FR-018).
     start_conversations: bool = True
+    tools: Tools = Tools()
 
 
 class Preset(_Strict):
@@ -160,6 +183,9 @@ class Workspace(_Strict):
     # reachable from claude.ai and the Claude app is the owner's choice, per project, per member
     # (``Member.remote_control``, ``Lead.remote_control``) or per launch.
     remote_control: bool = False
+    # Show Claude Code's own cost estimate (its status line's ``cost.total_cost_usd``) on the
+    # board for this project (008). Off by default: the figure is an estimate at list price.
+    show_cost: bool = False
     history: History = History()
     board: BoardCfg = BoardCfg()
     presets: tuple[Preset, ...] = ()
@@ -263,6 +289,13 @@ class ComposerCfg(_Strict):
     answer_permissions: bool = False
 
 
+class ServiceBoardCfg(_Strict):
+    # 004 US4 (research P5.2): "Open on this computer" runs macOS ``open`` on a file an agent
+    # named. Off unless the owner turns it on: an unregistered local reverse proxy cannot be told
+    # apart from a browser on this computer, so any local proxy belongs in ``trusted_proxies``.
+    open_locally: bool = False
+
+
 class Service(_Strict):
     schema_: Literal[1] = Field(alias="schema", default=1)
     trusted_proxies: tuple[str, ...] = ()
@@ -272,6 +305,7 @@ class Service(_Strict):
     auth: AuthCfg = AuthCfg()
     terminal: TerminalCfg = TerminalCfg()
     composer: ComposerCfg = ComposerCfg()
+    board: ServiceBoardCfg = ServiceBoardCfg()
 
     @field_validator("trusted_proxies")
     @classmethod
@@ -326,10 +360,16 @@ def dump_workspace(ws: Workspace) -> str:
         for flag in ("bypass_permissions", "brief", "worktrees"):
             if not m.get(flag):
                 m.pop(flag, None)
-    if not data.get("remote_control"):
-        data.pop("remote_control", None)
-    for section, default in (("history", History()), ("board", BoardCfg())):
-        if data.get(section) == default.model_dump(mode="json"):
+    for flag in ("remote_control", "show_cost"):
+        if not data.get(flag):
+            data.pop(flag, None)
+    if not any(data["board"]["tools"].values()):  # 007: all off is the default, not written
+        data["board"].pop("tools")
+    board_default = BoardCfg().model_dump(mode="json")
+    board_default.pop("tools")
+    for section, default in (("history", History().model_dump(mode="json")),
+                             ("board", board_default)):  # fmt: skip
+        if data.get(section) == default:
             data.pop(section)
     if not data.get("presets"):
         data.pop("presets", None)

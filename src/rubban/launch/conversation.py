@@ -172,6 +172,7 @@ def _launch_locked(
     brief_given: brief.Given | None = None,
     worktree: str | None = None,
     remote_control: bool | str | None = None,
+    restarting: bool = False,
 ) -> Started:
     """``folder`` (resume, branch) is the conversation's recorded folder, never re-derived from
     today's config (FR-014). ``conversation`` is an existing id, or a factory that creates the
@@ -182,7 +183,9 @@ def _launch_locked(
     session starts in the member's folder with ``--worktree``, in window ``wt-<slug>``, and the
     folder claim is on the copy, so the member's own folder stays free (FR-073).
     ``remote_control`` is a one-off choice for this launch; None follows the member's (or the
-    lead's) setting, then the project's (D-27). A string turns it on with that session title."""
+    lead's) setting, then the project's (D-27). A string turns it on with that session title.
+    ``restarting``: the relaunch of a Restart (006 R5), whose failure is the launch's, not the
+    conversation's: it stays resumable, so it is never marked or logged "resume failed"."""
     name = member or LEAD
     try:
         argv_mod.claude_executable()  # before anything is recorded
@@ -216,7 +219,7 @@ def _launch_locked(
     for old in repo.active_launches(conn, ws.name):
         # A launch still recorded for this window describes a process that is gone: close it,
         # so nothing old carries over (001 behaviour) and its folder is free.
-        if old.tmux_session == session and old.tmux_window == window and old.kind != "aux_window":
+        if old.tmux_session == session and old.tmux_window == window and not old.side:
             current = repo.current_session(conn, old.id)
             repo.end_launch(conn, old.id)
             if current is not None and repo.mark_stopped(conn, current[0]):
@@ -246,10 +249,11 @@ def _launch_locked(
     try:
         excludes = [] if member_cfg is None else _excludes(member_cfg)
         rc = ws.remote_control_for(member)[0] if remote_control is None else remote_control
+        status_line = _owner_status_line(folder, worktree)
         settings_file = settings.write(
             locs, workspace=ws.name, member=name, excludes=excludes, token=token, launch=lid,
             plans_directory=settings.plans_directory(lid) if plans else None,
-            remote_control=bool(rc),
+            remote_control=bool(rc), status_line=status_line,
         )  # fmt: skip
         # This launch's own copy of the brief, written from the verified bytes (Codex G008-5).
         delivered = brief.deliver(locs, ws.name, lid, brief_given) if brief_given else None
@@ -268,8 +272,8 @@ def _launch_locked(
             **session_args,  # pyright: ignore[reportArgumentType]
         )  # fmt: skip
         conn.execute(
-            "UPDATE launch_record SET argv = ?, settings_path = ? WHERE id = ?",
-            (json.dumps(argv), str(settings_file), lid),
+            "UPDATE launch_record SET argv = ?, settings_path = ?, statusline = ? WHERE id = ?",
+            (json.dumps(argv), str(settings_file), settings.statusline_state(status_line), lid),
         )
         created = tmux.find(session) is None
         if created:
@@ -289,7 +293,7 @@ def _launch_locked(
         repo.mark_stopped(conn, conversation_id)
         repo.add_lifecycle_event(conn, conversation_id, "start_refused", origin, user_id=user_id,
                                  detail={"code": code})  # fmt: skip
-        if launch_mode == "resume":  # shown as failed; Resume is not offered again (FR-013)
+        if launch_mode == "resume" and not restarting:  # shown as failed; not offered (FR-013)
             repo.set_resume_failed(conn, conversation_id, "launch_failed")
             repo.add_lifecycle_event(
                 conn, conversation_id, "resume_failed", origin, user_id=user_id,
@@ -314,6 +318,26 @@ def _launch_locked(
 
 
 copy_folder = argv_mod.copy_folder
+
+
+def _owner_status_line(folder: Path, worktree: str | None) -> settings.OwnerStatusLine | None:
+    """The owner's status line for the folder this session really starts in (008 research U2,
+    C8): the member's own folder, its separate copy, or the lead's Rubban-owned folder, read
+    with the Claude Code config folder this session uses. None: the Claude Code in use is too
+    old (or unknown) for Rubban's status line, so none is added."""
+    from rubban.launch import resumable  # where Claude Code's config folder is (one rule)
+
+    if not versioncheck.supports("statusline_usage", _version()):
+        return None
+    if worktree is None:
+        return settings.owner_status_line(folder, resumable.claude_home())
+    member = Path(_real(folder))
+    copy = copy_folder(member, worktree)
+    if copy.is_dir():
+        return settings.owner_status_line(copy, resumable.claude_home())
+    # Not created yet (Claude Code makes it as it starts): its committed settings are the
+    # member's, and the member's local layer is not the copy's (research U9).
+    return settings.owner_status_line(member, resumable.claude_home(), local=False)
 
 
 _launch = _one_at_a_time(_launch_locked)
@@ -569,6 +593,71 @@ def _implement_one(
     return MemberOutcome(name, "started", conversation=s.conversation_id)
 
 
+def resume_preflight(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    conversation_id: str,
+    *,
+    origin: str,
+    allow_unknown: bool,
+    running_ok: bool = False,
+) -> repo.Conversation:
+    """Every refusal of a resume that is known before anything runs, in one place: Resume itself
+    and Restart (006 R5, before it stops anything) both ask it, so the two never drift.
+    ``running_ok``: the conversation is running now (Restart stops it next)."""
+    _policy(ws, origin)
+    try:
+        argv_mod.claude_executable()  # a Restart never stops what it then cannot start
+    except argv_mod.ClaudeMissingError as exc:
+        raise LaunchRefusedError("claude_missing") from exc
+    c = repo.get_conversation(conn, conversation_id)
+    if c is None or c.workspace != ws.name:  # never another project's conversation
+        raise LaunchRefusedError("not_found")
+    if not running_ok and repo.is_live(conn, conversation_id):
+        raise LaunchRefusedError("running")
+    if c.state == "archived":
+        raise LaunchRefusedError("archived")
+    _check_resumable(c, allow_unknown)
+    if c.member is not None:  # the lead's folder is Rubban's own, made at launch
+        member = _member(ws, c.member)
+        folder = _recorded(c) or member.path
+        if not folder.is_dir():
+            raise LaunchRefusedError("missing_path", member=c.member)
+    if c.start_mode == "plan":
+        _require("plan_mode")
+    if c.worktree is not None:  # never --worktree once the opt-in is off (Constitution II)
+        _copy_allowed(ws, c.member, c.worktree)
+    return c
+
+
+def _resume_locked(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    c: repo.Conversation,
+    *,
+    origin: str,
+    user_id: str | None,
+    remote_control: bool | str | None,
+    brief_given: brief.Given | None,
+    under_lock: bool,
+    model: str | None = None,
+) -> Started:
+    """``under_lock``: Restart's relaunch, inside the launch lock it already holds. ``model``:
+    the stopped launch's own (Restart), else None follows the member's (or the lead's) config."""
+    plan_members = [p.member for p in repo.plan_member_conversations(conn, c.id) if p.member]
+    launch = _launch_locked if under_lock else _launch
+    return launch(
+        locs, conn, ws, conversation=c.id, member=c.member, mode=c.start_mode,
+        origin=origin, user_id=user_id, launch_mode="resume",
+        session_args={"resume": c.claude_session_id}, event="resumed", folder=_recorded(c),
+        plan_members=plan_members if c.member is None else (),
+        brief_given=brief_given, worktree=c.worktree, remote_control=remote_control,
+        restarting=under_lock, model=model,
+    )  # fmt: skip
+
+
 @_reads_version_once
 def resume(
     locs: paths.Locations,
@@ -581,29 +670,84 @@ def resume(
     allow_unknown: bool = False,
     remote_control: bool | str | None = None,
 ) -> Started:
-    _policy(ws, origin)
-    c = repo.get_conversation(conn, conversation_id)
-    if c is None or c.workspace != ws.name:  # never another project's conversation
-        raise LaunchRefusedError("not_found")
-    if repo.is_live(conn, conversation_id):
-        raise LaunchRefusedError("running")
-    if c.state == "archived":
-        raise LaunchRefusedError("archived")
-    _check_resumable(c, allow_unknown)
-    if c.start_mode == "plan":
-        _require("plan_mode")
-    if c.worktree is not None:  # never --worktree once the opt-in is off (Constitution II)
-        _copy_allowed(ws, c.member, c.worktree)
-    plan_members = [p.member for p in repo.plan_member_conversations(conn, c.id) if p.member]
-    started = _launch(
-        locs, conn, ws, conversation=conversation_id, member=c.member, mode=c.start_mode,
-        origin=origin, user_id=user_id, launch_mode="resume",
-        session_args={"resume": c.claude_session_id}, event="resumed", folder=_recorded(c),
-        plan_members=plan_members if c.member is None else (),
-        brief_given=_resumed_brief(locs, conn, ws, c), worktree=c.worktree,
-        remote_control=remote_control,
+    c = resume_preflight(
+        locs, conn, ws, conversation_id, origin=origin, allow_unknown=allow_unknown
+    )
+    started = _resume_locked(
+        locs, conn, ws, c, origin=origin, user_id=user_id, remote_control=remote_control,
+        brief_given=_resumed_brief(locs, conn, ws, c), under_lock=False,
     )  # fmt: skip
     return started  # mark_running cleared any earlier resume failure
+
+
+def _remote_choice(launch: repo.Launch) -> bool | str:
+    """The Remote Control choice a launch was started with (D-27): its session title, else on
+    or off. One source: ``Launch.remote_control`` and ``Launch.remote_control_name``, read from
+    its own command line."""
+    return launch.remote_control_name or launch.remote_control
+
+
+def _restart_failed(code: str) -> LaunchRefusedError:
+    failed = LaunchRefusedError("restart_failed")
+    failed.params = dict[str, object](code=code)  # its own ``code`` key
+    return failed
+
+
+@_reads_version_once
+def restart(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    conversation_id: str,
+    *,
+    origin: str = "cli",
+    user_id: str | None = None,
+    allow_unknown: bool = False,
+) -> Started:
+    """Stop a running conversation and resume it (006 R5), never one it cannot resume: refused
+    ``waiting_on_me`` while a request is pending (FR-012), then every predictable resume refusal
+    (``resume_preflight``) before the stop. The member's launch lock is held from the checks
+    through the stop to the relaunch, so no other start slips in between. The relaunch keeps the
+    conversation's start mode (a resume restores it, 002 F3) and the stopped launch's Remote
+    Control choice and model (both read from its own command line, never today's config); it
+    never adds a permission flag (FR-007). The pending request is looked at again right before
+    the stop: one asked while the checks ran still refuses. A stop or a relaunch that fails is
+    ``restart_failed`` with its code (``tmux_failed``, …); after a failed relaunch the
+    conversation is stopped and still resumable (no "resume failed" is recorded). The service
+    runs it under the composer's mutexes of the launch and the conversation (006 review)."""
+    c = repo.get_conversation(conn, conversation_id)
+    if c is None or c.workspace != ws.name:
+        raise LaunchRefusedError("not_found")
+    try:
+        with lock.launching(locs, ws.name, c.member or LEAD):
+            current = _live_launch(conn, conversation_id)
+            if current is None:
+                raise LaunchRefusedError("not_running")
+            if repo.pending_request(conn, current.id) is not None:
+                raise LaunchRefusedError("waiting_on_me")
+            c = resume_preflight(
+                locs, conn, ws, conversation_id, origin=origin, allow_unknown=allow_unknown,
+                running_ok=True,
+            )  # fmt: skip
+            given = _resumed_brief(locs, conn, ws, c)  # before the stop: it may refuse
+            remote = _remote_choice(current)
+            if repo.pending_request(conn, current.id) is not None:  # asked meanwhile
+                raise LaunchRefusedError("waiting_on_me")
+            try:
+                if not _stop(conn, ws, conversation_id, origin, user_id):
+                    raise LaunchRefusedError("not_running")
+            except tmux.TmuxError as exc:
+                raise _restart_failed("tmux_failed") from exc
+            try:
+                return _resume_locked(
+                    locs, conn, ws, c, origin=origin, user_id=user_id, remote_control=remote,
+                    brief_given=given, under_lock=True, model=current.model,
+                )  # fmt: skip
+            except LaunchRefusedError as exc:
+                # The launch failed, not the conversation: Resume stays offered (R5).
+                raise _restart_failed(exc.code) from exc
+    except lock.WorkspaceLockedError as exc:
+        raise LaunchRefusedError("launch_busy") from exc
 
 
 @_reads_version_once
@@ -766,6 +910,6 @@ def running_in_window(
     for launch in repo.active_launches(conn, ws.name):
         if launch.member == member and launch.tmux_window == tmux.CLAUDE_WINDOW:
             current = repo.current_session(conn, launch.id)
-            if current is not None and launch.kind != "aux_window":
+            if current is not None and not launch.side:
                 return current[0]
     return None

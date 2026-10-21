@@ -34,6 +34,7 @@ from rubban.launch import conversation as conv
 from rubban.launch import lead as lead_mod
 from rubban.launch import lock, tmux
 from rubban.launch import project as project_mod
+from rubban.launch import settings as settings_mod
 from rubban.messages import MissingMessageError, msg
 from rubban.service import runner
 from rubban.service.reconcile import Reconciler
@@ -207,7 +208,7 @@ def status(
     service = "running" if runner.running_pid(locs) else "stopped"
     rows = cards(conn, ws.name, owner_id(conn))
     now = datetime.now(UTC)
-    sessions = [(lch, c) for lch, c in rows if lch.kind != "aux_window"]
+    sessions = [(lch, c) for lch, c in rows if not lch.side]  # sessions only
     lead_row = next(((lch, c) for lch, c in sessions if lch.kind == "lead_session"), None)
     if as_json:
         out = {
@@ -292,6 +293,7 @@ def status(
                 say("cli:status.brief", state=state, revision=given)
                 copies = msg("cli:status.on" if member.worktrees else "cli:status.off")
                 say("cli:status.worktrees", state=copies)
+            typer.echo(_status_line_text(lch))
     if lead_row is None:
         say("cli:status.no_lead")
     conn.close()
@@ -331,6 +333,25 @@ def _rc_text(lch: repo.Launch) -> str:
     return msg("cli:status.rc_started_on" if lch.remote_control else "cli:status.rc_started_off")
 
 
+# The settings layers ``cli:status.status_line_layer`` names (managed has its own line).
+STATUS_LINE_LAYERS = ("local", "project", "user")
+# The outcomes whose line names the layer that decided them.
+_NAMES_LAYER = frozenset({"command", "off", "unsupported"})
+
+
+def _status_line_text(lch: repo.Launch) -> str:
+    """``--show-config``'s status line row (008): what was decided and the layer it came from,
+    in words. Never the owner's command, which may embed a secret. An outcome whose line names
+    its layer, with no layer known in words, is the ``unknown`` line (never a bare "?")."""
+    shown = settings_mod.shown_status_line(lch.statusline, lch.settings_path)
+    outcome, layer = shown["outcome"], shown["layer"]
+    if outcome in _NAMES_LAYER and layer not in STATUS_LINE_LAYERS:
+        return msg("cli:status.status_line.unknown")
+    words = msg(f"cli:status.status_line_layer.{layer}") if layer in STATUS_LINE_LAYERS else ""
+    minimum = ".".join(str(n) for n in versioncheck.CAPABILITIES["statusline_usage"])
+    return msg(f"cli:status.status_line.{outcome}", layer=words, version=minimum)
+
+
 def _config_json(ws: cfg.Workspace, lch: repo.Launch) -> dict[str, object]:
     """What a session was configured with (``--show-config``): its command line, settings,
     and the brief choice with the revision this launch was given (FR-051)."""
@@ -348,6 +369,9 @@ def _config_json(ws: cfg.Workspace, lch: repo.Launch) -> dict[str, object]:
         "remote_control_reading": "argv",
         "remote_control_next": ws.remote_control_for(lch.member)[0],
         "remote_control_source": ws.remote_control_for(lch.member)[1],
+        # 008: what was decided and the layer it came from; never the owner's command, which
+        # may embed a secret.
+        "status_line": settings_mod.shown_status_line(lch.statusline, lch.settings_path),
     }
 
 

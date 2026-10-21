@@ -22,6 +22,7 @@ import uvicorn
 
 from rubban import paths
 from rubban.config import models as cfg
+from rubban.service import prs
 from rubban.service.app import Board, broadcast, create_app
 from rubban.service.ingest import Ingest
 from rubban.service.reconcile import Reconciler
@@ -129,7 +130,8 @@ def board_sockets(listen: cfg.Listen) -> list[socket.socket]:
 async def serve(locs: paths.Locations, workspace: str, sockets: list[socket.socket]) -> None:
     conn = db.connect(locs.database)
     service_cfg = cfg.load_service(locs.service_config)
-    board = Board(conn=conn, locs=locs, service=service_cfg)
+    # 007 W9.5: the owner's own gh, looked up once now; never a path from the environment later.
+    board = Board(conn=conn, locs=locs, service=service_cfg, prs=prs.Prs(prs.find_gh()))
     await asyncio.to_thread(board.claude_version)  # primed off the loop (Codex review G004-3)
     changed = asyncio.Event()
 
@@ -171,8 +173,13 @@ async def serve(locs: paths.Locations, workspace: str, sockets: list[socket.sock
             # Hooks that ran while the socket was not yet open (or briefly busy) spooled their
             # events; draining every tick means nothing waits for the next restart.
             ingest.replay_spool(locs.spool)
+            ingest.flush_usage()  # a held usage change past its interval (its timer's backstop)
             await reconciler.tick_async()  # tmux reads in a worker thread (W2)
-            board.remote.keep_only(repo.live_launch_ids(conn))  # ended: its link is forgotten
+            live = repo.live_launch_ids(conn)
+            board.remote.keep_only(live)  # ended: its link is forgotten
+            ingest.keep_only_usage(live)  # and its usage interval and pane id
+            if board.composer is not None:
+                board.composer.keep_only(live)  # and its mutexes and Escape cooldown
             if board.terminal is not None:
                 await board.terminal.stop_idle()
             # Push on every change, and at least every BROADCAST_EVERY: time alone moves lanes

@@ -35,3 +35,25 @@ def test_002_owner_only_actions_change_rubbans_own_config() -> None:
     assert {Action.PROJECT_SETTINGS, Action.BRIEF_EDIT, Action.SPACE_EDIT} <= OWNER_ONLY
     for action in (Action.CONVERSATION_START, Action.CONVERSATION_RESUME, Action.PROJECT_START):
         assert authorize(user(owner=False), action)  # D-11: trusted users start and resume
+
+
+def test_006_prompts_and_locks_are_any_signed_in_users() -> None:
+    """006 clarify Q4: saved prompts are shared, and anyone signed in may lock a session."""
+    for action in (Action.PROMPT_EDIT, Action.SESSION_LOCK, Action.CONVERSATION_RESTART):
+        assert action not in OWNER_ONLY
+        assert authorize(user(owner=False), action)
+
+
+def test_007_notes_are_any_signed_in_users_and_settings_the_owners() -> None:
+    """Notes and marks are the board's own record, like reviews; turning tools on changes
+    Rubban's configuration, so it stays the owner's (research W1)."""
+    assert Action.FILE_NOTE not in OWNER_ONLY
+    assert authorize(user(owner=False), Action.FILE_NOTE)
+    assert not authorize(user(owner=False), Action.PROJECT_SETTINGS)
+
+
+def test_007_the_partner_shell_is_the_owners() -> None:
+    """W9.4: a shell on the host, outside any session, is the owner's alone."""
+    assert Action.PARTNER_SHELL in OWNER_ONLY
+    assert not authorize(user(owner=False), Action.PARTNER_SHELL)
+    assert authorize(user(owner=True), Action.PARTNER_SHELL)

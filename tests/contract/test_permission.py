@@ -18,7 +18,7 @@ from rubban.service.app import create_app
 from rubban.service.reconcile import Reconciler
 from rubban.store import repo
 from tests.contract.conftest import Env, make_env
-from tests.contract.test_composer import FakeTmux, act, card_of, patch_tmux
+from tests.contract.test_composer import FakeTmux, act, card_of, patch_tmux, with_conversation
 
 RULE = "─" * 60
 COMMAND = "echo hello > note.txt"
@@ -137,6 +137,42 @@ def test_one_answer_one_key(locs, tmp_path, monkeypatch, decision, key) -> None:
     assert r.status_code == 202 and r.json()["outcome"] == "answered"
     assert fake.events == [(key, "rub_demo_api")]  # exactly one key; nothing typed, no paste
     assert audit(e) == [(e.owner.id, decision, "answered")]
+
+
+def test_a_locked_session_keeps_its_answering_capability_and_says_it_is_locked(  # type: ignore[no-untyped-def]
+    locs, tmp_path, monkeypatch
+) -> None:
+    """006 review: ``can_answer`` is the answering capability, never folded with the lock; the
+    lock is its own field (``session_lock``), so the board shows Allow and Deny disabled with
+    the lock line. The answer itself is still refused ``locked`` with no key (below)."""
+    e, _fake, _csrf = setup(locs, tmp_path, monkeypatch)
+    cid = with_conversation(e)
+    card = card_of(e)
+    assert card["can_answer"] is True and card["session_lock"] is None
+    repo.lock_conversation(e.board.conn, cid, e.owner.id)
+    card = card_of(e)
+    assert card["can_answer"] is True and card["session_lock"]["by"] == "owner"
+    repo.unlock_conversation(e.board.conn, cid, e.owner.id)
+    card = card_of(e)
+    assert card["can_answer"] is True and card["session_lock"] is None
+
+
+@pytest.mark.parametrize("decision", ["allow", "deny"])
+def test_a_locked_session_refuses_the_answer_with_no_key(  # type: ignore[no-untyped-def]
+    locs, tmp_path, monkeypatch, decision: str
+) -> None:
+    """006 R3: the composer checks the lock first, so a board answer sends no key at all, and
+    the request's one answer is not used up. Unlocked, the same answer goes."""
+    e, fake, csrf = setup(locs, tmp_path, monkeypatch)
+    cid = with_conversation(e)
+    request = request_id(e)
+    repo.lock_conversation(e.board.conn, cid, e.other.id)
+    r = answer(e, csrf, decision, request)
+    assert r.status_code == 409 and code(r) == "locked"
+    assert fake.events == [] and audit(e) == []
+    repo.unlock_conversation(e.board.conn, cid, e.other.id)
+    assert answer(e, csrf, decision, request).status_code == 202
+    assert fake.kinds() == ["enter" if decision == "allow" else "escape"]
 
 
 def test_a_confirmed_answer_moves_the_card_on(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]

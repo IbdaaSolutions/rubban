@@ -30,6 +30,7 @@
   --radius-pill: 999px;
   --rule: 3px;
   --touch: 44px;
+  --thumb: 40px; /* an image chip's thumbnail: a fixed box, so nothing shifts as it loads */
   --header-h: 3.5rem;
   --list-w: clamp(15rem, 32vw, 19rem);
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -49,21 +50,35 @@
   --context-w-wide: max(44rem, 36vw); /* ≥700px from 1800 wide (005 FR-004) */
   --inav-w: 4.5rem;
 
-  /* light: chart paper */
-  --bg: #eef2f3;
+  /* light: chart paper. One ladder of planes, from the frame in: chrome (header, icon
+     navigation, footer, tabs) < the reading canvas (--bg, the thread) < the rail and side pane
+     < cards and panels (--surface) < raised controls. Each plane is a step apart (about 1.15:1
+     or more), lines are visible on every plane (1.55:1 and up), text is AA on all of them. */
+  --chrome: #d9e3e7;
+  --bg: #e7eef1;
+  --rail: #f8fbfb;
   --surface: #ffffff;
-  --raised: #f7f9fa;
-  --sunk: #e3eaec;
+  --raised: #f2f6f7;
+  --sunk: #e1e9ec;
+  --strip: #eef3f5; /* the toolbar and status bar under the message box */
+  --panel: #ffffff; /* the message box: a panel raised above the thread */
+  --panel-shadow: 0 -4px 14px rgb(19 41 61 / 0.08);
+  --msg-agent: var(--surface);
+  --msg-lead: #dcefed; /* the lead's replies: the accent's own family */
+  --msg-mine: #e0eaf6; /* yours: a cooler tint, with the accent rule at its start */
+  --msg-mine-line: #9fb4c6;
+  --hover: #e4edf0;
   --ink: #13293d;
-  --ink-soft: #46596a;
-  --line: #d3dde1;
-  --control-line: #6a7c88;
+  --ink-soft: #44576a;
+  --line: #a9b9c1;
+  --line-strong: #82979f;
+  --control-line: #62747f;
   --accent: #0d6a6e;
   --accent-ink: #ffffff;
-  --accent-soft: #dcefee;
+  --accent-soft: #cfe8e7;
   --focus: #1d4ed8;
   --attention: #8a4200;
-  --attention-bg: #fff1dc;
+  --attention-bg: #ffebc9;
   --error: #a7261d;
   --error-bg: #fdebe9;
   --shadow: 0 10px 30px rgb(19 41 61 / 0.14), 0 2px 6px rgb(19 41 61 / 0.08);
@@ -88,20 +103,31 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0c151c;
-    --surface: #121e27;
-    --raised: #172631;
-    --sunk: #0a1117;
+    --chrome: #050b10;
+    --bg: #0b161e;
+    --rail: #142330;
+    --surface: #182a37;
+    --raised: #203646;
+    --sunk: #08121a;
+    --strip: #0f1c26;
+    --panel: #1c3241;
+    --panel-shadow: 0 -6px 18px rgb(0 0 0 / 0.38);
+    --msg-agent: var(--surface);
+    --msg-lead: #123540;
+    --msg-mine: #1d2f47;
+    --msg-mine-line: #4f6c8a;
+    --hover: #223a4b;
     --ink: #e4ecf0;
-    --ink-soft: #a3b6c1;
-    --line: #233441;
-    --control-line: #7f95a2;
+    --ink-soft: #a9bcc7;
+    --line: #41596b;
+    --line-strong: #5d7889;
+    --control-line: #8aa0ad;
     --accent: #5cc3be;
     --accent-ink: #052124;
-    --accent-soft: #143238;
+    --accent-soft: #18464e;
     --focus: #93c5fd;
     --attention: #f2b257;
-    --attention-bg: #2a2012;
+    --attention-bg: #382a11;
     --error: #ff8f84;
     --error-bg: #2d1615;
     --shadow: 0 12px 34px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
@@ -122,20 +148,31 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #0c151c;
-  --surface: #121e27;
-  --raised: #172631;
-  --sunk: #0a1117;
+  --chrome: #050b10;
+  --bg: #0b161e;
+  --rail: #142330;
+  --surface: #182a37;
+  --raised: #203646;
+  --sunk: #08121a;
+  --strip: #0f1c26;
+  --panel: #1c3241;
+  --panel-shadow: 0 -6px 18px rgb(0 0 0 / 0.38);
+  --msg-agent: var(--surface);
+  --msg-lead: #123540;
+  --msg-mine: #1d2f47;
+  --msg-mine-line: #4f6c8a;
+  --hover: #223a4b;
   --ink: #e4ecf0;
-  --ink-soft: #a3b6c1;
-  --line: #233441;
-  --control-line: #7f95a2;
+  --ink-soft: #a9bcc7;
+  --line: #41596b;
+  --line-strong: #5d7889;
+  --control-line: #8aa0ad;
   --accent: #5cc3be;
   --accent-ink: #052124;
-  --accent-soft: #143238;
+  --accent-soft: #18464e;
   --focus: #93c5fd;
   --attention: #f2b257;
-  --attention-bg: #2a2012;
+  --attention-bg: #382a11;
   --error: #ff8f84;
   --error-bg: #2d1615;
   --shadow: 0 12px 34px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);

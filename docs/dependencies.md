@@ -46,6 +46,8 @@ Versions are the pinned ones.
 | react-dom | 19.3.1 | MIT |
 | i18next | 26.5.2 | MIT |
 | react-i18next | 17.1.0 | MIT |
+| react-markdown | 10.1.0 | MIT (renders agent replies, 004 US5; no raw HTML) |
+| remark-gfm | 4.0.1 | MIT (tables and task lists for react-markdown) |
 | @fontsource/ibm-plex-sans | 5.3.0 | OFL-1.1 (font files) |
 | @fontsource/ibm-plex-sans-arabic | 5.3.0 | OFL-1.1 (font files) |
 

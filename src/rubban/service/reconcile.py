@@ -22,8 +22,8 @@ from datetime import UTC, datetime
 from rubban import paths
 from rubban.config import brief
 from rubban.config import models as cfg
-from rubban.launch import lock, tmux
-from rubban.service import composer, plans
+from rubban.launch import lock, partner, tmux
+from rubban.service import attachments, composer, plans
 from rubban.store import db, repo
 
 START_GRACE_SECONDS = 15  # a launch recorded this recently may not have its window yet
@@ -38,18 +38,31 @@ def sweep_retention(conn: sqlite3.Connection, locs: paths.Locations) -> int:
     removed = 0
     with contextlib.suppress(OSError, brief.BriefError):
         brief.sweep_launch_copies(locs, conn)  # copies of the brief for launches that ended
-    for row in conn.execute("SELECT DISTINCT workspace FROM conversation").fetchall():
+    found = conn.execute("SELECT DISTINCT workspace FROM conversation").fetchall()
+    workspaces = [r["workspace"] for r in found]
+    workspaces += [w for w in repo.usage_workspaces(conn) if w not in workspaces]
+    for workspace in workspaces:
         try:
-            h = cfg.load_workspace(locs.workspaces / f"{row['workspace']}.toml").history
+            h = cfg.load_workspace(locs.workspaces / f"{workspace}.toml").history
         except cfg.ConfigError:
             continue
         for c in conn.execute(
-            "SELECT id FROM conversation WHERE workspace = ?", (row["workspace"],)
+            "SELECT id FROM conversation WHERE workspace = ?", (workspace,)
         ).fetchall():
             removed += repo.prune_conversation(
                 conn, c["id"], max_age_days=h.max_age_days, max_messages=h.max_messages
             )
             plans.expire(conn, locs, c["id"], h.max_age_days)
+            # Daily usage amounts by age only: they hold no text (008 research U4). The newest
+            # sample per session stays (the next amount's base, U9).
+            repo.prune_usage(conn, c["id"], max_age_days=h.max_age_days)
+        repo.prune_unbound_usage(conn, workspace, max_age_days=h.max_age_days)
+    # The images of the messages just pruned, and only those (006 R6); then files left with no
+    # row and folders of conversations gone, which no upload sweeps (it would list every one).
+    with contextlib.suppress(OSError, paths.UnsafeLocationError):
+        attachments.sweep(conn, locs)
+    with contextlib.suppress(OSError, paths.UnsafeLocationError):
+        attachments.sweep_strays(conn, locs)
     return removed
 
 
@@ -75,6 +88,10 @@ class _Plan:
 
     launch: repo.Launch
     dialog_for: str | None = None  # the pending request whose dialog is to be bound
+    # 007 W9.4: a partner shell to end (its member left the config, or its tool is off), and
+    # whether this reconciler ends tmux sessions (the service's; never a CLI read).
+    end: bool = False
+    tidy: bool = False
 
 
 @dataclass
@@ -83,6 +100,7 @@ class _Look:
 
     plan: _Plan
     windows: list[tmux.Window] | None = None  # None: tmux could not be read
+    killed: bool = False  # a partner session this tick ended
     text: str | None = None  # the last lines of its pane
     screen: str | None = None  # the visible screen, for dialog_for
 
@@ -95,9 +113,21 @@ def _read(plans: list[_Plan]) -> list[_Look]:
         launch, look = plan.launch, _Look(plan)
         out.append(look)
         try:
-            look.windows = tmux.windows(launch.tmux_session)
+            if launch.kind == partner.KIND:  # on its own server (007 review P1)
+                look.windows = partner.windows(launch)
+            else:
+                look.windows = tmux.windows(launch.tmux_session)
         except tmux.TmuxError:
             continue  # tmux unreadable: record nothing rather than a guess
+        if launch.kind == partner.KIND:
+            # Ended (or its shell exited, leaving a dead pane): its session goes too.
+            if plan.tidy and (plan.end or partner.gone(launch, look.windows)):
+                try:
+                    partner.kill(launch)
+                    look.windows, look.killed = [], True
+                except tmux.TmuxError:
+                    pass  # tried again on the next tick
+            continue
         if launch.kind == "aux_window":
             continue
         w = next((w for w in look.windows if w.name == launch.tmux_window), None)
@@ -145,7 +175,13 @@ class Reconciler:
         repo.forget_ended_dialogs(self.conn)  # e.g. a session that ended while Rubban was down
         repo.release_ended_claims(self.conn)  # no ended launch keeps a folder (002 R4)
         plans: list[_Plan] = []
+        configs: dict[str, cfg.Workspace | None] = {}
         for launch in self._launches():
+            if launch.kind == partner.KIND:
+                tidy = self.sweep and self.locs is not None
+                end = tidy and partner.unwanted(self._config(launch.workspace, configs), launch)
+                plans.append(_Plan(launch, end=end, tidy=tidy))
+                continue
             if launch.kind == "aux_window":
                 plans.append(_Plan(launch))
                 continue
@@ -165,10 +201,31 @@ class Reconciler:
             launch = repo.get_launch(self.conn, look.plan.launch.id)
             if launch is None or launch.ended_at is not None:
                 continue  # stopped while tmux was being read: its stop recorded what it did
-            if launch.kind == "aux_window":
+            if launch.kind == partner.KIND:
+                self._partner(launch, look)
+            elif launch.kind == "aux_window":
                 self._aux(launch, look.windows)
             else:
                 self._session(launch, look)
+
+    def _config(
+        self, workspace: str, seen: dict[str, cfg.Workspace | None]
+    ) -> cfg.Workspace | None:
+        """A project's definition, read once per tick; None when it cannot be read."""
+        if workspace not in seen:
+            seen[workspace] = None
+            if self.locs is not None:
+                with contextlib.suppress(cfg.ConfigError):
+                    seen[workspace] = cfg.load_workspace(self.locs.workspaces / f"{workspace}.toml")
+        return seen[workspace]
+
+    def _partner(self, launch: repo.Launch, look: _Look) -> None:
+        """A partner shell's launch ends with its shell, or when this tick ended its session."""
+        if look.windows is None:
+            return  # tmux unreadable
+        if look.killed or partner.gone(launch, look.windows):
+            repo.end_launch(self.conn, launch.id)
+            self.on_change(launch.id)
 
     def _launches(self) -> list[repo.Launch]:
         """``workspace="*"`` reconciles every workspace with running launches (the service is
