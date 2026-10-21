@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useLayout } from "./layout";
 import { cardFor, ROOM, useLive } from "./live";
 import { closeTerminal } from "./router";
 
@@ -8,8 +9,8 @@ import { closeTerminal } from "./router";
 // screen is wide enough to keep both usable, otherwise a modal dialog (a full-screen sheet on
 // phones). The close control sits outside the terminal frame, Esc on the page and Back close it,
 // and focus returns to the "Terminal" button. The board stays live underneath. The terminal's
-// content is always left-to-right and never translated (Constitution XI).
-const WIDE = "(min-width: 84rem)";
+// content is always left-to-right and never translated (Constitution XI). The drawer is used in
+// the wide layout (from 1280px, layout.ts), where rail, thread and drawer fit side by side.
 const KEYS: [string, string][] = [
   ["esc", "\x1b"],
   ["tab", "\t"],
@@ -19,23 +20,37 @@ const KEYS: [string, string][] = [
   ["enter", "\r"],
 ];
 
-function useWide(): boolean {
-  return useSyncExternalStore(
-    (notify) => {
-      const mq = window.matchMedia(WIDE);
-      mq.addEventListener("change", notify);
-      return () => mq.removeEventListener("change", notify);
+/** The terminal takes every key, Esc and Tab included (Claude needs them). Ctrl+] is the way out
+ *  for the keyboard: it moves focus to the given place (the frame is same-origin). Shared by the
+ *  full terminal and the one in the live-session pane (005). */
+const hooked = new WeakSet<Document>(); // each terminal document gets the key once, however often it loads
+
+export function leaveWithCtrlBracket(frame: HTMLIFrameElement | null, leave: () => void): void {
+  const doc = frame?.contentDocument;
+  if (!doc || hooked.has(doc)) return;
+  hooked.add(doc);
+  doc.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.ctrlKey && (e.code === "BracketRight" || e.key === "]")) {
+        // any keyboard layout
+        e.preventDefault();
+        e.stopPropagation();
+        leave();
+      }
     },
-    () => window.matchMedia(WIDE).matches,
+    true,
   );
 }
 
-export function TerminalHost({ thread }: { thread: string }) {
+export function TerminalHost({ thread, cardId = null }: { thread: string; cardId?: string | null }) {
   const { t } = useTranslation();
   const { cards, project } = useLive();
-  const wide = useWide();
+  const wide = useLayout() === "wide";
   const dialog = useRef<HTMLDialogElement>(null);
-  const card = cardFor(cards, thread);
+  // A launch named by the address (005 research R2) is that launch or none: never another one
+  // of the same name.
+  const card = cardId ? (cards?.find((c) => c.id === cardId) ?? null) : cardFor(cards, thread);
   const name = thread === ROOM ? t("room.lead") : thread;
 
   const close = () => closeTerminal(project, thread);
@@ -75,23 +90,7 @@ export function TerminalHost({ thread }: { thread: string }) {
     term?.focus?.();
   };
 
-  // The terminal takes every key, Esc and Tab included (Claude needs them). Ctrl+] is the way
-  // out for the keyboard: it moves focus to "Close terminal" (the frame is same-origin).
-  const hookFrame = () => {
-    const doc = frame.current?.contentDocument;
-    doc?.addEventListener(
-      "keydown",
-      (e) => {
-        if (e.ctrlKey && (e.code === "BracketRight" || e.key === "]")) {
-          // any keyboard layout
-          e.preventDefault();
-          e.stopPropagation();
-          closeButton.current?.focus();
-        }
-      },
-      true,
-    );
-  };
+  const hookFrame = () => leaveWithCtrlBracket(frame.current, () => closeButton.current?.focus());
 
   useEffect(() => {
     const d = dialog.current;
@@ -184,9 +183,13 @@ export function TerminalHost({ thread }: { thread: string }) {
         )
       ) : (
         <p className="terminal-unavailable">
-          {t(`terminal.${card?.terminal_state ?? "off"}`, {
-            defaultValue: t("terminal.off"),
-          })}
+          {/* Only a session's own card says the terminal is off; until the cards arrive it is
+              opening, and a launch not among them is not running (Principle V). */}
+          {cards === null
+            ? t("terminal.opening")
+            : !card
+              ? t("session.not_running")
+              : t(`terminal.${card.terminal_state ?? "off"}`, { defaultValue: t("terminal.off") })}
         </p>
       )}
     </>

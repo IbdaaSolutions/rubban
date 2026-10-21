@@ -689,7 +689,7 @@ def _stop(
     if current is None:
         return False
     tmux.kill_window(current.tmux_session, current.tmux_window, ws.name)
-    repo.end_launch(conn, current.id)
+    repo.end_launch(conn, current.id, ended_by=repo.stop_source(origin))
     repo.mark_stopped(conn, conversation_id)
     repo.add_lifecycle_event(conn, conversation_id, "stopped", origin, user_id=user_id)
     return True

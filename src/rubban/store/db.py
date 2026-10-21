@@ -19,7 +19,7 @@ from pathlib import Path
 
 from rubban import paths
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 # launch_conversation.claude_session_id while a launch has not reported its session yet (part of
 # the primary key, so it cannot be NULL). Never a real session id; ingest replaces it on binding.
@@ -464,6 +464,12 @@ _MIGRATIONS: dict[int, str] = {
     # 11: no schema change. Claims recorded before canonical_folder knew about case are respelt
     # once (migrate_v11_data), instead of on every claim lookup (review W12).
     11: "",
+    # 12 (005): who ended a launch, set with ended_at only by a Rubban stop action (`rub down`,
+    # the board's stop), so "Stopped" is an observation. NULL for any other end and for every
+    # row from before (not known to be a Rubban stop).
+    12: """
+    ALTER TABLE launch_record ADD COLUMN ended_by TEXT CHECK (ended_by IN ('cli', 'board'));
+    """,
 }
 
 # Keys allowed inside observation.detail (contracts/hook-ingest.md). Anything else is dropped.

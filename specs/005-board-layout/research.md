@@ -64,13 +64,17 @@ Code facts below were read from the repository on 2026-10-20 (branch `005-board-
 - **Fact (INFERRED from vendor shortcut docs via Codex, 2026-10-20; verify in Chrome at T-check)**:
   Chrome, Safari and Firefox on macOS keep ⌘1–9 and Ctrl+Tab for their own tab switching. A page
   cannot reliably intercept them.
+- **Fact (INFERRED from vendor shortcut docs, 2026-10-21; not measured)**: Firefox on Linux and
+  Windows uses Alt+1…9 to switch its own tabs, so there the jumps are not reliable; they work in
+  Chrome, Edge and Safari. The rail's links state their shortcut (`aria-keyshortcuts`) and stay
+  one Tab stop away, so nothing is reachable only by a jump.
 - **Decision**:
   - Alt/Option+`Digit0`…`Digit9` (matched on `KeyboardEvent.code`, so Option's special
     characters do not matter) opens the Lead (0) or the nth agent in deck order.
   - The jumps are ignored while focus is in an editable field or the terminal, or during IME
     composition.
-  - The tab strip is an ARIA `tablist`: Left and Right move between tabs (mirrored in RTL),
-    Home and End jump.
+  - The tab strip is a navigation list of links (`aria-current="page"` on the open one), not
+    an ARIA `tablist`: each tab opens a page, and axe requires a tablist's children to be tabs.
   - Hints show "⌥1" on Apple platforms and "Alt+1" elsewhere. The modifier word comes from the
     catalogue.
 - **Alternatives**: `g` then a digit (two keys) was rejected as less discoverable. ⌘+digit

@@ -1,25 +1,33 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, ApiError, type CardData, type RoomMessage } from "../api";
-import { BackLink } from "../components/BackLink";
+import { api, ApiError, type CardData } from "../api";
 import { Ltr } from "../components/Ltr";
 import { Menu } from "../components/Menu";
-import { StatusBadge } from "../components/StatusBadge";
+import { Icon } from "../components/Icon";
+import { SessionControl, cardTarget } from "../components/SessionControl";
+import { StateBadge } from "../components/StateBadge";
+import { useStateText } from "../components/stateText";
 import { relativeAge } from "../components/time";
-import { visible } from "../components/visible";
+import { PermissionCard } from "../components/PermissionCard";
 import { Composer } from "./Composer";
 import { errorText } from "./ConversationList";
-import { cardFor, ROOM, useLive } from "./live";
+import { cardFor, ROOM, shownFor, useLive } from "./live";
 import { Messages } from "./Messages";
-import { NewConversation } from "./NewConversation";
+import { NewConversation, NewConversationDialog } from "./NewConversation";
+import { useLayout } from "./layout";
+import { StatusBar } from "./StatusBar";
+import { ContextDrawer, ContextPane } from "./ContextPane";
+import { Toolbar } from "./Toolbar";
 import { RemoteControlDialog } from "./RemoteControl";
-import { historyHref, openTerminal, projectHref } from "./router";
+import { historyHref, openTerminal, projectHref, threadHref } from "./router";
+import { TeamStrip } from "../components/TeamStrip";
+import { setContextHidden, takeContextFocus, useContextHidden } from "./contextHidden";
 
 // One conversation (FR-088 to FR-092, FR-100, FR-103): the lead's room or one agent. The header
 // says what the session is doing; an action card says what it needs from you and lets you act;
 // the terminal opens over the board, never instead of it.
-export function Thread({ thread }: { thread: string }) {
+export function Thread({ thread, variant = "full" }: { thread: string; variant?: "full" | "room-column" }) {
   const { t, i18n } = useTranslation();
   const { cards, workspace, threads, elapsed, threadMeta, project } = useLive();
   const [confirm, setConfirm] = useState(false);
@@ -28,13 +36,25 @@ export function Thread({ thread }: { thread: string }) {
   // A failed clear is shown whatever else the thread shows (akhiq T090 cycle 5).
   const [clearFailed, setClearFailed] = useState(false);
   const card = cardFor(cards, thread);
+  const shown = shownFor(cards, workspace, thread);
+  const text = useStateText();
   const messages = threads[thread] ?? [];
   const [seenAt, setSeenAt] = useState(messages.length);
   const [naming, setNaming] = useState(false); // "Turn on Remote Control": asking for its name
+  const [starting, setStarting] = useState(false); // New conversation, from ⋯ on a phone
+  const [drawer, setDrawer] = useState(false); // the live session, 768–1279: a drawer
+  const layout = useLayout();
   const more = useRef<HTMLButtonElement>(null); // "More actions": where that dialog returns focus
   // One Interrupt at a time: busy (and off) until the service answers, so a double tap sends one Esc.
   const [interrupting, setInterrupting] = useState(false);
   const interruptSent = useRef(false);
+  // At wide widths the live session pane may be hidden (one choice for every thread): this
+  // header's "Live session" brings it back, and takes focus when the pane is hidden.
+  const contextHidden = useContextHidden();
+  const showContext = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (contextHidden && takeContextFocus("opener")) showContext.current?.focus();
+  }, [contextHidden]);
   if (notice && messages.length !== seenAt) {
     setNotice(null); // a newer message says more than the notice did
     setSeenAt(messages.length);
@@ -42,6 +62,7 @@ export function Thread({ thread }: { thread: string }) {
   const members = (workspace?.members ?? []).map((m) => m.name);
   const known = thread === ROOM || members.includes(thread);
   const name = thread === ROOM ? t("room.lead") : thread; // as shown
+  const role = thread === ROOM ? null : (workspace?.members?.find((m) => m.name === thread)?.role ?? null);
   const session = thread === ROOM ? "lead" : thread; // its own name: Remote Control's default title
   // A card about to take the notice's place (waiting on you, or failed) clears it, so a result
   // from before cannot come back later as if new. A result given while the card shows (its own
@@ -76,15 +97,11 @@ export function Thread({ thread }: { thread: string }) {
         i18n.language,
       )
     : null;
-  // Where the state comes from, with its age (Constitution V: never a state without its source).
-  const src = card?.source ? sourceKey(card.source) : null;
-  const observed =
-    src && age
-      ? t("card.observed", {
-          source: t(src.key, { event: src.event ?? "" }),
-          age,
-        })
-      : age;
+  // Where the state comes from, with its age (Constitution V: never a state without its source);
+  // a state with its own sentence (Stale, Stopped, Rate-limited) says that too, beside it: two
+  // sentences, never joined in code (XI).
+  const detail = text.detail(shown);
+  const observed = text.observed(shown) ?? age;
   // Remote Control's state comes from the session's latest Claude Code hook (002 research F-rc):
   // said with that hook and its age, like the lane's. The age is measured on the service's clock
   // where the card carries one (its own observation and that observation's age), so this device's
@@ -169,15 +186,25 @@ export function Thread({ thread }: { thread: string }) {
   };
 
   return (
-    <section className="thread" aria-labelledby="thread-title">
+    <section className={`thread thread-${variant}`} aria-labelledby="thread-title">
       <header className="thread-head">
-        <BackLink className="thread-back" href={projectHref(project)} />
+        <a className="button button-quiet icon-button thread-back" href={projectHref(project)} aria-label={t("deck.team")}>
+          <Icon name="back" />
+        </a>
         <div className="thread-title-block">
-          <h1 id="thread-title" className="thread-title">
-            {thread === ROOM ? name : <Ltr value={name} />}
-          </h1>
+          <div className="thread-title-row">
+            <h1 id="thread-title" className="thread-title">
+              {thread === ROOM ? name : <Ltr value={name} />}
+            </h1>
+            <StateBadge shown={shown} />
+          </div>
           <p className="thread-sub">
-            <StatusBadge card={card} />
+            {role && <span className="thread-role">{role}</span>}
+            {detail && (
+              <span className="thread-detail" title={detail}>
+                {detail}
+              </span>
+            )}
             {observed && (
               <span className="thread-age" title={observed}>
                 {observed}
@@ -196,61 +223,58 @@ export function Thread({ thread }: { thread: string }) {
                   </span>
                 </span>
               ) : (
-                <span className="thread-rc">{t("thread.remote_control.on")}</span>
+                <span className="thread-rc" title={rcObserved ?? undefined}>{t("thread.remote_control.on")}</span>
               ))}
             {rcRequested && (
               <span className="thread-rc">{rcPending}</span>
             )}
-            {rcObserved && (
-              <span className="thread-rc-age" title={rcObserved}>
-                {rcObserved}
-              </span>
-            )}
+            {/* Where the Remote Control state came from: said to assistive technology, shown on hover. */}
+            {rcObserved && <span className="thread-rc-age visually-hidden">{rcObserved}</span>}
           </p>
         </div>
         <div className="thread-actions">
-          <a className="button button-quiet" href={historyHref(project, thread)}>
-            {t("history.open")}
-          </a>
-          <NewConversation thread={thread} />
+          {variant === "full" && (
+            <>
+              <a className="button button-quiet thread-act" href={historyHref(project, thread)}>
+                <Icon name="history" size={18} />
+                <span className="label">{t("history.open")}</span>
+              </a>
+              <NewConversation thread={thread} className="button button-quiet thread-act" />
+            </>
+          )}
           {offerInterrupt && (
             <button
               id="interrupt"
               type="button"
-              className="button"
+              className="button thread-act"
               disabled={card.interrupt_block_reason !== null || interrupting}
               aria-busy={interrupting}
               title={t("thread.interrupt_hint", { name })}
               aria-describedby={waiting ? "interrupt-why" : undefined}
               onClick={() => void interrupt()}
             >
-              {t("thread.interrupt")}
+              <Icon name="interrupt" size={18} />
+              <span className="label">{t("thread.interrupt")}</span>
             </button>
           )}
-          {card?.remote_control && (
-            <a
-              id="open-app"
-              className="button button-quiet"
-              href={card.remote_control.url}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              {t("card.open_remote")}{" "}
-              <span className="ext" aria-hidden="true">
-                ↗
-              </span>
-            </a>
-          )}
-          {card?.terminal_available && (
+          {variant === "full" && (layout === "split" || (layout === "wide" && contextHidden)) && (
             <button
-              id="open-terminal"
+              ref={showContext}
+              id="context-show"
               type="button"
-              className="button"
-              onClick={() => openTerminal(project, thread)}
+              className="button button-quiet thread-act"
+              aria-expanded={layout === "wide" ? false : undefined}
+              onClick={() => (layout === "wide" ? setContextHidden(false) : setDrawer(true))}
             >
-              {t("thread.terminal")}
+              <Icon name="panel" size={18} />
+              <span className="label">{t("context.open")}</span>
             </button>
           )}
+          <SessionControl
+            target={cardTarget(project, thread, name, card)}
+            variant={layout === "phone" ? "icon" : "full"}
+            terminalId="open-terminal"
+          />
           <Menu
             triggerRef={more}
             label={t("thread.more")}
@@ -290,6 +314,47 @@ export function Thread({ thread }: { thread: string }) {
                 </>
               ) : (
                 <>
+                  {layout === "phone" && variant === "full" && (
+                    <>
+                      <a className="menu-item" href={historyHref(project, thread)}>
+                        {t("history.open")}
+                      </a>
+                      <button
+                        type="button"
+                        className="menu-item"
+                        onClick={() => {
+                          close();
+                          setStarting(true);
+                        }}
+                      >
+                        {t("new.open")}
+                      </button>
+                      {offerInterrupt && (
+                        <>
+                          <button
+                            type="button"
+                            className="menu-item"
+                            disabled={card.interrupt_block_reason !== null || interrupting}
+                            aria-busy={interrupting}
+                            aria-describedby={waiting ? "interrupt-menu-why" : undefined}
+                            onClick={() => {
+                              close();
+                              void interrupt();
+                            }}
+                          >
+                            {t("thread.interrupt")}
+                          </button>
+                          {/* Off while it asks, and why: as the header's Interrupt says it. */}
+                          {waiting && (
+                            <p className="menu-note" id="interrupt-menu-why">
+                              {t("thread.interrupt_waiting", { name })}
+                            </p>
+                          )}
+                        </>
+                      )}
+                      <hr className="menu-rule" />
+                    </>
+                  )}
                   {/* Started with it and not reported yet: most likely on, so not offered. */}
                   {rcWritable && !rcRequested && rcState !== "on" && rcOnBlock !== "rc_unknown" && (
                     <>
@@ -362,6 +427,21 @@ export function Thread({ thread }: { thread: string }) {
           </Menu>
         </div>
       </header>
+      {starting && project && (
+        <NewConversationDialog
+          project={project}
+          thread={thread}
+          onClose={() => {
+            setStarting(false);
+            more.current?.focus();
+          }}
+        />
+      )}
+      {drawer && layout === "split" && (
+        <ContextDrawer onClose={() => setDrawer(false)}>
+          <ContextPane project={project} thread={thread} name={name} card={card} />
+        </ContextDrawer>
+      )}
       {naming && card && (
         <RemoteControlDialog
           session={session}
@@ -386,7 +466,8 @@ export function Thread({ thread }: { thread: string }) {
         <p className="thread-notice">{t("conversation.pruned")}</p>
       )}
       {card && (waiting || card.error) && (
-        <ActionCard
+        <PermissionCard
+          project={project}
           thread={thread}
           name={name}
           card={card}
@@ -404,8 +485,25 @@ export function Thread({ thread }: { thread: string }) {
           {notice}
         </p>
       )}
+      {thread === ROOM && layout === "phone" && (
+        <TeamStrip
+          items={members.map((m) => ({
+            thread: m,
+            name: m,
+            lead: false,
+            href: threadHref(project, m),
+            shown: shownFor(cards, workspace, m),
+          }))}
+        />
+      )}
       <p className="thread-record-note">
-        {t(thread === ROOM ? "thread.record_room" : "thread.record_agent")}
+        <Icon name="history" size={16} />
+        <span>{t(thread === ROOM ? "thread.record_room" : "thread.record_agent")}</span>
+        {card?.terminal_available && (
+          <button type="button" className="link-button" onClick={() => openTerminal(project, thread, card.id)}>
+            {t("thread.full_session")}
+          </button>
+        )}
       </p>
       {messages.length === 0 ? (
         // Never a blank pane: empty is said, with the way to start that is open now. Only an
@@ -434,6 +532,8 @@ export function Thread({ thread }: { thread: string }) {
       </p>
       {/* Thread itself is keyed per conversation (App), so these remount with it. */}
       <Composer thread={thread} card={card} members={members} />
+      {variant === "full" && layout !== "phone" && <Toolbar project={project} thread={thread} name={name} card={card} />}
+      {variant === "full" && <StatusBar card={card} meta={threadMeta[thread]} />}
     </section>
   );
 }
@@ -455,188 +555,4 @@ function sourceKey(source: string): { key: string; event?: string } {
   if (source === "board:answer") return { key: "source.board" };
   if (source.startsWith("board:")) return { key: "source.board_action" }; // e.g. its Interrupt
   return { key: `source.${source}` };
-}
-
-// What the session needs from you, with the ways to act (FR-100, FR-103). Allow once and Deny
-// exist only when the owner turned answering on. The command shown is the one the hook reported
-// (FR-104); the answer carries its digest, so it can only approve that command.
-function ActionCard({
-  thread,
-  name,
-  card,
-  messages,
-  onDone,
-}: {
-  thread: string;
-  name: string;
-  card: CardData;
-  messages: RoomMessage[];
-  onDone: (notice: string) => void;
-}) {
-  const { t } = useTranslation();
-  const { project } = useLive();
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
-  const terminal = card.terminal_available && (
-    <button
-      type="button"
-      className="button"
-      id="card-terminal"
-      onClick={() => openTerminal(project, thread)}
-    >
-      {t("thread.terminal")}
-    </button>
-  );
-  const fail = (err: unknown) => setResult(errorText(t, err, ["answer.result", "composer.result"]));
-
-  if (card.error) {
-    const last = [...messages]
-      .reverse()
-      .find((m) => m.author === "user" && m.mine);
-    const again = async () => {
-      if (!last) return;
-      setBusy(true);
-      try {
-        if (thread === ROOM) {
-          if (!project) throw new ApiError(0, "unknown_error");
-          await api.roomSend(project, last.mentions, last.text);
-        }
-        else await api.compose(card.id, last.text);
-        setResult(t("action_card.sent_again"));
-        onDone(t("action_card.sent_again"));
-      } catch (err) {
-        fail(err);
-      } finally {
-        setBusy(false);
-      }
-    };
-    return (
-      <section
-        className="action-card action-failed"
-        aria-labelledby="action-title"
-      >
-        <h2 id="action-title" className="action-title">
-          {t(`turn_errors.${card.reason ?? ""}`, {
-            defaultValue: t("thread.failed", { code: card.reason ?? "" }),
-          })}
-        </h2>
-        <p className="action-body">{t("action_card.failed_body", { name })}</p>
-        <div className="action-buttons">
-          {last && (
-            <button
-              type="button"
-              className="button button-primary"
-              disabled={busy}
-              onClick={() => void again()}
-            >
-              {t("action_card.send_again")}
-            </button>
-          )}
-          {terminal}
-        </div>
-        {result && (
-          <p className="action-result" role="status">
-            {result}
-          </p>
-        )}
-      </section>
-    );
-  }
-
-  const tool = card.permission?.tool ?? card.tool;
-  const decide = async (decision: "allow" | "deny") => {
-    if (!card.permission?.digest) return;
-    setBusy(true);
-    try {
-      // The digest of the command shown here: the answer is for exactly that command.
-      const r = await api.answerPermission(
-        card.id,
-        card.permission.request,
-        card.permission.digest,
-        decision,
-      );
-      // An unconfirmed answer is never presented as done: say only what is known.
-      const done =
-        r.outcome === "uncertain"
-          ? t("answer.uncertain_only")
-          : t(`answer.done_${decision}`, { name });
-      setResult(done);
-      onDone(done);
-    } catch (err) {
-      fail(err);
-    } finally {
-      setBusy(false);
-    }
-  };
-  // Only ever for a command the user can see: nothing shown, nothing to approve.
-  const canAnswer =
-    card.can_answer &&
-    !!card.permission?.command &&
-    card.permission.digest != null &&
-    tool !== null;
-
-  return (
-    <section
-      className="action-card action-waiting"
-      aria-labelledby="action-title"
-    >
-      <h2 id="action-title" className="action-title">
-        {tool ? (
-          <>{t("action_card.wants", { name, tool })}</>
-        ) : (
-          t("thread.waiting", { name })
-        )}
-      </h2>
-      {card.permission?.command ? (
-        <pre className="action-command" dir="ltr">
-          <code>{visible(card.permission.command)}</code>
-        </pre>
-      ) : (
-        <p className="action-body">
-          {t(card.remote_control ? "action_card.answer_elsewhere" : "action_card.answer_elsewhere_no_app")}
-        </p>
-      )}
-      <div className="action-buttons">
-        {canAnswer && (
-          <>
-            <button
-              type="button"
-              className="button button-primary"
-              disabled={busy}
-              onClick={() => void decide("allow")}
-            >
-              {t("answer.allow_once")}
-            </button>
-            <button
-              type="button"
-              className="button button-danger"
-              disabled={busy}
-              onClick={() => void decide("deny")}
-            >
-              {t("answer.deny")}
-            </button>
-          </>
-        )}
-        {terminal}
-        {!canAnswer && card.remote_control && (
-          <a
-            className="button"
-            href={card.remote_control.url}
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            {t("action_card.answer_in_claude")}{" "}
-            <span className="ext" aria-hidden="true">
-              ↗
-            </span>
-          </a>
-        )}
-      </div>
-      {result && (
-        <p className="action-result" role="status">
-          {result}
-        </p>
-      )}
-    </section>
-  );
 }

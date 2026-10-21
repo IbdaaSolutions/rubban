@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { iso, noOverflow, paneText, prefer, PYTHON, signIn } from "./demo";
+import { axeClean, iso, layoutOf, noOverflow, paneText, prefer, PYTHON, say, signIn } from "./demo";
 
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -29,24 +29,36 @@ test("Arabic mirrors the layout; English does not", async ({ page }) => {
     if (!b) throw new Error(`not laid out: ${sel}`);
     return b;
   };
-  // In a list row the state glyph comes first in reading order: left in LTR, right in RTL.
-  const glyphLeftOfName = async () => (await box("a.thread-row .status svg")).x < (await box("a.thread-row .thread-row-name")).x;
+  // On a tile the state glyph comes first in reading order: left in LTR, right in RTL.
+  const glyphLeftOfName = async () => (await box("li.tile .tile-glyph")).x < (await box("li.tile .tile-name")).x;
+  await expect(page.locator("li.tile").first()).toBeVisible();
   expect(await glyphLeftOfName()).toBe(true);
-  const listFirst = (page.viewportSize()?.width ?? 0) >= 640; // below that, one screen at a time
-  if (listFirst) expect((await box("nav.threads")).x).toBeLessThan((await box("main.main")).x);
+  const rail = layoutOf(page) !== "phone"; // below 768, one screen at a time
+  // Every message starts at the reading start, yours too (005 FR-005): the left edge in English,
+  // the right in Arabic, inside the log's own padding.
+  const atStart = async (rtl: boolean) => {
+    const log = await box("[role=log]");
+    const mine = await box("[role=log] .message-mine .message-body");
+    const fromStart = rtl ? log.x + log.width - (mine.x + mine.width) : mine.x - log.x;
+    return fromStart <= 24;
+  };
+  if (rail) {
+    await page.goto("/#/p/harbour/t/room");
+    expect((await box("nav.threads")).x).toBeLessThan((await box("main.main")).x);
+    expect(await atStart(false)).toBe(true);
+  }
   await useLanguage(page, "ar");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  expect(await glyphLeftOfName()).toBe(false);
-  if (listFirst) expect((await box("nav.threads")).x).toBeGreaterThan((await box("main.main")).x); // list at the start edge
-  // Names stay left-to-right islands inside the Arabic layout.
-  await expect(page.locator("a.thread-row bdi[dir='ltr']").first()).toBeVisible();
-  // Your own messages sit at the reading end: the left edge in Arabic.
-  if (listFirst) {
-    await page.goto("/#/p/harbour/t/room");
-    const log = await box("[role=log]");
-    const mine = await box(".message-mine");
-    expect(mine.x - log.x).toBeLessThan(log.x + log.width - (mine.x + mine.width));
+  if (rail) {
+    expect((await box("nav.threads")).x).toBeGreaterThan((await box("main.main")).x); // the rail at the start edge
+    expect(await atStart(true)).toBe(true);
+    await expect(page.locator("a.agent-row bdi[dir='ltr']").first()).toBeVisible();
   }
+  await page.goto("/#/p/harbour");
+  await expect(page.locator("li.tile").first()).toBeVisible();
+  expect(await glyphLeftOfName()).toBe(false);
+  // Names stay left-to-right islands inside the Arabic layout.
+  await expect(page.locator(".tile-name bdi[dir='ltr']").first()).toBeVisible();
   await noOverflow(page);
 });
 
@@ -108,7 +120,7 @@ test("names inside Arabic sentences are isolated, so they never reorder (Constit
   await signIn(page, "/#/p/harbour/t/site");
   await useLanguage(page, "ar");
   // The action card's one sentence: session and tool names each in their own isolate.
-  const title = page.locator("#action-title");
+  const title = page.locator("main .perm[data-form=full] .perm-title");
   await expect(title).toContainText(iso("site"));
   await expect(title).toContainText(iso("Bash"));
   await page.goto("/#/p/harbour/t/app");
@@ -124,4 +136,68 @@ test("the back arrow is mirrored once, by the text itself (akhiq T090 cycle 5)",
   await expect(arrow).toBeVisible();
   await expect(arrow).toHaveCSS("transform", "none");
   await expect(arrow).toHaveText("\u2039");
+});
+
+// The rail's key hints ("Alt+1", "⌥1") are a key name and a digit: they stay left to right in
+// Arabic, never "1+Alt" (XI). The row's link names its shortcut for assistive technology.
+test("Arabic: the rail's key hints stay left to right (XI)", async ({ page }, info) => {
+  test.skip(info.project.name !== "wide", "the hints show in the wide layout");
+  await prefer(page, "ar");
+  await signIn(page, "/#/p/harbour/t/studio");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  const hints = page.locator(".threads kbd.key-hint");
+  await expect(hints.first()).toBeVisible();
+  for (const hint of await hints.all()) {
+    await expect(hint).toHaveCSS("direction", "ltr");
+    await expect(hint).toHaveCSS("unicode-bidi", "isolate");
+  }
+  await expect(page.locator(".threads-lead a.agent-row")).toHaveAttribute("aria-keyshortcuts", "Alt+0");
+});
+
+// 005 T054: the queue, the deck, a thread and the bottom tabs, right to left at 390.
+test("Arabic at 390: queue, deck, thread and bottom tabs right to left, with no sideways scroll (T054)", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone-390", "the 390 phone");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await prefer(page, "ar");
+  await signIn(page, "/");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  const box = async (sel: string) => {
+    const b = await page.locator(sel).first().boundingBox();
+    if (!b) throw new Error(`not laid out: ${sel}`);
+    return b;
+  };
+  // The queue: its heading in Arabic, each item's glyph at the start (right) edge.
+  await expect(page.locator("#queue-needs > span").first()).toHaveText(say("ar", "nav.needs_you"));
+  expect((await box("a.queue-link .queue-glyph")).x).toBeGreaterThan((await box("a.queue-link .queue-title")).x);
+  await expect(page.locator("a.queue-link .queue-project bdi[dir=ltr]").first()).toBeVisible();
+  await noOverflow(page);
+  await axeClean(page);
+  // The bottom tabs run from the right: Needs you first.
+  const tabs = page.getByRole("navigation", { name: say("ar", "bottom.label") }).getByRole("link");
+  await expect(tabs.first()).toContainText(say("ar", "nav.needs_you"));
+  expect((await tabs.first().boundingBox())?.x ?? 0).toBeGreaterThan((await tabs.last().boundingBox())?.x ?? 0);
+  // The deck.
+  await tabs.nth(1).click();
+  await expect(page).toHaveURL(/#\/p\/harbour$/);
+  await expect(page.locator(".deck-grid li.tile")).toHaveCount(6);
+  expect((await box("li.tile .tile-glyph")).x).toBeGreaterThan((await box("li.tile .tile-name")).x);
+  await noOverflow(page);
+  await axeClean(page);
+  // A thread: the back arrow and "open in the app" mirror; the terminal glyph and the command stay
+  // left to right.
+  await page.goto("/#/p/harbour/t/site");
+  const command = page.locator(".perm pre.action-command");
+  await expect(command).toHaveAttribute("dir", "ltr");
+  await expect(command).toHaveCSS("direction", "ltr");
+  await expect(page.locator(".thread-head .thread-back svg.icon")).toHaveCSS("transform", "matrix(-1, 0, 0, 1, 0, 0)");
+  const control = page.locator(".thread-head .session-control");
+  await expect(control.locator(".session-part").first().locator("svg")).toHaveCSS("transform", "none"); // the terminal
+  await expect(control.locator(".session-part").nth(1).locator("svg")).toHaveCSS("transform", "matrix(-1, 0, 0, 1, 0, 0)");
+  await noOverflow(page);
+  await axeClean(page);
+  // The Lead's thread, with the team above it.
+  await tabs.nth(2).click();
+  await expect(page).toHaveURL(/#\/p\/harbour\/t\/room$/);
+  await expect(page.locator(".team-strip")).toBeVisible();
+  await noOverflow(page);
 });

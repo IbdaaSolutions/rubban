@@ -5,9 +5,17 @@ import { api, setCsrf, type Me } from "../api";
 import { Ltr } from "../components/Ltr";
 import { pickLocale, setLanguage } from "../i18n";
 import { Conversation } from "./Conversation";
+import { Deck } from "./Deck";
+import { AppFooter } from "./AppFooter";
+import { BottomTabs } from "./BottomTabs";
+import { IconNav } from "./IconNav";
+import { More } from "./More";
+import { TabStrip } from "./TabStrip";
+import { jumpTarget } from "../components/keys";
 import { ConversationList } from "./ConversationList";
 import { Header } from "./Header";
-import { LiveProvider, ROOM, useLive } from "./live";
+import { cardFor, LiveProvider, ROOM, useLive } from "./live";
+import { ContextPane } from "./ContextPane";
 import { Login } from "./Login";
 import { CommandPalette } from "./CommandPalette";
 import { Home } from "./Home";
@@ -16,8 +24,10 @@ import { Search } from "./Search";
 import { Spaces } from "./Spaces";
 import { go, useRoute } from "./router";
 import { TerminalHost } from "./TerminalHost";
+import { setContextHidden, useContextHidden } from "./contextHidden";
 import { Thread } from "./Thread";
 import { ThreadList } from "./ThreadList";
+import { useLayout } from "./layout";
 import { applyTheme } from "./theme";
 import { Users } from "./Users";
 
@@ -62,7 +72,9 @@ export function App() {
 function Shell({ me }: { me: Me }) {
   const { t } = useTranslation();
   const route = useRoute();
+  const layout = useLayout();
   const { cards, workspace, projects, project, view } = useLive();
+  const contextHidden = useContextHidden();
   const wanted =
     route.name === "list" || route.name === "thread" || route.name === "history" || route.name === "settings"
       ? route.project
@@ -83,7 +95,24 @@ function Shell({ me }: { me: Me }) {
   const shown = thread ?? ROOM;
   const unknownProject = wanted !== null && projects !== null && !projects.some((p) => p.project === wanted);
   // Home and search span every project: no one project's list beside them.
-  const home = route.name === "home" || route.name === "search" || route.name === "spaces";
+  const home =
+    route.name === "home" || route.name === "queue" || route.name === "search" || route.name === "spaces" || route.name === "more";
+  // More is the phone's; wider screens have the icon navigation and the account menu instead.
+  useEffect(() => {
+    if (route.name === "more" && layout !== "phone") go({ name: "home" }, true);
+  }, [route.name, layout]);
+  // Alt/Option+0–9 open the Lead and the agents in deck order (FR-016): only opens, never answers.
+  const agents = (workspace?.members ?? []).map((m) => m.name);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const to = project ? jumpTarget(e, agents) : null;
+      if (!to || !project) return;
+      e.preventDefault();
+      go({ name: "thread", project, thread: to, terminal: false });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [project, agents.join("\u0000")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const main = () => {
     if (route.name === "users" && me.is_owner) return <Users />;
@@ -113,11 +142,18 @@ function Shell({ me }: { me: Me }) {
         </section>
       );
     if (route.name === "history") return <ConversationList key={`${project}-${route.thread ?? ""}`} thread={route.thread} />;
+    if (route.name === "list") return <Deck layout={layout} owner={me.is_owner} />;
     return <Thread key={`${project}-${shown}`} thread={shown} />;
   };
+  const tabs = layout === "wide" && route.name === "thread" && !unknownProject && workspace?.workspace;
 
   return (
-    <div className="shell" data-view={home ? "home" : route.name === "list" && !unknownProject ? "list" : "main"}>
+    <div
+      className="shell"
+      data-layout={layout}
+      data-view={home ? "home" : "main"}
+      data-rail={home || route.name === "list" ? "none" : "shown"}
+    >
       <a
         className="skip-link"
         href="#message-box"
@@ -130,8 +166,9 @@ function Shell({ me }: { me: Me }) {
       </a>
       <Header me={me} />
       <CommandPalette />
+      {layout === "wide" && <IconNav route={route} owner={me.is_owner} />}
       <div className="workspace">
-        {!home && (
+        {!home && route.name !== "list" && (
           <ThreadList
             selected={
               route.name === "history"
@@ -144,19 +181,34 @@ function Shell({ me }: { me: Me }) {
             owner={me.is_owner}
           />
         )}
-        <main className="main">
-          {route.name === "search" ? (
+        <main className={tabs ? "main main-tabs" : "main"}>
+          {tabs && <TabStrip current={route.thread} />}
+          {route.name === "more" ? (
+            <More owner={me.is_owner} />
+          ) : route.name === "search" ? (
             <Search key={route.query} query={route.query} />
           ) : route.name === "spaces" && me.is_owner ? (
             <Spaces />
           ) : home ? (
-            <Home owner={me.is_owner} />
+            <Home owner={me.is_owner} open={route.name === "queue" ? { project: route.project, card: route.card } : null} />
           ) : (
             main()
           )}
         </main>
-        {route.name === "thread" && route.terminal && <TerminalHost thread={route.thread} />}
+        {route.name === "thread" && layout === "wide" && !unknownProject && cards !== null && !contextHidden && (
+          <ContextPane
+            onHide={() => setContextHidden(true)}
+            key={`${project}-${route.thread}`}
+            project={project}
+            thread={route.thread}
+            name={route.thread === ROOM ? t("room.lead") : route.thread}
+            card={cardFor(cards, route.thread)}
+          />
+        )}
+        {route.name === "thread" && route.terminal && <TerminalHost thread={route.thread} cardId={route.card ?? null} />}
       </div>
+      {layout === "wide" && <AppFooter />}
+      {layout === "phone" && <BottomTabs route={route} />}
     </div>
   );
 }

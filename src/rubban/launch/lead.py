@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
+from typing import Literal
 
 from rubban import paths
 from rubban.config import brief
@@ -128,11 +129,17 @@ LEAD_OUTCOMES = ("started", "running", "resumed", "started_new", "skipped", "cla
                  "folder_held", "failed")  # fmt: skip
 
 
-def stop(conn: sqlite3.Connection, ws: cfg.Workspace, locs: paths.Locations | None = None) -> bool:
+def stop(
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    locs: paths.Locations | None = None,
+    origin: Literal["cli", "board"] = "cli",
+) -> bool:
     """End the lead's sessions as a project stop does: its conversation is stopped, with a
-    lifecycle event, and its folder released (Codex review E1)."""
+    lifecycle event, and its folder released (Codex review E1). ``origin`` is the surface that
+    asked (``cli`` or ``board``), recorded as who stopped it."""
     from rubban.launch import project as project_mod  # it imports this module
 
     result = project_mod.ProjectStop()
-    project_mod.stop_sessions(conn, ws.name, LEAD, "cli", locs, result)
+    project_mod.stop_sessions(conn, ws.name, LEAD, origin, locs, result)
     return bool(result.killed)

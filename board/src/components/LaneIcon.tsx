@@ -1,4 +1,5 @@
 import type { Lane } from "../api";
+import type { DisplayState } from "./displayState";
 
 // Buoyage-style glyphs: each lane has its own SHAPE, so state never depends on colour alone.
 // Decorative only (aria-hidden): the lane's name is always shown as text next to it.
@@ -37,7 +38,7 @@ export function LaneIcon({ lane }: { lane: Lane }) {
 }
 
 // A failed turn: a red-ringed octagon with a bar, like a danger mark. One shape, never the lane's.
-export function FailedIcon() {
+function FailedIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       <path
@@ -50,4 +51,33 @@ export function FailedIcon() {
       />
     </svg>
   );
+}
+
+// 005 display states that are not lanes (data-model "Display state"). Each its own shape.
+const EXTRA: Record<"stopped" | "stale" | "rate_limited" | "starting", { d: string; dashed?: boolean }> = {
+  // Stopped: a circle with a bar, Rubban's own stop.
+  stopped: { d: "M12 3 A9 9 0 1 1 11.99 3 Z M7.5 12 H16.5" },
+  // Stale: a clock whose ring is dashed, the last signal too old to trust.
+  stale: { d: "M12 7 V12 L15 14", dashed: true },
+  // Rate-limited: an hourglass, waiting for the limit to lift.
+  rate_limited: { d: "M7 3 H17 M7 21 H17 M8 3 C8 8 16 8 16 12 C16 16 8 16 8 21 M16 3 C16 8 8 8 8 12 C8 16 16 16 16 21" },
+  // Starting: an empty dashed ring, not lit yet.
+  starting: { d: "", dashed: true },
+};
+
+/** The glyph of a 005 display state (decorative; its word is always beside it or its name). */
+export function StateIcon({ state }: { state: DisplayState }) {
+  if (state === "failed") return <FailedIcon />;
+  if (state in EXTRA) {
+    const g = EXTRA[state as keyof typeof EXTRA];
+    return (
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        {g.dashed && <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="3 3" />}
+        {g.d && (
+          <path d={g.d} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        )}
+      </svg>
+    );
+  }
+  return <LaneIcon lane={state as Lane} />;
 }

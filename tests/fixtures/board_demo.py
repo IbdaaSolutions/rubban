@@ -4,11 +4,26 @@
 
 Everything lives in a throwaway temp folder and a private tmux server; nothing touches the
 user's real Rubban config, sessions or tmux. Users: ``owner`` and ``brother``, both with the
-password in ``DEMO_PASSWORD``. One session per lane. Each session is a stand-in agent
-(``demo_agent.py``) that answers board messages with a canned reply through the real hook path. When
-``RUBBAN_E2E_INFO`` names a file, the hook socket and spool paths are written there, so
-end-to-end tests can drive live state through the real ``rub-hook`` forwarder. Each session
-``<name>`` is bound to Claude session ``demo-<name>``.
+password in ``DEMO_PASSWORD``. Each session is a stand-in agent (``demo_agent.py``) that answers
+board messages with a canned reply through the real hook path. When ``RUBBAN_E2E_INFO`` names a
+file, the hook socket and spool paths are written there, so end-to-end tests can drive live state
+through the real ``rub-hook`` forwarder. Each session ``<name>`` is bound to Claude session
+``demo-<name>``.
+
+The seeded states (005 adds Stopped, Stale, the models and the third permission):
+
+harbour (the lead and six members)
+    lead     Idle (no turn yet), so the room's message box is usable.
+    app      Working (a tool started 40 s ago), started with ``--model=opus``.
+    site     Waiting on me: a Bash permission 2 min old, started with ``--model=sonnet``.
+    infra    Stale: its last signal is a tool start 3 h old (past the 2 h tool limit).
+    studio   Ready to review: a turn it ended about a minute ago.
+    docs     Stopped by ``rub down`` (``ended_by='cli'``) 15 min ago: no card, no process.
+    billing  Failed with ``rate_limit`` (Rate-limited). Its running conversation is a plan
+             conversation of the lead's "Checkout redesign plan", in plan mode 45 s ago.
+atlas (no lead)
+    mobile   Waiting on me: a Bash permission 3 min old.
+    backend  Waiting on me: a Bash permission 10 min old (the third one, oldest first).
 """
 
 from __future__ import annotations
@@ -136,10 +151,12 @@ def main() -> None:
                 ("tool_started", 40, "p1", None)],
         "site": [("session_started", 900, None, None), ("prompt_submitted", 300, "p2", None),
                  ("permission_requested", 120, "p2", None)],
-        "infra": [("session_started", 900, None, None),
-                  ("prompt_submitted", 400, "p3", "message:uds:/tmp/x.sock"),
-                  ("turn_ended", 65, "p3", None)],
-        "studio": [("session_started", 1200, None, None)],
+        # Stale (005): a tool started 3 h ago and nothing since, past state.STALE_TOOL.
+        "infra": [("session_started", 4 * 3_600, None, None),
+                  ("prompt_submitted", 3 * 3_600 + 60, "p3", "message:uds:/tmp/x.sock"),
+                  ("tool_started", 3 * 3_600, "p3", None)],
+        "studio": [("session_started", 1200, None, None), ("prompt_submitted", 240, "p5", None),
+                   ("turn_ended", 65, "p5", None)],
         "docs": [],
         "billing": [("session_started", 1800, None, None), ("prompt_submitted", 700, "p4", None),
                     ("turn_failed", 500, "p4", None)],
@@ -154,22 +171,27 @@ def main() -> None:
             str(locs.ingest_socket), str(locs.spool / "harbour.jsonl"), tokens[member], *extra,
         ])]  # fmt: skip
 
+    models = {"app": "opus", "site": "sonnet"}  # as `--model=` on their command lines (005)
     launch_ids: dict[str, str] = {}
     for n in names:
         s = tmux.session_name("harbour", n)
-        tmux.create_session(
-            name=s, workspace="harbour", member=n, cwd=root / n, window="claude",
-            argv=agent_argv(n, "dialog:Bash") if n == "site"
-            else agent_argv(n, "norc") if n == "docs" else agent_argv(n),
-        )  # fmt: skip
+        if n != "docs":  # docs was stopped by `rub down`: its process is gone (below)
+            tmux.create_session(
+                name=s, workspace="harbour", member=n, cwd=root / n, window="claude",
+                argv=agent_argv(n, "dialog:Bash") if n == "site" else agent_argv(n),
+            )  # fmt: skip
+        else:
+            tokens[n] = settings.new_token()
         lid = repo.record_launch(
             conn, workspace="harbour", member=n, kind="member_session", tmux_session=s,
             tmux_window="claude", settings_path=None,
-            argv=["claude", f"--name={n}", *([] if n == "docs" else [f"--remote-control={n}"])],
+            argv=["claude", f"--name={n}", *([] if n == "docs" else [f"--remote-control={n}"]),
+                  *([f"--model={models[n]}"] if n in models else [])],
             cwd=str(root / n), hook_token_hash=settings.token_hash(tokens[n]),
         )  # fmt: skip
         launch_ids[n] = lid
-        conn.execute("UPDATE launch_record SET started_at = ? WHERE id = ?", (ts(2000), lid))
+        started = 4 * 3_600 + 60 if n == "infra" else 2000
+        conn.execute("UPDATE launch_record SET started_at = ? WHERE id = ?", (ts(started), lid))
         repo.bind_claude_session(conn, lid, f"demo-{n}")
         for kind, sec, pid, origin in plans[n]:
             command = DEMO_COMMAND if kind == "permission_requested" else None
@@ -285,8 +307,10 @@ def main() -> None:
         ("room", "lead", "(Demo lead) app has the /prices endpoint in progress; site is waiting "
          "for your approval to run a command.", 1440, None, ()),
         ("app", "user", "Add a GET /prices endpoint with tests.", 100, None, ()),
-        ("infra", "agent", "(Demo infra) The deploy plan for the staging cluster is ready to "
-         "review: two services change, nothing is applied.", 65, "message:lead", ()),
+        ("infra", "user", "Draft the deploy plan for the staging cluster.", 3 * 3_600 + 60, None,
+         ()),
+        ("studio", "agent", "(Demo studio) The new icon set is ready to review: 24 icons, each "
+         "in light and dark.", 65, "message:lead", ()),
         ("billing", "user", "Re-run the invoice export.", 700, None, ()),
     ]  # fmt: skip
     for thread, author, text, sec, origin, mentions in history:
@@ -317,7 +341,7 @@ def main() -> None:
     for n in atlas_members:
         token = settings.new_token()
         s_name = tmux.session_name("atlas", n)
-        extra = ["dialog:Bash"] if n == "mobile" else ["norc"] if n == "docs" else []
+        extra = ["dialog:Bash"]  # both wait on a Bash permission (005: the third one)
         tmux.create_session(
             name=s_name, workspace="atlas", member=n, cwd=atlas_root / n, window="claude",
             argv=["sh", "-c", "exec " + shlex.join([
@@ -342,25 +366,26 @@ def main() -> None:
         repo.claim_folder(conn, folder=str(atlas_root / n), conversation_id=cid, launch_id=lid)
         repo.add_observation(conn, launch_id=lid, source="hook:demo", kind="session_started",
                              received_at=ts(1500))  # fmt: skip
-        if n == "mobile":
-            repo.add_observation(
-                conn, launch_id=lid, source="hook:demo", kind="prompt_submitted",
-                received_at=ts(400), prompt_id="a1",
-            )  # fmt: skip
-            oid = repo.add_observation(
-                conn, launch_id=lid, source="hook:demo", kind="permission_requested",
-                received_at=ts(200), prompt_id="a1", detail={"tool_name": "Bash"},
-            )  # fmt: skip
-            if oid:
-                repo.remember_command(conn, lid, oid, DEMO_COMMAND)
+        asked, waited = (400, 200) if n == "mobile" else (900, 600)
+        repo.add_observation(
+            conn, launch_id=lid, source="hook:demo", kind="prompt_submitted",
+            received_at=ts(asked), prompt_id=f"a-{n}",
+        )  # fmt: skip
+        oid = repo.add_observation(
+            conn, launch_id=lid, source="hook:demo", kind="permission_requested",
+            received_at=ts(waited), prompt_id=f"a-{n}", detail={"tool_name": "Bash"},
+        )  # fmt: skip
+        if oid:
+            repo.remember_command(conn, lid, oid, DEMO_COMMAND)
     # --- 002 US5 (board T078): plan first, then build. Invented demo text. ---------------------
     # The lead's stopped plan conversation has a plan reply and a captured plan document; app's
     # stopped plan conversation, linked to it, has its plan in its reply only (members have no plan
-    # documents). docs' running conversation is a plan conversation of it too, whose session
-    # reported plan mode 45 s ago (the mode badge; "Start implementation" stops it first).
+    # documents). billing's running conversation is a plan conversation of it too, whose session
+    # reported plan mode 45 s ago (the mode badge; "Start implementation" stops it first). Moved
+    # from docs in 005, which is now Stopped; billing keeps its rate_limit failed turn.
     import hashlib
 
-    repo.set_permission_mode(conn, launch_ids["docs"], "plan", ts(45))
+    repo.set_permission_mode(conn, launch_ids["billing"], "plan", ts(45))
     lead_plan = repo.create_conversation(
         conn, workspace="harbour", member=None, state="stopped", start_mode="plan",
         title="Checkout redesign plan", title_source="user", folder=str(base / "lead"),
@@ -368,9 +393,18 @@ def main() -> None:
     )  # fmt: skip
     conn.execute(
         "UPDATE conversation SET start_mode = 'plan', origin = 'plan_member', origin_id = ?"
-        " WHERE workspace = 'harbour' AND member = 'docs' AND state = 'running'",
+        " WHERE workspace = 'harbour' AND member = 'billing' AND state = 'running'",
         (lead_plan,),
     )
+    # --- 005: docs Stopped by `rub down`, as stop_sessions records it: the launch ended with
+    # ended_by='cli', its conversation stopped with a "cli" lifecycle event, 15 minutes ago.
+    docs_conv = repo.current_session(conn, launch_ids["docs"])
+    repo.end_launch(conn, launch_ids["docs"], ended_by="cli")
+    conn.execute(
+        "UPDATE launch_record SET ended_at = ? WHERE id = ?", (ts(900), launch_ids["docs"])
+    )
+    if docs_conv is not None and repo.mark_stopped(conn, docs_conv[0]):
+        repo.add_lifecycle_event(conn, docs_conv[0], "stopped", "cli", at=ts(900))
     app_plan = repo.create_conversation(
         conn, workspace="harbour", member="app", state="stopped", start_mode="plan",
         origin="plan_member", origin_id=lead_plan, title="Checkout redesign: app",

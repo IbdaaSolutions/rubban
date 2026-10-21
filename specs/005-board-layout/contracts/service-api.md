@@ -20,7 +20,7 @@ gets 401.
 ## Card (`GET /api/v1/cards`, live `cards`)
 
 Adds `model` (string|null), `turn_started_at` (ISO|null), `session` (string) and `path`
-(string). See data-model.md.
+(string|null). See data-model.md.
 
 ## Workspace (live `workspace`)
 

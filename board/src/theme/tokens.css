@@ -8,7 +8,8 @@
   --font-ar: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  /* type scale (rem): caption, meta, body, title, heading */
+  /* type scale (rem): badge, caption, meta, body, title, heading */
+  --text-2xs: 0.6875rem; /* key hints, count badges, icon-navigation labels */
   --text-xs: 0.8125rem;
   --text-sm: 0.875rem;
   --text-md: 1rem;
@@ -22,6 +23,7 @@
   --space-5: 1.5rem;
   --space-6: 2rem;
 
+  --radius-xs: 2px;
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
@@ -37,6 +39,15 @@
   --terminal-ink: #d9e4ea;
   --terminal-cursor: #5cc3be; /* ttyd draws these three itself: service/terminal.py, tested */
   --backdrop: rgb(5 12 18 / 0.55);
+  --terminal-dim: #8fa3ae; /* secondary text on terminal-bg: the folder under a command (7:1) */
+
+  /* pane widths (005): extra screen goes to panes, never to message text */
+  --measure: 70ch;
+  --rail-w: clamp(16rem, 28vw, 20rem); /* 768 wide keeps room for the thread */
+  --rail-w-wide: 24rem;
+  --context-w: 26rem;
+  --context-w-wide: max(44rem, 36vw); /* ≥700px from 1800 wide (005 FR-004) */
+  --inav-w: 4.5rem;
 
   /* light: chart paper */
   --bg: #eef2f3;
@@ -63,6 +74,16 @@
   --lane-idle: #546572;
   --lane-offline: #5f6b73;
   --lane-unknown: #5d6266;
+
+  /* identity (005 FR-013): a 10px mark beside an agent's name. Decorative, never state. */
+  --identity-size: 10px;
+  --id-lead: #4a5a68;
+  --id-1: #2f5fb3;
+  --id-2: #6b4fb8;
+  --id-3: #a03c78;
+  --id-4: #6f6a1f;
+  --id-5: #1f6f8b;
+  --id-6: #8a5a3c;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -90,6 +111,13 @@
     --lane-idle: #9fb0ba;
     --lane-offline: #9aa6ad;
     --lane-unknown: #a9afb3;
+    --id-lead: #a9b8c3;
+    --id-1: #8fb0ee;
+    --id-2: #b7a4f0;
+    --id-3: #e79ac6;
+    --id-4: #cfc77a;
+    --id-5: #7cc8e3;
+    --id-6: #d9a988;
   }
 }
 
@@ -117,4 +145,11 @@
   --lane-idle: #9fb0ba;
   --lane-offline: #9aa6ad;
   --lane-unknown: #a9afb3;
+  --id-lead: #a9b8c3;
+  --id-1: #8fb0ee;
+  --id-2: #b7a4f0;
+  --id-3: #e79ac6;
+  --id-4: #cfc77a;
+  --id-5: #7cc8e3;
+  --id-6: #d9a988;
 }

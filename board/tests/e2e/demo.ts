@@ -92,3 +92,48 @@ export async function axeClean(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(results.violations, JSON.stringify(results.violations.map((v) => [v.id, v.nodes[0]?.target]))).toEqual([]);
 }
+
+/** The board's layout at this page's width (board/src/app/layout.ts: 48rem and 80rem). */
+export function layoutOf(page: Page): "phone" | "split" | "wide" {
+  const width = page.viewportSize()?.width ?? 1440;
+  return width >= 1280 ? "wide" : width >= 768 ? "split" : "phone";
+}
+
+const catalogues = new Map<string, Record<string, unknown>>();
+
+/** A catalogue sentence as the board shows it: each value direction-isolated (i18n.ts). Read
+ * from the catalogue, so a test never carries its own copy of a translation. */
+export function say(code: string, key: string, values: Record<string, string> = {}): string {
+  let cat = catalogues.get(code);
+  if (!cat) {
+    cat = JSON.parse(readFileSync(new URL(`../../../i18n/${code}/board.json`, import.meta.url), "utf-8")) as Record<string, unknown>;
+    catalogues.set(code, cat);
+  }
+  const text = key
+    .split(".")
+    .reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), cat);
+  if (typeof text !== "string") throw new Error(`no ${code} catalogue key ${key}`);
+  return text.replace(/\{\{(\w+)\}\}/g, (_, name: string) => iso(values[name] ?? ""));
+}
+
+type Card = Record<string, unknown> & { name?: string };
+
+/** Show the board an observed state the demo cannot reach (the live feed's cards, rewritten
+ * before the board sees them). Everything else passes through untouched. */
+export async function rewriteCards(page: Page, change: (card: Card) => void): Promise<void> {
+  await page.routeWebSocket("**/api/v1/live", (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => {
+      if (typeof m !== "string") return ws.send(m);
+      const data = JSON.parse(m) as { type?: string; cards?: Card[] };
+      if (data.type === "cards") for (const c of data.cards ?? []) change(c);
+      ws.send(JSON.stringify(data));
+    });
+  });
+}
+
+/** A plural catalogue sentence for `count`, in that language's plural form (i18next's rule). */
+export function sayCount(code: string, key: string, count: number, values: Record<string, string> = {}): string {
+  return say(code, `${key}_${new Intl.PluralRules(code).select(count)}`, { ...values, count: String(count) });
+}

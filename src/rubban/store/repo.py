@@ -10,6 +10,7 @@ import unicodedata
 from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Literal
 
 from rubban.service.state import Obs, moves_past
 from rubban.store.db import NO_SESSION, clean_detail, new_id, now
@@ -45,6 +46,14 @@ class Launch:
     def remote_control(self) -> bool:
         """Started with Claude Code's Remote Control (D-27), read from its own command line."""
         return any(a == "--remote-control" or a.startswith("--remote-control=") for a in self.argv)
+
+    @property
+    def model(self) -> str | None:
+        """The model it was started with (``--model=<name>``), read from its own command line."""
+        for a in self.argv:
+            if a.startswith("--model="):
+                return a.removeprefix("--model=") or None
+        return None
 
     @property
     def remote_control_name(self) -> str | None:
@@ -157,14 +166,48 @@ def find_session_launch(
     return _launch(r) if r else None
 
 
-def end_launch(conn: sqlite3.Connection, launch_id: str) -> None:
+def end_launch(
+    conn: sqlite3.Connection, launch_id: str, ended_by: Literal["cli", "board"] | None = None
+) -> None:
+    """End a launch. ``ended_by`` only from a Rubban stop action (``rub down``, the board's
+    stop): it is what makes the session read "Stopped" (005 data-model). Any other end leaves
+    it NULL."""
     forget_all_dialogs(conn, launch_id)  # an ended session keeps no pending command
     at = now()
     conn.execute(
-        "UPDATE launch_record SET ended_at = ? WHERE id = ? AND ended_at IS NULL", (at, launch_id)
+        "UPDATE launch_record SET ended_at = ?, ended_by = ? WHERE id = ? AND ended_at IS NULL",
+        (at, ended_by, launch_id),
     )
     close_launch_sessions(conn, launch_id, at)
     release_claim(conn, launch_id)  # its folder is free again (R4)
+
+
+def stop_source(origin: str) -> Literal["cli", "board"] | None:
+    """What ``ended_by`` a stop action from ``origin`` records: only a rub command or a board
+    action is a Rubban stop."""
+    return "cli" if origin == "cli" else "board" if origin == "board" else None
+
+
+def last_stop(
+    conn: sqlite3.Connection, workspace: str, name: str, kind: str
+) -> tuple[str, str] | None:
+    """``(source, at)`` when Rubban stopped this session (a member by name, or the lead) and it
+    has not run since: its newest launch ended with ``ended_by`` set and none is active. Never
+    inferred from ``ended_at`` alone (Constitution V)."""
+    member = None if kind == "lead_session" else name
+    r = conn.execute(
+        "SELECT ended_at, ended_by FROM launch_record WHERE workspace = ? AND kind = ?"
+        " AND member IS ? ORDER BY started_at DESC, id DESC LIMIT 1",
+        (workspace, kind, member),
+    ).fetchone()
+    if r is None or r["ended_at"] is None or r["ended_by"] is None:
+        return None
+    active = conn.execute(
+        "SELECT 1 FROM launch_record WHERE workspace = ? AND kind = ? AND member IS ?"
+        " AND ended_at IS NULL LIMIT 1",
+        (workspace, kind, member),
+    ).fetchone()
+    return None if active else (r["ended_by"], r["ended_at"])
 
 
 def mark_exited(conn: sqlite3.Connection, launch_id: str) -> None:

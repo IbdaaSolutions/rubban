@@ -77,7 +77,11 @@ def _received_at(env: dict[str, object]) -> str | None:
     raw = env.get("received_at")
     if isinstance(raw, str):
         with contextlib.suppress(ValueError):
-            return datetime.fromisoformat(raw).isoformat(timespec="milliseconds")
+            at = datetime.fromisoformat(raw)
+            # A time without a zone is not an instant: it would break every age computed from
+            # it, so the service's own receipt time is used instead (Principle V).
+            if at.tzinfo is not None:
+                return at.isoformat(timespec="milliseconds")
     return None
 
 

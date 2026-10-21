@@ -18,11 +18,14 @@ Rubban is a personal, local-first tool. It does not replace Claude Code. It star
   Rubban service.
 - **`rub status`**, **`rub attach <member>`** and **`rub down`** do what they say. Plain
   `tmux attach` also works, because these are ordinary tmux sessions.
-- **The board** is a chat: a list of conversations (what needs you first, then the lead and each
-  member) and one open conversation at a time. Write to one session, or to the lead with
-  `@member` / `@all` mentions; each session's final replies are kept in its thread. A session's
-  state (Working, Waiting on me, Ready to review, Idle, Offline, Unknown) comes from Claude Code
-  hooks and liveness checks, always with where it came from and how old it is. The real session
+- **The board** opens on what needs you across every project (permission questions first, then
+  what is running, then what is quiet). A project is a deck of its agents beside the lead's room;
+  a conversation sits between a rail of the team and a pane with its live session. Phones get one
+  screen at a time with Needs you · Team · Lead · More tabs. Write to one session, or to the lead
+  with `@member` / `@all` mentions; each session's final replies are kept in its thread. A
+  session's state (Working, Waiting on me, Ready to review, Idle, Stopped, Offline, Stale,
+  Rate-limited, Unknown, Starting) comes from Claude Code hooks, liveness checks and Rubban's own
+  record of what it stopped, always with where it came from and how old it is. The real session
   opens on request: its terminal (if you turn it on) over the board, or, while the session's
   latest hook says Claude Code's Remote Control is connected, its Claude app link. Remote Control
   is off unless you turn it on, per project, member or conversation, or from the board in a

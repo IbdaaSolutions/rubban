@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -200,3 +201,49 @@ def test_another_tool_finishing_does_not_answer_a_pending_request() -> None:
     assert card(obs).lane == Lane.WAITING_ON_ME
     obs.append(o("tool_completed", 14, "p", tool="Bash"))  # the allowed command ran
     assert card(obs).lane == Lane.WORKING
+
+
+def test_a_stopped_member_is_not_derived_as_anything(tmp_path: Path) -> None:
+    """005: a session Rubban stopped has no card at all (no lane, not even Offline). What the
+    board shows for it comes from the stop record alone (data-model "Stop record")."""
+    from rubban.config import models as cfg
+    from rubban.service import summary
+    from rubban.store import db, repo
+
+    ws = cfg.Workspace.model_validate({
+        "name": "alpha", "root": str(tmp_path / "alpha"),
+        "members": [{"name": "api", "path": str(tmp_path / "alpha" / "api")}],
+        "lead": {"enabled": False},
+    })  # fmt: skip
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    lid = repo.record_launch(
+        conn, workspace="alpha", member="api", kind="member_session", tmux_session="s",
+        tmux_window="claude", argv=[], settings_path=None,
+    )  # fmt: skip
+    repo.add_observation(conn, launch_id=lid, source="hook", kind="session_started")
+    repo.add_observation(conn, launch_id=lid, source="hook", kind="permission_requested")
+    repo.end_launch(conn, lid, ended_by="cli")
+    ended_at = conn.execute("SELECT ended_at FROM launch_record WHERE id = ?", (lid,)).fetchone()
+    assert repo.active_launches(conn, "alpha") == []
+    s = summary.project_summary(conn, "alpha", ws, "u1")
+    assert s["needs_you_items"] == [] and s["needs_you"] == 0 and s["state"] == "stopped"
+    assert s["sessions"] == [{
+        "name": "api", "kind": "member_session", "card": None, "lane": None, "reason": None,
+        "error": False, "source": None, "observed_at": None, "age_seconds": None,
+        "turn_from": None, "stopped": {"source": "cli", "at": ended_at[0]}, "model": None,
+        "terminal_state": None, "remote_control_url": None,
+    }]  # fmt: skip
+
+
+def test_the_needs_you_queue_orders_by_instant_not_by_text() -> None:
+    """005: oldest first compares times, not ISO strings: 12:00+02:00 is before 11:00Z."""
+    from rubban.service import summary
+
+    items: list[dict[str, object]] = [
+        {"lane": "waiting_on_me", "observed_at": "2026-10-21T11:00:00+00:00"},
+        {"lane": "waiting_on_me", "observed_at": "2026-10-21T12:00:00+02:00"},
+        {"lane": "ready_to_review", "observed_at": "2026-10-21T09:00:00+00:00"},
+        {"lane": "waiting_on_me", "observed_at": None},
+    ]
+    ordered = sorted(items, key=summary._queue_order)  # pyright: ignore[reportPrivateUsage]
+    assert ordered == [items[1], items[0], items[3], items[2]]

@@ -23,6 +23,11 @@ The existing routes are unchanged. The added routes are:
 | 768–1279 | `split` | header, `.rail`, `main`, context as `.drawer` |
 | ≥1280 | `wide` | header, `.inav`, `.rail`, `main` (`.tabstrip` above), `.context`, `.app-footer` |
 
+The full terminal opens as `.terminal-drawer` in `wide` (≥1280, taking the context pane's place
+while open) and as `dialog.terminal-sheet` below. In `wide` the context pane can be hidden from its
+header (`context.hide`); the thread header's Live session button brings it back. The choice is
+kept per viewer in the browser.
+
 At `split` (768–1279), navigation stays in the header: the project switcher, search, and the
 account menu with language, theme, Users, Spaces and sign out.
 

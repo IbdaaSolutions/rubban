@@ -385,3 +385,79 @@ def test_a_board_message_never_poses_as_the_lead(locs, tmp_path, monkeypatch) ->
     obs = [o for o in repo.observations(e.board.conn, e.launch_id) if o.kind == "prompt_submitted"]
     assert [o.origin for o in obs] == ["user"]
     assert card_of(e)["turn_from"] == {"kind": "board", "name": None}
+
+
+# --- 005: card, workspace and thread additions (data-model "Derived (service)") --------------
+
+
+def test_cards_say_model_turn_session_and_folder(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from rubban.config import models as cfg
+    from tests.contract.test_composer import make_working
+
+    e, _fake, _csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
+    argv = json.dumps(["claude", "--name=api", "--model=opus"])
+    e.board.conn.execute("UPDATE launch_record SET argv = ? WHERE id = ?", (argv, e.launch_id))
+    make_working(e)
+    asked = e.board.conn.execute(
+        "SELECT received_at FROM observation WHERE launch_id = ? AND kind = 'prompt_submitted'",
+        (e.launch_id,),
+    ).fetchone()[0]
+    api = card_of(e)
+    assert api["model"] == "opus" and api["session"] == "rub_demo_api"
+    assert api["turn_started_at"] == datetime.fromisoformat(asked).isoformat()
+    assert api["path"] == str(tmp_path / "ws" / "api")  # the recorded cwd
+    lead = next(c for c in e.client.get("/api/v1/cards").json()["cards"] if c["id"] == lead_id)
+    assert lead["model"] is None and lead["turn_started_at"] is None  # no --model, no turn
+    assert lead["session"] == "rub_demo_lead" and lead["path"] == str(tmp_path / "lead")
+    # The configured path changing after launch never changes where the session runs.
+    ws = cfg.load_workspace(locs.workspaces / "demo.toml")
+    moved = tmp_path / "elsewhere"
+    cfg.save_workspace(locs, ws.model_copy(update={"members": (
+        ws.members[0].model_copy(update={"path": moved}),)}))  # fmt: skip
+    assert card_of(e)["path"] == str(tmp_path / "ws" / "api")
+    # Only a launch from before cwd was recorded falls back to the configuration.
+    e.board.conn.execute("UPDATE launch_record SET cwd = NULL WHERE id = ?", (e.launch_id,))
+    assert card_of(e)["path"] == str(moved)
+    # The turn is over: no turn start.
+    repo.add_observation(e.board.conn, launch_id=e.launch_id, source="hook:x", kind="turn_ended")
+    assert card_of(e)["turn_started_at"] is None
+
+
+def test_a_card_in_a_separate_copy_names_the_copy(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, _fake, _csrf, _ = room_env(locs, tmp_path, monkeypatch)
+    folder = tmp_path / "ws" / "api"
+    cid = repo.create_conversation(e.board.conn, workspace="demo", member="api",
+                                   folder=str(folder), worktree="fix-1")  # fmt: skip
+    repo.link_launch(e.board.conn, e.launch_id, cid, "api-conv")
+    assert card_of(e)["path"] == str(folder / ".claude" / "worktrees" / "fix-1")
+
+
+def test_workspace_says_who_stopped_it_and_the_lead_path(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, _fake, _csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
+    w = e.client.get("/api/v1/workspace").json()
+    assert w["members"][0]["stopped"] is None
+    assert w["lead"] == {"enabled": True, "running": True, "stopped": None,
+                         "path": str(locs.lead_dir("demo"))}  # fmt: skip
+    repo.end_launch(e.board.conn, e.launch_id, ended_by="board")
+    assert lead_id is not None
+    repo.end_launch(e.board.conn, lead_id, ended_by="cli")
+    w = e.client.get("/api/v1/workspace").json()
+    at = e.board.conn.execute("SELECT ended_at FROM launch_record WHERE id = ?",
+                              (e.launch_id,)).fetchone()[0]  # fmt: skip
+    assert w["members"][0]["stopped"] == {"source": "board", "at": at}
+    assert w["lead"]["stopped"]["source"] == "cli" and w["lead"]["running"] is False
+    assert e.client.get("/api/v1/cards").json()["cards"] == []  # no card: Stopped is the record
+
+
+def test_thread_meta_says_when_its_conversation_started(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, _fake, _csrf, _ = room_env(locs, tmp_path, monkeypatch)
+    assert e.client.get("/api/v1/threads/api").json()["started_at"] is None  # none yet
+    at = (datetime.now(UTC) - timedelta(hours=2)).isoformat(timespec="milliseconds")
+    cid = repo.create_conversation(e.board.conn, workspace="demo", member="api",
+                                   folder=str(tmp_path / "ws" / "api"), at=at)  # fmt: skip
+    repo.link_launch(e.board.conn, e.launch_id, cid, "api-conv")
+    meta = e.client.get("/api/v1/threads/api").json()
+    assert meta["conversation"] == cid and meta["started_at"] == at
+    with e.client.websocket_connect("/api/v1/live", headers={"origin": "http://testserver"}) as ws:
+        threads = [ws.receive_json() for _ in range(5)][4]
+        assert threads["meta"]["api"]["started_at"] == at

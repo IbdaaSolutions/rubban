@@ -53,6 +53,17 @@ export interface CardData {
   tool: string | null; // what a waiting session asks permission for, when known
   permission: { request: string; tool: string | null; command: string | null; digest: string | null } | null;
   can_answer: boolean; // the owner allows answering permission requests from the board
+  // 005: the --model= the session was launched with (its source: launch settings), else null.
+  model?: string | null;
+  turn_started_at?: string | null; // when the open turn began (its prompt), else null
+  session?: string; // its tmux session name
+  path?: string | null; // the folder the session was started in
+}
+
+/** Who ended a session, when Rubban ended it itself (005 FR-010): a rub command or the board. */
+export interface StopRecord {
+  source: "cli" | "board";
+  at: string;
 }
 
 export interface TurnFrom {
@@ -254,11 +265,46 @@ export interface ProjectSummary {
   needs_you: number;
   // Counted by the header's rule (waiting, ready to review, failed turn, unknown not starting).
   // error is read when present: a failed turn says so, as on the card.
-  needs_you_items: { name: string; lane: Lane; card: string; kind: CardData["kind"]; reason: string | null; error?: boolean }[];
+  needs_you_items: NeedsYouItem[];
+  // 005: one row per running or Rubban-stopped session (lead first), for Running now and Quiet.
+  sessions?: SessionRow[];
   running_sessions: number;
   expected_sessions: number;
   last_activity_at: string | null;
   space?: string | null; // the space it is in (a name); null or absent: in none
+}
+
+/** Session facts shared by needs-you items and session rows (005). Never a command (Principle VI). */
+export interface SessionFacts {
+  name: string;
+  kind: CardData["kind"];
+  reason: string | null;
+  error?: boolean;
+  source?: string | null;
+  observed_at?: string | null;
+  age_seconds?: number | null;
+  turn_from?: TurnFrom | null;
+  terminal_state?: CardData["terminal_state"];
+  remote_control_url?: string | null;
+}
+
+export interface NeedsYouItem extends SessionFacts {
+  lane: Lane;
+  card: string;
+  tool?: string | null; // the tool a waiting session asks for: its name only
+}
+
+export interface SessionRow extends SessionFacts {
+  card: string | null; // null: stopped, no launch runs
+  lane: Lane | null;
+  stopped: StopRecord | null;
+  model?: string | null;
+}
+
+/** Versions for the app footer (005 FR-024). */
+export interface About {
+  rubban: string;
+  claude: { version: string | null; minimum: string; meets: boolean | null };
 }
 
 /** A group of projects (US7, FR-060): organisation only, nothing is shared between them. */
@@ -271,8 +317,8 @@ export interface Space {
 
 export interface WorkspaceInfo {
   workspace: string | null;
-  members?: { name: string; role: string; path: string }[];
-  lead?: { enabled: boolean; running: boolean };
+  members?: { name: string; role: string; path: string; stopped?: StopRecord | null }[];
+  lead?: { enabled: boolean; running: boolean; stopped?: StopRecord | null; path?: string };
 }
 
 export class ApiError extends Error {
@@ -379,7 +425,15 @@ export const api = {
   updateMe: (patch: { locale?: string; theme?: string }) => call<{ ok: boolean }>("PATCH", "/api/v1/me", patch),
   locales: () => call<{ locales: LocaleInfo[]; source: string }>("GET", "/api/v1/locales"),
   workspace: () => call<WorkspaceInfo>("GET", "/api/v1/workspace"),
-  cards: () => call<{ cards: CardData[] }>("GET", "/api/v1/cards"),
+  cards: (project?: string) =>
+    call<{ cards: CardData[] }>("GET", project ? `/api/v1/cards?project=${encodeURIComponent(project)}` : "/api/v1/cards"),
+  thread: (project: string, thread: string) =>
+    call<{ messages: RoomMessage[] }>(
+      "GET",
+      `/api/v1/threads/${encodeURIComponent(thread)}?project=${encodeURIComponent(project)}`,
+    ),
+  room: (project: string) => call<{ messages: RoomMessage[] }>("GET", `/api/v1/room?project=${encodeURIComponent(project)}`),
+  about: () => call<About>("GET", "/api/v1/about"),
   opened: (id: string) => call<{ ok: boolean }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/opened`),
   answerPermission: (id: string, request: string, digest: string, decision: "allow" | "deny") =>
     call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/permission`, { request, digest, decision }),
@@ -570,6 +624,7 @@ export const api = {
 export interface ThreadMeta {
   conversation: string | null;
   pruned: boolean;
+  started_at?: string | null; // when the thread's conversation began (005 status bar)
 }
 
 export type LiveMessage =

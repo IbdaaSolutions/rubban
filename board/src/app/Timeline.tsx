@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, type TimelineEvent } from "../api";
@@ -11,6 +11,7 @@ import { fullTime } from "./DateGroups";
 // content: the service sends kinds, sources and times only, and nothing else is shown.
 // Loaded when opened, read again each time it is opened.
 export function Timeline({ id }: { id: string }) {
+  const titleId = useId();
   const { t, i18n } = useTranslation();
   const [events, setEvents] = useState<TimelineEvent[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -35,7 +36,9 @@ export function Timeline({ id }: { id: string }) {
         if ((e.target as HTMLDetailsElement).open) load();
       }}
     >
-      <summary className="timeline-summary">{t("timeline.title")}</summary>
+      <summary className="timeline-summary" id={titleId}>
+        {t("timeline.title")}
+      </summary>
       <p className="thread-record-note">{t("timeline.scope")}</p>
       {failed && (
         <p className="thread-result" role="alert">
@@ -47,7 +50,8 @@ export function Timeline({ id }: { id: string }) {
       ) : events.length === 0 ? (
         <p className="empty">{t("timeline.empty")}</p>
       ) : (
-        <ol className="timeline-list">
+        // It scrolls when long: focusable, so the keyboard can scroll it too (axe).
+        <ol className="timeline-list" tabIndex={0} aria-labelledby={titleId}>
           {events.map((e, i) => (
             <li key={`${e.at}-${e.kind}-${i}`} className="timeline-event">
               <span className="timeline-kind">{what(e.kind)}</span>

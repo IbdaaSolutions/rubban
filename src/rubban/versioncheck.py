@@ -67,6 +67,12 @@ def parse_version(text: str) -> tuple[int, ...] | None:
     return tuple(int(g) for g in m.groups() if g is not None)
 
 
+def meets(found: tuple[int, ...], required: tuple[int, ...]) -> bool:
+    """Whether ``found`` is at least ``required``; a shorter version counts its missing parts
+    as zero (``2.1`` meets ``2.1.0``)."""
+    return found + (0,) * (len(required) - len(found)) >= required
+
+
 def evaluate(tool: str, version_output: str | None) -> ToolCheck:
     required = MINIMUMS[tool]
     if version_output is None:
@@ -74,8 +80,7 @@ def evaluate(tool: str, version_output: str | None) -> ToolCheck:
     found = parse_version(version_output)
     if found is None:
         return ToolCheck(tool, Status.UNPARSEABLE, None, required)
-    padded = found + (0,) * (len(required) - len(found))
-    status = Status.OK if padded >= required else Status.TOO_OLD
+    status = Status.OK if meets(found, required) else Status.TOO_OLD
     return ToolCheck(tool, status, found, required)
 
 
@@ -103,10 +108,7 @@ def supports(capability: str, claude_version: tuple[int, ...] | None) -> bool:
     """True only when the installed Claude Code is known and at least the measured minimum.
 
     An unknown version never counts as support (Constitution V, VII)."""
-    if claude_version is None:
-        return False
-    required = CAPABILITIES[capability]
-    return claude_version + (0,) * (len(required) - len(claude_version)) >= required
+    return claude_version is not None and meets(claude_version, CAPABILITIES[capability])
 
 
 class SignIn(StrEnum):

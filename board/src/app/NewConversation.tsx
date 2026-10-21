@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Icon } from "../components/Icon";
+
 import { api, ApiError, type ConversationItem, type ImplementResult, type Preset, type ProjectDetail, type StartMode } from "../api";
 import { Ltr } from "../components/Ltr";
 import { destination, isHeld, Refusal, refusalText, useLaunch, whereShown } from "./ConversationActions";
@@ -25,7 +27,8 @@ export function NewConversation({ thread, className = "button button-quiet" }: {
   return (
     <>
       <button ref={opener} type="button" className={className} onClick={() => setOpen(true)} disabled={!project}>
-        {t("new.open")}
+        <Icon name="new" size={18} />
+        <span className="label">{t("new.open")}</span>
       </button>
       {open && project && (
         <NewConversationDialog

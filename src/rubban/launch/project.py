@@ -188,7 +188,7 @@ def stop_sessions(
             if launch.name != name:
                 continue
             current = repo.current_session(conn, launch.id)
-            repo.end_launch(conn, launch.id)
+            repo.end_launch(conn, launch.id, ended_by=repo.stop_source(origin))
             if current is not None and repo.mark_stopped(conn, current[0]):
                 repo.add_lifecycle_event(conn, current[0], "stopped", origin)
                 c = repo.get_conversation(conn, current[0])

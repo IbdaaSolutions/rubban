@@ -31,6 +31,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
 
+import rubban
 from rubban import messages, paths, versioncheck
 from rubban.config import brief as brief_mod
 from rubban.config import models as cfg
@@ -399,6 +400,25 @@ def create_app(board: Board) -> FastAPI:
         return JSONResponse({
             "username": u.username, "display_name": u.display_name, "locale": u.locale,
             "theme": u.theme, "is_owner": u.is_owner, "csrf": s.csrf_token,
+        })  # fmt: skip
+
+    @app.get("/api/v1/about")
+    async def about(request: Request) -> Response:
+        """What runs: Rubban's version and Claude Code's, against the measured minimum (005
+        footer). Unknown when ``claude --version`` could not be read. No paths, hosts or
+        credentials."""
+        s = guard(request, Action.BOARD_READ)
+        if isinstance(s, JSONResponse):
+            return s
+        found = await asyncio.to_thread(board.claude_version)
+        minimum = versioncheck.MINIMUMS["claude"]
+        return JSONResponse({
+            "rubban": rubban.__version__,
+            "claude": {
+                "version": ".".join(map(str, found)) if found is not None else None,
+                "minimum": ".".join(map(str, minimum)),
+                "meets": versioncheck.meets(found, minimum) if found is not None else None,
+            },
         })  # fmt: skip
 
     @app.patch("/api/v1/me")

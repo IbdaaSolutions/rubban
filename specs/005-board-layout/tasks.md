@@ -334,7 +334,8 @@ and dark. Greyscale still tells them apart (SC-004).
 
 - [x] T034 [P] [US3] Build `board/src/components/AgentRow.tsx`: identity mark, name, role,
   model, age, StateBadge and activity line (moved from `ThreadList.activity`), with the selected
-  row marked by `accent-soft` and a `rule` inline-start mark.
+  row marked by `accent-soft` and a `rule` inline-start mark. (Built as the rail's `row()` in
+  `ThreadList.tsx` rather than a separate file: it is used only there.)
 - [x] T035 [US3] Turn `board/src/app/ThreadList.tsx` into the rail:
   - filter chips All · Working · Needs you (replacing the select; reuse `filter.*` keys and add
     `filter.needs_you`);

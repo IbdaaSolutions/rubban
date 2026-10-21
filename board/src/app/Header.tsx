@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { api, type Me } from "../api";
 import { Menu } from "../components/Menu";
+import { countOptions, formatCount } from "../components/numbers";
 import { locales, setLanguage } from "../i18n";
 import { needsYou, ROOM, useLive } from "./live";
 import { PaletteButton } from "./CommandPalette";
@@ -30,9 +31,9 @@ export function Header({ me }: { me: Me }) {
   useEffect(() => {
     const name = t("app.name");
     document.title = waiting.length
-      ? t("header.title_count", { count: waiting.length, name })
+      ? t("header.title_count", countOptions(waiting.length, i18n.language, { name }))
       : name;
-  }, [waiting.length, t]);
+  }, [waiting.length, t, i18n.language]);
 
   const changeTheme = (next: Theme) => {
     setTheme(next);
@@ -70,14 +71,15 @@ export function Header({ me }: { me: Me }) {
           >
             {/* Phones show the count alone (room for the switcher); the sentence is always read. */}
             <span className="pill-count" aria-hidden="true">
-              {new Intl.NumberFormat(i18n.language).format(waiting.length)}
+              {formatCount(waiting.length, i18n.language)}
             </span>
-            <span className="pill-text">{t("header.needs_you", { count: waiting.length })}</span>
+            <span className="pill-text">{t("header.needs_you", countOptions(waiting.length, i18n.language))}</span>
           </a>
         ) : (
           cards && <span className="pill">{t("header.all_clear")}</span>
         )}
         <Menu
+          openOn="rubban:account-menu"
           label={t("account.menu")}
           button={
             <span className="avatar" aria-hidden="true">

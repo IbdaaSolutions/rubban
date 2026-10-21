@@ -121,7 +121,8 @@ Its kind is:
 - **stale** and **unknown**: lane `unknown`.
 
 Running now is every `sessions[]` row with lane `working` and not in Needs you. Quiet is every
-other row: Idle, Stopped, Offline and Starting.
+other row: Idle, Stopped, Offline and Starting. A member with no launch and no stop record has
+no row; its deck tile shows it Offline (FR-006).
 
 Detail per kind:
 

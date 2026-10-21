@@ -55,6 +55,9 @@ def test_start_stop_resume_branch(client) -> None:  # type: ignore[no-untyped-de
     assert err["params"] == {"conversation": cid, "project": "demo", "title": "Fix login"}
     assert c.post(f"/api/v1/conversations/{cid}/resume").json()["error"]["code"] == "running"
     assert c.post(f"/api/v1/conversations/{cid}/stop").status_code == 202
+    # 005: stopped by a board action, recorded with the stop (R1).
+    stop = repo.last_stop(board.conn, "demo", "api", "member_session")
+    assert stop is not None and stop[0] == "board"
     assert c.post(f"/api/v1/conversations/{cid}/stop").json()["error"]["code"] == "not_running"
     assert c.post(f"/api/v1/conversations/{cid}/resume").status_code == 202
     assert wait(lambda: started(board, cid))
@@ -423,6 +426,8 @@ def test_the_board_project_stop_names_the_copies_it_leaves(  # type: ignore[no-u
     copy = ws.members[0].path.resolve() / ".claude" / "worktrees" / "fix-1"
     assert r.json()["copies"] == [{"conversation": cid, "member": "api", "worktree": "fix-1",
                                    "copy_path": str(copy)}]  # fmt: skip
+    stop = repo.last_stop(board.conn, "demo", "api", "member_session")
+    assert stop is not None and stop[0] == "board"  # 005: the project stop too
 
 
 def test_a_refused_board_start_never_probes_for_other_sessions(  # type: ignore[no-untyped-def]

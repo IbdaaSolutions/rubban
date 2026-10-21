@@ -329,8 +329,9 @@ unknown.
 - **FR-006**: Home MUST lead with a cross-project queue: Needs you, then Running now, then
   Quiet. Needs you uses the same rule as the header's count: permission questions oldest first,
   then unread replies, failed or rate-limited turns, and Stale or Unknown sessions, oldest first.
-  Quiet holds Idle, Stopped, Offline and Starting. The project list follows. On a phone it is
-  the first tab.
+  Quiet holds Idle, Stopped, Offline and Starting sessions that Rubban has launched or
+  stopped; a member never launched is shown Offline on its project's deck, not on Home. The
+  project list follows. On a phone it is the first tab.
 - **FR-007**: The project view MUST be the deck: the Lead room (start column on desktop, Lead
   tab on phone), an amber Needs you band, and one tile per member. A tile shows:
   - glyph, name, age, role, model and state word;

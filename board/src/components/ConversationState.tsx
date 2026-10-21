@@ -103,6 +103,9 @@ export function sourceText(t: (key: string, options?: Record<string, unknown>) =
   if (src.startsWith("hook:")) return t("source.hook", { event: src.slice(5) });
   if (src === "hook") return t("source.hook_unnamed"); // a hook whose event was not kept
   if (src === "board") return t("source.board_action");
+  if (src === "board:answer") return t("source.board"); // the board's own answer to a request
+  if (src.startsWith("board:")) return t("source.board_action"); // e.g. its Interrupt
+  if (src === "rubban" || src === "launch") return t(`source.${src}`);
   if (src === "cli" || src === "tmux" || src === "pane_text") return t(`source.${src}`);
   return t("source.unknown");
 }

@@ -4,7 +4,7 @@
 // width clears a different seeded docs conversation, so runs never disturb one another.
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-import { axeClean, iso, noOverflow, prefer, signIn } from "./demo";
+import { axeClean, iso, layoutOf, noOverflow, prefer, signIn } from "./demo";
 
 async function asBrother(browser: Browser, path: string): Promise<Page> {
   const other = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -16,6 +16,13 @@ async function asBrother(browser: Browser, path: string): Promise<Page> {
 const item = (page: Page, title: string) =>
   page.locator("li.conv-item", { has: page.locator(".conv-row-title", { hasText: new RegExp(`^${title}$`) }) });
 const menuOf = (page: Page, title: string) => item(page, title).getByRole("button", { name: /^Organise / });
+/** Bring a seeded docs conversation into the list: earlier widths' edits can move it past page one. */
+async function reveal(page: Page, title: string) {
+  await expect(page.locator("a.conv-row").first()).toBeVisible();
+  const older = page.getByRole("button", { name: "Show older conversations" });
+  while ((await item(page, title).count()) === 0 && (await older.isVisible())) await older.click();
+  await expect(item(page, title)).toHaveCount(1);
+}
 
 test.beforeEach(async ({ page }) => {
   await prefer(page, "en");
@@ -23,7 +30,9 @@ test.beforeEach(async ({ page }) => {
 
 test("search finds a reply, marks the match and says what it covers (FR-030, FR-031)", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await signIn(page, "/#/p/harbour");
+  // Search is in the rail beside a thread from 768px (and the icon navigation from 1280px), and
+  // in More on a phone.
+  await signIn(page, layoutOf(page) === "phone" ? "/#/more" : "/#/p/harbour/t/room");
   await page.getByRole("link", { name: "Search", exact: true }).first().click();
   await expect(page).toHaveURL(/#\/search$/);
   await page.getByRole("searchbox", { name: "Search conversations" }).fill("deprecated call");
@@ -66,10 +75,14 @@ test("Arabic: search an Arabic phrase, right to left, axe clean", async ({ page 
 });
 
 test("rename shows on another board at once; the timeline records it, never content (FR-033, FR-036)", async ({ page, browser }, info) => {
+  // Each width renames its own seeded conversation, so one run's timeline never carries another's.
+  const title = `Docs fix ${{ phone: 40, foldable: 41, "phone-390": 42, tablet: 43, desktop: 44, wide: 45 }[info.project.name] ?? 46}`;
   await signIn(page, "/#/p/harbour/history/docs");
   const other = await asBrother(browser, "/#/p/harbour/history/docs");
-  const renamed = `Docs fix 20 renamed on ${info.project.name}`;
-  await menuOf(page, "Docs fix 20").click();
+  const renamed = `${title} renamed on ${info.project.name}`;
+  await reveal(page, title);
+  await reveal(other, title);
+  await menuOf(page, title).click();
   await page.getByRole("button", { name: "Rename", exact: true }).click();
   await page.getByRole("textbox", { name: "Title" }).fill(renamed);
   await page.getByRole("button", { name: "Save" }).click();
@@ -85,9 +98,33 @@ test("rename shows on another board at once; the timeline records it, never cont
   // Back to its seeded title.
   await page.getByRole("button", { name: /^Organise / }).click();
   await page.getByRole("button", { name: "Rename", exact: true }).click();
-  await page.getByRole("textbox", { name: "Title" }).fill("Docs fix 20");
+  await page.getByRole("textbox", { name: "Title" }).fill(title);
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Docs fix 20" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+});
+
+// A timeline long enough to scroll is still reachable by keyboard (axe scrollable-region-focusable).
+test("a long timeline scrolls by keyboard too, axe clean (FR-036)", async ({ page }, info) => {
+  const title = `Docs fix ${{ phone: 47, foldable: 48, "phone-390": 49, tablet: 50, desktop: 51, wide: 52 }[info.project.name] ?? 53}`;
+  await signIn(page, "/#/p/harbour/history/docs");
+  await reveal(page, title);
+  const id = (await item(page, title).locator("a.conv-row").getAttribute("href"))?.replace("#/c/", "");
+  expect(id, title).toBeTruthy();
+  const { csrf } = (await (await page.request.get("/api/v1/me")).json()) as { csrf: string };
+  for (let n = 0; n < 14; n++) {
+    const res = await page.request.patch(`/api/v1/conversations/${id}`, {
+      data: { title: n % 2 ? title : `${title} (${n})` },
+      headers: { "x-rubban-csrf": csrf },
+    });
+    expect(res.ok()).toBe(true);
+  }
+  await page.goto(`/#/c/${id}`);
+  await page.getByText("Activity", { exact: true }).click();
+  const timeline = page.locator(".timeline-list");
+  await expect(timeline.locator(".timeline-event", { hasText: "Renamed" })).toHaveCount(14);
+  expect(await timeline.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true); // it scrolls
+  await expect(timeline).toHaveAttribute("tabindex", "0");
+  await axeClean(page);
 });
 
 test("a pin is yours: another user does not see it (FR-033)", async ({ page, browser }) => {
@@ -109,6 +146,7 @@ test("a pin is yours: another user does not see it (FR-033)", async ({ page, bro
 
 test("archive hides a conversation unless Archived is shown; unarchive brings it back (FR-033, FR-034)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/history/docs");
+  await reveal(page, "Docs fix 21");
   await menuOf(page, "Docs fix 21").click();
   await page.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(item(page, "Docs fix 21")).toHaveCount(0);
@@ -130,8 +168,9 @@ test("archive hides a conversation unless Archived is shown; unarchive brings it
 });
 
 test("clear empties the record and search, and says Claude Code's history is untouched (FR-035)", async ({ page }, info) => {
-  const n = { phone: 31, foldable: 32, desktop: 33 }[info.project.name] ?? 34;
+  const n = { phone: 31, foldable: 32, desktop: 33, "phone-390": 35, tablet: 36, wide: 37 }[info.project.name] ?? 34;
   await signIn(page, "/#/p/harbour/history/docs");
+  await reveal(page, `Docs fix ${n}`);
   await item(page, `Docs fix ${n}`).locator("a.conv-row").click();
   await expect(page.getByRole("log")).toContainText(`Fix typo number ${n}.`);
   await page.getByRole("button", { name: /^Organise / }).click();
@@ -182,8 +221,15 @@ test("the command palette: keyboard, screen-reader roles, and a touch button (FR
 
 test("project settings (owner): separate copies are said to write inside the member first (FR-006, FR-018)", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await signIn(page, "/#/p/harbour");
-  await page.getByRole("link", { name: "Project settings" }).click();
+  // From the rail beside a thread (768px and up); on a phone, from More.
+  if (layoutOf(page) === "phone") {
+    await signIn(page, "/#/p/harbour"); // the project being viewed is the one More offers
+    await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "More" }).click();
+    await page.getByRole("main").getByRole("link", { name: "Project settings" }).click();
+  } else {
+    await signIn(page, "/#/p/harbour/t/room");
+    await page.getByRole("navigation", { name: "Conversations", exact: true }).getByRole("link", { name: "Project settings" }).click();
+  }
   await expect(page).toHaveURL(/#\/p\/harbour\/settings$/);
   await expect(page.getByLabel("Keep messages for (days, 1–3650)")).toHaveValue(/^\d+$/);
   await expect(page.getByLabel("Allow starting, resuming and branching conversations from the board")).toBeChecked();
@@ -320,7 +366,7 @@ test("search filtered by space finds only that space's projects (FR-061)", async
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await asked;
   await expect(page).toHaveURL(/space=client-work/);
-  await expect(page.getByRole("status")).toHaveText("Nothing found.");
+  await expect(page.getByRole("main").getByRole("status")).toHaveText("Nothing found.");
   await expect(page.locator(".search-hit")).toHaveCount(0);
   await noOverflow(page);
   await axeClean(page);

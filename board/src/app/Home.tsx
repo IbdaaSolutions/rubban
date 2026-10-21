@@ -3,9 +3,13 @@ import { useTranslation } from "react-i18next";
 
 import { api, type ProjectSummary } from "../api";
 import { Ltr } from "../components/Ltr";
+import { countOptions } from "../components/numbers";
 import { relativeAge } from "../components/time";
 import { Confirm, refusalText } from "./ConversationActions";
 import { ROOM, useLive } from "./live";
+import { useLayout } from "./layout";
+import { Queue, queueOf, type QueueEntry } from "./Queue";
+import { QueueDetail } from "./QueueDetail";
 import { projectHref, threadHref } from "./router";
 import { groupBySpace, inFilter, shownFilter, useSpaceFilter, useSpaces } from "./spaceList";
 import { SpaceFilter, SpaceName } from "./Spaces";
@@ -62,7 +66,7 @@ interface Missed {
   holder?: string;
 }
 
-export function notStarted(r: {
+function notStarted(r: {
   members?: Record<string, string>;
   lead?: string | null;
   detail?: Record<string, { conversation?: string }>;
@@ -79,12 +83,6 @@ export function notStarted(r: {
 export function outcomeText(t: (key: string, options?: Record<string, unknown>) => string, code: string): string {
   const key = OUTCOME_KEY[code] ?? (code.startsWith("failed:") ? `errors.${code.slice(7)}` : `errors.${code}`);
   return t(key, { defaultValue: t("errors.unknown_error") });
-}
-
-/** What a needs-you item is about: a failed turn says so (as on its card), else its reason. */
-function itemReason(t: (key: string, options?: Record<string, unknown>) => string, item: ProjectSummary["needs_you_items"][number]): string {
-  if (!item.reason) return "";
-  return t(`turn_errors.${item.reason}`, { defaultValue: t(`reasons.${item.reason}`, { defaultValue: "" }) });
 }
 
 /** Where a needs-you item opens: its thread in its own project. */
@@ -141,12 +139,12 @@ function ProjectCard({ summary, grouped }: { summary: ProjectSummary; grouped: b
         <p className="project-line">
           <ProjectState state={summary.state} />
           <span className="project-meta">
-            {t("home.sessions", { running: summary.running_sessions, count: summary.expected_sessions })}
+            {t("home.sessions", countOptions(summary.expected_sessions, i18n.language, { running: summary.running_sessions }))}
           </span>
         </p>
         <p className="project-line project-meta">
           {!online ? null : summary.needs_you > 0 ? (
-            <span className="pill pill-attention">{t("header.needs_you", { count: summary.needs_you })}</span>
+            <span className="pill pill-attention">{t("header.needs_you", countOptions(summary.needs_you, i18n.language))}</span>
           ) : (
             <span className="pill">{t("header.all_clear")}</span>
           )}
@@ -227,9 +225,10 @@ function ProjectCard({ summary, grouped }: { summary: ProjectSummary; grouped: b
   );
 }
 
-export function Home({ owner = false }: { owner?: boolean }) {
-  const { t } = useTranslation();
+export function Home({ owner = false, open = null }: { owner?: boolean; open?: { project: string; card: string } | null }) {
+  const { t, i18n } = useTranslation();
   const { projects, online } = useLive();
+  const layout = useLayout();
   const spaces = useSpaces();
   const [chosen, choose] = useSpaceFilter();
   const filter = shownFilter(chosen, spaces);
@@ -238,8 +237,51 @@ export function Home({ owner = false }: { owner?: boolean }) {
   const groups = groupBySpace(shown, spaces);
   // With no spaces at all there is nothing to group by: the projects are listed as before.
   const grouped = groups.some((g) => g.name !== null);
-  const items = shown.flatMap((p) => p.needs_you_items.map((item) => ({ project: p.project, item })));
+  // The queue (005 US1) leads; the projects follow (beside it on wider screens).
+  const entries = queueOf(shown);
+  const found = open ? entries.findIndex((e) => e.project === open.project && e.item.card === open.card) : -1;
+  const selected = open ? `${open.project}\u0000${open.card}` : null;
+  // A reply being read stays open after reading it marks it seen (it then leaves the queue), until
+  // you move on. Nothing else is held: a permission that is no longer pending goes at once (VI).
+  const [held, setHeld] = useState<QueueEntry | null>(null);
+  // A link to an item of a project outside the chosen space still opens it, unnumbered.
+  const current =
+    found >= 0
+      ? (entries[found] ?? null)
+      : open
+        ? (queueOf(projects ?? []).find((e) => e.project === open.project && e.item.card === open.card) ?? null)
+        : null;
+  const idOf = (e: QueueEntry | null) => (e ? `${e.project}\u0000${e.item.card}\u0000${e.kind}` : null);
+  if (current !== null && idOf(current) !== idOf(held)) setHeld(current);
+  if (open === null && held !== null) setHeld(null);
+  const keep =
+    current === null && held !== null && held.kind === "reply" && open !== null &&
+    held.project === open.project && held.item.card === open.card;
+  const shownEntry = current ?? (keep ? held : null);
+  const at = found;
+  if (open)
+    return (
+      <div className="home-queue" data-open="true">
+        {layout !== "phone" && (
+          <nav className="queue-pane" aria-label={t("queue.label")}>
+            <Queue entries={entries} shown={shown} selected={selected} />
+          </nav>
+        )}
+        <QueueDetail
+          entry={shownEntry}
+          index={at >= 0 ? at : null}
+          total={entries.length}
+          previous={entries[at - 1] ?? null}
+          next={at >= 0 ? (entries[at + 1] ?? null) : null}
+          layout={layout}
+        />
+      </div>
+    );
   return (
+    <div className="home-queue">
+      <nav className="queue-pane" aria-label={t("queue.label")}>
+        <Queue entries={entries} shown={shown} selected={null} />
+      </nav>
     <section className="thread home" aria-labelledby="home-title">
       <header className="thread-head">
         <div className="thread-title-block">
@@ -261,42 +303,6 @@ export function Home({ owner = false }: { owner?: boolean }) {
                 </a>
               )}
             </div>
-            {/* Offline, counts are last known, not current: none is shown as if it were. */}
-            <section className="home-needs" aria-labelledby="home-needs">
-              <h2 className="threads-heading" id="home-needs">
-                {t("nav.needs_you")}
-              </h2>
-              {!online ? (
-                <p className="empty">{t("header.reconnecting")}</p>
-              ) : items.length === 0 ? (
-                <p className="empty">{t("header.all_clear")}</p>
-              ) : (
-                <ul className="thread-rows">
-                  {items.map(({ project, item }) => (
-                    <li key={`${project}-${item.card}`}>
-                      <a className="thread-row is-attention" href={itemHref(project, item)}>
-                        <span className="thread-row-main">
-                          <span className="thread-row-top">
-                            <strong className="thread-row-name">
-                              {item.kind === "lead_session" ? t("room.lead") : <Ltr value={item.name} />}
-                            </strong>
-                            <span className="thread-row-age">
-                              <Ltr value={project} />
-                            </span>
-                          </span>
-                          <span className="thread-row-activity">
-                            <span className={`thread-row-state status-${item.error ? "failed" : item.lane}`}>
-                              {item.error ? t("status.failed") : t(`lanes.${item.lane}`)}
-                            </span>
-                            <span className="thread-row-snippet">{itemReason(t, item)}</span>
-                          </span>
-                        </span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
             <h2 className="visually-hidden">{t("home.title")}</h2>
             {projects.length === 0 ? (
               <p className="empty">{t("board.no_workspace_title")}</p>
@@ -310,7 +316,7 @@ export function Home({ owner = false }: { owner?: boolean }) {
                   <section key={key} className="space-group" aria-labelledby={`space-${key}`}>
                     <h2 className="threads-heading space-heading" id={`space-${key}`}>
                       <SpaceName name={g.name} spaces={spaces} />
-                      {online && needs > 0 && <span className="pill pill-attention">{t("header.needs_you", { count: needs })}</span>}
+                      {online && needs > 0 && <span className="pill pill-attention">{t("header.needs_you", countOptions(needs, i18n.language))}</span>}
                     </h2>
                     <ul className="project-cards">
                       {g.projects.map((p) => (
@@ -331,5 +337,6 @@ export function Home({ owner = false }: { owner?: boolean }) {
         )}
       </div>
     </section>
+    </div>
   );
 }
