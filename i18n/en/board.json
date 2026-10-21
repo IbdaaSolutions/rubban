@@ -29,14 +29,6 @@
     "removed_user": "{{name}} (removed)",
     "someone": "Someone"
   },
-  "lanes": {
-    "working": "Working",
-    "waiting_on_me": "Waiting on me",
-    "ready_to_review": "Ready to review",
-    "idle": "Idle",
-    "offline": "Offline",
-    "unknown": "Unknown"
-  },
   "reasons": {
     "starting": "starting",
     "no_signal": "no signal from the session (its hooks may be disabled)",
@@ -71,7 +63,8 @@
     "board_action": "board action",
     "cli": "rub command",
     "unknown": "source unknown",
-    "hook_unnamed": "Claude Code"
+    "hook_unnamed": "Claude Code",
+    "launch": "launch settings"
   },
   "settings": {
     "language": "Language",
@@ -254,15 +247,6 @@
       "other": "on a request from another session"
     }
   },
-  "filter": {
-    "all": "All",
-    "working": "Working",
-    "idle": "Idle or ready",
-    "offline": "Offline"
-  },
-  "status": {
-    "failed": "Failed"
-  },
   "thread": {
     "back": "Conversations",
     "terminal": "Terminal",
@@ -339,7 +323,9 @@
       "requested_off": "Chose \"Disconnect this session\" in {{name}}'s Remote Control panel. The board shows it off once Claude Code next reports on the session, usually at its next turn.",
       "pending_on": "Remote Control: asked to turn on, waiting for Claude Code",
       "pending_off": "Remote Control: asked to turn off, waiting for Claude Code"
-    }
+    },
+    "origin_you": "Reply to you",
+    "full_session": "Full session in the terminal"
   },
   "action_card": {
     "wants": "{{name}} wants permission to use {{tool}}",
@@ -751,5 +737,141 @@
     "where_next": "If this copy doesn't exist yet, Rubban shows exactly where Claude Code will create it before anything starts.",
     "create_and_start": "Let Claude Code create it and start",
     "stopped_yours": "These conversations ran in their own copies. The copies are yours: Rubban never deletes, merges or cleans them. Keep them or remove them yourself."
+  },
+  "display": {
+    "working": "Working",
+    "waiting_on_me": "Waiting on me",
+    "ready_to_review": "Ready to review",
+    "idle": "Idle",
+    "stopped": "Stopped",
+    "offline": "Offline",
+    "stale": "Stale",
+    "unknown": "Unknown",
+    "starting": "Starting",
+    "rate_limited": "Rate-limited",
+    "failed": "Failed",
+    "stale_since": "No signal for {{age}}: state not known",
+    "no_signal": "No signal since it started: state not known",
+    "stopped_by": {
+      "cli": "Stopped with a rub command",
+      "board": "Stopped from the board"
+    },
+    "not_running": "Not running",
+    "rate_limited_detail": "Claude Code reported a usage limit"
+  },
+  "session": {
+    "label": "Session of {{name}}",
+    "terminal_named": "Terminal of {{name}}",
+    "app_named": "Open {{name}} in the Claude app",
+    "no_app": "No Claude app link: Remote Control is off for this session.",
+    "not_running": "The session isn't running.",
+    "claude_app": "Claude app"
+  },
+  "perm": {
+    "in_folder": "in {{folder}}",
+    "answer_in_terminal": "Answer in terminal",
+    "only_you": "Only you answer this. The message box and Interrupt stay off until you do.",
+    "command_label": "Command {{name}} wants to run"
+  },
+  "context": {
+    "title": "Live session · {{name}}",
+    "title_lead": "Live session · Lead",
+    "turn": "This turn",
+    "started": "Started",
+    "session": "Session",
+    "path": "Path",
+    "unknown": "—",
+    "no_turn": "No turn running",
+    "open": "Live session",
+    "close": "Close",
+    "hide": "Hide the live session"
+  },
+  "queue": {
+    "label": "What needs you, across projects",
+    "running": "Running now",
+    "quiet": "Quiet",
+    "empty_needs": "Nothing needs you.",
+    "empty_running": "Nothing is running.",
+    "empty_quiet": "Nothing else.",
+    "kind": {
+      "permission": "Permission",
+      "permission_tool": "Permission · {{tool}}",
+      "reply": "New reply",
+      "failed": "Failed turn",
+      "unknown": "Unknown state"
+    },
+    "title": {
+      "permission_any": "{{name}} needs an answer",
+      "reply": "{{name}} replied to you",
+      "failed": "{{name}}'s last turn failed",
+      "rate_limited": "{{name}} reached a usage limit",
+      "stale": "No signal from {{name}}",
+      "unknown": "{{name}}'s state is unknown"
+    },
+    "position": "{{n}} of {{total}}",
+    "previous": "Previous item",
+    "next": "Next item",
+    "back": "Back to the queue",
+    "keys": "J / K move · Enter open · T terminal",
+    "no_key": "No key answers a permission",
+    "gone": "This no longer needs you.",
+    "loading": "Loading…"
+  },
+  "deck": {
+    "team": "Team",
+    "team_count": "Team · {{count}}",
+    "open_thread": "Open thread",
+    "filter_label": "Show agents",
+    "filter": {
+      "all": "All"
+    },
+    "empty_title": "This project has no members yet.",
+    "empty_body": "Add members in the project's settings, or in its configuration file on the host.",
+    "lead_disabled": "This project has no lead."
+  },
+  "tabs": {
+    "label": "Open conversations",
+    "close": "Close {{name}}",
+    "tab": "{{name}}, {{state}}"
+  },
+  "toolbar": {
+    "label": "Tools for {{name}}",
+    "record": "Record"
+  },
+  "statusbar": {
+    "label": "Session facts",
+    "model": "Model",
+    "model_source": "From the launch settings",
+    "model_unknown": "Started without a model choice: Claude Code's default",
+    "conversation": "Conversation",
+    "conversation_source": "Rubban's record · started {{time}}",
+    "conversation_unknown": "No conversation recorded for this session yet"
+  },
+  "footer": {
+    "connected": "Board connected",
+    "rubban": "Rubban {{version}}",
+    "claude_meets": "Claude Code {{version}} · meets {{minimum}}",
+    "claude_below": "Claude Code {{version}} · below {{minimum}}",
+    "claude_unknown": "Claude Code version unknown",
+    "versions": "Versions"
+  },
+  "inav": {
+    "label": "Main",
+    "home": "Home",
+    "search": "Search",
+    "projects": "Projects and spaces",
+    "settings": "Settings",
+    "users": "Users"
+  },
+  "bottom": {
+    "label": "Sections",
+    "lead": "Lead"
+  },
+  "more": {
+    "title": "More"
+  },
+  "keys": {
+    "alt": "Alt+{{n}}",
+    "option": "⌥{{n}}"
   }
 }

@@ -522,3 +522,155 @@ def test_the_live_summary_carries_each_projects_space(client, locs: paths.Locati
         while pushed["type"] != "summary":
             pushed = live.receive_json()
         assert pushed["spaces_revision"] not in (None, revision)
+
+
+# --- 005: richer summaries for Home's queue (data-model "Project summary additions") ---------
+
+COMMAND = 'echo "secret plan" > notes.txt'  # what a pending Bash request asks (never summarised)
+FORBIDDEN_KEYS = {"permission", "command", "digest", "input", "tool_input"}
+
+
+def _ago(sec: int) -> str:
+    from datetime import UTC, datetime, timedelta
+
+    return (datetime.now(UTC) - timedelta(seconds=sec)).isoformat(timespec="milliseconds")
+
+
+def _launch(board, member: str | None, *obs: tuple[str, int], argv: list[str] | None = None,  # type: ignore[no-untyped-def]
+            started: int = 3_600) -> str:  # fmt: skip
+    lid = repo.record_launch(
+        board.conn, workspace="demo", member=member,
+        kind="member_session" if member else "lead_session",
+        tmux_session=f"rub_demo_{member or 'lead'}", tmux_window="claude",
+        argv=argv or ["claude"], settings_path=None, cwd="/somewhere",
+    )  # fmt: skip
+    board.conn.execute("UPDATE launch_record SET started_at = ? WHERE id = ?", (_ago(started), lid))
+    for kind, sec in obs:
+        oid = repo.add_observation(
+            board.conn, launch_id=lid, source="hook:x", kind=kind, received_at=_ago(sec),
+            prompt_id="p1" if kind != "session_started" else None,
+            origin="user" if kind == "prompt_submitted" else None,
+            detail={"tool_name": "Bash"} if kind == "permission_requested" else None,
+        )  # fmt: skip
+        if kind == "permission_requested" and oid:
+            repo.remember_command(board.conn, lid, oid, COMMAND)
+    return lid
+
+
+def _walk(value: object, path: str = "") -> list[str]:
+    """Every forbidden key, and every place the pending command shows, anywhere in ``value``."""
+    found: list[str] = []
+    if isinstance(value, dict):
+        for k, v in value.items():  # pyright: ignore[reportUnknownVariableType]
+            if k in FORBIDDEN_KEYS:
+                found.append(f"{path}.{k}")
+            found += _walk(v, f"{path}.{k}")
+    elif isinstance(value, list):
+        for i, v in enumerate(value):  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+            found += _walk(v, f"{path}[{i}]")
+    elif isinstance(value, str) and "secret plan" in value:
+        found.append(path)
+    return found
+
+
+def test_needs_you_items_carry_state_and_control_and_are_ordered(client) -> None:  # type: ignore[no-untyped-def]
+    from rubban.service.remote import RcState
+    from tests.contract.test_composer import LINK as link  # a made-up session link
+
+    c, board = client
+    lead = _launch(board, None, ("session_started", 3_000), ("prompt_submitted", 900),
+                   ("turn_ended", 500))  # fmt: skip
+    api = _launch(board, "api", ("session_started", 3_000), ("prompt_submitted", 100),
+                  ("permission_requested", 50), argv=["claude", "--model=sonnet"])  # fmt: skip
+    web = _launch(board, "web")  # no signal since launch: no observed_at
+    board.remote.seen[api] = RcState("on", url=link)
+    items = c.get("/api/v1/projects").json()["projects"][0]["needs_you_items"]
+    # Waiting on me first, then oldest first; no observed_at last.
+    assert [i["card"] for i in items] == [api, lead, web]
+    waiting, ready, silent = items
+    assert waiting["tool"] == "Bash" and waiting["source"] == "hook:x"
+    assert waiting["observed_at"] and 45 <= waiting["age_seconds"] <= 120
+    assert waiting["turn_from"] == {"kind": "session", "name": None}
+    assert waiting["terminal_state"] == "off" and waiting["remote_control_url"] == link
+    assert ready["lane"] == "ready_to_review" and ready["turn_from"] is None
+    assert ready["tool"] is None and ready["remote_control_url"] is None
+    assert silent["reason"] == "no_signal" and silent["observed_at"] is None
+    assert silent["age_seconds"] is None and silent["source"] is None
+
+
+def test_sessions_list_every_session_lead_first_with_stopped_ones(client) -> None:  # type: ignore[no-untyped-def]
+    c, board = client
+    web = _launch(board, "web", ("session_started", 3_000), ("prompt_submitted", 60),
+                  ("tool_started", 30), argv=["claude", "--model=opus"])  # fmt: skip
+    lead = _launch(board, None, ("session_started", 3_000))
+    api = _launch(board, "api", ("session_started", 3_000))
+    repo.end_launch(board.conn, api, ended_by="cli")
+    summary = c.get("/api/v1/projects").json()["projects"][0]
+    rows = summary["sessions"]
+    assert [(r["name"], r["kind"]) for r in rows] == [
+        ("lead", "lead_session"),
+        ("api", "member_session"),
+        ("web", "member_session"),
+    ]
+    lead_row, api_row, web_row = rows
+    assert lead_row["card"] == lead and lead_row["lane"] == "idle" and lead_row["stopped"] is None
+    at = board.conn.execute("SELECT ended_at FROM launch_record WHERE id = ?", (api,)).fetchone()[0]
+    assert api_row["card"] is None and api_row["lane"] is None  # Stopped: no card
+    assert api_row["stopped"] == {"source": "cli", "at": at}
+    assert web_row["card"] == web and web_row["lane"] == "working" and web_row["model"] == "opus"
+    assert web_row["turn_from"] == {"kind": "session", "name": None}
+    assert web_row["terminal_state"] == "off" and web_row["remote_control_url"] is None
+    assert set(web_row) == {
+        "name",
+        "kind",
+        "card",
+        "lane",
+        "reason",
+        "error",
+        "source",
+        "observed_at",
+        "age_seconds",
+        "turn_from",
+        "stopped",
+        "model",
+        "terminal_state",
+        "remote_control_url",
+    }
+    # Ended any other way (a dead window replaced, a refused start): not known to be stopped by
+    # Rubban, so not a row (the board shows it as not running, from the workspace).
+    repo.end_launch(board.conn, lead)
+    rows = c.get("/api/v1/projects").json()["projects"][0]["sessions"]
+    assert [r["name"] for r in rows] == ["api", "web"]
+
+
+def test_no_summary_carries_a_command_or_tool_input(client) -> None:  # type: ignore[no-untyped-def]
+    """Principle VI: Home never pushes what a session asks to run. The pending command stays on
+    the card, fetched for the one shown (contracts/service-api.md "Project summary")."""
+    c, board = client
+    _launch(board, "api", ("session_started", 3_000), ("prompt_submitted", 100),
+            ("permission_requested", 50))  # fmt: skip
+    card = next(x for x in c.get("/api/v1/cards", params={"project": "demo"}).json()["cards"])
+    assert card["permission"]["command"] == COMMAND  # the card does carry it: the probe is real
+    rest = c.get("/api/v1/projects").json()
+    assert rest["projects"][0]["needs_you_items"]  # the waiting session is summarised
+    assert _walk(rest) == []
+    assert _walk(c.get("/api/v1/projects/demo").json()["summary"]) == []
+    with c.websocket_connect("/api/v1/live", headers={"origin": "http://testserver"}) as live:
+        summary = next(m for m in (live.receive_json() for _ in range(4)) if m["type"] == "summary")
+        assert summary["projects"][0]["needs_you_items"] and _walk(summary) == []
+
+
+@pytest.mark.parametrize(
+    ("found", "version", "meets"),
+    [((2, 1, 304), "2.1.304", True), ((2, 1, 200), "2.1.200", False), (None, None, None)],
+)
+def test_about_says_the_versions_and_nothing_else(client, monkeypatch, found, version, meets):  # type: ignore[no-untyped-def]
+    import rubban
+    from rubban import versioncheck
+
+    c, board = client
+    monkeypatch.setattr(board, "claude_version", lambda: found)
+    body = c.get("/api/v1/about").json()
+    minimum = ".".join(str(n) for n in versioncheck.MINIMUMS["claude"])
+    assert body == {"rubban": rubban.__version__,
+                    "claude": {"version": version, "minimum": minimum, "meets": meets}}  # fmt: skip

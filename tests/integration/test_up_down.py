@@ -196,6 +196,15 @@ def projects(*args: str) -> dict[str, dict[str, object]]:
     return {str(p["project"]): p for p in json.loads(out)["projects"]}
 
 
+def _ageless(value: object) -> object:
+    """``value`` without ``age_seconds`` (005 summaries), which moves between two calls."""
+    if isinstance(value, dict):
+        return {k: _ageless(v) for k, v in value.items() if k != "age_seconds"}  # pyright: ignore[reportUnknownVariableType]
+    if isinstance(value, list):
+        return [_ageless(v) for v in value]  # pyright: ignore[reportUnknownVariableType]
+    return value
+
+
 def test_status_all_project_list_and_down_all(env: paths.Locations, tmp_path: Path) -> None:
     _root, f = write_ws(tmp_path)
     _other, f2 = write_ws(tmp_path, "other")
@@ -213,7 +222,7 @@ def test_status_all_project_list_and_down_all(env: paths.Locations, tmp_path: Pa
     assert all(isinstance(p["needs_you"], int) for p in seen.values())
     code, out = invoke("status", "--all", "--json")
     assert json.loads(out)["service"] == "running"
-    assert projects("project", "list") == seen  # one computation for both
+    assert _ageless(projects("project", "list")) == _ageless(seen)  # one computation for both
     code, out = invoke("project", "list")
     assert code == 0 and "demo" in out and "other" in out and "3/3" in out and "1/3" in out
     assert invoke("status", "--all", "-w", "demo")[0] == 2

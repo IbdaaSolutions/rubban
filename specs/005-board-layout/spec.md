@@ -1,10 +1,10 @@
 # Feature Specification: Board layout to the target design
 
-**Feature Branch**: `005-board-layout` (not created yet; this spec is written ahead)
+**Feature Branch**: `005-board-layout`
 
 **Created**: 2026-10-20
 
-**Status**: Draft (future; not clarified, not planned)
+**Status**: Active (branch opened 2026-10-20; 003 and 004 parked)
 
 **Input**: Maintainer, 2026-10-20, after reviewing three layout directions for the board: "we'll
 build towards this design and fill in the gaps in the code to add the missing functionality".
@@ -70,6 +70,18 @@ specs written ahead:
 Every slot whose feature is not built, or not turned on, is **absent**: not disabled, not a
 dummy value.
 
+**Sequencing (maintainer, 2026-10-20).** 003 and 004 are parked; 005 is built first. Where the
+design shows something, it falls into one of three cases:
+
+- **It exists in the code** (state lanes, permission answers, Interrupt, terminal, Claude app link,
+  history, search, spaces, project settings, version check, timeline, users): 005 re-lays it out
+  and wires it into the new surface.
+- **005 owns it and it is missing** (the queue, the deck, the rail, the context pane, Stopped,
+  Stale, tabs, toolbar and status-bar frames, footer, icon navigation, identity colours, keyboard
+  jumps): 005 builds it, including any service data it needs.
+- **Another spec owns it** (003, 004, 006, 007, 008): its slot is absent until that spec ships.
+  Links to 003 point at today's project settings page.
+
 ## Constitution and decisions affected
 
 | Principle | Effect |
@@ -81,6 +93,32 @@ dummy value.
 | XII A Board for Every Screen | New breakpoints from 360 to 2000+ (FR-001 to FR-005). Tokens stay centralised |
 
 No amendment is expected. Confirm at clarify.
+
+## Clarifications
+
+### Session 2026-10-20 (plan; answered with a Codex second opinion, the maintainer having said
+Codex may settle open questions)
+
+- Q: Where does Stopped come from? → A: Rubban records who ended a launch (`rub` command or
+  board action) on the launch record when it stops it. A member or Lead whose latest launch ended
+  that way, with no newer launch, shows Stopped with that source and time. A launch that ended
+  any other way, or before this record existed, is never shown as Stopped (FR-010).
+- Q: How does Home see sessions in projects the board is not viewing? → A: The project summary
+  grows each needs-you item's age, source, tool and turn origin, plus one row per session for
+  Running now and Quiet. A permission's command is never put in a summary: opening the item
+  fetches that project's cards, and the command is kept in memory only while it is pending
+  (Principle VI) (FR-006).
+- Q: Can the board take Ctrl/⌘+1–9 and Ctrl+Tab? → A: No. Browsers keep them for their own tabs.
+  Jumps use Alt/Option+0–9 (by physical key), never while typing in a field or the terminal.
+  Moving between tabs uses the arrow keys inside the tab strip (FR-016).
+- Q: Is Rate-limited shown before 008? → A: Yes, from the one observed signal Rubban already has:
+  a turn that Claude Code reports failed with `rate_limit`. Its source and age are shown. A reset
+  time is shown only once 008 observes one, never guessed (FR-015).
+- Q: Phone tabs: Search or More? → A: Needs you · Team · Lead · More. Search is in the top bar
+  and in More (FR-001, FR-025).
+- Q: Activity in the navigation? → A: Absent in 005. Only a per-conversation timeline exists,
+  and it stays reachable from each conversation. A project-wide activity feed is left for a later
+  spec (FR-025).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -151,7 +189,8 @@ side by side, and the header's actions fit on one row.
 **Acceptance Scenarios**:
 
 1. **Given** 1440 wide, **When** a member's thread is open, **Then** the rail (Needs you → Lead
-   → agents), the thread, and the live session pane (terminal plus this turn's facts) show side
+   → agents), the thread, and the live session pane (this turn's facts and the session control, with the terminal in the
+   pane once the owner opens it) show side
    by side (`a-bridge-2000.png`; a 1440 render is still to do, see the design README).
 2. **Given** 2000 wide, **When** a file is open from a reply (004), **Then** the file viewer takes
    the end pane and the thread keeps its measure (`a-bridge-2000.png`).
@@ -239,11 +278,12 @@ unknown.
    - Compact and Restart (006).
 
    A value Rubban cannot observe shows "—" and says why when touched.
-4. **Given** a member is rate-limited, **Then** every surface shows **Rate-limited · resets
-   HH:MM** with its source, and the thread offers Retry (006) (`sample-thread-1440.png`,
+4. **Given** a member is rate-limited, **Then** every surface shows **Rate-limited** with its
+   source and age (and "resets HH:MM" once 008 reports a reset time), and the thread offers Retry
+   once 006 ships (`sample-thread-1440.png`,
    `sample-phone.png`).
-5. **Given** the owner presses Ctrl/⌘+1 to 9, **Then** the matching agent's thread opens, in deck
-   order. Ctrl/⌘+0 opens the Lead.
+5. **Given** the owner presses Alt/Option+1 to 9, **Then** the matching agent's thread opens, in
+   deck order. Alt/Option+0 opens the Lead.
 
 ### Edge Cases
 
@@ -268,7 +308,7 @@ unknown.
 **Layout and breakpoints**
 
 - **FR-001**: Below 768px the board MUST use the phone layout:
-  - bottom tabs: Needs you · Team · Lead · Search;
+  - bottom tabs: Needs you · Team · Lead · More (Search in the top bar and in More);
   - one screen at a time;
   - sheets for the terminal and files;
   - every control at least 44px.
@@ -286,9 +326,12 @@ unknown.
 
 **Screens**
 
-- **FR-006**: Home MUST lead with a cross-project queue: Needs you (permissions oldest first,
-  then unread replies), then Running now, then Quiet. The project list follows. On a phone it is
-  the first tab.
+- **FR-006**: Home MUST lead with a cross-project queue: Needs you, then Running now, then
+  Quiet. Needs you uses the same rule as the header's count: permission questions oldest first,
+  then unread replies, failed or rate-limited turns, and Stale or Unknown sessions, oldest first.
+  Quiet holds Idle, Stopped, Offline and Starting sessions that Rubban has launched or
+  stopped; a member never launched is shown Offline on its project's deck, not on Home. The
+  project list follows. On a phone it is the first tab.
 - **FR-007**: The project view MUST be the deck: the Lead room (start column on desktop, Lead
   tab on phone), an amber Needs you band, and one tile per member. A tile shows:
   - glyph, name, age, role, model and state word;
@@ -297,7 +340,8 @@ unknown.
   - Open thread and the session control.
 - **FR-008**: The thread view MUST have a rail (filters, Needs you with compact permission cards,
   the Lead row, agent rows, links to All conversations, Search and Project settings) and a context
-  pane showing the live session (terminal, this turn's origin, start time, session name, path) or
+  pane showing the live session (this turn's origin, start time, session name, path, the session
+  control, and the terminal once the owner opens it there) or
   a file viewer (004).
 - **FR-009**: The thread header MUST keep its actions on one row at every width, as in User Story
   3 scenario 3.
@@ -311,22 +355,26 @@ unknown.
   `no_signal`, labelled with the age of the last signal. Unknown keeps its own word for other
   reasons (`conflict`). Starting keeps "Starting".
 - **FR-012**: Each state MUST have a distinct glyph. Stopped is a circle with a bar and Stale a
-  dashed clock (`docs/design/README.md`, State glyphs). Each glyph appears with its word and
-  `lane-*` colour, never alone.
+  dashed clock (`docs/design/README.md`, State glyphs). Each glyph appears with its visible word
+  and `lane-*` colour on every row, tile, chip, header and queue item. The one compact exception
+  is a tab, which shows the glyph beside the agent's name with the word as its accessible name
+  and tooltip.
 
 **Workbench (added 2026-10-20)**
 
 - **FR-013**: Each member MUST have an identity colour from a fixed set of identity tokens. By
-  default it is assigned in member order; the owner can change it in project settings (003). It
+  default it is assigned in member order; changing it waits for project settings (003). It
   is a 10px mark and a tile's top edge beside the name. It MUST NEVER carry state, and it MUST
   NEVER be the only way to tell agents apart.
 - **FR-014**: A member's effort MUST be shown beside its model only when a documented source
   reports it (its launch settings or a hook). Otherwise it is absent.
-- **FR-015**: **Rate-limited** MUST be shown only from an observed signal (detection is defined
-  in 008), with its source and, when reported, the reset time. It overrides Idle, never Waiting on
-  me.
-- **FR-016**: Ctrl/⌘+0 MUST open the Lead and Ctrl/⌘+1 to 9 the agents in deck order. Ctrl+Tab
-  and Ctrl+Shift+Tab move between open tabs. None of these answers anything or sends anything.
+- **FR-015**: **Rate-limited** MUST be shown only from an observed signal, with its source and
+  age, and the reset time only when one is reported. In 005 the signal is a turn that Claude Code
+  reports failed with `rate_limit`. 008 may add others. It overrides Idle and Ready to review,
+  never Waiting on me, and any later turn activity replaces it.
+- **FR-016**: Alt/Option+0 MUST open the Lead and Alt/Option+1 to 9 the agents in deck order,
+  matched by physical key and ignored while typing in a field or the terminal. Inside the tab
+  strip, the arrow keys move between open tabs. None of these answers anything or sends anything.
 - **FR-017**: From 1280px open threads MUST show as tabs (identity colour, state glyph, name, close).
   Closing a tab stops nothing. Below 1280px there are no tabs; Back returns to the previous screen.
 - **FR-018**: Each thread MUST have a toolbar with the fixed tool order of User Story 7. Tools not
@@ -350,8 +398,9 @@ unknown.
 - **FR-024**: The app footer MUST show Rubban's version, Claude Code's version and whether it
   meets the recorded minimum (existing version check), and whether the board is connected.
 - **FR-025**: Desktop MUST have an icon navigation and the phone a More tab. They reach: Home,
-  Activity (existing timeline), Usage (008), Projects and spaces, Help and Ask Rubban (007),
-  Settings, Users (owner only). Each icon has a visible label on hover or focus and an accessible
+  Search, Projects and spaces, Settings, Users (owner only), and, once their specs ship, Usage
+  (008) and Help and Ask Rubban (007). A project-wide Activity entry is absent until a later spec
+  defines its feed. Each icon has a visible label on hover or focus and an accessible
   name.
 
 **Tokens, language, accessibility**
@@ -383,8 +432,14 @@ unknown.
 - **SC-003**: At 360, 390, 768, 1280, 1440 and 2000 wide, no header wraps and nothing scrolls
   horizontally, in English and Arabic.
 - **SC-004**: Each state is identifiable in a greyscale screenshot, on every surface.
-- **SC-005**: The screens in `docs/design/screens/` (names as in its README, after the rename to-do) can be reproduced from the running board
-  with the example workspace, apart from the 004 data slots.
+- **SC-005**: These screens can be reproduced from the running board with the demo workspace:
+  `a-bridge-2000`, `b-deck-1440`, `b-deck-2000`, `b-deck-phone(-ar)`, `c-queue-1440`,
+  `c-queue-2000`, `c-queue-phone(-ar)`, `a-bridge-phone(-ar)`, `workbench-1440` and
+  `workbench-phone`. The permitted differences are:
+  - the 004 data slots;
+  - the dashed placeholders (003, 006–009);
+  - tool input on tiles (removed by Product rule 7);
+  - Alt/Option instead of ⌘ in key hints.
 - **SC-006**: Every screen passes an automated accessibility check with zero AA violations in
   light and dark, English and Arabic.
 - **SC-007**: With every 006–008 feature off, no toolbar or status slot shows a placeholder or a

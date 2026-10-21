@@ -379,6 +379,7 @@ def test_one_claim_per_folder_whatever_its_case(conn: sqlite3.Connection, tmp_pa
     # migration 11, then still holds; lookups no longer respell every row (review W12).
     conn.execute("UPDATE folder_claim SET folder = ?", (lower,))
     assert repo.folder_holder(conn, upper) is None
+    conn.execute("ALTER TABLE launch_record DROP COLUMN ended_by")  # re-added by migration 12
     conn.execute("PRAGMA user_version=10")
     db.migrate(conn)
     assert repo.folder_holder(conn, upper) == a
@@ -627,3 +628,81 @@ def test_launch_details_and_permission_mode(conn: sqlite3.Connection) -> None:
     )
     r = conn.execute("SELECT claude_session_id FROM observation WHERE id = ?", (oid,)).fetchone()
     assert r[0] == "s1"
+
+
+def _ended(conn: sqlite3.Connection, lid: str) -> tuple[str | None, str | None]:
+    r = conn.execute("SELECT ended_at, ended_by FROM launch_record WHERE id = ?", (lid,)).fetchone()
+    return r["ended_at"], r["ended_by"]
+
+
+def test_v12_records_who_ended_a_launch(conn: sqlite3.Connection) -> None:
+    """005 R1: ``ended_by`` is a checked column, written with ``ended_at`` in one update."""
+    from rubban.store import repo
+
+    assert "ended_by" in {r["name"] for r in conn.execute("PRAGMA table_info(launch_record)")}
+    lid = _launch(conn)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE launch_record SET ended_by = 'crash' WHERE id = ?", (lid,))
+    repo.end_launch(conn, lid, ended_by="cli")
+    at, by = _ended(conn, lid)
+    assert at is not None and by == "cli"
+    other = _launch(conn)
+    repo.end_launch(conn, other)  # any other end (a dead window replaced, a refused start)
+    at, by = _ended(conn, other)
+    assert at is not None and by is None
+    # Ending it again never rewrites who ended it, nor when.
+    repo.end_launch(conn, lid, ended_by="board")
+    assert _ended(conn, lid)[1] == "cli"
+
+
+def test_v12_migration_leaves_old_rows_unknown(tmp_path: Path) -> None:
+    """An ended launch from before v12 is "not known to be a Rubban stop": NULL, never a stop."""
+    from rubban.store import repo
+
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    lid = _launch(conn)
+    repo.end_launch(conn, lid)
+    conn.execute("ALTER TABLE launch_record DROP COLUMN ended_by")
+    conn.execute("PRAGMA user_version=11")
+    db.migrate(conn)
+    assert _ended(conn, lid)[1] is None
+    assert repo.last_stop(conn, "alpha", "api", "member_session") is None
+
+
+def test_last_stop_is_only_the_latest_launch_stopped_by_rubban(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    assert repo.last_stop(conn, "alpha", "api", "member_session") is None  # never launched
+    first = _launch(conn)
+    repo.end_launch(conn, first, ended_by="cli")
+    at = _ended(conn, first)[0]
+    assert repo.last_stop(conn, "alpha", "api", "member_session") == ("cli", at)
+    # Per session: another member, another project, or the lead are not this one.
+    assert repo.last_stop(conn, "alpha", "web", "member_session") is None
+    assert repo.last_stop(conn, "beta", "api", "member_session") is None
+    assert repo.last_stop(conn, "alpha", "lead", "lead_session") is None
+    # Running again: not stopped, whatever an older launch says.
+    again = _launch(conn)
+    assert repo.last_stop(conn, "alpha", "api", "member_session") is None
+    # A newer launch that ended any other way (NULL) is never a stop, nor does it let the
+    # older stop show through.
+    repo.end_launch(conn, again)
+    assert repo.last_stop(conn, "alpha", "api", "member_session") is None
+    # The lead, stopped from the board.
+    lead = _launch(conn, member=None)
+    repo.end_launch(conn, lead, ended_by="board")
+    assert repo.last_stop(conn, "alpha", "lead", "lead_session") == ("board", _ended(conn, lead)[0])
+
+
+def test_last_stop_needs_no_active_launch(conn: sqlite3.Connection) -> None:
+    """A stop recorded on the newest launch while an older one is still active is not a stop."""
+    from rubban.store import repo
+
+    older = _launch(conn)
+    newer = _launch(conn)
+    conn.execute("UPDATE launch_record SET started_at = '2000-01-01T00:00:00+00:00' WHERE id = ?",
+                 (older,))  # fmt: skip
+    repo.end_launch(conn, newer, ended_by="cli")
+    assert repo.last_stop(conn, "alpha", "api", "member_session") is None
+    repo.end_launch(conn, older)  # the newest launch is the one that says how it ended
+    assert repo.last_stop(conn, "alpha", "api", "member_session") == ("cli", _ended(conn, newer)[0])

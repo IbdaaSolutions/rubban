@@ -13,6 +13,7 @@ import sqlite3
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -786,8 +787,10 @@ def test_a_member_started_during_project_stop_is_never_left_looking_live(
     real = repo.end_launch
     restarted: list[str] = []
 
-    def end_and_race(c: sqlite3.Connection, launch_id: str) -> None:
-        real(c, launch_id)
+    def end_and_race(
+        c: sqlite3.Connection, launch_id: str, ended_by: Literal["cli", "board"] | None = None
+    ) -> None:
+        real(c, launch_id, ended_by)
         launch = repo.get_launch(c, launch_id)
         if launch is not None and launch.member == "web" and not restarted:
             other = db.connect(locs.database)  # "the board", on its own connection

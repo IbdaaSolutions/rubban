@@ -28,9 +28,9 @@ from rubban.service.composer import (
     interrupt_block,
     remote_control_block,
 )
-from rubban.service.ingest import from_board
 from rubban.service.remote import RcState
-from rubban.service.state import Card, Obs, derive
+from rubban.service.state import TURN_END, Card, Obs, derive
+from rubban.service.summary import public_origin
 from rubban.store import db, repo
 
 if TYPE_CHECKING:
@@ -43,42 +43,65 @@ WS_CLOSE_SIGNED_OUT = 4401
 # --- card view ------------------------------------------------------------------------------------
 
 
-def public_origin(origin: str | None) -> str | None:
-    """A turn's origin as the board sees it: ``user``, ``message:<name>`` for a sender Rubban
-    named (the lead or a member), else ``message:``. A sender's socket path never leaves."""
-    if origin is None or not origin.startswith("message:"):
-        return origin
-    name = origin.removeprefix("message:")
-    return origin if name == "lead" or cfg.SLUG_RE.fullmatch(name) else "message:"
-
-
 def turn_from(
     board: Board, launch: repo.Launch, card: Card, obs: list[Obs]
 ) -> dict[str, str | None] | None:
-    """Who the turn the session is on answers: ``board`` (a message delivered from the board),
-    ``session`` (typed in the session: its terminal or the Claude app), ``lead``, ``member``
-    (with its name) or ``other`` (another session Rubban cannot name). A prompt a board message
-    produced is the board's whatever its text says: a board user typing a cross-session wrapper
-    never makes it the lead's (akhiq review E2). ``obs``: the launch's observations, as loaded
-    for its card."""
-    origin = public_origin(card.origin)
-    if origin is None:
+    """Who the current turn answers (``summary.turn_from``, shared with summaries)."""
+    return summary.turn_from(board.conn, launch, card, obs)
+
+
+def turn_started_at(card: Card, obs: list[Obs]) -> str | None:
+    """When the open turn was asked: its last ``prompt_submitted``, while the turn is open
+    (Working, Waiting on me, or Stale). Null otherwise, and for a turn begun without one."""
+    if card.lane.value not in ("working", "waiting_on_me") and card.reason != "stale":
         return None
-    asked = max((o.at for o in obs if o.kind == "prompt_submitted"), default=None)
-    if asked is not None and from_board(board.conn, launch.id, asked):
-        return {"kind": "board", "name": None}
-    if origin.startswith("message:"):
-        name = origin.removeprefix("message:")
-        if not name:
-            return {"kind": "other", "name": None}
-        return (
-            {"kind": "lead", "name": None} if name == "lead" else {"kind": "member", "name": name}
-        )
-    return None if asked is None else {"kind": "session", "name": None}
+    asked = max((o for o in obs if o.kind == "prompt_submitted"), key=lambda o: o.at, default=None)
+    if asked is None:
+        return None
+    ends = [o for o in obs if o.kind in TURN_END]
+    if asked.prompt_id:
+        over = any(o.prompt_id == asked.prompt_id for o in ends)
+    else:
+        over = any(o.at > asked.at for o in ends)
+    return None if over else asked.at.isoformat()
+
+
+def launch_path(board: Board, launch: repo.Launch, ws: cfg.Workspace | None) -> str | None:
+    """The folder the session was really started in: its conversation's copy in a separate
+    copy, else the recorded cwd. Configuration only for a launch from before cwd was recorded;
+    never re-read for one that has it (005 data-model, Constitution V)."""
+    current = repo.current_session(board.conn, launch.id)
+    c = repo.get_conversation(board.conn, current[0]) if current else None
+    if c is not None and c.worktree and c.folder:
+        return str(copy_folder(Path(c.folder), c.worktree))
+    if launch.cwd:
+        return launch.cwd
+    if launch.kind == "lead_session":
+        return str(board.locs.lead_dir(launch.workspace))
+    member = ws.member(launch.member) if ws is not None and launch.member else None
+    return str(member.path) if member is not None else None
+
+
+def session_control(board: Board, launch: repo.Launch, card: Card) -> tuple[str, str | None]:
+    """The session control a surface offers (Principle VI): the web terminal's state (``off`` by
+    configuration, ``missing`` when enabled but ttyd is not installed: FR-050, FR-068) and the
+    session's own Remote Control link while its latest hook says it is on. Never a command."""
+    terminal_state = (
+        "ready" if board.terminal and board.terminal.available
+        else "missing" if board.terminal else "off"
+    )  # fmt: skip
+    rc = board.remote.state(launch.id)
+    on = card.lane.value != "offline" and rc.state == "on" and rc.url is not None
+    return terminal_state, rc.url if on else None
 
 
 def card_json(
-    board: Board, launch: repo.Launch, card: Card, obs: list[Obs], now: datetime
+    board: Board,
+    launch: repo.Launch,
+    card: Card,
+    obs: list[Obs],
+    now: datetime,
+    ws: cfg.Workspace | None = None,
 ) -> dict[str, object]:
     # What the session's latest hook said about Remote Control (002 research F-rc): on with its
     # own link, off, or unknown before any hook since the service started. Said with that hook
@@ -105,9 +128,12 @@ def card_json(
         "origin": public_origin(card.origin),
         # Who the current turn answers (FR-089 extended): you on the board, the session itself,
         # the lead or another member. Never what was asked (Constitution VI).
-        "turn_from": turn_from(board, launch, card, obs)
-        if card.lane.value in ("working", "waiting_on_me")
-        else None,
+        "turn_from": turn_from(board, launch, card, obs),
+        # 005: what it was started with and where, and when the open turn was asked.
+        "model": launch.model,
+        "turn_started_at": turn_started_at(card, obs),
+        "session": launch.tmux_session,
+        "path": launch_path(board, launch, ws),
         "source": card.source,
         "observed_at": card.observed_at.isoformat() if card.observed_at else None,
         "age_seconds": card.age_seconds(now),
@@ -184,9 +210,29 @@ def workspace_json(board: Board, ws: cfg.Workspace | None) -> dict[str, object]:
     )
     return {
         "workspace": ws.name,
-        "members": [{"name": m.name, "role": m.role, "path": str(m.path)} for m in ws.members],
-        "lead": {"enabled": ws.lead.enabled, "running": lead_running},
+        "members": [
+            {
+                "name": m.name,
+                "role": m.role,
+                "path": str(m.path),
+                "stopped": stop_json(board, ws.name, m.name, "member_session"),
+            }
+            for m in ws.members
+        ],
+        "lead": {
+            "enabled": ws.lead.enabled,
+            "running": lead_running,
+            "stopped": stop_json(board, ws.name, "lead", "lead_session"),
+            "path": str(board.locs.lead_dir(ws.name)),
+        },
     }
+
+
+def stop_json(board: Board, workspace: str, name: str, kind: str) -> dict[str, str] | None:
+    """Rubban stopped this session and it has not run since (005 "Stop record"): by a rub
+    command or a board action, and when. Never inferred from an end alone."""
+    stop = repo.last_stop(board.conn, workspace, name, kind)
+    return {"source": stop[0], "at": stop[1]} if stop else None
 
 
 class Limits(TypedDict):
@@ -391,7 +437,11 @@ def thread_conversation(board: Board, workspace: str, thread: str) -> str | None
 def thread_meta(board: Board, workspace: str, thread: str) -> dict[str, object]:
     cid = thread_conversation(board, workspace, thread)
     c = repo.get_conversation(board.conn, cid) if cid else None
-    return {"conversation": cid, "pruned": c is not None and c.pruned_at is not None}
+    return {
+        "conversation": cid,
+        "pruned": c is not None and c.pruned_at is not None,
+        "started_at": c.created_at if c is not None else None,  # 005: its conversation's start
+    }
 
 
 def room_json(
@@ -469,7 +519,7 @@ def cards_for(board: Board, user: auth.User, ws: cfg.Workspace | None) -> list[d
             last_opened_at=repo.last_opened(board.conn, user.id, launch.id),
             now=now,
         )
-        out.append(card_json(board, launch, card, obs, now))
+        out.append(card_json(board, launch, card, obs, now, ws))
     return out
 
 
@@ -502,10 +552,14 @@ async def broadcast_summaries(board: Board) -> None:
         if not auth.session_alive(board.conn, session.id):
             await close_socket(board, ws)
             continue
-        with contextlib.suppress(Exception):  # a failing feed is closed by the next broadcast
+        try:
             await ws.send_json({"type": "summary",
                                 "projects": project_summaries(board, session.user),
                                 "spaces_revision": spaces_mod.revision(board.locs)})  # fmt: skip
+        except Exception:
+            # As in broadcast: never a silent stale Home; the viewer reconnects for a snapshot.
+            log.exception("summary update failed; closing the viewer's feed")
+            await close_socket(board, ws, code=1011)
 
 
 async def broadcast(board: Board) -> None:
@@ -542,8 +596,9 @@ def project_summary(
     CLI), with the space it is in."""
     found = board_spaces(board) if space_list is None else space_list
     return summary.project_summary(
-        board.conn, name, board.workspace(name), user.id, spaces_mod.space_of(found, name)
-    )
+        board.conn, name, board.workspace(name), user.id, spaces_mod.space_of(found, name),
+        control=lambda launch, card: session_control(board, launch, card),
+    )  # fmt: skip
 
 
 def project_summaries(

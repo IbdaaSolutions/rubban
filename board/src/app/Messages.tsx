@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import type { RoomMessage } from "../api";
+import { Icon } from "../components/Icon";
 import { Ltr } from "../components/Ltr";
 import { messageTime } from "../components/time";
 import { ROOM } from "./live";
@@ -76,11 +77,18 @@ export function Messages({
           <li key={m.id} className={`message ${m.mine ? "message-mine" : `message-${m.author}`}`}>
             <p className="message-meta">
               <span className="message-author">{m.author === "agent" ? <Ltr value={author(m)} /> : <bdi>{author(m)}</bdi>}</span>
+              {m.author === "user" ? (
+                // Whom it went to: this thread's session (005 FR-005).
+                <span className="message-target">
+                  <Icon name="forward" size={14} />
+                  <span>{thread === ROOM ? t("room.lead") : <Ltr value={thread} />}</span>
+                </span>
+              ) : (
+                answers(t, m.origin) && <span className="message-label">{answers(t, m.origin)}</span>
+              )}
               <time dateTime={m.created_at}>{messageTime(m.created_at, i18n.language)}</time>
             </p>
-            {m.origin?.startsWith("message:") && m.author !== "user" && (
-              <p className="message-note">{originNote(t, m.origin.slice("message:".length))}</p>
-            )}
+            <div className="message-body">
             {m.mentions.length > 0 && (
               <p className="message-to">
                 {m.mentions.map((name) => (
@@ -101,6 +109,7 @@ export function Messages({
             )}
             {m.truncated && <p className="message-note">{t("room.truncated")}</p>}
             {annotate?.(m)}
+            </div>
           </li>
         ))}
         </ol>
@@ -114,8 +123,12 @@ export function Messages({
   );
 }
 
-/** Whom a reply answers when its turn came from another session: named when Rubban knows it. */
-function originNote(t: TFunction, sender: string): string {
+/** Whom a reply answers (005 FR-005): you, the lead, a member Rubban can name, or another
+ *  session; nothing when the turn's origin was not observed. */
+function answers(t: TFunction, origin: string | null): string | null {
+  if (origin === "user") return t("thread.origin_you");
+  if (!origin?.startsWith("message:")) return null;
+  const sender = origin.slice("message:".length);
   if (sender === "lead") return t("thread.origin_lead");
   return sender ? t("thread.origin_member", { name: sender }) : t("thread.origin_message");
 }

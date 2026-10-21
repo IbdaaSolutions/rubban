@@ -54,6 +54,7 @@ const live = (over: Partial<Live> = {}): Live => ({
   project: "harbour",
   view: () => undefined,
   changed: null,
+  summaryRevision: 0,
   ...over,
 });
 
@@ -947,7 +948,8 @@ test("Remote Control on: the header says so with its name, source and age; off f
   const rcSaid = "\u2068Claude Code (UserPromptSubmit)\u2069, \u20688 seconds ago\u2069";
   const rcSeen = screen.getByText(rcSaid);
   expect(rcSeen.className).toContain("thread-rc-age");
-  expect(rcSeen.getAttribute("title")).toBe(rcSaid);
+  // 005: said to assistive technology; the header's one line keeps only the "on" mark visible.
+  expect(rcSeen.className).toContain("visually-hidden");
   // What the name is, in words (not only a tooltip), whole however short the line is shown.
   const named = "Remote Control on. Its name on claude.ai and in the Claude app: ⁨Reel review⁩";
   expect(screen.getByText(named).className).toBe("visually-hidden");
@@ -1176,4 +1178,317 @@ test("the lead's Remote Control name defaults to the session's name, not its lab
   fireEvent.click(screen.getByRole("button", { name: "Turn on Remote Control" }));
   const field = (await screen.findByLabelText(RC_NAME)) as HTMLInputElement;
   expect(field.value).toBe("lead");
+});
+
+// 005 FR-016: Alt/Option+digit jumps by physical key, never while typing or in the terminal,
+// and nothing they do answers or sends anything.
+import { jumpTarget } from "../../src/components/keys";
+
+const key = (over: Partial<KeyboardEventInit> & { target?: EventTarget }) => {
+  const e = new KeyboardEvent("keydown", { altKey: true, code: "Digit1", key: "¡", bubbles: true, ...over });
+  if (over.target) Object.defineProperty(e, "target", { value: over.target });
+  return e;
+};
+
+test("Alt+1..9 opens agents in deck order, Alt+0 the lead, by physical key", () => {
+  const agents = ["app", "site", "infra"];
+  expect(jumpTarget(key({ code: "Digit0", key: "º" }), agents)).toBe("room");
+  expect(jumpTarget(key({ code: "Digit1" }), agents)).toBe("app");
+  expect(jumpTarget(key({ code: "Digit3", key: "£" }), agents)).toBe("infra");
+  expect(jumpTarget(key({ code: "Digit4" }), agents)).toBeNull(); // no fourth agent
+  expect(jumpTarget(key({ altKey: false }), agents)).toBeNull();
+  expect(jumpTarget(key({ ctrlKey: true }), agents)).toBeNull();
+  expect(jumpTarget(key({ metaKey: true }), agents)).toBeNull();
+});
+
+test("never while typing, composing or in the terminal", () => {
+  const box = document.createElement("textarea");
+  const field = document.createElement("input");
+  const editable = document.createElement("div");
+  editable.contentEditable = "true";
+  const term = document.createElement("div");
+  term.className = "terminal";
+  const inside = document.createElement("span");
+  term.append(inside);
+  for (const target of [box, field, editable, inside])
+    expect(jumpTarget(key({ target }), ["app"])).toBeNull();
+  expect(jumpTarget(key({ isComposing: true }), ["app"])).toBeNull();
+});
+
+// 005 FR-017 (Codex review): closing the open tab takes it off the strip; the render before the
+// address follows does not put it back.
+import { TabStrip } from "../../src/app/TabStrip";
+
+test("closing the open tab removes it, and nothing stops", () => {
+  sessionStorage.setItem("rubban.tabs.harbour", JSON.stringify(["room", "app"]));
+  const value = live({ workspace: { workspace: "harbour", members: [{ name: "app", role: "", path: "" }] } });
+  const { rerender } = render(
+    <LiveContext.Provider value={value}>
+      <TabStrip current="app" />
+    </LiveContext.Provider>,
+  );
+  const tabs = () => screen.getByRole("navigation", { name: "Open conversations" }).querySelectorAll("a.tab-link");
+  expect(tabs()).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button", { name: /Close \p{Cf}*app/u }));
+  expect(tabs()).toHaveLength(1);
+  rerender(
+    <LiveContext.Provider value={value}>
+      <TabStrip current="room" />
+    </LiveContext.Provider>,
+  );
+  expect([...tabs()].map((t) => t.textContent)).toEqual([expect.stringContaining("Lead")]);
+  expect(JSON.parse(sessionStorage.getItem("rubban.tabs.harbour") ?? "[]")).toEqual(["room"]);
+});
+
+// 005 Principle VI (Codex review BLOCKER): a pending command fetched for a queue item is gone the
+// moment the item stops being a permission, even on the same launch and before any new fetch.
+import { api as client } from "../../src/api";
+import { QueueDetail } from "../../src/app/QueueDetail";
+import type { QueueEntry } from "../../src/app/Queue";
+
+test("a queue permission's command goes as soon as the item is no longer a permission", async () => {
+  const waiting = card({
+    lane: "waiting_on_me", tool: "Bash", can_answer: true,
+    permission: { request: "r1", tool: "Bash", command: "echo secret-command", digest: "d1" },
+  });
+  let release: (v: { cards: CardData[] }) => void = () => undefined;
+  const cards = vi.spyOn(client, "cards")
+    .mockResolvedValueOnce({ cards: [waiting] })
+    .mockImplementation(() => new Promise((r) => { release = r; })); // the next fetch stalls
+  vi.spyOn(client, "thread").mockImplementation(() => new Promise(() => undefined));
+  const entry = (kind: QueueEntry["kind"], lane: CardData["lane"]): QueueEntry => ({
+    project: "harbour", kind, state: lane === "waiting_on_me" ? "waiting_on_me" : "ready_to_review",
+    item: { name: "app", kind: "member_session", lane, card: "k1", reason: null, error: false, tool: "Bash" },
+  });
+  const at = (e: QueueEntry, revision: number) => (
+    <LiveContext.Provider value={live({ summaryRevision: revision })}>
+      <QueueDetail entry={e} index={0} total={1} previous={null} next={null} layout="split" />
+    </LiveContext.Provider>
+  );
+  const { rerender } = render(at(entry("permission", "waiting_on_me"), 1));
+  await waitFor(() => expect(screen.getByText("echo secret-command")).toBeTruthy());
+  // Answered elsewhere: the summary now calls it a reply on the same launch; the refetch stalls.
+  rerender(at(entry("reply", "ready_to_review"), 2));
+  expect(screen.queryByText("echo secret-command")).toBeNull();
+  release({ cards: [waiting] }); // a late answer for the old item is not shown either
+  await act(async () => undefined);
+  expect(screen.queryByText("echo secret-command")).toBeNull();
+  cards.mockRestore();
+});
+
+// 005 review: offline, a queue permission shows nothing fetched earlier as current (VI, XII), and
+// an item no longer in the queue is not numbered as if it were its first.
+test("offline, a queue permission's command is not shown; a held item has no position", async () => {
+  const waiting = card({
+    lane: "waiting_on_me", tool: "Bash", can_answer: true,
+    permission: { request: "r1", tool: "Bash", command: "echo secret-command", digest: "d1" },
+  });
+  const cards = vi.spyOn(client, "cards").mockResolvedValue({ cards: [waiting] });
+  const e: QueueEntry = {
+    project: "harbour", kind: "permission", state: "waiting_on_me",
+    item: { name: "app", kind: "member_session", lane: "waiting_on_me", card: "k1", reason: null, error: false, tool: "Bash" },
+  };
+  const at = (online: boolean, index: number | null) => (
+    <LiveContext.Provider value={live({ online })}>
+      <QueueDetail entry={e} index={index} total={3} previous={null} next={null} layout="split" />
+    </LiveContext.Provider>
+  );
+  const { rerender } = render(at(true, 0));
+  await waitFor(() => expect(screen.getByText("echo secret-command")).toBeTruthy());
+  expect(screen.getByText(/^\p{Cf}*1\p{Cf}* of \p{Cf}*3\p{Cf}*$/u)).toBeTruthy();
+  rerender(at(false, 0));
+  expect(screen.queryByText("echo secret-command")).toBeNull();
+  expect(screen.getByText("Reconnecting…")).toBeTruthy();
+  rerender(at(true, null));
+  expect(screen.queryByText(/ of \p{Cf}*3/u)).toBeNull();
+  cards.mockRestore();
+});
+
+// 005 review (Principle V): the terminal says it is off only from the session's own card.
+import { TerminalHost } from "../../src/app/TerminalHost";
+
+test("the terminal says off only from its card: opening while cards load, not running when absent", () => {
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener: () => undefined, removeEventListener: () => undefined }));
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+  const at = (cards: CardData[] | null) => (
+    <LiveContext.Provider value={live({ cards })}>
+      <TerminalHost thread="app" cardId="gone" />
+    </LiveContext.Provider>
+  );
+  const { rerender } = render(at(null));
+  expect(screen.getByText("Opening the terminal…")).toBeTruthy();
+  expect(screen.queryByText(/web terminal is off/)).toBeNull();
+  rerender(at([card({ id: "other" })]));
+  expect(screen.getByText("The session isn't running.")).toBeTruthy();
+  expect(screen.queryByText(/web terminal is off/)).toBeNull();
+  vi.unstubAllGlobals();
+});
+
+// 005 review (W-03, I4, I6, W2): the queue's keys by physical key, from a row's session control
+// too; no key help on a phone; each needs-you row says where its state was observed.
+import { Queue, queueOf } from "../../src/app/Queue";
+import { Deck } from "../../src/app/Deck";
+import { leaveWithCtrlBracket } from "../../src/app/TerminalHost";
+
+const phone = () =>
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener: () => undefined, removeEventListener: () => undefined }));
+
+const needsItems = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({
+    name: `m${i}`, kind: "member_session" as const, lane: "ready_to_review" as const, card: `c${i}`, reason: null, error: false,
+    source: "hook:Stop", observed_at: new Date(Date.now() - (n - i) * 60_000).toISOString(), age_seconds: null,
+  }));
+const queueAt = (n: number) => {
+  const projects = [{ project: "harbour", needs_you: n, needs_you_items: needsItems(n), sessions: [] }] as unknown as NonNullable<Live["projects"]>;
+  return (
+    <LiveContext.Provider value={live({ projects })}>
+      <Queue entries={queueOf(projects)} shown={projects} selected={null} />
+    </LiveContext.Provider>
+  );
+};
+
+test("queue keys: J and K by physical key, relative to the row whose control has focus", () => {
+  const { container } = render(queueAt(3));
+  const links = Array.from(container.querySelectorAll<HTMLAnchorElement>("a.queue-link"));
+  expect(links).toHaveLength(3);
+  const [first, second, third] = links as [HTMLAnchorElement, HTMLAnchorElement, HTMLAnchorElement];
+  first.focus();
+  // A layout whose J key types another letter still moves (matched by code, not by character).
+  fireEvent.keyDown(first, { code: "KeyJ", key: "о" });
+  expect(document.activeElement).toBe(second);
+  // From the second row's session control, J goes to the third row, K back to the first.
+  const control = container.querySelectorAll<HTMLElement>("li.queue-item")[1]?.querySelector<HTMLElement>(".session-control button");
+  control?.focus();
+  expect(document.activeElement).toBe(control);
+  fireEvent.keyDown(control as HTMLElement, { code: "KeyJ", key: "j" });
+  expect(document.activeElement).toBe(third);
+  control?.focus();
+  fireEvent.keyDown(control as HTMLElement, { code: "KeyK", key: "k" });
+  expect(document.activeElement).toBe(first);
+  // A character that is "j" on another key moves nothing.
+  fireEvent.keyDown(first, { code: "KeyQ", key: "j" });
+  expect(document.activeElement).toBe(first);
+  // With a modifier, nothing.
+  fireEvent.keyDown(first, { code: "KeyJ", key: "j", altKey: true });
+  expect(document.activeElement).toBe(first);
+});
+
+test("each needs-you row says where its state was observed; the key help only where there is a keyboard", () => {
+  const { container, unmount } = render(queueAt(1));
+  const link = container.querySelector<HTMLAnchorElement>("a.queue-link");
+  // Said once to assistive tech: the hidden text, not a title as well (005 review pass 2, I4).
+  expect(link?.querySelector(".visually-hidden")?.textContent).toMatch(/^⁨Claude Code \(Stop\)⁩, ⁨.+ ago⁩$/);
+  expect(link?.hasAttribute("title")).toBe(false);
+  expect(screen.getByText(/J \/ K move/)).toBeTruthy();
+  unmount();
+  phone();
+  render(queueAt(1));
+  expect(screen.queryByText(/J \/ K move/)).toBeNull();
+  expect(screen.getByText("No key answers a permission")).toBeTruthy();
+  vi.unstubAllGlobals();
+});
+
+// 005 review (W-02): counts are written in the reader's digits, from locale data.
+test("counts and positions use the locale's digits; a phone's deck has its page heading", async () => {
+  const digits = "ar-EG"; // Arabic-Indic digits in Intl; the English catalogue keeps the words readable
+  i18next.addResourceBundle(digits, "board", en);
+  await i18next.changeLanguage(digits);
+  try {
+    const members = Array.from({ length: 12 }, (_, i) => ({ name: `m${i}`, role: "", path: "" }));
+    const value = live({ workspace: { workspace: "harbour", members } });
+    const { unmount } = render(
+      <LiveContext.Provider value={value}>
+        <ThreadList selected={null} />
+      </LiveContext.Provider>,
+    );
+    expect(screen.getByRole("heading", { name: /Agents/ }).textContent).toContain("١٢");
+    unmount();
+    phone();
+    const deck = render(
+      <LiveContext.Provider value={value}>
+        <Deck layout="phone" owner={false} />
+      </LiveContext.Provider>,
+    );
+    expect(screen.getByRole("heading", { level: 2, name: /Team/ }).textContent).toContain("١٢");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("harbour");
+    deck.unmount();
+    vi.spyOn(client, "cards").mockResolvedValue({ cards: [] });
+    const e: QueueEntry = {
+      project: "harbour", kind: "reply", state: "ready_to_review",
+      item: { name: "app", kind: "member_session", lane: "ready_to_review", card: "k1", reason: null, error: false },
+    };
+    vi.spyOn(client, "thread").mockImplementation(() => new Promise(() => undefined));
+    render(
+      <LiveContext.Provider value={live()}>
+        <QueueDetail entry={e} index={1} total={3} previous={null} next={null} layout="phone" />
+      </LiveContext.Provider>,
+    );
+    expect(screen.getByText(/^\p{Cf}*٢\p{Cf}* of \p{Cf}*٣\p{Cf}*$/u)).toBeTruthy();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    await i18next.changeLanguage("en");
+  }
+});
+
+// 005 review (W-07): on a phone, Interrupt sits in ⋯; off while the session asks, saying why.
+test("phone: the ⋯ menu's Interrupt is off while the session asks, and says why", () => {
+  phone();
+  const asking = card({ lane: "waiting_on_me", interrupt_block_reason: "waiting_on_me", composer_available: false, composer_block_reason: "waiting_on_me" });
+  render(threadAt(asking));
+  fireEvent.click(screen.getByRole("button", MORE));
+  const item = screen.getAllByRole("button", { name: "Interrupt" }).find((b) => b.classList.contains("menu-item")) as HTMLButtonElement;
+  expect(item.disabled).toBe(true);
+  const why = document.getElementById(item.getAttribute("aria-describedby") ?? "");
+  expect(why?.textContent).toMatch(/Esc would answer its question/);
+  expect(item.closest(".menu-panel")?.contains(why)).toBe(true); // visible beside it, in the menu
+  vi.unstubAllGlobals();
+});
+
+// 005 review (INFO): a terminal frame that loads again never gets Ctrl+] twice.
+test("Ctrl+] is hooked once per terminal document, however often it loads", () => {
+  const frame = document.createElement("iframe");
+  document.body.appendChild(frame);
+  const leave = vi.fn();
+  leaveWithCtrlBracket(frame, leave);
+  leaveWithCtrlBracket(frame, leave); // a second load event on the same document
+  frame.contentDocument?.dispatchEvent(new KeyboardEvent("keydown", { ctrlKey: true, code: "BracketRight", key: "]", bubbles: true }));
+  expect(leave).toHaveBeenCalledTimes(1);
+  frame.remove();
+});
+
+// 005 review pass 2 (Principle V): a queue permission whose card could not be fetched is not
+// "answered": the summary's title stays and the failure is said.
+test("a failed fetch never reads as an answered permission", async () => {
+  const cards = vi.spyOn(client, "cards").mockRejectedValue(new Error("down"));
+  const e: QueueEntry = {
+    project: "harbour", kind: "permission", state: "waiting_on_me",
+    item: { name: "app", kind: "member_session", lane: "waiting_on_me", card: "k1", reason: null, error: false, tool: "Bash" },
+  };
+  render(
+    <LiveContext.Provider value={live()}>
+      <QueueDetail entry={e} index={0} total={1} previous={null} next={null} layout="split" />
+    </LiveContext.Provider>,
+  );
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Something went wrong. Try again."));
+  expect(screen.queryByText("This no longer needs you.")).toBeNull();
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/app/);
+  cards.mockRestore();
+});
+
+// 005 review pass 2: the Arabic catalogue's own plural forms, with Arabic-Indic digits.
+import { countOptions } from "../../src/components/numbers";
+
+test("Arabic counts pick Arabic plural forms and digits", async () => {
+  const ar = JSON.parse(readFileSync(join(process.cwd(), "..", "i18n", "ar", "board.json"), "utf-8")) as object;
+  i18next.addResourceBundle("ar", "board", ar);
+  const tAr = i18next.getFixedT("ar", "board");
+  const cases: [number, string][] = [[0, "zero"], [1, "one"], [2, "two"], [3, "few"], [11, "many"]];
+  const forms = cases.map(([n]) => tAr("header.needs_you", countOptions(n, "ar")));
+  const raw = ar as { header: Record<string, string> };
+  const expected = cases.map(([n, f]) =>
+    (raw.header[`needs_you_${f}`] ?? "").replace("{{count}}", `\u2068${new Intl.NumberFormat("ar").format(n)}\u2069`),
+  );
+  expect(forms).toEqual(expected);
+  expect(new Set(forms).size).toBe(5);
 });

@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import { Ltr } from "../components/Ltr";
 import { Menu } from "../components/Menu";
+import { countOptions } from "../components/numbers";
 import { ProjectState } from "./Home";
 import { useLive } from "./live";
 import { projectHref } from "./router";
@@ -14,7 +15,7 @@ import { SpaceName } from "./Spaces";
 // space, projects in no space last (US7). A space filter chosen on Home narrows the list too, and
 // says so with a way back to every space; the count still covers every project.
 export function ProjectSwitcher() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { projects, project, online } = useLive();
   const spaces = useSpaces();
   const [chosen, choose] = useSpaceFilter();
@@ -30,7 +31,7 @@ export function ProjectSwitcher() {
     project === null
       ? t("switcher.label_none")
       : others > 0
-        ? t("switcher.label_needs", { name: project, count: others })
+        ? t("switcher.label_needs", countOptions(others, i18n.language, { name: project }))
         : t("switcher.label", { name: project });
   return (
     <div className="switcher">
@@ -78,7 +79,7 @@ export function ProjectSwitcher() {
                       <ProjectState state={p.state} compact />
                       <Ltr value={p.project} />
                       {online && p.needs_you > 0 && (
-                        <span className="pill pill-attention">{t("header.needs_you", { count: p.needs_you })}</span>
+                        <span className="pill pill-attention">{t("header.needs_you", countOptions(p.needs_you, i18n.language))}</span>
                       )}
                     </a>
                   </li>

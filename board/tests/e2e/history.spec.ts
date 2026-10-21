@@ -8,7 +8,7 @@
 // state reads "source unknown" (Constitution V).
 import { expect, test, type Page } from "@playwright/test";
 
-import { axeClean, iso, noOverflow, prefer, signIn } from "./demo";
+import { axeClean, iso, layoutOf, noOverflow, prefer, say, signIn } from "./demo";
 
 // Start in English (preferences persist per user).
 test.beforeEach(async ({ page }) => {
@@ -41,7 +41,9 @@ async function monthOf(page: Page, query: string, title: string): Promise<string
 test("a member's history: running first, then date groups and months (FR-004)", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page, "/#/p/harbour/t/app");
-  await page.getByRole("link", { name: "History", exact: true }).click();
+  const head = page.locator(".thread-head");
+  if (layoutOf(page) === "phone") await head.getByRole("button", { name: "More actions" }).click(); // History is in ⋯ there
+  await head.getByRole("link", { name: "History", exact: true }).click();
   await expect(page).toHaveURL(/#\/p\/harbour\/history\/app$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Conversations with ${iso("app")}`);
   const groups = page.locator("section.date-group h2");
@@ -254,8 +256,12 @@ for (const [locale, w] of [
     await page.emulateMedia({ reducedMotion: "reduce" });
     await prefer(page, locale);
     await signIn(page, "/#/p/harbour/t/app");
-    const opener = page.getByRole("button", { name: w.open, exact: true });
+    // On a phone New conversation is in ⋯, and focus returns there.
+    const head = page.locator(".thread-head");
+    const phone = layoutOf(page) === "phone";
+    const opener = phone ? head.getByRole("button", { name: say(locale, "thread.more") }) : head.getByRole("button", { name: w.open, exact: true });
     await opener.click();
+    if (phone) await head.locator(".menu-panel").getByRole("button", { name: w.open, exact: true }).click();
     const dialog = page.getByRole("dialog", { name: w.title });
     await expect(dialog).toBeVisible();
     await dialog.getByRole("radio", { name: new RegExp(w.plan) }).check();

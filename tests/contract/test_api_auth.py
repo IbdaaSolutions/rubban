@@ -306,3 +306,11 @@ def test_a_patch_authorises_every_change_it_asks_for(  # akhiq review W6
                          headers={"x-rubban-csrf": csrf})  # fmt: skip
     assert r.status_code == 200, r.text
     assert calls == ["conversation.rename", "conversation.archive"]
+
+
+def test_about_is_for_signed_in_users_only(env: Env) -> None:
+    """005 contracts/service-api.md "/about": any signed-in user, never anyone else."""
+    r = env.client.get("/api/v1/about")
+    assert r.status_code == 401 and r.json()["error"]["code"] == "signed_out"
+    env.login("brother")  # not the owner: still allowed
+    assert env.client.get("/api/v1/about").status_code == 200

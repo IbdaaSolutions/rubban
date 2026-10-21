@@ -3,8 +3,9 @@ import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type CardData } from "../api";
 import { Ltr } from "../components/Ltr";
+import { countOptions } from "../components/numbers";
 import { errorText } from "./ConversationList";
-import { cardFor, ROOM, useLive } from "./live";
+import { ROOM, shownFor, useLive } from "./live";
 
 // Writing into a thread (FR-091, FR-094). Text goes exactly as typed. Each send has an honest
 // result; a failed send keeps the draft. Nothing is queued or retried by itself. While a session
@@ -16,9 +17,9 @@ const AT_TOKEN = /(^|\s)@([a-z0-9-]*)$/;
 const MAX_CHARS = 8000; // the service's limit (composer.MAX_CHARS)
 
 export function Composer({ thread, card, members }: { thread: string; card: CardData | null; members: string[] }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const id = useId();
-  const { drafts, cards, project } = useLive();
+  const { drafts, cards, project, workspace } = useLive();
   const room = thread === ROOM;
   const saved = drafts.get(thread);
   const [text, setText] = useState(saved?.text ?? "");
@@ -133,10 +134,8 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
             ? reason
             : null;
   const label = (m: string) => (m === EVERYONE ? t("room.everyone") : `@${m}`);
-  const stateOf = (m: string) => {
-    const c = cardFor(cards, m);
-    return c ? (c.error ? t("status.failed") : t(`lanes.${c.lane}`)) : t("nav.not_running");
-  };
+  // The same state words as everywhere else (005 display state), Stopped and Stale included.
+  const stateOf = (m: string) => t(`display.${shownFor(cards, workspace, m).state}`);
 
   return (
     <form className="composer" onSubmit={send}>
@@ -169,7 +168,7 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
           >
             {t("composer.mention")}
           </button>
-          {mentions.includes(EVERYONE) && <span className="recipients-note">{t("composer.everyone_note", { count: members.length })}</span>}
+          {mentions.includes(EVERYONE) && <span className="recipients-note">{t("composer.everyone_note", countOptions(members.length, i18n.language))}</span>}
           {picker !== null && options.length > 0 && (
             <ul id={`${id}-picker`} className="picker" role="listbox" aria-label={t("composer.mention")}>
               {options.map((m, i) => (

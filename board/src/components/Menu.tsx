@@ -8,6 +8,7 @@ export function Menu({
   children,
   align = "end",
   triggerRef,
+  openOn,
 }: {
   label: string;
   button: ReactNode;
@@ -15,6 +16,8 @@ export function Menu({
   align?: "start" | "end";
   // The menu's button, for a dialog opened from the menu to return focus to when it closes.
   triggerRef?: RefObject<HTMLButtonElement | null>;
+  /** A window event that opens it from elsewhere (the icon navigation's Settings, 005). */
+  openOn?: string;
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -23,6 +26,16 @@ export function Menu({
   const trigger = triggerRef ?? own;
   const wasOpen = useRef(false);
   const close = () => setOpen(false);
+
+  useEffect(() => {
+    if (!openOn) return;
+    const open = () => {
+      setOpen(true);
+      trigger.current?.focus();
+    };
+    window.addEventListener(openOn, open);
+    return () => window.removeEventListener(openOn, open);
+  }, [openOn, trigger]);
 
   // Focus returns to the button whenever the menu closes.
   useEffect(() => {

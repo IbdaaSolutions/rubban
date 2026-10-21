@@ -29,14 +29,6 @@
     "removed_user": "{{name}} (محذوف)",
     "someone": "شخص ما"
   },
-  "lanes": {
-    "working": "قيد العمل",
-    "waiting_on_me": "بانتظاري",
-    "ready_to_review": "جاهزة للمراجعة",
-    "idle": "خاملة",
-    "offline": "متوقفة",
-    "unknown": "غير معروفة"
-  },
   "reasons": {
     "starting": "قيد البدء",
     "no_signal": "لا إشارة من الجلسة (ربما عُطّلت خطافاتها)",
@@ -71,7 +63,8 @@
     "board_action": "إجراء من اللوحة",
     "cli": "أمر rub",
     "unknown": "المصدر غير معروف",
-    "hook_unnamed": "Claude Code"
+    "hook_unnamed": "Claude Code",
+    "launch": "إعدادات البدء"
   },
   "settings": {
     "language": "اللغة",
@@ -270,15 +263,6 @@
       "other": "على طلب من جلسة أخرى"
     }
   },
-  "filter": {
-    "all": "الكل",
-    "working": "قيد العمل",
-    "idle": "خاملة أو جاهزة",
-    "offline": "متوقفة"
-  },
-  "status": {
-    "failed": "فشلت"
-  },
   "thread": {
     "back": "المحادثات",
     "terminal": "الطرفية",
@@ -355,7 +339,9 @@
       "requested_off": "اختار ربّان «Disconnect this session» في لوحة Remote Control لدى {{name}}. تُظهر اللوحة الميزة موقوفةً حين يُبلغ Claude Code عن الجلسة في المرة القادمة، وغالبًا يكون ذلك في جولتها التالية.",
       "pending_on": "ميزة Remote Control: طُلب تفعيلها، بانتظار Claude Code",
       "pending_off": "ميزة Remote Control: طُلب إيقافها، بانتظار Claude Code"
-    }
+    },
+    "origin_you": "ردّ عليك",
+    "full_session": "الجلسة كاملة في الطرفية"
   },
   "action_card": {
     "wants": "{{name}} يطلب إذنًا لاستخدام {{tool}}",
@@ -775,5 +761,141 @@
     "where_next": "إن لم تكن هذه النسخة موجودة بعد، يعرض ربّان المكان الذي سيُنشئها فيه Claude Code بالضبط قبل أن يبدأ أي شيء.",
     "create_and_start": "دع Claude Code يُنشئها وابدأ",
     "stopped_yours": "جرت هذه المحادثات في نسخها الخاصة. النسخ ملكك: لا يحذفها ربّان ولا يدمجها ولا ينظّفها أبدًا، فأبقِها أو احذفها بنفسك."
+  },
+  "display": {
+    "working": "قيد العمل",
+    "waiting_on_me": "بانتظاري",
+    "ready_to_review": "جاهزة للمراجعة",
+    "idle": "خاملة",
+    "stopped": "متوقفة",
+    "offline": "غير متصلة",
+    "stale": "لا إشارة حديثة",
+    "unknown": "غير معروفة",
+    "starting": "قيد البدء",
+    "rate_limited": "بلغت حدّ الاستخدام",
+    "failed": "فشلت",
+    "stale_since": "لا إشارة منذ {{age}}، فالحالة غير معروفة",
+    "no_signal": "لا إشارة منذ بدأت، فالحالة غير معروفة",
+    "stopped_by": {
+      "cli": "أُوقفت بأمر rub",
+      "board": "أُوقفت من اللوحة"
+    },
+    "not_running": "لا تعمل",
+    "rate_limited_detail": "أبلغ Claude Code عن بلوغ حدّ الاستخدام"
+  },
+  "session": {
+    "label": "جلسة {{name}}",
+    "terminal_named": "طرفية {{name}}",
+    "app_named": "افتح {{name}} في تطبيق Claude",
+    "no_app": "لا رابط لتطبيق Claude: ميزة Remote Control معطّلة لهذه الجلسة.",
+    "not_running": "الجلسة لا تعمل.",
+    "claude_app": "تطبيق Claude"
+  },
+  "perm": {
+    "in_folder": "في {{folder}}",
+    "answer_in_terminal": "أجب في الطرفية",
+    "only_you": "أنت وحدك من يجيب عن هذا. تبقى خانة الرسالة وزرّ «أوقف الجولة» معطّلين حتى تجيب.",
+    "command_label": "الأمر الذي يريد {{name}} تشغيله"
+  },
+  "context": {
+    "title": "الجلسة الحيّة · {{name}}",
+    "title_lead": "الجلسة الحيّة · القائدة",
+    "turn": "هذه الجولة",
+    "started": "بدأت",
+    "session": "الجلسة",
+    "path": "المسار",
+    "unknown": "—",
+    "no_turn": "لا جولة جارية",
+    "open": "الجلسة الحيّة",
+    "close": "أغلق",
+    "hide": "أخفِ الجلسة الحيّة"
+  },
+  "queue": {
+    "label": "ما ينتظرك في كل المشاريع",
+    "running": "تعمل الآن",
+    "quiet": "هادئة",
+    "empty_needs": "لا شيء بانتظارك.",
+    "empty_running": "لا شيء يعمل.",
+    "empty_quiet": "لا شيء آخر.",
+    "kind": {
+      "permission": "إذن",
+      "permission_tool": "إذن · {{tool}}",
+      "reply": "ردّ جديد",
+      "failed": "جولة فشلت",
+      "unknown": "حالة غير معروفة"
+    },
+    "title": {
+      "permission_any": "{{name}} بانتظار إجابتك",
+      "reply": "ردّ {{name}} عليك",
+      "failed": "فشلت الجولة الأخيرة لدى {{name}}",
+      "rate_limited": "بلغ {{name}} حدّ الاستخدام",
+      "stale": "لا إشارة حديثة من {{name}}",
+      "unknown": "حالة {{name}} غير معروفة"
+    },
+    "position": "{{n}} من {{total}}",
+    "previous": "العنصر السابق",
+    "next": "العنصر التالي",
+    "back": "العودة إلى القائمة",
+    "keys": "J / K للتنقّل · Enter للفتح · T للطرفية",
+    "no_key": "لا مفتاح يجيب عن طلب إذن",
+    "gone": "لم يعد هذا بانتظارك.",
+    "loading": "جارٍ التحميل…"
+  },
+  "deck": {
+    "team": "الفريق",
+    "team_count": "الفريق · {{count}}",
+    "open_thread": "افتح المحادثة",
+    "filter_label": "اعرض الوكلاء",
+    "filter": {
+      "all": "الكل"
+    },
+    "empty_title": "لا أعضاء في هذا المشروع بعد.",
+    "empty_body": "أضف الأعضاء من إعدادات المشروع، أو من ملف إعداداته على الجهاز المضيف.",
+    "lead_disabled": "لا قائدة لهذا المشروع."
+  },
+  "tabs": {
+    "label": "المحادثات المفتوحة",
+    "close": "أغلق {{name}}",
+    "tab": "{{name}}، {{state}}"
+  },
+  "toolbar": {
+    "label": "أدوات {{name}}",
+    "record": "السجلّ"
+  },
+  "statusbar": {
+    "label": "معلومات الجلسة",
+    "model": "النموذج",
+    "model_source": "من إعدادات البدء",
+    "model_unknown": "بدأت دون اختيار نموذج: النموذج الافتراضي في Claude Code",
+    "conversation": "المحادثة",
+    "conversation_source": "سجلّ ربّان · بدأت {{time}}",
+    "conversation_unknown": "لا محادثة مسجّلة لهذه الجلسة بعد"
+  },
+  "footer": {
+    "connected": "اللوحة متصلة",
+    "rubban": "ربّان {{version}}",
+    "claude_meets": "Claude Code {{version}} · يستوفي الحدّ الأدنى {{minimum}}",
+    "claude_below": "Claude Code {{version}} · أقدم من الحدّ الأدنى {{minimum}}",
+    "claude_unknown": "إصدار Claude Code غير معروف",
+    "versions": "الإصدارات"
+  },
+  "inav": {
+    "label": "التنقّل الرئيسي",
+    "home": "الرئيسية",
+    "search": "البحث",
+    "projects": "المشاريع والمساحات",
+    "settings": "الإعدادات",
+    "users": "المستخدمون"
+  },
+  "bottom": {
+    "label": "الأقسام",
+    "lead": "القائدة"
+  },
+  "more": {
+    "title": "المزيد"
+  },
+  "keys": {
+    "alt": "Alt+{{n}}",
+    "option": "⌥{{n}}"
   }
 }

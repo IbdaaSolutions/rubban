@@ -7,9 +7,11 @@ import {
   type LiveConnection,
   type ProjectSummary,
   type RoomMessage,
+  type StopRecord,
   type ThreadMeta,
   type WorkspaceInfo,
 } from "../api";
+import { displayState, type Shown } from "../components/displayState";
 
 // One live connection for the whole signed-in board (FR-088): opening a thread, the terminal or
 // the users page never drops it. Threads arrive per changed thread and are merged here. The feed
@@ -47,6 +49,9 @@ export interface Live {
   /** The latest conversation whose list fields changed (rename, archive, pin, clear), as this
    *  viewer sees it; n goes up with each, so views update that row or record in place. */
   changed: { conversation: ConversationItem; n: number } | null;
+  /** Goes up on every project summary (005): views that fetch another project's data on demand
+   *  (the queue's detail) fetch again when it moves, so nothing outlives what it shows. */
+  summaryRevision: number;
 }
 
 export const LiveContext = createContext<Live | null>(null);
@@ -61,6 +66,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [spacesRevision, setSpacesRevision] = useState<string | null>(null);
   const [changed, setChanged] = useState<Live["changed"]>(null);
+  const [summaryRevision, setSummaryRevision] = useState(0);
   const clockOffset = useRef(0); // service clock minus this device's, from hello
   // Stable, so views can depend on it without reloading on every update.
   const serviceNow = useCallback(() => new Date(Date.now() + clockOffset.current), []);
@@ -87,6 +93,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         if (m.type === "summary") {
           setProjects(m.projects);
           setSpacesRevision(m.spaces_revision ?? null);
+          setSummaryRevision((n) => n + 1);
         }
         // Any project's: a conversation open from search or Home may belong to another one.
         if (m.type === "conversation") setChanged((old) => ({ conversation: m.conversation, n: (old?.n ?? 0) + 1 }));
@@ -170,8 +177,9 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       project,
       view,
       changed,
+      summaryRevision,
     }),
-    [cards, workspace, threads, online, drafts, setDraft, threadMeta, revision, serviceNow, projects, spacesRevision, project, view, changed],
+    [cards, workspace, threads, online, drafts, setDraft, threadMeta, revision, serviceNow, projects, spacesRevision, project, view, changed, summaryRevision],
   );
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
 }
@@ -200,4 +208,16 @@ export function needsYou(card: CardData | null): boolean {
       card.lane === "ready_to_review" ||
       (card.lane === "unknown" && card.reason !== "starting")) // no signal: something is wrong
   );
+}
+
+/** Rubban's own record of stopping a thread's session, if the latest end was one (005 FR-010). */
+function stopFor(workspace: WorkspaceInfo | null, thread: string): StopRecord | null {
+  if (!workspace) return null;
+  if (thread === ROOM) return workspace.lead?.stopped ?? null;
+  return workspace.members?.find((m) => m.name === thread)?.stopped ?? null;
+}
+
+/** The one state a thread's session is shown in, from its card and the stop record (005). */
+export function shownFor(cards: CardData[] | null, workspace: WorkspaceInfo | null, thread: string): Shown {
+  return displayState(cardFor(cards, thread), stopFor(workspace, thread));
 }

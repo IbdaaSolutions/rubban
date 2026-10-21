@@ -43,7 +43,11 @@
     "CLI": "سطر الأوامر",
     "Latin letters (name rules)": "حروف لاتينية",
     "character (length limits)": "حرف / محرف (open)",
-    "Rubban": "ربّان"
+    "Rubban": "ربّان",
+    "Stale (display state: no recent signal)": "لا إشارة حديثة",
+    "Offline (display state: not running, not stopped by Rubban)": "غير متصلة",
+    "Stopped (display state: Rubban stopped it)": "متوقفة",
+    "usage limit / rate-limited": "حدّ الاستخدام / بلغت حدّ الاستخدام"
   },
   "open_questions": [
     {
@@ -3602,6 +3606,638 @@
         "en": "Turn interrupted from the board",
         "note": "New: the board's Interrupt, once Rubban saw the turn stop, ends the turn (review E1). Same verb as the Interrupt button's result."
       }
+    ],
+    "board_layout_005": [
+      {
+        "key": "board:source.launch",
+        "ar": "إعدادات البدء",
+        "en": "launch settings",
+        "note": "New (005 board layout). Same term as presets.title (إعدادات البدء المحفوظة)."
+      },
+      {
+        "key": "board:thread.origin_you",
+        "ar": "ردّ عليك",
+        "en": "Reply to you",
+        "note": "New (005 board layout). Parallels origin_lead / origin_member (ردّ على …)."
+      },
+      {
+        "key": "board:thread.full_session",
+        "ar": "الجلسة كاملة في الطرفية",
+        "en": "Full session in the terminal",
+        "note": "New (005 board layout). Same wording as the end of thread.record_agent."
+      },
+      {
+        "key": "board:display.working",
+        "ar": "قيد العمل",
+        "en": "Working",
+        "note": "New (005 board layout). Keeps the word the retired 001 key board:lanes.working used for this state (lanes.* and status.failed were removed in 005). Since the 005 review (E-01) also the deck and rail filter (merged deck.filter.working)."
+      },
+      {
+        "key": "board:display.waiting_on_me",
+        "ar": "بانتظاري",
+        "en": "Waiting on me",
+        "note": "New (005 board layout). Keeps the word the retired 001 key board:lanes.waiting_on_me used for this state (lanes.* and status.failed were removed in 005)."
+      },
+      {
+        "key": "board:display.ready_to_review",
+        "ar": "جاهزة للمراجعة",
+        "en": "Ready to review",
+        "note": "New (005 board layout). Keeps the word the retired 001 key board:lanes.ready_to_review used for this state (lanes.* and status.failed were removed in 005)."
+      },
+      {
+        "key": "board:display.idle",
+        "ar": "خاملة",
+        "en": "Idle",
+        "note": "New (005 board layout). Keeps the word the retired 001 key board:lanes.idle used for this state (lanes.* and status.failed were removed in 005)."
+      },
+      {
+        "key": "board:display.stopped",
+        "ar": "متوقفة",
+        "en": "Stopped",
+        "note": "New (005 board layout). Rubban stopped it. Same word as history.state.stopped and conversation.state_note.stopped. The retired 001 board:lanes.offline used this word for the merged stopped/offline concept; 005 splits it, and Offline is board:display.offline."
+      },
+      {
+        "key": "board:display.offline",
+        "ar": "غير متصلة",
+        "en": "Offline",
+        "note": "New (005 board layout). Not running and not stopped by Rubban. Design draft بلا إشارة rejected: إشارة is the catalogue's word for signal (reasons.no_signal, display.stale), so it would say Stale, not Offline. متوقفة is taken by Stopped. لا تعمل is display.not_running, the sentence shown under it."
+      },
+      {
+        "key": "board:display.stale",
+        "ar": "لا إشارة حديثة",
+        "en": "Stale",
+        "note": "New (005 board layout). No recent signal, state not known. Design draft إشارة قديمة reads as 'an old signal arrived'; this one says none recent arrived, and shares إشارة with reasons.no_signal. Since the 005 review (E-01) also the queue item's kind (merged queue.kind.stale)."
+      },
+      {
+        "key": "board:display.unknown",
+        "ar": "غير معروفة",
+        "en": "Unknown",
+        "note": "New (005 board layout). Keeps the word the retired 001 key board:lanes.unknown used for this state (lanes.* and status.failed were removed in 005)."
+      },
+      {
+        "key": "board:display.starting",
+        "ar": "قيد البدء",
+        "en": "Starting",
+        "note": "New (005 board layout). Reuses reasons.starting / history.state.starting."
+      },
+      {
+        "key": "board:display.rate_limited",
+        "ar": "بلغت حدّ الاستخدام",
+        "en": "Rate-limited",
+        "note": "New (005 board layout). حدّ الاستخدام as in turn_errors.rate_limit. Since the 005 review (E-01) also the queue item's kind (merged queue.kind.rate_limited, whose Arabic was حدّ الاستخدام): one term per concept. Please confirm بلغت حدّ الاستخدام reads well as a short label above a queue item."
+      },
+      {
+        "key": "board:display.failed",
+        "ar": "فشلت",
+        "en": "Failed",
+        "note": "New (005 board layout). Keeps the word the retired 001 key board:status.failed used for this state (lanes.* and status.failed were removed in 005)."
+      },
+      {
+        "key": "board:display.stale_since",
+        "ar": "لا إشارة منذ {{age}}، فالحالة غير معروفة",
+        "en": "No signal for {{age}}: state not known",
+        "note": "New (005 board layout). {{age}} is an Intl unit duration (e.g. ٥ دقائق), so منذ reads naturally."
+      },
+      {
+        "key": "board:display.no_signal",
+        "ar": "لا إشارة منذ بدأت، فالحالة غير معروفة",
+        "en": "No signal since it started: state not known",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:display.stopped_by.cli",
+        "ar": "أُوقفت بأمر rub",
+        "en": "Stopped with a rub command",
+        "note": "New (005 board layout). أمر rub as in source.cli."
+      },
+      {
+        "key": "board:display.stopped_by.board",
+        "ar": "أُوقفت من اللوحة",
+        "en": "Stopped from the board",
+        "note": "New (005 board layout). Same pattern as timeline.kind.turn_interrupted_by_board."
+      },
+      {
+        "key": "board:display.not_running",
+        "ar": "لا تعمل",
+        "en": "Not running",
+        "note": "New (005 board layout). Reuses nav.not_running."
+      },
+      {
+        "key": "board:display.rate_limited_detail",
+        "ar": "أبلغ Claude Code عن بلوغ حدّ الاستخدام",
+        "en": "Claude Code reported a usage limit",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:session.label",
+        "ar": "جلسة {{name}}",
+        "en": "Session of {{name}}",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:session.terminal_named",
+        "ar": "طرفية {{name}}",
+        "en": "Terminal of {{name}}",
+        "note": "New (005 board layout). Same as terminal.frame_title."
+      },
+      {
+        "key": "board:session.app_named",
+        "ar": "افتح {{name}} في تطبيق Claude",
+        "en": "Open {{name}} in the Claude app",
+        "note": "New (005 board layout). Pattern of card.open_remote."
+      },
+      {
+        "key": "board:session.no_app",
+        "ar": "لا رابط لتطبيق Claude: ميزة Remote Control معطّلة لهذه الجلسة.",
+        "en": "No Claude app link: Remote Control is off for this session.",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:session.not_running",
+        "ar": "الجلسة لا تعمل.",
+        "en": "The session isn't running.",
+        "note": "New (005 board layout). Same as composer.blocked.offline."
+      },
+      {
+        "key": "board:session.claude_app",
+        "ar": "تطبيق Claude",
+        "en": "Claude app",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:perm.in_folder",
+        "ar": "في {{folder}}",
+        "en": "in {{folder}}",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:perm.answer_in_terminal",
+        "ar": "أجب في الطرفية",
+        "en": "Answer in terminal",
+        "note": "New (005 board layout). Same as the answer.result.* wording."
+      },
+      {
+        "key": "board:perm.only_you",
+        "ar": "أنت وحدك من يجيب عن هذا. تبقى خانة الرسالة وزرّ «أوقف الجولة» معطّلين حتى تجيب.",
+        "en": "Only you answer this. The message box and Interrupt stay off until you do.",
+        "note": "New (005 board layout). Interrupt named by its button text thread.interrupt; خانة الرسالة as in nav.skip_to_message."
+      },
+      {
+        "key": "board:perm.command_label",
+        "ar": "الأمر الذي يريد {{name}} تشغيله",
+        "en": "Command {{name}} wants to run",
+        "note": "New (005 board layout). Masculine verb for {{name}}, as action_card.wants."
+      },
+      {
+        "key": "board:context.title",
+        "ar": "الجلسة الحيّة · {{name}}",
+        "en": "Live session · {{name}}",
+        "note": "New (005 board layout). جلسة حيّة as in conversation.state_note.not_live."
+      },
+      {
+        "key": "board:context.title_lead",
+        "ar": "الجلسة الحيّة · القائدة",
+        "en": "Live session · Lead",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:context.turn",
+        "ar": "هذه الجولة",
+        "en": "This turn",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:context.started",
+        "ar": "بدأت",
+        "en": "Started",
+        "note": "New (005 board layout). Label beside a time."
+      },
+      {
+        "key": "board:context.session",
+        "ar": "الجلسة",
+        "en": "Session",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:context.path",
+        "ar": "المسار",
+        "en": "Path",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:context.unknown",
+        "ar": "—",
+        "en": "—",
+        "note": "New (005 board layout). A dash for 'not known', not a word: identical in every locale by design. Since the 005 review (E-01) also the status bar (merged statusbar.unknown)."
+      },
+      {
+        "key": "board:context.no_turn",
+        "ar": "لا جولة جارية",
+        "en": "No turn running",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.label",
+        "ar": "ما ينتظرك في كل المشاريع",
+        "en": "What needs you, across projects",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.running",
+        "ar": "تعمل الآن",
+        "en": "Running now",
+        "note": "New (005 board layout). Reuses dates.running."
+      },
+      {
+        "key": "board:queue.quiet",
+        "ar": "هادئة",
+        "en": "Quiet",
+        "note": "New (005 board layout). Sessions neither needing you nor running."
+      },
+      {
+        "key": "board:queue.empty_needs",
+        "ar": "لا شيء بانتظارك.",
+        "en": "Nothing needs you.",
+        "note": "New (005 board layout). As header.all_clear."
+      },
+      {
+        "key": "board:queue.empty_running",
+        "ar": "لا شيء يعمل.",
+        "en": "Nothing is running.",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.empty_quiet",
+        "ar": "لا شيء آخر.",
+        "en": "Nothing else.",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.kind.permission",
+        "ar": "إذن",
+        "en": "Permission",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.kind.permission_tool",
+        "ar": "إذن · {{tool}}",
+        "en": "Permission · {{tool}}",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.kind.reply",
+        "ar": "ردّ جديد",
+        "en": "New reply",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.kind.failed",
+        "ar": "جولة فشلت",
+        "en": "Failed turn",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.kind.unknown",
+        "ar": "حالة غير معروفة",
+        "en": "Unknown state",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.title.permission_any",
+        "ar": "{{name}} بانتظار إجابتك",
+        "en": "{{name}} needs an answer",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.title.reply",
+        "ar": "ردّ {{name}} عليك",
+        "en": "{{name}} replied to you",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.title.failed",
+        "ar": "فشلت الجولة الأخيرة لدى {{name}}",
+        "en": "{{name}}'s last turn failed",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.title.rate_limited",
+        "ar": "بلغ {{name}} حدّ الاستخدام",
+        "en": "{{name}} reached a usage limit",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.title.stale",
+        "ar": "لا إشارة حديثة من {{name}}",
+        "en": "No signal from {{name}}",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.title.unknown",
+        "ar": "حالة {{name}} غير معروفة",
+        "en": "{{name}}'s state is unknown",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.position",
+        "ar": "{{n}} من {{total}}",
+        "en": "{{n}} of {{total}}",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.previous",
+        "ar": "العنصر السابق",
+        "en": "Previous item",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.next",
+        "ar": "العنصر التالي",
+        "en": "Next item",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.back",
+        "ar": "العودة إلى القائمة",
+        "en": "Back to the queue",
+        "note": "New (005 board layout). Pattern of terminal.back."
+      },
+      {
+        "key": "board:queue.keys",
+        "ar": "J / K للتنقّل · Enter للفتح · T للطرفية",
+        "en": "J / K move · Enter open · T terminal",
+        "note": "New (005 board layout). Key names kept as printed on the keyboard."
+      },
+      {
+        "key": "board:queue.no_key",
+        "ar": "لا مفتاح يجيب عن طلب إذن",
+        "en": "No key answers a permission",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.gone",
+        "ar": "لم يعد هذا بانتظارك.",
+        "en": "This no longer needs you.",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:queue.loading",
+        "ar": "جارٍ التحميل…",
+        "en": "Loading…",
+        "note": "New (005 board layout). As board.loading."
+      },
+      {
+        "key": "board:deck.team",
+        "ar": "الفريق",
+        "en": "Team",
+        "note": "New (005 board layout). Since the 005 review (E-01) also the bottom tab and the team strip's label (merged bottom.team, deck.team_strip; the strip's English was 'The team')."
+      },
+      {
+        "key": "board:deck.team_count",
+        "ar": "الفريق · {{count}}",
+        "en": "Team · {{count}}",
+        "note": "New (005 board layout). Bare number after a separator, so no plural forms needed."
+      },
+      {
+        "key": "board:deck.open_thread",
+        "ar": "افتح المحادثة",
+        "en": "Open thread",
+        "note": "New (005 board layout). Since the 005 review (E-01) also the queue item's button (merged queue.open_thread)."
+      },
+      {
+        "key": "board:deck.filter_label",
+        "ar": "اعرض الوكلاء",
+        "en": "Show agents",
+        "note": "New (005 board layout). As nav.filter."
+      },
+      {
+        "key": "board:deck.filter.all",
+        "ar": "الكل",
+        "en": "All",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:deck.empty_title",
+        "ar": "لا أعضاء في هذا المشروع بعد.",
+        "en": "This project has no members yet.",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:deck.empty_body",
+        "ar": "أضف الأعضاء من إعدادات المشروع، أو من ملف إعداداته على الجهاز المضيف.",
+        "en": "Add members in the project's settings, or in its configuration file on the host.",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:deck.lead_disabled",
+        "ar": "لا قائدة لهذا المشروع.",
+        "en": "This project has no lead.",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:tabs.label",
+        "ar": "المحادثات المفتوحة",
+        "en": "Open conversations",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:tabs.close",
+        "ar": "أغلق {{name}}",
+        "en": "Close {{name}}",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:toolbar.label",
+        "ar": "أدوات {{name}}",
+        "en": "Tools for {{name}}",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:toolbar.record",
+        "ar": "السجلّ",
+        "en": "Record",
+        "note": "New (005 board layout). Opens this thread's conversations (history.open: سجلّ المحادثات). See open question record vs history."
+      },
+      {
+        "key": "board:statusbar.label",
+        "ar": "معلومات الجلسة",
+        "en": "Session facts",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:statusbar.model",
+        "ar": "النموذج",
+        "en": "Model",
+        "note": "New (005 board layout). As presets.model."
+      },
+      {
+        "key": "board:statusbar.model_source",
+        "ar": "من إعدادات البدء",
+        "en": "From the launch settings",
+        "note": "New (005 board layout). Same term as source.launch."
+      },
+      {
+        "key": "board:statusbar.model_unknown",
+        "ar": "بدأت دون اختيار نموذج: النموذج الافتراضي في Claude Code",
+        "en": "Started without a model choice: Claude Code's default",
+        "note": "New (005 board layout). Ends with presets.model_default."
+      },
+      {
+        "key": "board:statusbar.conversation",
+        "ar": "المحادثة",
+        "en": "Conversation",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:statusbar.conversation_source",
+        "ar": "سجلّ ربّان · بدأت {{time}}",
+        "en": "Rubban's record · started {{time}}",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:statusbar.conversation_unknown",
+        "ar": "لا محادثة مسجّلة لهذه الجلسة بعد",
+        "en": "No conversation recorded for this session yet",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:footer.connected",
+        "ar": "اللوحة متصلة",
+        "en": "Board connected",
+        "note": "New (005 board layout). The board's own connection. Note display.offline (a session) is غير متصلة."
+      },
+      {
+        "key": "board:footer.rubban",
+        "ar": "ربّان {{version}}",
+        "en": "Rubban {{version}}",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:footer.claude_meets",
+        "ar": "Claude Code {{version}} · يستوفي الحدّ الأدنى {{minimum}}",
+        "en": "Claude Code {{version}} · meets {{minimum}}",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:footer.claude_below",
+        "ar": "Claude Code {{version}} · أقدم من الحدّ الأدنى {{minimum}}",
+        "en": "Claude Code {{version}} · below {{minimum}}",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:footer.claude_unknown",
+        "ar": "إصدار Claude Code غير معروف",
+        "en": "Claude Code version unknown",
+        "note": "New (005 board layout). إصدار as in errors.unsupported."
+      },
+      {
+        "key": "board:footer.versions",
+        "ar": "الإصدارات",
+        "en": "Versions",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:inav.label",
+        "ar": "التنقّل الرئيسي",
+        "en": "Main",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:inav.home",
+        "ar": "الرئيسية",
+        "en": "Home",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:inav.search",
+        "ar": "البحث",
+        "en": "Search",
+        "note": "New (005 board layout). As search.title."
+      },
+      {
+        "key": "board:inav.projects",
+        "ar": "المشاريع والمساحات",
+        "en": "Projects and spaces",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:inav.settings",
+        "ar": "الإعدادات",
+        "en": "Settings",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:inav.users",
+        "ar": "المستخدمون",
+        "en": "Users",
+        "note": "New (005 board layout). As users.title."
+      },
+      {
+        "key": "board:bottom.label",
+        "ar": "الأقسام",
+        "en": "Sections",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:bottom.lead",
+        "ar": "القائدة",
+        "en": "Lead",
+        "note": "New (005 board layout)."
+      },
+      {
+        "key": "board:more.title",
+        "ar": "المزيد",
+        "en": "More",
+        "note": "New (005 board layout). Since the 005 review (E-01) also the bottom tab (merged bottom.more)."
+      },
+      {
+        "key": "board:keys.alt",
+        "ar": "Alt+{{n}}",
+        "en": "Alt+{{n}}",
+        "note": "New (005 board layout). Key name as printed on the keyboard; identical in every locale."
+      },
+      {
+        "key": "board:keys.option",
+        "ar": "⌥{{n}}",
+        "en": "⌥{{n}}",
+        "note": "New (005 board layout). Key symbol; identical in every locale."
+      },
+      {
+        "key": "board:context.open",
+        "ar": "الجلسة الحيّة",
+        "en": "Live session",
+        "note": "New (005 board layout). Header button that opens the live-session pane as a drawer; same words as context.title."
+      },
+      {
+        "key": "board:context.close",
+        "ar": "أغلق",
+        "en": "Close",
+        "note": "New (005 board layout). Closes that drawer. Imperative, like terminal.close; plan.implement.close uses the verbal noun (see open question button form)."
+      },
+      {
+        "key": "board:tabs.tab",
+        "ar": "{{name}}، {{state}}",
+        "en": "{{name}}, {{state}}",
+        "note": "New (005 board layout). Accessible name of an open-conversation tab: name, then the display.* state word, joined by the Arabic comma ، as in card.observed."
+      },
+      {
+        "key": "board:nav.needs_you",
+        "ar": "بانتظارك",
+        "en": "Needs you",
+        "note": "Since the 005 review (E-01) also the queue, deck band, rail and deck filters, bottom tab and tab flag (merged queue.needs_you, deck.needs_you, deck.filter.needs_you, bottom.needs_you, tabs.waiting; the tab flag's English was 'Waiting on you', the Arabic was already this)."
+      },
+      {
+        "key": "board:action_card.wants",
+        "ar": "{{name}} يطلب إذنًا لاستخدام {{tool}}",
+        "en": "{{name}} wants permission to use {{tool}}",
+        "note": "Since the 005 review (E-01) also the queue item's title (merged queue.title.permission, whose English was '{{name}} asks to use {{tool}}'; the Arabic was already this)."
+      },
+      {
+        "key": "board:context.hide",
+        "ar": "أخفِ الجلسة الحيّة",
+        "en": "Hide the live session",
+        "note": "Hides the wide layout's live-session pane (maintainer request during the 005 review). Unconfirmed."
+      }
     ]
   },
   "carried_from_001": {
@@ -3699,10 +4335,6 @@
       "board:errors.throttled_zero",
       "board:errors.unknown_error",
       "board:errors.user_exists",
-      "board:filter.all",
-      "board:filter.idle",
-      "board:filter.offline",
-      "board:filter.working",
       "board:header.all_clear",
       "board:header.needs_you_few",
       "board:header.needs_you_many",
@@ -3712,12 +4344,6 @@
       "board:header.needs_you_zero",
       "board:header.reconnecting",
       "board:header.title_count",
-      "board:lanes.idle",
-      "board:lanes.offline",
-      "board:lanes.ready_to_review",
-      "board:lanes.unknown",
-      "board:lanes.waiting_on_me",
-      "board:lanes.working",
       "board:nav.agents",
       "board:nav.failed",
       "board:nav.filter",
@@ -3767,7 +4393,6 @@
       "board:source.pane_text",
       "board:source.rubban",
       "board:source.tmux",
-      "board:status.failed",
       "board:terminal.back",
       "board:terminal.close",
       "board:terminal.frame_title",

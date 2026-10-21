@@ -21,6 +21,10 @@ export default defineConfig({
   projects: [
     { name: "phone", use: { ...devices["Pixel 7"], viewport: { width: 360, height: 780 } } },
     { name: "foldable", use: { viewport: { width: 700, height: 840 } } },
+    { name: "phone-390", use: { ...devices["Pixel 7"], viewport: { width: 390, height: 844 } } },
+    { name: "tablet", use: { viewport: { width: 1024, height: 768 } } },
+    { name: "wide", use: { viewport: { width: 2000, height: 1140 } } },
+    // Last: the zz-actions spec changes the shared demo state and runs here only.
     { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
   ],
 });

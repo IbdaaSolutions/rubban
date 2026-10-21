@@ -34,4 +34,5 @@
 - Token names (`terminal-dim`…) and lane reasons (`stale`, `no_signal`) are named because they
   are the existing vocabulary the requirements trace to, not implementation choices.
 - Breakpoints (768/1280/1800) and the Stopped record are assumptions to confirm at clarify.
-- Written ahead: no branch created, `.specify/feature.json` still points at 002.
+- Activated 2026-10-20 on branch `005-board-layout`; `.specify/feature.json` points here.
+- 003 and 004 parked: the Sequencing note in the spec says what is wired, built or left absent.

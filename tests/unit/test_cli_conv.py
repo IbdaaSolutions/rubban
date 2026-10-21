@@ -187,6 +187,9 @@ def test_new_list_stop_resume_branch(
     code, out = invoke("stop", short, "--yes")
     assert code == 0, out
     assert only(locs.database).state == "stopped"
+    # 005: the session reads "Stopped" by a rub command, recorded with the stop (R1).
+    stop = repo.last_stop(db.connect(locs.database), "demo", "api", "member_session")
+    assert stop is not None and stop[0] == "cli"
     assert invoke("stop", short, "--yes")[0] == 0  # already stopped: says so, no error
 
     # Resume: unknown refuses without --yes; "no" (expired) refuses with exit 3.
@@ -241,6 +244,20 @@ def test_new_related_and_lead_plan(
 
 
 # --- refusals -----------------------------------------------------------------------------------
+
+
+def test_rub_down_records_a_stop_by_a_rub_command(locs: paths.Locations, ws: cfg.Workspace) -> None:
+    """005 R1: `rub down` stops each session with ``ended_by='cli'``, so it reads "Stopped"."""
+    from rubban.launch import project as project_mod
+
+    assert invoke("new", "web")[0] == 0
+    conn = db.connect(locs.database)
+    # What `rub down` runs per project (cli/session.py _stop_one); the command itself would also
+    # stop the service, which this fixture reports as running.
+    project_mod.stop_project(conn, "demo", locs=locs)
+    stop = repo.last_stop(conn, "demo", "web", "member_session")
+    assert stop is not None and stop[0] == "cli"
+    assert repo.last_stop(conn, "demo", "api", "member_session") is None  # never ran
 
 
 def test_target_must_be_exactly_one(ws: cfg.Workspace) -> None:

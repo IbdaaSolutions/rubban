@@ -17,3 +17,11 @@ export function messageTime(iso: string, locale: string): string {
   const today = new Date().toDateString() === at.toDateString();
   return new Intl.DateTimeFormat(locale, today ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" }).format(at);
 }
+
+/** "41 minutes", "3 hours": how long something has lasted (005 Stale), from locale data. */
+export function duration(seconds: number, locale: string): string {
+  const s = Math.max(0, Math.round(seconds));
+  const [value, unit] =
+    s < 60 ? [s, "second"] : s < 3600 ? [Math.round(s / 60), "minute"] : s < 86400 ? [Math.round(s / 3600), "hour"] : [Math.round(s / 86400), "day"];
+  return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(value);
+}

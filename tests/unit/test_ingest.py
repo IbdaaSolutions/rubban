@@ -602,3 +602,12 @@ def test_a_board_request_stays_requested_until_a_later_hook(locs: paths.Location
     other = "session_02ZyXwVuTsRqPoNmLkJiHgFe"
     ing.handle(v2("Stop", lid, rc_session=other, received_at=at(4)))  # reconnected elsewhere
     assert ing.remote.title(lid) is None  # a title given to another connection is not this one's
+
+
+def test_a_time_without_a_zone_is_not_trusted(locs: paths.Locations) -> None:
+    """A hook time with no zone is not an instant: ages computed from it would fail, so the
+    service's own receipt time is kept instead (Principle V; 005 review)."""
+    ing, _ = setup(locs)
+    ing.handle(env("SessionStart", session_title="api", received_at="2026-10-21T10:00:00"))
+    (row,) = ing.conn.execute("SELECT received_at FROM observation").fetchall()
+    assert datetime.fromisoformat(row["received_at"]).tzinfo is not None

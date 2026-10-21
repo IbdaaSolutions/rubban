@@ -69,7 +69,7 @@ Rubban's board is a pilot's instrument panel for a small team of Claude Code ses
 
 - Use IBM Plex Sans with IBM Plex Sans Arabic (`--font-sans`, `--font-ar`), self-hosted in the board build through the `@fontsource` packages (`board/src/main.tsx`), never loaded from a third-party server, and the system monospace for code (`--font-mono`).
 - `heading` is the thread name, `title` is a pane title, `body` is message text, `meta` is rows and buttons, and `caption` is labels. In RTL use `body-ar` (line height 1.7).
-- Open: the IBM Plex licence (SIL OFL 1.1, INFERRED from the upstream project, not checked here) must be recorded in the repository's third-party notices before release.
+- The IBM Plex fonts are OFL-1.1, recorded in `docs/dependencies.md` from the installed packages' own licence fields. A release must ship the licence text with the built board (see that file).
 - Message text keeps a measure of at most 70ch, start-aligned. Extra width becomes another pane.
 
 ## Shape, space, depth
@@ -93,6 +93,20 @@ Use `fast` (120ms) for hover and press and `slow` (180ms) for sheets and drawers
 ## Components
 
 `StateBadge`, `SessionControl`, `PermissionCard`, `AgentRow`, `AgentTile`, `TeamStrip`, `ThreadHeader`, `Message`, `WorkingLine`, `Composer`, `FileChip`, `FilePanel` and `Terminal` are CSS classes in `reference/rubban-reference.css` (prefix `rb-`). `window.Rubban.c.*` in `reference/rubban-reference.js` renders reference HTML from them, in English or Arabic. The board's React components should match these renderings, not import them.
+
+## What the board builds (005)
+
+Spec `005-board-layout` built the chosen layout: the cross-project queue as Home, the deck as the
+project view, three-pane threads, the state glyphs (Stopped, Stale and Rate-limited added), the
+session control on every surface, tabs, the toolbar and status bar frames, the footer, the icon
+navigation and the phone's bottom tabs and More screen. What another spec owns is absent from the
+board, not drawn as a placeholder: the 004 data slots (progress line, file chips and viewer,
+Markdown, "From the lead"), 003's project setup, 006's actions (saved prompts, attach, Retry,
+Compact, Restart, Lock), 007's panes, 008's usage figures and 009's console.
+
+Differences from these screens that are intended (spec SC-005): agent jumps are Alt/Option+0–9,
+since browsers keep ⌘+digits for their own tabs; tiles never show tool input (Product rules, 7);
+and the dashed placeholders are not built.
 
 ## Screenshot to-do
 

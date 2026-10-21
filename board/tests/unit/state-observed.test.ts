@@ -86,3 +86,51 @@ test("every recordable timeline kind has a catalogue key in every locale", () =>
     expect([...kinds].filter((k) => !kind[k]), code).toEqual([]);
   }
 });
+
+// 005 data-model "Display state": one table, first match wins. Stopped only from Rubban's own
+// stop record; Stale only from a stale or silent session; Rate-limited only from the observed
+// failure, never over Waiting on me (FR-010, FR-011, FR-015).
+import { displayState, type StateInput } from "../../src/components/displayState";
+
+const c = (over: Partial<StateInput> = {}): StateInput => ({
+  lane: "idle", reason: null, error: false, source: "hook:Stop", age_seconds: 5, ...over,
+});
+
+test.each([
+  ["no card, stop record → stopped", null, { source: "cli", at: "2026-10-20T09:00:00Z" }, "stopped"],
+  ["no card, no stop record → offline", null, null, "offline"],
+  ["offline lane → offline, even with a stop record", c({ lane: "offline", reason: "pane_not_running", source: "tmux" }), { source: "board", at: "2026-10-20T09:00:00Z" }, "offline"],
+  ["waiting wins over a rate-limit failure", c({ lane: "waiting_on_me", error: true, reason: "rate_limit" }), null, "waiting_on_me"],
+  ["rate_limit failure → rate-limited", c({ lane: "ready_to_review", error: true, reason: "rate_limit", source: "hook:StopFailure" }), null, "rate_limited"],
+  ["rate_limit failure seen → still rate-limited (over idle)", c({ lane: "idle", error: true, reason: "rate_limit" }), null, "rate_limited"],
+  ["other failure → failed", c({ lane: "idle", error: true, reason: "server_error" }), null, "failed"],
+  ["unknown stale → stale", c({ lane: "unknown", reason: "stale" }), null, "stale"],
+  ["unknown no_signal → stale", c({ lane: "unknown", reason: "no_signal", source: null, age_seconds: null }), null, "stale"],
+  ["unknown starting → starting", c({ lane: "unknown", reason: "starting", source: null, age_seconds: null }), null, "starting"],
+  ["unknown conflict → unknown", c({ lane: "unknown", reason: "conflict" }), null, "unknown"],
+  ["working → working", c({ lane: "working" }), null, "working"],
+  ["ready → ready", c({ lane: "ready_to_review" }), null, "ready_to_review"],
+  ["idle → idle", c(), null, "idle"],
+] as const)("%s", (_name, card, stop, expected) => {
+  expect(displayState(card, stop).state).toBe(expected);
+});
+
+test("stopped says who stopped it and when; offline with nothing observed says no source", () => {
+  const stopped = displayState(null, { source: "board", at: "2026-10-20T09:00:00Z" });
+  expect(stopped).toMatchObject({ state: "stopped", source: "board", at: "2026-10-20T09:00:00Z", ageSeconds: null });
+  expect(displayState(null, null)).toMatchObject({ state: "offline", source: null, at: null, ageSeconds: null });
+});
+
+test("a card's state keeps the card's own source and age", () => {
+  expect(displayState(c({ lane: "unknown", reason: "stale", source: "hook:PreToolUse", age_seconds: 9000 }), null)).toMatchObject({
+    state: "stale", source: "hook:PreToolUse", ageSeconds: 9000,
+  });
+});
+
+test("every display state has a word in every locale", () => {
+  for (const code of ["en", "ar"]) {
+    const display = (catalogue(code) as { display?: Record<string, string> }).display ?? {};
+    for (const s of ["working", "waiting_on_me", "ready_to_review", "idle", "stopped", "offline", "stale", "unknown", "starting", "rate_limited", "failed"])
+      expect(display[s], `${code} display.${s}`).toBeTruthy();
+  }
+});
