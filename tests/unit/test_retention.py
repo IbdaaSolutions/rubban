@@ -130,3 +130,16 @@ def test_the_sweep_prunes_usage_rows_by_age_only(locs: paths.Locations, conn) ->
                       branch_first=False)  # fmt: skip
     (added,) = conn.execute("SELECT cost_usd FROM usage_daily WHERE session_id = ?", (sids[40],))
     assert added[0] == pytest.approx(0.5)
+
+
+def test_console_record_keeps_only_keep_days(conn) -> None:  # type: ignore[no-untyped-def]
+    """009 FR-006: lines older than ``[console] keep_days`` go; newer ones stay."""
+    old = repo.record_console_line(conn, user_id=None, address="local", workspace=None,
+                                   argv=["status"])  # fmt: skip
+    new = repo.record_console_line(conn, user_id=None, address="local", workspace=None,
+                                   reason="not_rub")  # fmt: skip
+    conn.execute("UPDATE console_line SET at = ? WHERE id = ?", (ago(91), old))
+    conn.execute("UPDATE console_line SET at = ? WHERE id = ?", (ago(89), new))
+    assert repo.prune_console_lines(conn, 90) == 1
+    assert [x.id for x in repo.console_lines(conn)] == [new]
+    assert repo.prune_console_lines(conn, 90) == 0

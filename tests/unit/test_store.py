@@ -715,8 +715,14 @@ def test_last_stop_needs_no_active_launch(conn: sqlite3.Connection) -> None:
 # --- 006: saved prompts, attachments, session locks (schema v13, T003, T005) ------------------
 
 
+def undo_v18(conn: sqlite3.Connection) -> None:
+    """Back to a v17 database, so a test can run migration 18 again."""
+    conn.execute("DROP TABLE console_line")
+
+
 def undo_v17(conn: sqlite3.Connection) -> None:
     """Back to a v16 database, so a test can run migration 17 again."""
+    undo_v18(conn)
     conn.execute("ALTER TABLE launch_record DROP COLUMN permission_mode_event")
 
 
@@ -2064,9 +2070,49 @@ def test_v17_keeps_every_launch_and_adds_the_mode_event(tmp_path: Path) -> None:
     conn.execute("PRAGMA user_version=16")
     before = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 17
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 18
     after = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
     assert after.pop("permission_mode_event") is None and after == before
     repo.set_permission_mode(conn, lid, "auto", None, "PreToolUse")
     got = repo.get_launch(conn, lid)
     assert got is not None and got.permission_mode_event == "PreToolUse"
+
+
+def test_v18_adds_the_console_record_and_keeps_every_launch(tmp_path: Path) -> None:
+    """009 FR-006: the console record arrives empty beside everything already kept; a run line
+    has its argument list and a refused one only its reason, which the table itself enforces."""
+    from rubban.store import repo
+
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    lid = repo.record_launch(
+        conn, workspace="demo", member="api", kind="member_session", tmux_session="rub_demo_api",
+        tmux_window="claude", argv=["claude"], settings_path=None,
+    )  # fmt: skip
+    before = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
+    undo_v18(conn)
+    conn.execute("PRAGMA user_version=17")
+    db.migrate(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 18
+    after = conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone()
+    assert dict(after) == before
+    assert repo.console_lines(conn) == []
+    ran = repo.record_console_line(
+        conn, user_id="u1", address="127.0.0.1", workspace="demo", target="demo",
+        argv=["status", "-w", "demo"],
+    )  # fmt: skip
+    repo.finish_console_line(conn, ran, 3)
+    repo.record_console_line(
+        conn, user_id="u1", address="127.0.0.1", workspace="demo", reason="not_rub"
+    )
+    lines = repo.console_lines(conn)
+    assert [(x.outcome, x.argv, x.exit_code, x.reason, x.command) for x in lines] == [
+        ("refused", None, None, "not_rub", None),
+        ("ran", ["status", "-w", "demo"], 3, None, None),
+    ]
+    with pytest.raises(sqlite3.IntegrityError):  # a refused line never keeps an argument list
+        conn.execute(
+            "INSERT INTO console_line (id, at, address, outcome, argv, reason)"
+            " VALUES ('x', '2026-10-22', 'local', 'refused', '[\"ls\"]', 'not_rub')"
+        )
+    with pytest.raises(ValueError):
+        repo.record_console_line(conn, user_id=None, address="local", workspace=None)

@@ -52,13 +52,16 @@ class Action(StrEnum):
     FILE_NOTE = "file.note"
     # 007 W9.4: open the member's partner shell, a login shell on the host outside any session.
     PARTNER_SHELL = "partner.shell"
+    # 009: open and use the rub console, a board terminal that runs rub commands only.
+    CONSOLE = "console"
 
 
 # What changes Rubban's own configuration is the owner's (D-11 keeps everything else open).
-# A partner shell is full shell access with no session around it: the owner's too (W9.4).
+# A partner shell is full shell access with no session around it: the owner's too (W9.4). So is
+# the rub console, which can change everything Rubban manages (009 FR-003).
 OWNER_ONLY = frozenset(
     {Action.USERS_MANAGE, Action.PROJECT_SETTINGS, Action.BRIEF_EDIT, Action.SPACE_EDIT,
-     Action.PARTNER_SHELL}
+     Action.PARTNER_SHELL, Action.CONSOLE}
 )  # fmt: skip
 
 

@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import { Icon, type IconName } from "../components/Icon";
 import { Connection, PlanWindows, useAbout, Versions } from "./AppFooter";
+import { openConsole, useConsoleOffered, useConsoleUnavailable } from "./consoleStore";
 import { openAccountMenu } from "./IconNav";
 import { useLive } from "./live";
 import { href } from "./router";
@@ -12,6 +13,8 @@ export function More({ owner }: { owner: boolean }) {
   const { t } = useTranslation();
   const about = useAbout();
   const { project, projects } = useLive();
+  const consoleOffered = useConsoleOffered();
+  const consoleMissing = useConsoleUnavailable();
   const here = project ?? projects?.[0]?.project ?? null;
   const row = (icon: IconName, label: string, to: string) => (
     <li>
@@ -43,6 +46,16 @@ export function More({ owner }: { owner: boolean }) {
         </li>
         {owner && here && row("settings", t("settings_project.title"), href({ name: "settings", project: here }))}
         {owner && row("users", t("inav.users"), "#/users")}
+        {consoleOffered && (
+          <li>
+            <button type="button" className="more-row" onClick={() => openConsole()}>
+              <Icon name="shell" size={20} />
+              <span>{t("console.title")}</span>
+              {consoleMissing && <span className="entry-note">{t("console.unavailable_short")}</span>}
+              <Icon name="forward" size={18} />
+            </button>
+          </li>
+        )}
       </ul>
       <p className="more-foot">
         <Connection />

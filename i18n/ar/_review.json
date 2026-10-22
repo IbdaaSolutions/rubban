@@ -1,5 +1,5 @@
 {
-  "_doc": "Arabic review list (Constitution XI-b). Lists every Arabic term and key that is composed in Arabic from the concept but NOT yet confirmed by a native reader, across features (001, 002, 003 Remote Control, 004, 005, 006, 007, 008 and their review fixes); only the maintainer can confirm. 'terms' fixes one Arabic term per concept for the whole catalogue. 'areas' groups the keys by feature, with the current Arabic, the English source and a note where relevant. 'open_questions' are term choices still to decide. 'fixes_t092' and 'fixes_review_006' record wording fixed after review. 'carried_from_001' lists keys unchanged since 001 that are still unconfirmed. To confirm an entry, delete it from this file.",
+  "_doc": "Arabic review list (Constitution XI-b). Lists every Arabic term and key that is composed in Arabic from the concept but NOT yet confirmed by a native reader, across features (001, 002, 003 Remote Control, 004, 005, 006, 007, 008, 009 and their review fixes); only the maintainer can confirm. 'terms' fixes one Arabic term per concept for the whole catalogue. 'areas' groups the keys by feature, with the current Arabic, the English source and a note where relevant. 'open_questions' are term choices still to decide. 'fixes_t092' and 'fixes_review_006' record wording fixed after review. 'carried_from_001' lists keys unchanged since 001 that are still unconfirmed. To confirm an entry, delete it from this file.",
   "status": "unconfirmed: nothing in this file has been confirmed by the maintainer (T092 2026-10-20; whole-branch review of 006, 2026-10-21).",
   "terms": {
     "_doc": "One concept, one term (XI-b), across the whole catalogue. Reuse these when adding keys. Entries marked open are listed under open_questions.",
@@ -76,7 +76,11 @@
     "back (navigation)": "عُد إلى … (never ارجع)",
     "try again": "حاول مجددًا (never حاول مرة أخرى); أعد المحاولة only for the 006 Retry button and the CLI",
     "as of (008 stale reading)": "حتى {{time}}; its hidden term is آخر قراءة, so the value never repeats it",
-    "count limits with {{max}}": "worded so no counted noun follows the number (عدد الأحرف … {{max}}، أقصى عدد للصور … {{max}}، الحد الأقصى …: {{max}}), since {{max}} is not pluralised; counts with {{count}} use all six Arabic plural forms"
+    "count limits with {{max}}": "worded so no counted noun follows the number (عدد الأحرف … {{max}}، أقصى عدد للصور … {{max}}، الحد الأقصى …: {{max}}), since {{max}} is not pluralised; counts with {{count}} use all six Arabic plural forms",
+    "console (009 rub console)": "وحدة تحكم rub / وحدة التحكم (open)",
+    "shell (009: the command interpreter the console is not)": "صدفة (open: see open_questions 'shell vs terminal'; 007 says طرفية for the Partner shell)",
+    "command prompt (009, terminal sense)": "موجّه أوامر (never confused with نص جاهز, the 006 saved prompt)",
+    "command-line options / arguments (009)": "خيارات / وسائط (وسائط open: first use in the catalogue)"
   },
   "open_questions": [
     {
@@ -101,7 +105,7 @@
     },
     {
       "topic": "shell vs terminal",
-      "note": "طرفية is both the embedded terminal of an agent's session (001) and the 007 Partner shell (الطرفية المرافقة، طرفيتك). The owner phrase disambiguates (board:workbench.partner.title says طرفيتك أنت، لا جلسة الوكيل). Option if readers confuse them: صدفة for shell. Left as is."
+      "note": "طرفية is both the embedded terminal of an agent's session (001) and the 007 Partner shell (الطرفية المرافقة، طرفيتك). The owner phrase disambiguates (board:workbench.partner.title says طرفيتك أنت، لا جلسة الوكيل). Option if readers confuse them: صدفة for shell. Left as is. 009 (rub console) uses صدفة for shell: the console runs inside the board's Terminal (الطرفية) yet is not a shell, so طرفية could not say 'this is not a shell'. Decide whether the 007 Partner shell should follow (one concept, one term) or 009 should change."
     }
   ],
   "fixes_t092": [
@@ -6913,6 +6917,284 @@
         "ar": "{{mode}} ({{observed}}). ضُبط في Claude Code نفسه، ولا يغيّره ربّان أبدًا.",
         "en": "{{mode}} ({{observed}}). Set in Claude Code itself: Rubban never changes it.",
         "note": "New (010 FR-021). On-screen note when the phone's thread-head badge is pressed: the mode's word, then its source and age (card.observed), then the same sentence as permission_mode.hint. Unconfirmed."
+      }
+    ],
+    "rub_console_009": [
+      {
+        "key": "cli:help.console",
+        "ar": "افتح وحدة تحكم rub: موجّه أوامر لا يشغّل إلا أوامر rub، وليس صدفة (shell) أبدًا.",
+        "en": "Open the rub console: a prompt that runs rub commands only, never a shell.",
+        "note": "New (009 rub console). وحدة التحكم: the standard Arabic word for a console; موجّه أوامر: a command prompt (the terminal sense, not the 006 saved prompt). صدفة for shell, with (shell) beside it here once; see open_questions 'shell vs terminal'. Unconfirmed."
+      },
+      {
+        "key": "cli:help.console_log",
+        "ar": "اعرض الأوامر التي شُغّلت أو رُفضت في وحدات تحكم rub (دون مخرجاتها أبدًا).",
+        "en": "List the commands run or refused in rub consoles (never their output).",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_console_project",
+        "ar": "المشروع الذي تبدأ به وحدة التحكم (غيّره داخلها بالأمر: use PROJECT).",
+        "en": "Project the console starts with (change it inside with: use PROJECT).",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_limit",
+        "ar": "عدد الإدخالات المراد عرضها.",
+        "en": "How many entries to list.",
+        "note": "New (009 rub console). Worded so no counted noun follows a number. Unconfirmed."
+      },
+      {
+        "key": "cli:console.welcome",
+        "ar": "وحدة تحكم rub: اكتب أوامر rub دون كلمة \"rub\" (مثل: status). الأمر help يسردها، والمفتاح Tab يُكمل الكتابة، وexit أو Ctrl-D للخروج.",
+        "en": "rub console: type rub commands without \"rub\" (for example: status). help lists them; Tab completes; exit or Ctrl-D leaves.",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:console.prompt",
+        "ar": "rub> ",
+        "en": "rub> ",
+        "note": "New (009 rub console). Terminal prompt: identical to English on purpose (the terminal is never translated, XI). Unconfirmed."
+      },
+      {
+        "key": "cli:console.prompt_project",
+        "ar": "rub ({{project}})> ",
+        "en": "rub ({{project}})> ",
+        "note": "New (009 rub console). As console.prompt. Unconfirmed."
+      },
+      {
+        "key": "cli:console.confirm_down",
+        "ar": "سيُوقف هذا الأمر اللوحة ووحدة التحكم هذه أيضًا. هل تريد إيقافهما؟ [y/N] ",
+        "en": "This also stops the board and this console. Stop them? [y/N] ",
+        "note": "New (009 rub console). Keeps [y/N]: the code accepts y/yes only. Trailing space kept. Subject made explicit (هذا الأمر) after review: a bare هذا before اللوحة read as a gender mismatch. Unconfirmed."
+      },
+      {
+        "key": "cli:console.not_done",
+        "ar": "لم يُوقَف شيء.",
+        "en": "Nothing was stopped.",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:console.use_none",
+        "ar": "لم يُختر أي مشروع. اختر واحدًا بالأمر: use PROJECT",
+        "en": "No project chosen. Choose one with: use PROJECT",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:console.use_now",
+        "ar": "المشروع: {{project}}",
+        "en": "Project: {{project}}",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:console.use_unknown",
+        "ar": "لا يوجد مشروع بهذا الاسم. المشاريع: {{names}}",
+        "en": "No such project. Projects: {{names}}",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:console.could_not_run",
+        "ar": "تعذّر بدء الأمر.",
+        "en": "The command could not be started.",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:console.log_empty",
+        "ar": "لم يُسجَّل أي أمر في وحدة التحكم.",
+        "en": "No console commands recorded.",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:console.log_host",
+        "ar": "(على هذا الجهاز)",
+        "en": "(on this computer)",
+        "note": "New (009 rub console). هذا الجهاز as in terms 'this computer': run on the host itself, not from the board. Unconfirmed."
+      },
+      {
+        "key": "cli:console.log_no_project",
+        "ar": "(بلا مشروع)",
+        "en": "(no project)",
+        "note": "New (009 rub console). As (بلا عنوان) elsewhere in cli. Unconfirmed."
+      },
+      {
+        "key": "cli:console.log_no_status",
+        "ar": "غير مسجّل",
+        "en": "no status",
+        "note": "New (009 rub console). Fills {{status}} after رمز الخروج: in log_ran, so it reads 'exit code: not recorded'. Unconfirmed."
+      },
+      {
+        "key": "cli:console.log_no_command",
+        "ar": "(ليس أمر rub)",
+        "en": "(not a rub command)",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:console.log_ran",
+        "ar": "{{at}}  {{user}} من {{address}}  {{project}}  rub {{command}}  رمز الخروج: {{status}}",
+        "en": "{{at}}  {{user}} from {{address}}  {{project}}  rub {{command}}  → {{status}}",
+        "note": "New (009 rub console). English uses an arrow before the status; a right-pointing arrow reads backwards in Arabic, so the status is labelled رمز الخروج instead. Unconfirmed."
+      },
+      {
+        "key": "cli:console.log_refused",
+        "ar": "{{at}}  {{user}} من {{address}}  {{project}}  رُفض ({{reason}}): {{command}}",
+        "en": "{{at}}  {{user}} from {{address}}  {{project}}  refused ({{reason}}): {{command}}",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:console.refused.not_rub",
+        "ar": "لا يُشغَّل هنا إلا أوامر rub (اكتبها دون \"rub\"). الأمر help يسردها.",
+        "en": "Only rub commands run here (type them without \"rub\"). help lists them.",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:console.refused.operator",
+        "ar": "لم يُشغَّل: الأنابيب (|) و ; و & وإعادة التوجيه والأقواس صياغةٌ خاصة بالصدفة، وهذه ليست صدفة. ضع النص بين علامتي اقتباس.",
+        "en": "Not run: pipes, ;, &, redirection and brackets are shell syntax, and this is not a shell. Put text in quotes.",
+        "note": "New (009 rub console). Adds the | literal beside الأنابيب (pipes) so the reader sees the symbol. Unconfirmed."
+      },
+      {
+        "key": "cli:console.refused.substitution",
+        "ar": "لم يُشغَّل: الرمزان $ و ` للاستبدال في الصدفة، وهذه ليست صدفة. ضع النص بين علامتي اقتباس مفردتين.",
+        "en": "Not run: $ and backticks are shell substitution, and this is not a shell. Put the text in single quotes.",
+        "note": "New (009 rub console). Backtick shown as the ` symbol rather than a name, which has no settled Arabic term. Unconfirmed."
+      },
+      {
+        "key": "cli:console.refused.glob",
+        "ar": "لم يُشغَّل: الرموز * و ? و [ أنماطٌ في الصدفة، وهذه ليست صدفة. ضع النص بين علامتي اقتباس.",
+        "en": "Not run: *, ? and [ are shell patterns, and this is not a shell. Put the text in quotes.",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:console.refused.tilde",
+        "ar": "لم يُشغَّل: الرمز ~ لا يُوسَّع هنا. تبدأ وحدة التحكم في مجلدك الرئيسي، فاكتب المسار بدءًا منه.",
+        "en": "Not run: ~ is not expanded here. The console starts in your home folder, so give the path from there.",
+        "note": "New (009 rub console). home folder: مجلدك الرئيسي (open). Unconfirmed."
+      },
+      {
+        "key": "cli:console.refused.comment",
+        "ar": "لم يُشغَّل: الرمز # يبدأ تعليقًا في الصدفة، وهذه ليست صدفة. ضع النص بين علامتي اقتباس.",
+        "en": "Not run: # starts a shell comment, and this is not a shell. Put the text in quotes.",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:console.refused.assignment",
+        "ar": "لم يُشغَّل: كتابة NAME=value قبل الأمر تضبط متغيرًا في الصدفة، وهذه ليست صدفة.",
+        "en": "Not run: NAME=value before a command sets a shell variable, and this is not a shell.",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:console.refused.control",
+        "ar": "لم يُشغَّل: في السطر محرف تحكّم.",
+        "en": "Not run: the line holds a control character.",
+        "note": "New (009 rub console). محرف تحكّم as in cli bad_request/bad_title. Unconfirmed."
+      },
+      {
+        "key": "cli:console.refused.quotes",
+        "ar": "لم يُشغَّل: هناك علامة اقتباس لم تُغلق، أو شرطة مائلة عكسية في آخر السطر.",
+        "en": "Not run: a quote or a final backslash is not closed.",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:console.refused.too_long",
+        "ar": "لم يُشغَّل: السطر أطول من 4096 محرفًا.",
+        "en": "Not run: the line is longer than 4096 characters.",
+        "note": "New (009 rub console). 4096 is a fixed literal, and 4096 محرفًا (singular accusative, as after 96) agrees. Unconfirmed."
+      },
+      {
+        "key": "cli:console.refused.attach",
+        "ar": "لم يُشغَّل: افتح الجلسة من زر «الطرفية» الخاص بها على اللوحة.",
+        "en": "Not run: open a session from its Terminal button on the board instead.",
+        "note": "New (009 rub console). «الطرفية» is the board's Terminal button label (board:terminal.title). Unconfirmed."
+      },
+      {
+        "key": "cli:console.refused.serve",
+        "ar": "لم يُشغَّل: خدمة ربّان تعمل بالفعل (فهي التي تشغّل وحدة التحكم هذه).",
+        "en": "Not run: the service is already running (it runs this console).",
+        "note": "New (009 rub console). As cli:serve.already_running. Unconfirmed."
+      },
+      {
+        "key": "cli:console.refused.nested_console",
+        "ar": "أنت داخل وحدة التحكم بالفعل.",
+        "en": "You are already in the console.",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "cli:console.refused.help_args",
+        "ar": "لا يقبل help إلا أسماء الأوامر، مثل: help conv rename",
+        "en": "help takes command names only, for example: help conv rename",
+        "note": "New (009 rub console). Unconfirmed."
+      },
+      {
+        "key": "board:console.title",
+        "ar": "وحدة تحكم rub",
+        "en": "rub console",
+        "note": "New (009 rub console, board). Same term as the CLI (help.console). Footer, More and account-menu entry, and the sheet heading. Unconfirmed."
+      },
+      {
+        "key": "board:console.open",
+        "ar": "افتح وحدة تحكم rub",
+        "en": "Open the rub console",
+        "note": "New (009 rub console, board). Command-palette entry; imperative like board:terminal.close and partner.open. Unconfirmed."
+      },
+      {
+        "key": "board:console.opening",
+        "ar": "جارٍ فتح وحدة تحكم rub…",
+        "en": "Opening the rub console…",
+        "note": "New (009 rub console, board). As board:terminal.opening. Unconfirmed."
+      },
+      {
+        "key": "board:console.ended",
+        "ar": "انتهت وحدة التحكم هذه. الأوامر التي بدأتها تواصل عملها.",
+        "en": "This console has ended. Commands it started keep running.",
+        "note": "New (009 rub console, board). Shown when the console stopped (exit, idle or sign-out). Unconfirmed."
+      },
+      {
+        "key": "board:console.unreachable",
+        "ar": "تعذّر على اللوحة الوصول إلى ربّان الآن، فلا يمكن عرض وحدة التحكم هذه.",
+        "en": "The board can't reach Rubban right now, so this console can't be shown.",
+        "note": "New (009 rub console, board). تعذّر الوصول إلى ربّان as in board:errors.network. Unconfirmed."
+      },
+      {
+        "key": "board:console.failed",
+        "ar": "تعذّر تشغيل وحدة التحكم على الجهاز المضيف. حاول مجددًا.",
+        "en": "The console could not start on the host. Try again.",
+        "note": "New (009 rub console, board). As board:terminal.unavailable; حاول مجددًا per terms 'try again'. Unconfirmed."
+      },
+      {
+        "key": "board:console.open_again",
+        "ar": "افتحها مجددًا",
+        "en": "Open again",
+        "note": "New (009 rub console, board). Button. Feminine pronoun agreeing with وحدة التحكم; مجددًا as in حاول مجددًا. Unconfirmed."
+      },
+      {
+        "key": "board:console.end",
+        "ar": "أنهِ وحدة التحكم",
+        "en": "End console",
+        "note": "New (009 rub console, board). Button: ends the console now; أنهِ pairs with انتهت in console.ended. Unconfirmed."
+      },
+      {
+        "key": "board:console.unavailable_ttyd",
+        "ar": "تحتاج وحدة تحكم rub إلى ttyd على الجهاز المضيف، وهو غير مثبّت.",
+        "en": "The rub console needs ttyd on the host, and it isn't installed.",
+        "note": "New (009 rub console, board). ttyd غير مثبّت as in board:terminal.missing. Unconfirmed."
+      },
+      {
+        "key": "board:console.unavailable_tmux",
+        "ar": "تحتاج وحدة تحكم rub إلى tmux على الجهاز المضيف، وهو غير مثبّت.",
+        "en": "The rub console needs tmux on the host, and it isn't installed.",
+        "note": "New (009 rub console, board). As unavailable_ttyd. Unconfirmed."
+      },
+      {
+        "key": "board:console.unavailable_short",
+        "ar": "غير متاحة هنا",
+        "en": "unavailable here",
+        "note": "New (009 rub console, board). Short note beside the وحدة تحكم rub entry (footer, More row, account menu) when ttyd or tmux is missing on the host; feminine, agreeing with وحدة التحكم. متاحة (available) for the short form; the full reason (unavailable_ttyd/_tmux) says غير مثبّت. Unconfirmed."
+      },
+      {
+        "key": "cli:console.refused.group_args",
+        "ar": "لم يُشغَّل: اكتب الأمر كاملًا أولًا، ثم خياراته ووسائطه (مثل: conv rename ID TITLE).",
+        "en": "Not run: give the whole command first, then its options and arguments (for example: conv rename ID TITLE).",
+        "note": "New (009 rub console). Shown when options or words come between a command group and its sub-command (conv -- attach x). الخيار as elsewhere in cli for an option; وسائط for arguments is new to the catalogue (open). conv rename ID TITLE kept as an LTR literal. Unconfirmed."
       }
     ]
   },

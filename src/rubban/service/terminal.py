@@ -76,35 +76,39 @@ class TerminalProxy:
         return shutil.which("ttyd") is not None
 
     async def _start(self, launch: repo.Launch) -> _Ttyd:
-        # One start per session at a time: concurrent requests share one ttyd, so none is ever
-        # spawned outside ``procs`` (and so outside idle cleanup and shutdown).
-        async with self.starting[launch.id]:
-            existing = self.procs.get(launch.id)
+        return await self.start_view(launch.id, f"{PREFIX}/{launch.id}", self._view(launch))
+
+    async def start_view(self, key: str, base: str, view: list[str]) -> _Ttyd:
+        """The ttyd for ``key`` (a launch id, or a console's key, 009), serving ``view`` under
+        ``base``. One start per key at a time: concurrent requests share one ttyd, so none is
+        ever spawned outside ``procs`` (and so outside idle cleanup and shutdown)."""
+        async with self.starting[key]:
+            existing = self.procs.get(key)
             if existing is not None and existing.proc.poll() is None:
                 existing.last_used = time.monotonic()
                 return existing
             if existing is not None:
-                await self._kill(launch.id)  # exited: reap it and free its socket path
-            return await self._spawn(launch)
+                await self._kill(key)  # exited: reap it and free its socket path
+            return await self._spawn(key, base, view)
 
-    async def _spawn(self, launch: repo.Launch) -> _Ttyd:
+    async def _spawn(self, key: str, base: str, view: list[str]) -> _Ttyd:
         paths.ensure_private_dir(self.runtime)
         sock = str(self.runtime / f"t-{secrets.token_hex(4)}.sock")  # short: AF_UNIX path limit
         argv = [
             shutil.which("ttyd") or "ttyd", "-W", "-i", sock,
-            "-b", f"{PREFIX}/{launch.id}",
+            "-b", base,
             # The board's terminal colours and a readable size (client options, not the session).
             "-t", f"theme={TERMINAL_THEME}", "-t", "fontSize=14",
             # ttyd's default WebGL renderer draws no text at a device pixel ratio above 1 (phones,
             # HiDPI); the DOM renderer draws at every ratio (010 plan.md, T033, MEASURED).
             "-t", f"rendererType={TERMINAL_RENDERER}",
-            *self._view(launch),
+            *view,
         ]  # fmt: skip
         proc = subprocess.Popen(  # noqa: S603 — fixed argv, no shell
             argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
         )
         t = _Ttyd(proc, sock, time.monotonic())
-        self.procs[launch.id] = t  # tracked before any await: a cancelled start is still reaped
+        self.procs[key] = t  # tracked before any await: a cancelled start is still reaped
         deadline = time.monotonic() + 5
         while not os.path.exists(sock) and time.monotonic() < deadline and proc.poll() is None:
             await asyncio.sleep(0.02)  # never block the loop that also ingests hooks
@@ -123,6 +127,10 @@ class TerminalProxy:
             busy = any(True for _ in self.sockets.get(lid, ()))
             if t.proc.poll() is not None or (not busy and time.monotonic() - t.last_used > limit):
                 await self._kill(lid)
+
+    async def kill(self, key: str) -> None:
+        """Stop the ttyd for ``key`` now (a console that ended, 009)."""
+        await self._kill(key)
 
     async def _kill(self, launch_id: str) -> None:
         t = self.procs.pop(launch_id, None)

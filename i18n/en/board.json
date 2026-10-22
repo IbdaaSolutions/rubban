@@ -1373,5 +1373,18 @@
     "other": "A mode other than the default",
     "hint": "Set in Claude Code itself. Rubban never changes it.",
     "note": "{{mode}} ({{observed}}). Set in Claude Code itself: Rubban never changes it."
+  },
+  "console": {
+    "title": "rub console",
+    "open": "Open the rub console",
+    "opening": "Opening the rub console…",
+    "ended": "This console has ended. Commands it started keep running.",
+    "unreachable": "The board can't reach Rubban right now, so this console can't be shown.",
+    "failed": "The console could not start on the host. Try again.",
+    "open_again": "Open again",
+    "end": "End console",
+    "unavailable_ttyd": "The rub console needs ttyd on the host, and it isn't installed.",
+    "unavailable_tmux": "The rub console needs tmux on the host, and it isn't installed.",
+    "unavailable_short": "unavailable here"
   }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, setCsrf, type Me } from "../api";
@@ -26,8 +26,10 @@ import { Home } from "./Home";
 import { ProjectSettings } from "./ProjectSettings";
 import { Search } from "./Search";
 import { Spaces } from "./Spaces";
-import { go, useRoute } from "./router";
+import { go, href, useRoute } from "./router";
 import { TerminalHost } from "./TerminalHost";
+import { ConsoleHost } from "./ConsoleHost";
+import { dropConsole, setConsoleSwitch, useConsoleOpen } from "./consoleStore";
 import { setContextHidden, useContextHidden } from "./contextHidden";
 import { Thread } from "./Thread";
 import { ThreadList } from "./ThreadList";
@@ -86,11 +88,40 @@ function Shell({ me }: { me: Me }) {
   // Another place closes it: the file belongs to the reply it was opened from.
   useEffect(() => closeFile(false), [route]);
   const tool = useOpenTool(); // 007: a workbench tool opened from a thread's toolbar
+  // 009: the rub console is offered to the owner only, as the service says (on, off, unavailable).
+  useEffect(() => {
+    setConsoleSwitch(me.is_owner ? (me.console ?? "off") : null);
+    return () => {
+      dropConsole();
+      setConsoleSwitch(null); // signed out: no entry, no sheet
+    };
+  }, [me.is_owner, me.console]);
+  // One terminal drawer at a time (the wide grid has room for one): the one opened last stays.
+  const consoleOpen = useConsoleOpen();
+  const terminalOpen = route.name === "thread" && route.terminal;
+  const was = useRef({ console: consoleOpen, terminal: terminalOpen });
+  useEffect(() => {
+    const consoleJust = consoleOpen && !was.current.console;
+    const terminalJust = terminalOpen && !was.current.terminal;
+    was.current = { console: consoleOpen, terminal: terminalOpen };
+    if (consoleJust && route.name === "thread" && route.terminal) {
+      // The console's own history entry keeps its state; only the address loses /terminal.
+      window.history.replaceState(window.history.state, "", href({ ...route, terminal: false }));
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    } else if (terminalJust && consoleOpen) dropConsole(); // the terminal took its entry (router.ts)
+  }, [consoleOpen, terminalOpen, route]);
   useEffect(() => closeTool(false), [route]);
   const wanted =
     route.name === "list" || route.name === "thread" || route.name === "history" || route.name === "settings"
       ? route.project
       : null;
+
+  // The console's project (009 FR-005): the one the address names, none on Home and the other
+  // views outside a project. More (the phone's way to it) is not a place: it keeps the project of
+  // the page it was opened from.
+  const [placeProject, setPlaceProject] = useState<string | null>(wanted);
+  if (route.name !== "more" && placeProject !== wanted) setPlaceProject(wanted); // kept during render
+  const consoleProject = route.name === "more" ? placeProject : wanted;
 
   // The address names the project; the feed follows it.
   useEffect(() => {
@@ -232,6 +263,7 @@ function Shell({ me }: { me: Me }) {
         {tool && !paneShown && <ToolDialog tool={tool} phone={layout === "phone"} />}
         {file && !paneShown && <FileDialog open={file} local={me.local === true} phone={layout === "phone"} />}
         {route.name === "thread" && route.terminal && <TerminalHost thread={route.thread} cardId={route.card ?? null} />}
+        <ConsoleHost project={consoleProject} />
       </div>
       {layout === "wide" && <AppFooter />}
       {layout === "phone" && <BottomTabs route={route} />}

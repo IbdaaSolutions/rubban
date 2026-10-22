@@ -49,7 +49,7 @@ def test_ttyd_gets_the_dom_renderer_and_the_boards_client_options(
     launch = SimpleNamespace(
         id="L1", kind="member_session", tmux_session="rub_x", tmux_window="claude"
     )
-    asyncio.run(TerminalProxy(tmp_path / "run", 15)._spawn(cast(Any, launch)))  # pyright: ignore[reportPrivateUsage]
+    asyncio.run(TerminalProxy(tmp_path / "run", 15)._start(cast(Any, launch)))  # pyright: ignore[reportPrivateUsage]
     (argv,) = seen
     view = term_mod.tmux.view_argv("rub_x", "claude")
     assert argv[-len(view) :] == view

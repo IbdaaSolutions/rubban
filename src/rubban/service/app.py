@@ -92,6 +92,7 @@ from rubban.store import search as search_mod
 COOKIE = "rubban_session"
 CSRF_HEADER = "x-rubban-csrf"
 if TYPE_CHECKING:
+    from rubban.service.console import ConsoleManager
     from rubban.service.terminal import TerminalProxy
 
 log = logging.getLogger("rubban.service")
@@ -106,6 +107,7 @@ class Board:
     locs: paths.Locations
     service: cfg.Service
     terminal: TerminalProxy | None = None  # attached when enabled
+    console: ConsoleManager | None = None  # 009: attached when [console] and [terminal] are on
     composer: Composer | None = None
     # Remote Control per launch, from its hooks (002 research F-rc), shared with the ingest.
     remote: RemoteControl = field(default_factory=RemoteControl)
@@ -488,6 +490,13 @@ def create_app(board: Board) -> FastAPI:
         resp.delete_cookie(COOKIE, path="/")
         return resp
 
+    def console_switch() -> str:
+        from rubban.service.console import unavailable  # local: avoid import cycle
+
+        if board.console is None:
+            return "off"
+        return "unavailable" if unavailable() is not None else "on"
+
     @app.get("/api/v1/me")
     async def me(request: Request) -> Response:
         s = guard(request, Action.ME_READ)
@@ -501,6 +510,8 @@ def create_app(board: Board) -> FastAPI:
             # 004 US4: whether this viewer may "Open on this computer" (the open route's own
             # check: the owner's setting, and a raw loopback peer that is no trusted proxy).
             "local": opens_locally(request),
+            # 009: the rub console, for the owner only ("on", "off" or "unavailable").
+            **({"console": console_switch()} if u.is_owner else {}),
         })  # fmt: skip
 
     @app.get("/api/v1/about")
@@ -3165,12 +3176,46 @@ def create_app(board: Board) -> FastAPI:
 
     if board.terminal is not None:
         board.terminal.mount(app, board)
+    if board.console is not None:
+        board.console.mount(app, board)
+    else:
+        # 009 FR-003: the console's addresses answer the same whether it is on or off: signed out
+        # 401, otherwise 404 (never 405 from the board's own GET), so nobody learns its switch.
+        def console_off(request: Request) -> Response:
+            s = guard(request, None, write=request.method != "GET")
+            if isinstance(s, JSONResponse):
+                return s
+            authorize(s.user, Action.CONSOLE)  # asked once, as when on; 404 whatever it says
+            return error(404, "not_found")
+
+        for path, verbs in (("/api/v1/console", ["GET", "POST", "DELETE"]),
+                              ("/api/v1/console/leave-scroll", ["POST"]),
+                              ("/console/{rest:path}", ["GET"])):  # fmt: skip
+            app.add_api_route(path, console_off, methods=verbs)
+
+        @app.websocket("/console/ws")
+        async def console_off_ws(ws: WebSocket) -> None:
+            peer = ws.client.host if ws.client else ""
+            headers = {k.lower(): v for k, v in ws.headers.items()}
+            scheme = "https" if ws.url.scheme == "wss" else "http"
+            origin = _origin(board, peer, scheme, ws.headers.get("host", ""), headers)
+            if not proxyheaders.origin_allowed(
+                ws.headers.get("origin"), origin, board.service.allowed_origins
+            ):
+                await ws.close(code=WS_CLOSE_FORBIDDEN)  # first, as when on
+                return
+            session = auth.session_for(board.conn, ws.cookies.get(COOKIE))
+            await ws.close(code=WS_CLOSE_SIGNED_OUT if session is None else WS_CLOSE_FORBIDDEN)
 
     # --- the board itself ---------------------------------------------------------------------
 
     @app.get("/{path:path}")
     async def spa(path: str) -> Response:
-        if path.startswith(("api/", "term/", "i18n/")):
+        if (
+            path.startswith(("api/", "term/", "i18n/"))
+            or path == "console"
+            or path.startswith("console/")
+        ):
             return error(404, "not_found")
         target = (STATIC / path).resolve()
         if path and target.is_file() and target.is_relative_to(STATIC.resolve()):

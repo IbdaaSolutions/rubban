@@ -100,7 +100,12 @@ export function go(route: Route, replace = false): void {
 /** Open a thread's terminal as its own history entry, so Back (or Close) returns to the thread.
  *  With `card`, that exact launch (a queue item, the context pane), never the first one by name. */
 export function openTerminal(project: string | null, thread: string, card?: string | null): void {
-  window.history.pushState({ rubbanTerminal: true }, "", href({ name: "thread", project, thread, terminal: true, card }));
+  const to = href({ name: "thread", project, thread, terminal: true, card });
+  // 009: over the rub console it takes the console's entry (one drawer at a time), so its Close
+  // goes to the page, never back into the console (consoleStore.ts, rule 2).
+  if ((window.history.state as { rubbanConsole?: boolean } | null)?.rubbanConsole)
+    window.history.replaceState({ rubbanTerminal: true }, "", to);
+  else window.history.pushState({ rubbanTerminal: true }, "", to);
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 

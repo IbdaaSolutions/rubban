@@ -66,8 +66,8 @@ def tmux_socket(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     monkeypatch.setenv("RUBBAN_TMUX_SOCKET", name)
     monkeypatch.setenv("RUBBAN_TMUX_CONF", os.devnull)  # never run the user's tmux.conf
     yield name
-    # The partner shells' own server (007 review P1) is named after the private one.
-    for server in (name, f"{name}-partner"):
+    # The partner shells' (007 review P1) and the consoles' (009) servers are named after it.
+    for server in (name, f"{name}-partner", f"{name}-console"):
         subprocess.run(["tmux", "-L", server, "kill-server"], capture_output=True)
 
 

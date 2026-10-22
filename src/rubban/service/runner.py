@@ -22,6 +22,7 @@ import uvicorn
 
 from rubban import paths
 from rubban.config import models as cfg
+from rubban.service import console as console_mod
 from rubban.service import prs
 from rubban.service.app import Board, broadcast, create_app
 from rubban.service.ingest import Ingest
@@ -32,6 +33,8 @@ from rubban.store import db, repo
 log = logging.getLogger("rubban.service")
 RECONCILE_EVERY = 2.0
 BROADCAST_EVERY = 10.0
+CONSOLE_EVERY = 1.0  # 009: consoles of ended sign-ins close within 5 s (SC-006)
+PRUNE_EVERY = 24 * 3600.0  # 009 FR-006: the console record's retention, daily
 
 
 def pidfile(locs: paths.Locations) -> Path:
@@ -153,6 +156,14 @@ async def serve(locs: paths.Locations, workspace: str, sockets: list[socket.sock
     reconciler = Reconciler(conn, "*", on_change=lambda _lid: changed.set(), locs=locs)
     if service_cfg.terminal.enabled:
         board.terminal = TerminalProxy(locs.runtime, service_cfg.terminal.idle_minutes)
+    # 009: no console outlives the service that ran it, whatever the switches say now (C16).
+    await asyncio.to_thread(console_mod.kill_leftovers)
+    repo.prune_console_lines(conn, service_cfg.console.keep_days)
+    last_prune = time.monotonic()
+    if service_cfg.console.enabled and board.terminal is not None:
+        board.console = console_mod.ConsoleManager(
+            service_cfg.terminal.idle_minutes, board.terminal
+        )
     web = uvicorn.Server(
         uvicorn.Config(
             create_app(board),
@@ -163,6 +174,19 @@ async def serve(locs: paths.Locations, workspace: str, sockets: list[socket.sock
     )
     web.install_signal_handlers = lambda: None  # type: ignore[method-assign]
     web_task = asyncio.create_task(web.serve(sockets=sockets))
+
+    async def watch_consoles(manager: console_mod.ConsoleManager) -> None:
+        # Its own task, so a slow reconcile never delays a sign-out closing a console.
+        while True:
+            try:
+                await manager.tick(conn)
+            except Exception:
+                log.exception("console check failed; trying again")
+            await asyncio.sleep(CONSOLE_EVERY)
+
+    consoles_task = (
+        asyncio.create_task(watch_consoles(board.console)) if board.console is not None else None
+    )
     last_broadcast = 0.0
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -182,6 +206,9 @@ async def serve(locs: paths.Locations, workspace: str, sockets: list[socket.sock
                 board.composer.keep_only(live)  # and its mutexes and Escape cooldown
             if board.terminal is not None:
                 await board.terminal.stop_idle()
+            if time.monotonic() - last_prune >= PRUNE_EVERY:
+                repo.prune_console_lines(conn, service_cfg.console.keep_days)
+                last_prune = time.monotonic()
             # Push on every change, and at least every BROADCAST_EVERY: time alone moves lanes
             # (Working -> Unknown "stale") and ends sign-ins, and broadcast() closes the live
             # sockets of sessions that expired or were revoked (also via the CLI).
@@ -197,6 +224,14 @@ async def serve(locs: paths.Locations, workspace: str, sockets: list[socket.sock
         web.should_exit = True
         with contextlib.suppress(Exception):
             await asyncio.wait_for(web_task, 5)
+        if consoles_task is not None:
+            consoles_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await consoles_task
+        if board.console is not None:
+            await board.console.end_all()
+        else:
+            await asyncio.to_thread(console_mod.kill_leftovers)
         if board.terminal is not None:
             await board.terminal.stop_all()
         server.close()

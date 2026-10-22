@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Modal } from "../components/Modal";
+import { openConsole, useConsoleOffered } from "./consoleStore";
 import { itemHref } from "./Home";
 import { ROOM, useLive } from "./live";
 import { NewConversationDialog } from "./NewConversation";
@@ -28,6 +29,7 @@ interface Command {
 export function CommandPalette() {
   const { t, i18n } = useTranslation();
   const { projects, project, workspace, online } = useLive();
+  const consoleOffered = useConsoleOffered();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
@@ -69,6 +71,9 @@ export function CommandPalette() {
         run: () => go({ name: "search", query: new URLSearchParams({ q: text }).toString() }),
       });
     out.push({ id: "home", label: t("home.title"), group: t("palette.go"), run: () => go({ name: "home" }) });
+    // 009: the owner's rub console (opened after the palette has closed and given focus back).
+    if (consoleOffered)
+      out.push({ id: "console", label: t("console.open"), group: t("palette.go"), run: () => window.setTimeout(() => openConsole(), 0) });
     for (const p of projects ?? [])
       out.push({
         id: `p-${p.project}`,
@@ -104,7 +109,7 @@ export function CommandPalette() {
           });
     const needle = text.toLocaleLowerCase(i18n.language);
     return out.filter((c) => c.id === "search" || !needle || c.label.toLocaleLowerCase(i18n.language).includes(needle)).slice(0, 40);
-  }, [q, projects, project, workspace, online, t, i18n.language]);
+  }, [q, projects, project, workspace, online, consoleOffered, t, i18n.language]);
 
   const pick = (c: Command | undefined) => {
     if (!c) return;
