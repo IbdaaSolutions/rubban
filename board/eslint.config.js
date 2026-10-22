@@ -3,6 +3,7 @@ import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 import noUiLiterals from "./eslint-rules/no-ui-literals.js";
+import { MODAL_FILE, MODAL_ONLY } from "./eslint-rules/modal-only.js";
 
 export default tseslint.config(
   { ignores: ["dist", "node_modules", "playwright-report", "test-results"] },
@@ -18,6 +19,12 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       "rubban/no-ui-literals": "error",
     },
+  },
+  {
+    // One Modal for every dialog (XII): role="dialog", aria-modal, <dialog> and showModal only there.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [MODAL_FILE],
+    rules: { "no-restricted-syntax": ["error", ...MODAL_ONLY] },
   },
   {
     // Tests may use literals to describe behaviour; lint fixtures are linted on purpose by the gate test.

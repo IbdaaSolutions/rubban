@@ -4,6 +4,11 @@ Session names are ``rub_<workspace>_<member>``; slugs contain no ``_`` so names 
 but the ``@rubban_workspace`` / ``@rubban_member`` user options are what decide ownership.
 The user's default tmux server is used so plain ``tmux attach`` works (FR-017). Tests set
 ``RUBBAN_TMUX_SOCKET`` to run against a private server.
+
+Partner shells (007) run on a server of their own (``partner_server``, socket name
+``PARTNER_SOCKET``, or ``<RUBBAN_TMUX_SOCKET>-partner`` under a private one): any client of the
+main server, such as a member's web terminal, could otherwise reach them with ``Ctrl-b :`` then
+``switch-client`` (007 review P1). No session on the main server is ever a partner shell.
 """
 
 from __future__ import annotations
@@ -14,7 +19,9 @@ import shutil
 import subprocess
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,6 +31,9 @@ TAG_WS = "@rubban_workspace"
 TAG_MEMBER = "@rubban_member"
 CLAUDE_WINDOW = "claude"
 _SEP = "\x1f"  # unit separator: safe delimiter for tmux format output
+PARTNER_SOCKET = "rubban-partner"  # the partner shells' own server (``tmux -L``)
+# Which server this thread's (or task's) calls go to; ``partner_server`` switches it.
+_on_partner: ContextVar[bool] = ContextVar("rubban_tmux_partner", default=False)
 
 
 class TmuxError(RuntimeError):
@@ -56,11 +66,31 @@ class Session:
         return self.workspace is not None
 
 
+def partner_socket() -> str:
+    """The partner shells' server: never the main one, and private when the main one is."""
+    sock = os.environ.get("RUBBAN_TMUX_SOCKET")
+    return f"{sock}-partner" if sock else PARTNER_SOCKET
+
+
+@contextmanager
+def partner_server() -> Generator[None]:
+    """Every tmux call inside goes to the partner shells' server (on this thread or task)."""
+    token = _on_partner.set(True)
+    try:
+        yield
+    finally:
+        _on_partner.reset(token)
+
+
+def on_partner_server() -> bool:
+    return _on_partner.get()
+
+
 def _base() -> list[str]:
     exe = shutil.which("tmux")
     if exe is None:
         raise TmuxError("tmux_missing")
-    sock = os.environ.get("RUBBAN_TMUX_SOCKET")
+    sock = partner_socket() if _on_partner.get() else os.environ.get("RUBBAN_TMUX_SOCKET")
     # Tests and the demo set RUBBAN_TMUX_CONF=/dev/null so a private server never runs the
     # user's tmux configuration. Real use keeps the user's own server and configuration.
     conf = os.environ.get("RUBBAN_TMUX_CONF")
@@ -153,6 +183,9 @@ def create_session(
         # resolves exactly anyway.
         ";", "set-option", "-t", name, TAG_WS, workspace,
         ";", "set-option", "-t", name, TAG_MEMBER, member,
+        # 010 FR-020: a wheel, trackpad or swipe scrolls back through the output. This session
+        # only (never -g), so the user's own sessions and tmux.conf stay as they are.
+        ";", "set-option", "-t", name, "mouse", "on",
         ";", "set-option", "-w", "-t", f"={name}:={window}", "window-size", "latest",
         # Claude Code's tmux advice (docs: terminal-config): its notifications and progress bar
         # reach whoever attaches. This window only: the user's tmux settings stay as they are.
@@ -229,20 +262,57 @@ def windows(session: str) -> list[Window]:
     return out
 
 
+def _viewers(name: str) -> list[str]:
+    """On the partner shells' server: the untagged sessions grouped with ``name``, the web
+    terminal's viewers (``view_argv``). They share its window, so while one is left the shell
+    outlives a kill of ``name`` alone. Every session there is Rubban's (never the user's
+    server), and only those of that group are named."""
+    if not _on_partner.get():
+        return []
+    fmt = _SEP.join(["#{session_name}", "#{session_group}", f"#{{{TAG_WS}}}"])
+    r = _run("list-sessions", "-F", fmt, check=False)
+    if r.returncode != 0:
+        if _no_server(r):
+            return []
+        raise TmuxError("tmux_failed", r.stderr.strip())
+    rows = [[*line.split(_SEP), "", ""][:3] for line in r.stdout.splitlines()]
+    group = next((g for n, g, _ws in rows if n == name), "")
+    if not group:
+        return []
+    return [n for n, g, ws in rows if g == group and n != name and not ws]
+
+
+def _kill_with_viewers(name: str) -> None:
+    for viewer in _viewers(name):
+        _run("kill-session", "-t", f"={viewer}", check=False)  # gone already: fine
+    _run("kill-session", "-t", f"={name}")  # raises if tmux could not kill it
+
+
 def kill_owned(workspace: str) -> list[str]:
-    """Kill only sessions tagged for ``workspace``. Returns the names killed."""
+    """Kill only sessions tagged for ``workspace``, on the main server and the partner shells'
+    server, where the viewers grouped with them go too (``_viewers``). Returns the names
+    killed."""
     killed: list[str] = []
-    for s in owned_sessions(workspace):
-        _run("kill-session", "-t", f"={s.name}")  # raises if tmux could not kill it
-        killed.append(s.name)
+
+    def here() -> None:
+        for s in owned_sessions(workspace):
+            _kill_with_viewers(s.name)
+            killed.append(s.name)
+
+    here()
+    if not _on_partner.get():
+        with partner_server():
+            here()
     return killed
 
 
 def kill_session(name: str, workspace: str) -> bool:
+    """End a session Rubban started for ``workspace`` (with its viewers, on the partner
+    shells' server)."""
     s = find(name)
     if s is None or s.workspace != workspace:
         return False
-    _run("kill-session", "-t", f"={name}")
+    _kill_with_viewers(name)
     _wait_gone(lambda: find(name) is not None)
     return True
 
@@ -284,6 +354,24 @@ def press_up(session: str, window: str = CLAUDE_WINDOW) -> None:
     _run("send-keys", "-t", f"={session}:={window}", "Up")
 
 
+def leave_copy_mode(session: str, workspace: str, window: str = CLAUDE_WINDOW) -> bool:
+    """Take a window of a session Rubban started for ``workspace`` out of tmux copy mode, so the
+    next key reaches the program again (010 FR-020: a wheel enters copy mode, typing returns to
+    the prompt). Only when its pane is in copy mode now (``#{pane_mode}``); a session that is not
+    Rubban's, or a pane in no mode or another mode, is left alone. ``send-keys -X`` gives copy
+    mode a command and never types into the program; out of a mode it is refused ("not in a
+    mode") and sends nothing (MEASURED, plan.md). No key binding or option is changed: tmux's
+    key tables are the whole server's, and the server is the user's own. True when it left."""
+    s = find(session)
+    if s is None or s.workspace != workspace:
+        return False
+    target = f"={session}:={window}"
+    r = _run("display-message", "-p", "-t", target, "#{pane_mode}", check=False)
+    if r.returncode != 0 or r.stdout.strip() != "copy-mode":
+        return False
+    return _run("send-keys", "-t", target, "-X", "cancel", check=False).returncode == 0
+
+
 def view_argv(session: str, window: str = CLAUDE_WINDOW) -> list[str]:
     """Open one viewer on one window of ``session`` (002 research R3).
 
@@ -294,6 +382,9 @@ def view_argv(session: str, window: str = CLAUDE_WINDOW) -> list[str]:
     return [
         *_base(), "new-session", "-t", f"={session}",
         ";", "set-option", "destroy-unattached", "on",
+        # The attached client follows ITS session's options, so the viewer's own turns the mouse
+        # on too (010 FR-020): scrolling reaches the window's history, never the global options.
+        ";", "set-option", "mouse", "on",
         ";", "select-window", "-t", f":={window}",
     ]  # fmt: skip
 

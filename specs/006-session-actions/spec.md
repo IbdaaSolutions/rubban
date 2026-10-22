@@ -1,10 +1,10 @@
 # Feature Specification: Session actions the owner presses
 
-**Feature Branch**: `006-session-actions` (not created yet; this spec is written ahead)
+**Feature Branch**: `006-session-actions`
 
 **Created**: 2026-10-20
 
-**Status**: Draft (future; not clarified, not planned)
+**Status**: Active (branch opened 2026-10-21; clarified 2026-10-21)
 
 **Input**: Maintainer, 2026-10-20, approving the proposed additions drawn in
 `docs/design/screens/sample-*.png`: "I approve of your suggestions so have at it". The additions
@@ -30,6 +30,37 @@ through the same guarded send path as the message box: not while a permission wa
 working (unless stated), and never with control characters.
 
 Layout slots are in 005 (toolbar, status bar, composer). This spec owns the behaviour.
+
+## Clarifications
+
+### Session 2026-10-21
+
+The maintainer delegated the clarify answers to Codex (an external reviewer) for this run.
+Each answer below was Codex's choice among proposed options, with its reason.
+
+- Q: What does a lock apply to? → A: The **conversation** (durable, D-23). It survives stop,
+  resume, restart and Rubban restarts, and covers the Lead's conversation too.
+- Q: Which board routes does a lock refuse? → A: Everything that types into the session:
+  messages (thread and Lead room), saved prompts, attachments, Retry, Compact, permission
+  answers, Interrupt, and Remote Control on and off. Lifecycle actions (Stop, Restart, Resume)
+  stay allowed. The web terminal and the Claude app stay available (Principle VI).
+- Q: Who may lock and unlock? → A: Any signed-in user may lock, and any may unlock (D-11). Both
+  are recorded with who and when, and shown.
+- Q: Who sees and edits saved prompts, and what are the limits? → A: Shared by every user of the
+  board. Any user may create, edit or delete one; the creator is recorded. At most 50 prompts
+  per scope; label at most 80 characters; text at most the message limit (8,000 characters).
+- Q: In which states may Restart run? → A: Any running state except while a permission request
+  is pending. When the session is Working, the confirmation says the current turn will be cut
+  off.
+- Q: Retry depends on a reset time that nothing observes today. → A: The reset-time condition is
+  dropped from 006 (008 may add one). While Rate-limited, Retry always shows, with the note that
+  the limit may still apply.
+- Q: Which images, how many, and are they shown in the record? → A: PNG, JPEG, GIF and WebP,
+  checked by their content. At most 10 MB each and 5 per message. Allowed in every message box,
+  the Lead room included. The thread record shows a thumbnail chip for each image the owner sent,
+  served only to signed-in users. Files go with retention and the clear action.
+- Q: May Compact carry focus instructions? → A: No. Only plain `/compact`, from the Compact
+  button or a saved prompt whose whole text is `/compact`.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -76,15 +107,17 @@ folder, and the message the session received contains its absolute path on the h
 
 ### User Story 3 - Retry after a rate limit (Priority: P2)
 
-When a member is Rate-limited (detected per 008), its thread and tile offer **Retry**. Pressing
-it sends a fixed continue message to that session.
+When a member is Rate-limited (observed per 005 R4), its thread and tile offer **Retry**. Pressing
+it sends a fixed continue message to that session. A Rate-limited session's turn has ended, so
+it is not Working: Retry follows the same send rules as a message (refused while a permission
+waits, or once a new turn has started).
 
 **Acceptance Scenarios**:
 
 1. **Given** Rate-limited, **Then** Retry shows with the line "Retry sends “continue” to <name>
    when you press it. Rubban never retries on its own."
-2. **Given** the reset time has not passed, **Then** Retry is still allowed and says the limit
-   may still apply.
+2. **Given** Rate-limited, **Then** Retry is allowed at any time and says the limit may still
+   apply. No reset time is shown unless one has been observed (008).
 3. **Given** Retry is pressed while the owner has a draft, **Then** the draft is kept and not
    sent.
 
@@ -100,7 +133,10 @@ this conversation and resumes it, using 002's existing stop and resume).
 1. **Given** the session is Idle or Ready to review, **When** Compact is confirmed, **Then**
    `/compact` is sent. In other states it is disabled, saying why.
 2. **Given** Restart is confirmed, **Then** the conversation stops and resumes with the same
-   settings. If Claude Code cannot resume it, the existing "not resumable" reason shows.
+   settings. If Claude Code cannot resume it, the existing "not resumable" reason shows, and
+   Restart is disabled up front with that reason when it is already known.
+3. **Given** a permission request is pending, **Then** Restart is disabled, saying why. **Given**
+   the session is Working, **Then** the confirmation says the current turn will be cut off.
 
 ---
 
@@ -111,22 +147,26 @@ Retry, Compact or permission answers. Watching, the terminal, and the Claude app
 
 **Acceptance Scenarios**:
 
-1. **Given** a locked session, **Then** its message box, Retry, Compact and permission buttons
-   are disabled with "Locked from the board by <user> at <time>", and a lock mark shows on its
+1. **Given** a locked session, **Then** its message box, saved prompts, Attach, Retry, Compact,
+   Interrupt, Remote Control and permission buttons are disabled with "Locked from the board by <user> at <time>", and a lock mark shows on its
    row, tile and tab.
 2. **Given** a locked session, **When** any send route is called directly, **Then** it is
    refused (tested on every route).
 3. **Given** Unlock, **Then** it is recorded with who and when.
+4. **Given** a locked session, **Then** Stop, Restart, Resume, the terminal and the Claude app
+   still work, and the lock stays on the conversation across them.
 
 ### Edge Cases
 
 - A saved prompt longer than one message is refused at save time.
-- An attachment is still uploading when Send is pressed: Send waits, or is disabled until upload
-  finishes.
+- An attachment is still uploading: Send is disabled until the upload finishes, saying why.
 - An attached image's conversation is cleared: its files go with the record, and retention
   applies.
 - Retry or Compact is pressed while a permission is waiting: refused like any send.
 - Rubban restarts while a session is locked: the lock survives, because it is stored.
+- The owner types `/clear` in the terminal of a locked session, which starts a new conversation
+  in the same session: the lock carries over to the new conversation, so the board never
+  silently unlocks.
 
 ## Requirements *(mandatory)*
 
@@ -136,7 +176,7 @@ Retry, Compact or permission answers. Watching, the terminal, and the Claude app
   existing guarded send path. Nothing here may run on a timer, on an event, or on another
   session's request.
 - **FR-002**: Saved prompts MUST be stored in Rubban's state with their scope (Lead, member or
-  project), owner-editable, and limited in count and length.
+  project) and be editable from the board (limits in FR-010).
 - **FR-003**: A saved prompt or action that is a slash command MUST be on an allowlist. At first
   only `/compact` is allowed. Anything that changes permission mode, permission rules, or answers
   a dialog MUST be refused (Principle IV).
@@ -149,15 +189,30 @@ Retry, Compact or permission answers. Watching, the terminal, and the Claude app
   ("continue"), and only while Rate-limited.
 - **FR-007**: Restart MUST use the existing stop and resume, and MUST keep the conversation's
   permission mode exactly. It MUST NEVER add a bypass flag.
-- **FR-008**: A lock MUST block every board send route for that session, including permission
-  answers. It MUST be stored, recorded (who, when), and shown on every surface.
+- **FR-008**: A lock MUST be held on the conversation and MUST block every board route that types
+  into its session: messages (thread and Lead room), saved prompts, attachments, Retry, Compact,
+  Interrupt, Remote Control on and off, and permission answers. It MUST NOT block Stop, Restart,
+  Resume, the terminal or the Claude app. It MUST be stored, recorded (who, when, for lock and
+  unlock), and shown on every surface. Any signed-in user may lock or unlock.
 - **FR-009**: Every new string MUST be in every locale.
+- **FR-010**: Saved prompts MUST be shared by all board users. At most 50 per scope, a label of
+  at most 80 characters and text within the message limit; the creator is recorded.
+- **FR-011**: Attachments MUST be PNG, JPEG, GIF or WebP by content, at most 10 MB each and 5 per
+  message, accepted in every message box, and shown in the thread record as thumbnails served
+  only to signed-in users.
+- **FR-012**: Restart MUST be refused while a permission request is pending, and its
+  confirmation MUST warn that a Working turn will be cut off.
+- **FR-013**: The saved-prompt editor is a way to type to a session (Constitution XI). Its
+  fields MUST lay out RTL text correctly (direction from the text itself), and a prompt MUST
+  reach the session byte for byte as saved.
+- **FR-014**: Attach and Compact MUST be offered only when the installed Claude Code is at least
+  the version they were measured on, and refused with the reason otherwise (Principle VII).
 
 ### Key Entities
 
 - **Saved prompt**: label, text, scope (lead, member or project), who created it and when.
 - **Attachment**: file in Rubban's state, conversation, size, media type, uploaded by and at.
-- **Lock**: session, locked by, at; unlocked by, at.
+- **Lock**: conversation, locked by, at; unlocked by, at.
 
 ## Success Criteria *(mandatory)*
 
@@ -170,10 +225,11 @@ Retry, Compact or permission answers. Watching, the terminal, and the Claude app
 
 ## Assumptions
 
-- Claude Code reads an image when its absolute path appears in a prompt. This is INFERRED;
-  measure it at plan time, per Principle VII.
-- `/compact` sent as text is handled as Claude Code's command. This is INFERRED; measure it.
-- Image size limit 10 MB, at most 5 per message. These are defaults for clarify.
+- Claude Code reads an image when its absolute path appears in a prompt. MEASURED (host,
+  2026-10-21, Claude Code 2.1.306; research R1).
+- `/compact` sent as text is handled as Claude Code's command. MEASURED (host, 2026-10-21,
+  Claude Code 2.1.306; research R2). An older or unknown CLI refuses with `too_old`.
+- Image size limit 10 MB, at most 5 per message (confirmed at clarify).
 
 ## Out of Scope
 

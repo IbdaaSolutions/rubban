@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import stat
 import uuid
+from datetime import UTC
 from pathlib import Path
 
 import pytest
@@ -380,6 +382,7 @@ def test_one_claim_per_folder_whatever_its_case(conn: sqlite3.Connection, tmp_pa
     conn.execute("UPDATE folder_claim SET folder = ?", (lower,))
     assert repo.folder_holder(conn, upper) is None
     conn.execute("ALTER TABLE launch_record DROP COLUMN ended_by")  # re-added by migration 12
+    undo_v13(conn)
     conn.execute("PRAGMA user_version=10")
     db.migrate(conn)
     assert repo.folder_holder(conn, upper) == a
@@ -663,6 +666,7 @@ def test_v12_migration_leaves_old_rows_unknown(tmp_path: Path) -> None:
     lid = _launch(conn)
     repo.end_launch(conn, lid)
     conn.execute("ALTER TABLE launch_record DROP COLUMN ended_by")
+    undo_v13(conn)
     conn.execute("PRAGMA user_version=11")
     db.migrate(conn)
     assert _ended(conn, lid)[1] is None
@@ -706,3 +710,1363 @@ def test_last_stop_needs_no_active_launch(conn: sqlite3.Connection) -> None:
     assert repo.last_stop(conn, "alpha", "api", "member_session") is None
     repo.end_launch(conn, older)  # the newest launch is the one that says how it ended
     assert repo.last_stop(conn, "alpha", "api", "member_session") == ("cli", _ended(conn, newer)[0])
+
+
+# --- 006: saved prompts, attachments, session locks (schema v13, T003, T005) ------------------
+
+
+def undo_v17(conn: sqlite3.Connection) -> None:
+    """Back to a v16 database, so a test can run migration 17 again."""
+    conn.execute("ALTER TABLE launch_record DROP COLUMN permission_mode_event")
+
+
+def undo_v16(conn: sqlite3.Connection) -> None:
+    """Back to a v15 database, so a test can run migration 16 again."""
+    undo_v17(conn)
+    conn.execute("ALTER TABLE board_user DROP COLUMN palette")
+
+
+def undo_v15(conn: sqlite3.Connection) -> None:
+    """Back to a v14 database, so a test can run migration 15 again: the 007 tables go and
+    launch_record is rebuilt with its v14 kind CHECK (foreign keys off, as the migration does)."""
+    undo_v16(conn)
+    for table in ("file_mark", "file_note", "file_version", "settings_change"):
+        conn.execute(f"DROP TABLE {table}")
+    sql = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'launch_record'"
+    ).fetchone()[0]
+    assert ", 'partner_shell')" in sql
+    old = re.sub(r'^CREATE TABLE "?launch_record"?', "CREATE TABLE launch_record_old", sql)
+    conn.execute("PRAGMA foreign_keys=OFF")
+    try:
+        conn.execute(old.replace(", 'partner_shell')", ")"))
+        conn.execute("INSERT INTO launch_record_old SELECT * FROM launch_record")
+        conn.execute("DROP TABLE launch_record")
+        conn.execute("ALTER TABLE launch_record_old RENAME TO launch_record")
+        conn.execute("CREATE INDEX launch_ws ON launch_record (workspace, ended_at)")
+        conn.execute("CREATE INDEX launch_claude ON launch_record (claude_session_id)")
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON")
+
+
+def undo_v14(conn: sqlite3.Connection) -> None:
+    """Back to a v13 database, so a test can run migration 14 again."""
+    undo_v15(conn)
+    for table in ("usage_daily", "usage_sample", "plan_usage"):
+        conn.execute(f"DROP TABLE {table}")
+    conn.execute("ALTER TABLE launch_record DROP COLUMN statusline")
+
+
+def undo_v13(conn: sqlite3.Connection) -> None:
+    """Back to a v12 database, so a test can run migration 13 (and earlier ones) again."""
+    undo_v14(conn)
+    for table in ("attachment", "saved_prompt", "session_lock"):
+        conn.execute(f"DROP TABLE {table}")
+    conn.execute("ALTER TABLE room_message DROP COLUMN kind")
+
+
+def _user(conn: sqlite3.Connection, name: str) -> str:
+    conn.execute(
+        "INSERT INTO board_user (id, username, display_name, created_at) VALUES (?, ?, ?, ?)",
+        (name, name, name.title(), db.now()),
+    )
+    return name
+
+
+def test_v13_creates_the_006_tables_and_the_message_kind(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    mid = db.new_id()
+    undo_v13(conn)
+    conn.execute(  # a v12 record row, from before Retry existed
+        "INSERT INTO room_message (id, workspace, author, text, created_at)"
+        " VALUES (?, 'a', 'user', 'continue', ?)",
+        (mid, db.now()),
+    )
+    conn.execute("PRAGMA user_version=12")
+    db.migrate(conn)
+    old = conn.execute("SELECT text, kind FROM room_message WHERE id = ?", (mid,)).fetchone()
+    assert (old["text"], old["kind"]) == ("continue", None)  # kept, and never tagged a Retry
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"saved_prompt", "attachment", "session_lock"} <= tables
+    kind = next(r for r in conn.execute("PRAGMA table_info(room_message)") if r["name"] == "kind")
+    assert kind["notnull"] == 0 and kind["dflt_value"] is None
+    state = {r["name"] for r in conn.execute("PRAGMA table_info(attachment)")}
+    assert {"state", "message_id", "media_type", "size", "name", "launch_id"} <= state
+
+
+def test_v13_checks(conn: sqlite3.Connection) -> None:
+    from rubban.service.composer import MAX_CHARS
+
+    assert MAX_CHARS == 8000  # the saved_prompt.text CHECK in db.py says the same
+    cid = db_conversation(conn)
+
+    def prompt(**kw: object) -> None:
+        row: dict[str, object] = {"id": db.new_id(), "workspace": "a", "scope": "project",
+                                  "member": None, "label": "Run", "text": "Run the tests",
+                                  "created_by": "u", "created_at": db.now()} | kw  # fmt: skip
+        conn.execute(
+            f"INSERT INTO saved_prompt ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+            tuple(row.values()),
+        )
+
+    def attachment(**kw: object) -> None:
+        row: dict[str, object] = {"id": db.new_id(), "conversation_id": cid, "launch_id": "l",
+                                  "state": "uploaded", "message_id": None, "uploaded_by": "u",
+                                  "uploaded_at": db.now(), "media_type": "image/png", "size": 10,
+                                  "name": "shot.png"} | kw  # fmt: skip
+        conn.execute(
+            f"INSERT INTO attachment ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+            tuple(row.values()),
+        )
+
+    prompt()
+    prompt(scope="member", member="api")
+    prompt(scope="lead")
+    prompt(text="x" * MAX_CHARS)
+    attachment()
+    attachment(state="sent", message_id="m1")
+    bad: list[tuple[str, dict[str, object]]] = [
+        ("prompt", {"scope": "everyone"}),
+        ("prompt", {"scope": "member"}),  # a member scope names its member
+        ("prompt", {"member": "api"}),  # and no other scope does
+        ("prompt", {"label": ""}),
+        ("prompt", {"label": "x" * 81}),
+        ("prompt", {"text": ""}),
+        ("prompt", {"text": "x" * (MAX_CHARS + 1)}),  # one message's worth at most
+        ("attachment", {"state": "lost"}),
+        ("attachment", {"media_type": "image/svg+xml"}),
+        ("attachment", {"size": 0}),
+        ("attachment", {"size": 10_485_761}),
+        ("attachment", {"name": "x" * 121}),
+        ("attachment", {"state": "sent"}),  # sent always names its message
+        ("attachment", {"message_id": "m1"}),  # and an unsent one never does
+        ("attachment", {"conversation_id": "missing"}),
+    ]
+    for table, kw in bad:
+        with pytest.raises(sqlite3.IntegrityError):
+            (prompt if table == "prompt" else attachment)(**kw)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO session_lock (id, conversation_id, locked_by, locked_at, unlocked_by)"
+            " VALUES (?, ?, 'u', ?, 'u')",
+            (db.new_id(), cid, db.now()),
+        )  # unlocked by and at are set together
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO room_message (id, workspace, author, text, created_at, kind)"
+            " VALUES (?, 'a', 'user', 'x', ?, 'again')",
+            (db.new_id(), db.now()),
+        )
+
+
+def db_conversation(conn: sqlite3.Connection) -> str:
+    from rubban.store import repo
+
+    return repo.create_conversation(conn, workspace="alpha", member="api", folder="/f")
+
+
+def test_one_open_lock_per_conversation(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    owner = _user(conn, "owner")
+    assert repo.open_lock(conn, cid) is None
+    lk = repo.lock_conversation(conn, cid, owner)
+    assert (lk.conversation_id, lk.locked_by, lk.unlocked_at) == (cid, owner, None)
+    assert repo.open_lock(conn, cid) == lk
+    with pytest.raises(repo.ConversationError) as e:
+        repo.lock_conversation(conn, cid, owner)
+    assert e.value.code == "already_locked"
+    with pytest.raises(sqlite3.IntegrityError):  # the index itself refuses a second open lock
+        conn.execute(
+            "INSERT INTO session_lock (id, conversation_id, locked_by, locked_at)"
+            " VALUES (?, ?, ?, ?)",
+            (db.new_id(), cid, owner, db.now()),
+        )
+    done = repo.unlock_conversation(conn, cid, "brother")
+    assert done.id == lk.id and done.unlocked_by == "brother" and done.unlocked_at is not None
+    assert repo.open_lock(conn, cid) is None
+    with pytest.raises(repo.ConversationError) as e:
+        repo.unlock_conversation(conn, cid, owner)
+    assert e.value.code == "not_locked"
+    again = repo.lock_conversation(conn, cid, owner)  # history is kept: a new row
+    assert again.id != lk.id
+    assert [x.id for x in repo.session_locks(conn, cid)] == [lk.id, again.id]
+    with pytest.raises(repo.ConversationError) as e:
+        repo.lock_conversation(conn, "missing", owner)
+    assert e.value.code == "not_found"
+
+
+def test_lock_maps_only_the_open_lock_index_to_already_locked(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The row it returns is the one it inserted; a foreign-key failure (the conversation went
+    between the check and the insert) is ``not_found``, never ``already_locked``."""
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    lk = repo.lock_conversation(conn, cid, "owner", at="2026-10-21T10:00:00.000+00:00")
+    assert (lk.conversation_id, lk.locked_by, lk.locked_at) == (
+        cid, "owner", "2026-10-21T10:00:00.000+00:00")  # fmt: skip
+    assert repo.session_locks(conn, cid) == [lk]
+    monkeypatch.setattr(repo, "_require", lambda _conn, _cid: None)  # the check passed, then
+    with pytest.raises(repo.ConversationError) as e:
+        repo.lock_conversation(conn, "gone", "owner")
+    assert e.value.code == "not_found"
+    assert not conn.in_transaction
+
+
+def test_launch_conversation_of(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    lid = _launch(conn)
+    assert repo.launch_conversation_of(conn, lid) is None
+    cid = db_conversation(conn)
+    repo.link_launch(conn, lid, cid)
+    assert repo.launch_conversation_of(conn, lid) == cid
+
+
+def test_006_rows_go_with_their_conversation(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    owner = _user(conn, "owner")
+    repo.lock_conversation(conn, cid, owner)
+    repo.add_attachment(conn, conversation_id=cid, launch_id="l", uploaded_by=owner,
+                        media_type="image/png", size=3, name="a.png")  # fmt: skip
+    conn.execute("DELETE FROM conversation WHERE id = ?", (cid,))
+    assert conn.execute("SELECT COUNT(*) FROM session_lock").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM attachment").fetchone()[0] == 0
+
+
+def test_saved_prompts(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    owner = _user(conn, "owner")
+    a = repo.add_prompt(conn, workspace="alpha", scope="project", member=None, label="Run",
+                        text="Run the tests", user_id=owner)  # fmt: skip
+    b = repo.add_prompt(conn, workspace="alpha", scope="member", member="api", label="Ask",
+                        text="رتّب الملفات", user_id=owner)  # fmt: skip
+    repo.add_prompt(conn, workspace="beta", scope="lead", member=None, label="Plan",
+                    text="/compact", user_id=owner)  # fmt: skip
+    assert (a.scope, a.member, a.created_by, a.updated_at) == ("project", None, owner, None)
+    assert [p.label for p in repo.list_prompts(conn, "alpha")] == ["Ask", "Run"]
+    assert repo.get_prompt(conn, "alpha", b.id) == b
+    assert repo.get_prompt(conn, "beta", b.id) is None  # another project's id is not found
+    changed = repo.update_prompt(conn, "alpha", b.id, label="Tidy", user_id="brother")
+    assert changed is not None and (changed.label, changed.text) == ("Tidy", "رتّب الملفات")
+    assert changed.updated_by == "brother" and changed.updated_at is not None
+    assert repo.update_prompt(conn, "beta", b.id, text="x", user_id=owner) is None
+    assert not repo.delete_prompt(conn, "beta", a.id)
+    assert repo.delete_prompt(conn, "alpha", a.id)
+    assert [p.id for p in repo.list_prompts(conn, "alpha")] == [b.id]
+
+
+def test_saved_prompt_limit_is_per_scope(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    for i in range(repo.PROMPT_LIMIT):
+        repo.add_prompt(conn, workspace="alpha", scope="member", member="api", label=f"p{i}",
+                        text="x", user_id="u")  # fmt: skip
+    with pytest.raises(repo.PromptError) as e:
+        repo.add_prompt(conn, workspace="alpha", scope="member", member="api", label="one more",
+                        text="x", user_id="u")  # fmt: skip
+    assert e.value.code == "prompt_limit"
+    # Another member, the project, the lead and another project each have their own 50.
+    repo.add_prompt(conn, workspace="alpha", scope="member", member="web", label="w", text="x",
+                    user_id="u")  # fmt: skip
+    repo.add_prompt(conn, workspace="alpha", scope="project", member=None, label="p", text="x",
+                    user_id="u")  # fmt: skip
+    repo.add_prompt(conn, workspace="beta", scope="member", member="api", label="b", text="x",
+                    user_id="u")  # fmt: skip
+
+
+def _upload(conn: sqlite3.Connection, cid: str, user: str = "owner", size: int = 3) -> str:
+    from rubban.store import repo
+
+    return repo.add_attachment(conn, conversation_id=cid, launch_id="l", uploaded_by=user,
+                               media_type="image/png", size=size, name="shot.png").id  # fmt: skip
+
+
+def test_attachment_lifecycle(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    cid, other = db_conversation(conn), db_conversation(conn)
+    a, b = _upload(conn, cid), _upload(conn, cid)
+    mine_elsewhere, theirs = _upload(conn, other), _upload(conn, cid, user="brother")
+    got = repo.get_attachment(conn, a)
+    assert got is not None and (got.state, got.message_id, got.conversation_id) == (
+        "uploaded", None, cid)  # fmt: skip
+    assert repo.get_attachment(conn, "missing") is None
+    refused = [
+        [a, a],  # a duplicate
+        [a, "missing"],
+        [a, mine_elsewhere],  # another conversation's
+        [a, theirs],  # another user's upload
+    ]
+    for ids in refused:
+        with pytest.raises(repo.AttachmentError) as e:
+            repo.reserve_attachments(conn, ids, conversation_id=cid, user_id="owner")
+        assert e.value.code == "bad_attachment"
+        assert {x.state for x in map(lambda i: repo.get_attachment(conn, i), ids) if x} == {
+            "uploaded"}  # nothing stays reserved  # fmt: skip
+    repo.reserve_attachments(conn, [a, b], conversation_id=cid, user_id="owner")
+    with pytest.raises(repo.AttachmentError):  # a second compose cannot take them too
+        repo.reserve_attachments(conn, [a], conversation_id=cid, user_id="owner")
+    assert repo.release_attachments(conn, [b]) == 1
+    assert repo.get_attachment(conn, b).state == "uploaded"  # type: ignore[union-attr]
+    with repo.transaction(conn):
+        mid = repo.add_conversation_message(
+            conn, conversation_id=cid, author="user", text="look", user_id="owner",
+            max_age_days=None, max_messages=None,
+        )  # fmt: skip
+        repo.mark_sent(conn, [a], message_id=mid)
+    sent = repo.get_attachment(conn, a)
+    assert sent is not None and (sent.state, sent.message_id) == ("sent", mid)
+    with pytest.raises(repo.AttachmentError):  # only reserved rows are marked sent
+        repo.mark_sent(conn, [b], message_id=mid)
+    assert repo.release_attachments(conn, [a]) == 0  # a sent one never goes back
+    found = repo.attachments_for_messages(conn, [mid])
+    assert {k: [x.id for x in v] for k, v in found.items()} == {mid: [a]}
+    assert repo.attachments_for_messages(conn, []) == {}
+
+
+def test_mark_sent_rolls_back_with_its_message(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    a = _upload(conn, cid)
+    with pytest.raises(repo.AttachmentError), repo.transaction(conn):
+        mid = repo.add_conversation_message(
+            conn, conversation_id=cid, author="user", text="look", user_id="owner",
+            max_age_days=None, max_messages=None,
+        )  # fmt: skip
+        repo.mark_sent(conn, [a], message_id=mid)  # never reserved
+    assert repo.conversation_messages(conn, cid).messages == []
+
+
+def test_unsent_upload_quota(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    for _ in range(repo.UNSENT_PER_USER):
+        _upload(conn, cid)
+    with pytest.raises(repo.AttachmentError) as e:
+        _upload(conn, cid)
+    assert e.value.code == "upload_quota"
+    _upload(conn, cid, user="brother")  # per user
+    big = repo.MAX_ATTACHMENT_BYTES
+    while (
+        conn.execute("SELECT SUM(size) FROM attachment WHERE state != 'sent'").fetchone()[0] + big
+        <= repo.UNSENT_TOTAL_BYTES
+    ):
+        _upload(conn, cid, user=db.new_id(), size=big)
+    with pytest.raises(repo.AttachmentError) as e:  # and in total
+        _upload(conn, cid, user="someone new", size=big)
+    assert e.value.code == "upload_quota"
+
+
+def test_orphans_and_deletion(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    kept, pruned, fresh, old, sending = (_upload(conn, cid) for _ in range(5))
+    conn.execute("UPDATE attachment SET uploaded_at = '2000-01-01T00:00:00.000+00:00'"
+                 " WHERE id IN (?, ?)", (old, sending))  # fmt: skip
+    mids = []
+    for aid in (kept, pruned):
+        repo.reserve_attachments(conn, [aid], conversation_id=cid, user_id="owner")
+        mid = repo.add_conversation_message(
+            conn, conversation_id=cid, author="user", text="x", user_id="owner",
+            max_age_days=None, max_messages=None,
+        )  # fmt: skip
+        repo.mark_sent(conn, [aid], message_id=mid)
+        mids.append(mid)
+    repo.reserve_attachments(conn, [sending], conversation_id=cid, user_id="owner")
+    conn.execute("DELETE FROM room_message WHERE id = ?", (mids[1],))  # pruned by retention
+    assert [x.id for x in repo.orphaned_attachments(conn)] == [pruned]
+    found = {x.id for x in repo.orphaned_attachments(conn, unsent_before="2020-01-01")}
+    assert found == {pruned, old}  # never a reserved one, nor a recent upload
+    assert repo.delete_attachment_rows(conn, [sending, fresh], state="uploaded",
+                                       uploaded_by="brother") == 0  # fmt: skip
+    assert repo.delete_attachment_rows(conn, [sending, fresh], state="uploaded",
+                                       uploaded_by="owner") == 1  # fmt: skip
+    assert repo.delete_attachment_rows(conn, [sending, pruned, old]) == 2  # sending stays
+    assert repo.get_attachment(conn, sending) is not None
+    conn.execute("UPDATE attachment SET reserved_at = '2000-01-01T00:00:00.000+00:00'"
+                 " WHERE id = ?", (sending,))  # fmt: skip
+    assert repo.release_stale_reservations(conn, reserved_before="2020-01-01") == 1
+    assert repo.get_attachment(conn, sending).state == "uploaded"  # type: ignore[union-attr]
+    assert repo.delete_conversation_attachments(conn, cid) == 2
+    assert repo.get_attachment(conn, kept) is None
+
+
+def test_room_message_kind(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    repo.add_conversation_message(conn, conversation_id=cid, author="user", text="continue",
+                                  kind="retry", max_age_days=None, max_messages=None)  # fmt: skip
+    repo.add_room_message(conn, workspace="alpha", launch_id=None, author="user", text="continue",
+                          thread="api", kind="retry")  # fmt: skip
+    repo.add_conversation_message(
+        conn,
+        conversation_id=cid,
+        author="user",
+        text="continue",
+        max_age_days=None,
+        max_messages=None,
+    )  # typed: not tagged
+    assert [m.kind for m in repo.conversation_messages(conn, cid).messages] == [
+        "retry", "retry", None]  # fmt: skip
+
+
+# --- 006 US2: attachment files (service/attachments.py, research R6, T014) --------------------
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
+IMAGES = {
+    "image/png": PNG,
+    "image/jpeg": b"\xff\xd8\xff\xe0" + b"\x00" * 16,
+    "image/gif": b"GIF89a" + b"\x00" * 10,
+    "image/webp": b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 8,
+}
+
+
+@pytest.mark.parametrize(("media", "data"), [*IMAGES.items(), ("image/gif", b"GIF87a\x01")])
+def test_sniff_reads_the_first_bytes(media: str, data: bytes) -> None:
+    from rubban.service import attachments
+
+    assert attachments.sniff(data) == media
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"hello, I am a text file renamed to shot.png\n",
+        b"",
+        b"\x89PNG",  # cut short
+        b"RIFF\x24\x00\x00\x00WAVEfmt ",  # RIFF, but sound
+        b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+        b"GIF8",
+    ],
+)
+def test_sniff_refuses_anything_else(data: bytes) -> None:
+    from rubban.service import attachments
+
+    assert attachments.sniff(data) is None
+
+
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        ("shot.png", "shot.png"),
+        ("../../etc/passwd", ".._.._etc_passwd"),
+        ("a\\b.png", "a_b.png"),
+        ("bad\x00\nname\x1b.png", "badname.png"),
+        ("‮gnp.exe", "gnp.exe"),  # no direction override can disguise it
+        ("لقطة شاشة.png", "لقطة شاشة.png"),
+        ("x" * 200, "x" * 120),
+        ("", "image"),
+        ("  \t ", "image"),
+        (None, "image"),
+    ],
+)
+def test_display_names_are_sanitised(given: str | None, kept: str) -> None:
+    from rubban.service import attachments
+
+    assert attachments.clean_name(given) == kept
+
+
+async def _chunks(*parts: bytes):  # type: ignore[no-untyped-def]
+    for p in parts:
+        yield p
+
+
+def _store(
+    conn: sqlite3.Connection, locs: object, cid: str, *parts: bytes, limit: int | None = None
+):  # type: ignore[no-untyped-def]
+    import asyncio
+
+    from rubban.service import attachments
+
+    kw = {} if limit is None else {"limit": limit}
+    return asyncio.run(attachments.store(
+        conn, locs, _chunks(*parts), conversation_id=cid, launch_id="l", user_id="owner",
+        name="shot.png", **kw,
+    ))  # type: ignore[arg-type]  # fmt: skip
+
+
+def _files(locs: object, cid: str) -> list[str]:
+    folder = locs.attachments / cid  # type: ignore[attr-defined]
+    return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
+
+
+def test_an_upload_is_stored_owner_only_then_recorded(conn: sqlite3.Connection, locs) -> None:  # type: ignore[no-untyped-def]
+    import stat as st
+
+    from rubban.service import attachments
+
+    cid = db_conversation(conn)
+    a = _store(conn, locs, cid, PNG[:5], PNG[5:])  # sniffed across chunks
+    assert (a.media_type, a.size, a.name, a.state) == (
+        "image/png",
+        len(PNG),
+        "shot.png",
+        "uploaded",
+    )
+    path = attachments.path_of(locs, a)
+    assert path.is_absolute() and path == locs.attachments / cid / f"{a.id}.png"
+    assert path.read_bytes() == PNG and _files(locs, cid) == [f"{a.id}.png"]  # no temp file left
+    assert st.S_IMODE(path.stat().st_mode) == 0o600
+    for d in (locs.attachments, path.parent):
+        assert st.S_IMODE(d.stat().st_mode) == 0o700
+    assert attachments.read(locs, a) == PNG
+
+
+@pytest.mark.parametrize(
+    ("parts", "code"),
+    [
+        ((b"hello, a renamed text file",), "not_an_image"),
+        ((b"\x89PN",), "not_an_image"),
+        ((b"",), "not_an_image"),
+        ((PNG, b"\x00" * 100), "attachment_too_large"),
+    ],
+)
+def test_a_refused_upload_leaves_nothing(conn: sqlite3.Connection, locs, parts, code) -> None:  # type: ignore[no-untyped-def]
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    with pytest.raises(repo.AttachmentError) as e:
+        _store(conn, locs, cid, *parts, limit=len(PNG) + 10)
+    assert e.value.code == code
+    assert _files(locs, cid) == []
+    assert conn.execute("SELECT COUNT(*) FROM attachment").fetchone()[0] == 0
+
+
+def test_an_upload_exactly_at_the_cap_is_kept(conn: sqlite3.Connection, locs) -> None:  # type: ignore[no-untyped-def]
+    from rubban.service import attachments
+
+    assert attachments.MAX_BYTES == 10 * 1024 * 1024
+    cid = db_conversation(conn)
+    a = _store(conn, locs, cid, PNG, b"\x00" * 10, limit=len(PNG) + 10)
+    assert a.size == len(PNG) + 10
+
+
+def test_a_failed_insert_removes_the_file(conn: sqlite3.Connection, locs) -> None:  # type: ignore[no-untyped-def]
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    for _ in range(repo.UNSENT_PER_USER):
+        _store(conn, locs, cid, PNG)
+    with pytest.raises(repo.AttachmentError) as e:
+        _store(conn, locs, cid, PNG)
+    assert e.value.code == "upload_quota"
+    assert len(_files(locs, cid)) == repo.UNSENT_PER_USER  # the refused one's file is gone
+
+
+def _age(conn: sqlite3.Connection, aid: str, hours: float, column: str = "uploaded_at") -> None:
+    from datetime import UTC, datetime, timedelta
+
+    then = (datetime.now(UTC) - timedelta(hours=hours)).isoformat(timespec="milliseconds")
+    conn.execute(f"UPDATE attachment SET {column} = ? WHERE id = ?", (then, aid))
+
+
+def test_unsent_uploads_go_after_24_hours(conn: sqlite3.Connection, locs) -> None:  # type: ignore[no-untyped-def]
+    import os
+    import time
+
+    from rubban.service import attachments
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    old, recent, reserved, stale_reserved = (_store(conn, locs, cid, PNG) for _ in range(4))
+    for a in (old, reserved, stale_reserved):
+        _age(conn, a.id, 25)
+    _age(conn, recent.id, 23)
+    repo.reserve_attachments(conn, [reserved.id, stale_reserved.id], conversation_id=cid,
+                             user_id="owner")  # fmt: skip
+    _age(conn, stale_reserved.id, 2, "reserved_at")
+    stray = locs.attachments / cid / "0190-no-row.png"  # an upload cut short before its row
+    fresh_stray = locs.attachments / cid / ".0190-in-flight.tmp"
+    stray.write_bytes(PNG)
+    fresh_stray.write_bytes(PNG)
+    past = time.time() - 2 * 3600
+    os.utime(stray, (past, past))
+    gone = locs.attachments / "no-such-conversation"
+    gone.mkdir(mode=0o700)
+    os.utime(gone, (past, past))
+    # A reservation older than an hour goes back first, so a day-old one goes with the rest.
+    assert attachments.sweep_unsent(conn, locs) == 2
+    for a in (old, stale_reserved):
+        assert repo.get_attachment(conn, a.id) is None
+        assert not attachments.path_of(locs, a).exists()
+    for a in (recent, reserved):
+        assert attachments.path_of(locs, a).exists()
+    assert repo.get_attachment(conn, reserved.id).state == "sending"  # type: ignore[union-attr]
+    assert not stray.exists() and fresh_stray.exists() and not gone.exists()
+
+
+def test_retention_removes_only_the_pruned_messages_attachments(
+    conn: sqlite3.Connection, locs
+) -> None:  # type: ignore[no-untyped-def]
+    from rubban.service import attachments
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    sent = []
+    for text in ("first", "second"):
+        a = _store(conn, locs, cid, PNG)
+        repo.reserve_attachments(conn, [a.id], conversation_id=cid, user_id="owner")
+        with repo.transaction(conn):
+            mid = repo.add_conversation_message(conn, conversation_id=cid, author="user",
+                                                text=text, user_id="owner", max_age_days=None,
+                                                max_messages=None)  # fmt: skip
+            repo.mark_sent(conn, [a.id], message_id=mid)
+        sent.append(a)
+    unsent = _store(conn, locs, cid, PNG)
+    repo.prune_conversation(conn, cid, max_age_days=365, max_messages=1)
+    assert attachments.sweep(conn, locs) == 1
+    assert repo.get_attachment(conn, sent[0].id) is None
+    assert not attachments.path_of(locs, sent[0]).exists()
+    for a in (sent[1], unsent):
+        assert repo.get_attachment(conn, a.id) is not None and attachments.path_of(locs, a).exists()
+    assert attachments.delete_for_conversation(conn, locs, cid) == 2
+    assert not (locs.attachments / cid).exists()
+
+
+def test_clear_record_removes_the_conversations_attachments(conn: sqlite3.Connection, locs) -> None:  # type: ignore[no-untyped-def]
+    from rubban.service import plans
+
+    cid, other = db_conversation(conn), db_conversation(conn)
+    _store(conn, locs, cid, PNG)
+    kept = _store(conn, locs, other, PNG)
+    plans.clear_record(conn, locs, cid)
+    assert not (locs.attachments / cid).exists()
+    assert conn.execute("SELECT id FROM attachment").fetchall()[0]["id"] == kept.id
+    assert (locs.attachments / other).exists()
+
+
+def test_the_retention_sweep_removes_orphaned_attachments(conn: sqlite3.Connection, locs) -> None:  # type: ignore[no-untyped-def]
+    from rubban.service import attachments, reconcile
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    a = _store(conn, locs, cid, PNG)
+    repo.reserve_attachments(conn, [a.id], conversation_id=cid, user_id="owner")
+    with repo.transaction(conn):
+        mid = repo.add_conversation_message(conn, conversation_id=cid, author="user", text="x",
+                                            user_id="owner", max_age_days=None,
+                                            max_messages=None)  # fmt: skip
+        repo.mark_sent(conn, [a.id], message_id=mid)
+    conn.execute("DELETE FROM room_message WHERE id = ?", (mid,))  # pruned elsewhere
+    reconcile.sweep_retention(conn, locs)
+    assert repo.get_attachment(conn, a.id) is None and not attachments.path_of(locs, a).exists()
+
+
+# --- 008: usage samples, daily rows and the plan windows (data-model.md, research U4) -------
+
+USID = "6f1c2a9e-3b4d-4c5e-8f70-1a2b3c4d5e6f"
+SAMPLE: dict[str, object] = {
+    "model": "claude-opus-5-5", "effort": "high", "version": "2.1.306", "cost": 0.5,
+    "lines_added": 10, "lines_removed": 2, "duration_ms": 60_000, "context_size": 200_000,
+    "context_tokens": 48_000, "context_pct": 24, "cur_input": 5, "cur_output": 60,
+    "cur_cache_write": 300, "cur_cache_read": 47_000, "five_pct": 40,
+    "five_resets_at": 1_900_000_000, "week_pct": 12, "week_resets_at": 1_900_500_000,
+}  # fmt: skip
+
+
+def _bound(
+    conn: sqlite3.Connection, sid: str = USID, member: str | None = "api"
+) -> tuple[str, str]:
+    from rubban.store import repo
+
+    lid = _launch(conn, member)
+    cid = repo.create_conversation(conn, workspace="alpha", member=member, folder="/f",
+                                   claude_session_id=sid, bound_source="launch_flag")  # fmt: skip
+    repo.link_launch(conn, lid, cid, sid)
+    return lid, cid
+
+
+def _days(conn: sqlite3.Connection, sid: str = USID) -> list[tuple[object, ...]]:
+    return [tuple(r) for r in conn.execute(
+        "SELECT day, model, utc_offset_min, cost_usd, lines_added, at FROM usage_daily"
+        " WHERE session_id = ? ORDER BY day, model", (sid,))]  # fmt: skip
+
+
+def test_v14_migrates_a_v13_database_with_its_data(tmp_path: Path) -> None:
+    from rubban.store import repo
+
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    lid = _launch(conn)
+    undo_v14(conn)
+    conn.execute("PRAGMA user_version=13")
+    db.migrate(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    launch = repo.get_launch(conn, lid)
+    assert launch is not None and launch.statusline is None  # started_before (U6)
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"usage_sample", "usage_daily", "plan_usage"} <= tables
+    pk = [r["name"] for r in sorted(conn.execute("PRAGMA table_info(usage_daily)"),
+                                    key=lambda r: r["pk"]) if r["pk"]]  # fmt: skip
+    assert pk == ["session_id", "day", "model"]
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(usage_sample)")}
+    assert {"session_id", "launch_id", "conversation_id", "at", "baseline", "cost_usd",
+            "five_resets_at", "cur_cache_read"} <= cols  # fmt: skip
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE launch_record SET statusline = 'sometimes' WHERE id = ?", (lid,))
+    for state in ("installed", "too_old", "owner_off", "owner_unsupported", "managed"):
+        conn.execute("UPDATE launch_record SET statusline = ? WHERE id = ?", (state, lid))
+    with pytest.raises(sqlite3.IntegrityError):  # one row only
+        conn.execute("INSERT INTO plan_usage (id, at) VALUES (2, ?)", (db.now(),))
+
+
+def test_record_usage_keeps_the_newest_sample_daily_rows_and_the_plan(
+    conn: sqlite3.Connection,
+) -> None:
+    from rubban.store import repo
+
+    lid, cid = _bound(conn)
+    assert repo.record_usage(conn, lid, USID, SAMPLE, "2026-01-01T10:00:00.000+00:00",
+                             branch_first=False, local=UTC)  # fmt: skip
+    s = repo.usage_for_session(conn, USID)
+    assert s is not None and (s.launch_id, s.conversation_id, s.baseline) == (lid, cid, False)
+    assert (s.model, s.cost_usd, s.context_tokens, s.five_pct, s.cur_cache_read) == (
+        "claude-opus-5-5",
+        0.5,
+        48_000,
+        40,
+        47_000,
+    )
+    later = SAMPLE | {"cost": 0.9, "lines_added": 15}
+    repo.record_usage(conn, lid, USID, later, "2026-01-01T11:00:00.000+00:00",
+                      branch_first=False, local=UTC)  # fmt: skip
+    older = SAMPLE | {"cost": 0.1}  # a late arrival never takes the newest's place
+    repo.record_usage(conn, lid, USID, older, "2026-01-01T09:00:00.000+00:00",
+                      branch_first=False, local=UTC)  # fmt: skip
+    assert repo.usage_for_session(conn, USID).cost_usd == 0.9  # type: ignore[union-attr]
+    assert _days(conn) == [("2026-01-01", "claude-opus-5-5", 0, 0.9, 15,
+                            "2026-01-01T11:00:00.000+00:00")]  # fmt: skip
+    switched = later | {"model": "claude-haiku-4-5", "cost": 1.0}  # a model switch, same day
+    repo.record_usage(conn, lid, USID, switched, "2026-01-01T12:00:00.000+00:00",
+                      branch_first=False, local=UTC)  # fmt: skip
+    repo.record_usage(conn, lid, USID, switched | {"cost": 1.2}, "2026-01-02T08:00:00.000+00:00",
+                      branch_first=False, local=UTC)  # fmt: skip
+    # Amounts, not totals (U5): each row holds what its model added that day.
+    assert [(d[0], d[1], d[3]) for d in _days(conn)] == [
+        ("2026-01-01", "claude-haiku-4-5", pytest.approx(0.1)),
+        ("2026-01-01", "claude-opus-5-5", pytest.approx(0.9)),
+        ("2026-01-02", "claude-haiku-4-5", pytest.approx(0.2))]  # fmt: skip
+    plan = repo.plan_usage(conn)
+    assert plan is not None and (plan.launch_id, plan.five_pct, plan.week_resets_at) == (
+        lid,
+        40,
+        1_900_500_000,
+    )
+    # A sample without plan windows leaves them as they were; one without cumulative values
+    # adds no daily row.
+    repo.record_usage(conn, lid, USID, {"model": "claude-haiku-4-5", "context_pct": 30},
+                      "2026-01-03T08:00:00.000+00:00", branch_first=False, local=UTC)  # fmt: skip
+    assert repo.plan_usage(conn) == plan
+    assert len(_days(conn)) == 3
+    s = repo.usage_for_session(conn, USID)
+    # A counter the reading lacks keeps its last value: the next amount is measured from it.
+    assert s is not None and s.context_pct == 30 and s.cost_usd == 1.2
+
+
+def _amounts(conn: sqlite3.Connection, sid: str = USID) -> dict[tuple[str, str], float]:
+    return {(d[0], d[1]): d[3] for d in _days(conn, sid)}  # type: ignore[misc]
+
+
+def test_a_switch_back_to_a_model_adds_to_its_own_row(conn: sqlite3.Connection) -> None:
+    """A -> B -> A the same day: each model's row gets only its own increases (U5)."""
+    from rubban.store import repo
+
+    lid, _cid = _bound(conn)
+    for hour, model, cost in ((9, "opus", 1.0), (10, "haiku", 1.5), (11, "opus", 2.5)):
+        repo.record_usage(conn, lid, USID, {"model": model, "cost": cost},
+                          f"2026-01-01T{hour:02}:00:00.000+00:00", branch_first=False,
+                          local=UTC)  # fmt: skip
+    assert _amounts(conn) == {("2026-01-01", "opus"): pytest.approx(2.0),
+                              ("2026-01-01", "haiku"): pytest.approx(0.5)}  # fmt: skip
+
+
+def test_a_branchs_first_reading_is_its_baseline(conn: sqlite3.Connection) -> None:
+    """A fork may carry its parent's total: $10 first, then $12, is $2 (U5)."""
+    from rubban.store import repo
+
+    lid, _cid = _bound(conn)
+    repo.record_usage(conn, lid, USID, {"model": "m", "cost": 10.0},
+                      "2026-01-01T09:00:00.000+00:00", branch_first=True, local=UTC)  # fmt: skip
+    repo.record_usage(conn, lid, USID, {"model": "m", "cost": 12.0},
+                      "2026-01-01T10:00:00.000+00:00", branch_first=True, local=UTC)  # fmt: skip
+    assert _amounts(conn) == {("2026-01-01", "m"): pytest.approx(2.0)}
+
+
+def test_a_branchs_baseline_is_per_counter(conn: sqlite3.Connection) -> None:
+    """A branch's first reading with only the model, then the inherited $10: that first cost
+    is still its baseline (0), and $12 next adds $2 (U5, per counter)."""
+    from rubban.store import repo
+
+    lid, _cid = _bound(conn)
+    for hour, usage in ((8, {"model": "m"}), (9, {"model": "m", "cost": 10.0}),
+                        (10, {"model": "m", "cost": 12.0, "lines_added": 7}),
+                        (11, {"model": "m", "cost": 12.0, "lines_added": 9})):  # fmt: skip
+        repo.record_usage(conn, lid, USID, usage, f"2026-01-01T{hour:02}:00:00.000+00:00",
+                          branch_first=True, local=UTC)  # fmt: skip
+    assert _amounts(conn) == {("2026-01-01", "m"): pytest.approx(2.0)}
+    lines = conn.execute("SELECT lines_added FROM usage_daily").fetchone()[0]
+    assert lines == 2  # 7 was the baseline of that counter too
+
+
+def test_a_counter_that_goes_down_starts_a_new_epoch(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    lid, _cid = _bound(conn)
+    for hour, cost in ((9, 3.0), (10, 1.0), (11, 1.5)):
+        repo.record_usage(conn, lid, USID, {"model": "m", "cost": cost},
+                          f"2026-01-01T{hour:02}:00:00.000+00:00", branch_first=False,
+                          local=UTC)  # fmt: skip
+    assert _amounts(conn) == {("2026-01-01", "m"): pytest.approx(4.5)}  # 3 + 1 + 0.5
+
+
+def test_a_resumed_session_continues_and_a_clear_starts_at_zero(conn: sqlite3.Connection) -> None:
+    """The same session id over two launches continues its counters; /clear's new id has its
+    own (U1)."""
+    from rubban.store import repo
+
+    lid, cid = _bound(conn)
+    repo.record_usage(conn, lid, USID, {"model": "m", "cost": 1.0},
+                      "2026-01-01T09:00:00.000+00:00", branch_first=False, local=UTC)  # fmt: skip
+    resumed = _launch(conn, "api")
+    repo.link_launch(conn, resumed, cid, USID)
+    repo.record_usage(conn, resumed, USID, {"model": "m", "cost": 1.4},
+                      "2026-01-02T09:00:00.000+00:00", branch_first=False, local=UTC)  # fmt: skip
+    assert _amounts(conn) == {("2026-01-01", "m"): 1.0, ("2026-01-02", "m"): pytest.approx(0.4)}
+    cleared = "0b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3"
+    repo.record_usage(conn, resumed, cleared, {"model": "m", "cost": 0.3},
+                      "2026-01-02T10:00:00.000+00:00", branch_first=False, local=UTC)  # fmt: skip
+    assert _amounts(conn, cleared) == {("2026-01-02", "m"): 0.3}
+
+
+def test_a_daily_row_is_the_hosts_local_day_with_its_offset(conn: sqlite3.Connection) -> None:
+    from datetime import timedelta, timezone
+
+    from rubban.store import repo
+
+    lid, _cid = _bound(conn)
+    repo.record_usage(conn, lid, USID, SAMPLE, "2026-01-01T22:30:00.000+00:00",
+                      branch_first=False, local=timezone(timedelta(hours=3)))  # fmt: skip
+    assert [(d[0], d[2]) for d in _days(conn)] == [("2026-01-02", 180)]
+
+
+def test_unbound_sessions_are_kept_without_a_conversation(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    lid, _cid = _bound(conn)
+    other = "0b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3"
+    repo.record_usage(conn, lid, other, SAMPLE, db.now(), branch_first=False)
+    s = repo.usage_for_session(conn, other)
+    assert s is not None and s.conversation_id is None and s.launch_id == lid
+    row = conn.execute("SELECT conversation_id, workspace, member FROM usage_daily"
+                       " WHERE session_id = ?", (other,)).fetchone()  # fmt: skip
+    assert tuple(row) == (None, "alpha", "api")
+    assert not repo.record_usage(conn, "no-such-launch", other, SAMPLE, db.now(),
+                                 branch_first=False)  # fmt: skip
+
+
+def test_a_branch_launchs_first_sample_is_a_baseline(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    lid, _cid = _bound(conn)
+    repo.record_usage(conn, lid, USID, SAMPLE, "2026-01-01T10:00:00.000+00:00",
+                      branch_first=True)  # fmt: skip
+    repo.record_usage(conn, lid, USID, SAMPLE, "2026-01-01T11:00:00.000+00:00",
+                      branch_first=False)  # fmt: skip
+    assert repo.usage_for_session(conn, USID).baseline is True  # type: ignore[union-attr]
+
+
+def test_record_usage_is_all_or_nothing(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    lid, _cid = _bound(conn)
+    conn.execute("CREATE TEMP TRIGGER no_plan BEFORE INSERT ON plan_usage"
+                 " BEGIN SELECT RAISE(ABORT, 'planted'); END")  # fmt: skip
+    with pytest.raises(sqlite3.IntegrityError):
+        repo.record_usage(conn, lid, USID, SAMPLE, db.now(), branch_first=False)
+    assert repo.usage_for_session(conn, USID) is None and _days(conn) == []
+
+
+def test_usage_rows_go_with_the_conversations_clear(conn: sqlite3.Connection, locs) -> None:  # type: ignore[no-untyped-def]
+    from rubban.service import plans
+    from rubban.store import repo
+
+    lid, cid = _bound(conn)
+    other_sid = "0b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3"
+    other_lid, other_cid = _bound(conn, other_sid, member="web")
+    repo.record_usage(conn, other_lid, other_sid, SAMPLE, "2026-01-01T09:00:00.000+00:00",
+                      branch_first=False)  # fmt: skip
+    repo.record_usage(conn, lid, USID, SAMPLE, "2026-01-01T10:00:00.000+00:00",
+                      branch_first=False)  # fmt: skip
+    assert repo.plan_usage(conn).launch_id == lid  # type: ignore[union-attr]
+    plans.clear_record(conn, locs, cid)
+    assert repo.usage_for_session(conn, USID) is None and _days(conn) == []
+    plan = repo.plan_usage(conn)  # account-wide: the windows stay, the link to it goes
+    assert plan is not None and plan.launch_id is None and plan.five_pct == 40
+    assert repo.usage_for_session(conn, other_sid) is not None  # another's rows stay
+    assert len(_days(conn, other_sid)) == 1
+    assert other_cid != cid
+
+
+def test_a_reading_from_the_future_is_kept_as_received_now(conn: sqlite3.Connection) -> None:
+    """A reading time ahead of the service's clock is clamped to now (review): a skewed or
+    forged time never makes every later, true reading look older and be ignored."""
+    from datetime import datetime
+
+    from rubban.store import repo
+
+    lid, _cid = _bound(conn)
+    before = datetime.fromisoformat(db.now())
+    repo.record_usage(conn, lid, USID, {"model": "m", "cost": 1.0},
+                      "2999-01-01T10:00:00.000+00:00", branch_first=False)  # fmt: skip
+    s = repo.usage_for_session(conn, USID)
+    assert s is not None
+    assert before <= datetime.fromisoformat(s.at) <= datetime.fromisoformat(db.now())
+    repo.record_usage(conn, lid, USID, {"model": "m", "cost": 1.5}, db.now(), branch_first=False)
+    assert repo.usage_for_session(conn, USID).cost_usd == 1.5  # type: ignore[union-attr]
+
+
+def test_a_sessions_earlier_readings_join_its_conversation_once_bound(
+    conn: sqlite3.Connection,
+) -> None:
+    """Readings recorded before the launch's session binding was known get its conversation
+    when it is (review): the first binding, a /clear session and a late past session alike."""
+    from rubban.store import repo
+
+    def owner(sid: str) -> set[object]:
+        rows = conn.execute("SELECT conversation_id FROM usage_daily WHERE session_id = ?"
+                            " UNION ALL SELECT conversation_id FROM usage_sample"
+                            " WHERE session_id = ?", (sid, sid))  # fmt: skip
+        return {r[0] for r in rows}
+
+    lid = _launch(conn)
+    first = repo.create_conversation(conn, workspace="alpha", member="api", folder="/f")
+    repo.link_launch(conn, lid, first)  # Rubban could not choose the id: a placeholder
+    repo.record_usage(conn, lid, USID, SAMPLE, db.now(), branch_first=False)
+    assert owner(USID) == {None}
+    assert repo.bind_launch_session(conn, lid, USID) == first
+    assert owner(USID) == {first}
+    cleared, past = "0b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3", "1b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3"
+    after = repo.create_conversation(conn, workspace="alpha", member="api", folder="/f")
+    repo.record_usage(conn, lid, cleared, SAMPLE, db.now(), branch_first=False)
+    assert repo.open_launch_session(conn, lid, after, cleared)
+    assert owner(cleared) == {after}
+    older = repo.create_conversation(conn, workspace="alpha", member="api", folder="/f")
+    repo.record_usage(conn, lid, past, SAMPLE, db.now(), branch_first=False)
+    repo.add_past_launch_session(conn, lid, older, past, db.now())
+    assert owner(past) == {older}
+    # A row that already has a conversation keeps it.
+    repo.add_past_launch_session(conn, lid, first, past, db.now())
+    assert owner(past) == {older}
+
+
+# --- 007: schema v15 (data-model.md; research W1, W6, W9.6) -----------------------------------
+
+
+def test_v15_checks_launch_record_and_its_child_tables_only(tmp_path: Path) -> None:
+    """Review: after the rebuild, the foreign keys of launch_record and of the tables that point
+    at it are checked, not the whole database: a dangling row elsewhere does not stop the
+    migration, one in a child table does, named in the error, and it rolls back whole."""
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    _launch(conn)
+    undo_v15(conn)
+    conn.execute("PRAGMA user_version=14")
+    conn.execute("PRAGMA foreign_keys=OFF")
+    conn.execute("INSERT INTO lifecycle_event (id, conversation_id, at, kind, source)"
+                 " VALUES ('e1', 'no-conversation', ?, 'started', 'cli')", (db.now(),))  # fmt: skip
+    conn.execute("INSERT INTO observation (id, launch_id, source, kind, received_at)"
+                 " VALUES ('o1', 'no-launch', 'tmux', 'pane_alive', ?)", (db.now(),))  # fmt: skip
+    conn.execute("PRAGMA foreign_keys=ON")
+    with pytest.raises(sqlite3.IntegrityError, match=r"in table observation point at no row"):
+        db.migrate(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 14  # rolled back whole
+    conn.execute("DELETE FROM observation WHERE id = 'o1'")
+    db.migrate(conn)  # the dangling lifecycle_event row is not launch_record's business
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+
+
+def test_v15_migrates_a_v14_database_with_its_data(tmp_path: Path) -> None:
+    """The launch_record rebuild keeps every row, column and index, and every table that points
+    at it keeps its rows: nothing cascades, nothing is set to NULL (foreign keys are off only
+    while the table is rebuilt, and on again after)."""
+    from rubban.store import repo
+
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    lid = _launch(conn)
+    conn.execute(
+        "UPDATE launch_record SET statusline = 'installed', ended_by = 'board', exited_at = ?,"
+        " cwd = '/w/api', hook_token_hash = 'h', permission_mode = 'plan', board_origin = 1"
+        " WHERE id = ?",
+        (db.now(), lid),
+    )
+    cid = repo.create_conversation(conn, workspace="alpha", member="api", folder="/f",
+                                   claude_session_id=USID, bound_source="launch_flag")  # fmt: skip
+    repo.link_launch(conn, lid, cid, USID)
+    repo.record_usage(conn, lid, USID, SAMPLE, db.now(), branch_first=False)
+    repo.add_observation(conn, launch_id=lid, source="hook:x", kind="session_started")
+    before = conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone()
+    counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+              for t in ("usage_sample", "usage_daily", "plan_usage", "observation",
+                        "launch_conversation")}  # fmt: skip
+    undo_v15(conn)
+    conn.execute("PRAGMA user_version=14")
+    db.migrate(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    after = conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone()
+    assert dict(after) == dict(before)
+    for table, n in counts.items():
+        assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == n, table
+    assert conn.execute("SELECT launch_id FROM plan_usage").fetchone()[0] == lid
+    indexes = {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'index'"
+        " AND tbl_name = 'launch_record'")}  # fmt: skip
+    assert {"launch_ws", "launch_claude"} <= indexes
+    assert not conn.execute("PRAGMA foreign_key_check").fetchall()
+    # The new kind, and nothing else.
+    conn.execute("UPDATE launch_record SET kind = 'partner_shell' WHERE id = ?", (lid,))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE launch_record SET kind = 'helper' WHERE id = ?", (lid,))
+    with pytest.raises(sqlite3.IntegrityError):  # 008's statusline CHECK is kept
+        conn.execute("UPDATE launch_record SET statusline = 'sometimes' WHERE id = ?", (lid,))
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"settings_change", "file_version", "file_note", "file_mark"} <= tables
+    assert "launch_record_v15" not in tables
+    # Foreign keys still hold on the rebuilt table.
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO card_view (user_id, launch_id, last_opened_at)"
+                     " VALUES ('nobody', 'no-launch', ?)", (db.now(),))  # fmt: skip
+
+
+def test_a_rebuild_that_breaks_a_foreign_key_is_rolled_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """007 review I1: a rebuild runs with foreign keys off, so nothing stops a faulty copy from
+    leaving rows that point nowhere. The migration checks every key before it commits and
+    rolls the whole version back on any such row."""
+    from rubban.store import repo
+
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    lid = _launch(conn)
+    repo.add_observation(conn, launch_id=lid, source="hook:x", kind="session_started")
+    undo_v15(conn)
+    conn.execute("PRAGMA user_version=14")
+    broken = db._MIGRATIONS[15].replace(  # pyright: ignore[reportPrivateUsage]
+        "statusline FROM launch_record;", "statusline FROM launch_record WHERE 0;"
+    )
+    assert broken != db._MIGRATIONS[15]  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setitem(db._MIGRATIONS, 15, broken)  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(sqlite3.IntegrityError, match="foreign_key_check"):
+        db.migrate(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 14
+    assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    assert conn.execute("SELECT id FROM launch_record").fetchall()[0][0] == lid  # kept
+    assert not conn.execute("PRAGMA foreign_key_check").fetchall()
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert "settings_change" not in tables and "launch_record_v15" not in tables
+
+
+def test_v15_checks(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    vid = repo.record_file_version(conn, cid, "out/a.png", 1, 10)
+    assert vid is not None
+    with pytest.raises(sqlite3.IntegrityError):  # one row per (conversation, rel, mtime, size)
+        conn.execute("INSERT INTO file_version (id, conversation_id, rel, mtime_ns, size,"
+                     " first_seen_at) VALUES ('x', ?, 'out/a.png', 1, 10, ?)",
+                     (cid, db.now()))  # fmt: skip
+    good = {"x_pct": 10.0, "y_pct": 20.0, "kind": "image", "text": "ok", "state": "unsent",
+            "sent_at": None}  # fmt: skip
+    for bad in ({"x_pct": 100.5}, {"y_pct": -1.0}, {"kind": "audio"}, {"text": ""},
+                {"text": "x" * 1001}, {"state": "gone"}, {"state": "sent"},
+                {"sent_at": db.now()}):  # fmt: skip
+        row = good | bad
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO file_note (id, conversation_id, rel, version_id, state, kind, x_pct,"
+                " y_pct, text, author, created_at, sent_at)"
+                " VALUES (?, ?, 'out/a.png', ?, ?, ?, ?, ?, ?, 'u', ?, ?)",
+                (db.new_id(), cid, vid, row["state"], row["kind"], row["x_pct"], row["y_pct"],
+                 row["text"], db.now(), row["sent_at"]),
+            )  # fmt: skip
+    with pytest.raises(sqlite3.IntegrityError):  # a note names a recorded version
+        conn.execute(
+            "INSERT INTO file_note (id, conversation_id, rel, version_id, kind, x_pct, y_pct,"
+            " text, author, created_at) VALUES ('n', ?, 'out/a.png', 'nope', 'image', 1, 1,"
+            " 't', 'u', ?)",
+            (cid, db.now()),
+        )
+    repo.set_mark(conn, cid, vid, "approved", "u")
+    repo.set_mark(conn, cid, vid, "changes", "u")  # one mark per version: replaced
+    assert [m.mark for m in repo.file_marks(conn, cid).values()] == ["changes"]
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE file_mark SET mark = 'maybe'")
+
+
+def test_versions_are_capped_and_annotated_ones_are_never_evicted(
+    conn: sqlite3.Connection,
+) -> None:
+    """W9.6: at most MAX_VERSIONS per (conversation, path), oldest first, except a version that
+    has notes or a mark; the newest one is always kept. Notes reference the version's id."""
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    first = repo.record_file_version(conn, cid, "a.png", 1, 1, at="2026-10-01T00:00:00.001+00:00")
+    second = repo.record_file_version(conn, cid, "a.png", 2, 1, at="2026-10-01T00:00:00.002+00:00")
+    assert first and second
+    assert repo.record_file_version(conn, cid, "a.png", 1, 1) == first  # seen again: the same row
+    note = repo.add_file_note(conn, version_id=first, kind="image", x_pct=1, y_pct=2, t_ms=None,
+                              page=None, text="keep me", author="u")  # fmt: skip
+    assert note.version_id == first and note.rel == "a.png" and note.state == "unsent"
+    repo.set_mark(conn, cid, second, "approved", "u")
+    for i in range(3, 30):
+        repo.record_file_version(conn, cid, "a.png", i, 1,
+                                 at=f"2026-10-01T00:00:{i:02d}.000+00:00")  # fmt: skip
+    kept = repo.file_versions(conn, cid)
+    assert len(kept) == repo.MAX_VERSIONS
+    ids = [v.id for v in kept]
+    assert first in ids and second in ids  # annotated: never evicted
+    assert [v.mtime_ns for v in kept][-1] == 29  # the newest stays
+    assert [v.mtime_ns for v in kept][2:] == list(range(12, 30))  # the oldest others went
+    other = repo.record_file_version(conn, cid, "b.png", 1, 1)  # per path
+    assert other and len(repo.file_versions(conn, cid, "b.png")) == 1
+
+
+def test_the_newest_version_stays_when_every_older_one_is_annotated(
+    conn: sqlite3.Connection,
+) -> None:
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    for i in range(repo.MAX_VERSIONS):
+        vid = repo.record_file_version(conn, cid, "a.png", i, 1,
+                                       at=f"2026-10-01T00:00:{i:02d}.000+00:00")  # fmt: skip
+        assert vid
+        repo.set_mark(conn, cid, vid, "approved", "u")
+    newest = repo.record_file_version(conn, cid, "a.png", 99, 1)
+    assert newest and newest in [v.id for v in repo.file_versions(conn, cid)]
+    assert len(repo.file_versions(conn, cid)) == repo.MAX_VERSIONS + 1
+
+
+def test_notes_reserve_release_send_and_their_limit(conn: sqlite3.Connection) -> None:
+    """W9.9: a Send reserves a version's unsent notes at once (a second finds none); a refusal
+    gives them back; delivery marks them sent with the time. At most MAX_UNSENT per file."""
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    v1 = repo.record_file_version(conn, cid, "a.png", 1, 1)
+    v2 = repo.record_file_version(conn, cid, "a.png", 2, 1)
+    assert v1 and v2
+
+    def add(vid: str, text: str) -> repo.FileNote:
+        return repo.add_file_note(conn, version_id=vid, kind="image", x_pct=50, y_pct=50,
+                                  t_ms=None, page=None, text=text, author="u")  # fmt: skip
+
+    a, b, c = add(v1, "a"), add(v1, "b"), add(v2, "c")
+    taken = repo.reserve_file_notes(conn, cid, v1)
+    assert [n.id for n in taken] == [a.id, b.id]
+    assert repo.reserve_file_notes(conn, cid, v1) == []  # a second Send finds nothing
+    with pytest.raises(repo.NoteError) as exc:
+        repo.update_file_note(conn, a.id, text="changed")
+    assert exc.value.code == "note_sent"
+    assert repo.release_file_notes(conn, [a.id, b.id]) == 2
+    assert {n.state for n in repo.file_notes(conn, cid, version_id=v1)} == {"unsent"}
+    taken = repo.reserve_file_notes(conn, cid, v1)
+    repo.mark_file_notes_sent(conn, [n.id for n in taken])
+    sent = repo.file_notes(conn, cid, version_id=v1)
+    assert {n.state for n in sent} == {"sent"} and all(n.sent_at for n in sent)
+    assert repo.release_file_notes(conn, [a.id]) == 0  # a sent note never goes back
+    with pytest.raises(repo.NoteError):
+        repo.delete_file_note(conn, a.id)
+    assert repo.get_file_note(conn, c.id).state == "unsent"  # type: ignore[union-attr]
+    # A reservation the service left (stopped mid-send) goes back at start.
+    repo.reserve_file_notes(conn, cid, v2)
+    assert repo.release_sending_file_notes(conn) == 1
+    # The unsent limit is per file (all of its versions), sent ones not counted.
+    for i in range(repo.MAX_UNSENT - 1):
+        add(v2, f"n{i}")
+    with pytest.raises(repo.NoteError) as exc:
+        add(v1, "one too many")
+    assert exc.value.code == "too_many_notes"
+
+
+def test_settings_changes_are_recorded_newest_first(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    repo.add_settings_change(conn, "alpha", "tools.files", True, "u1",
+                             at="2026-10-01T00:00:00.000+00:00")  # fmt: skip
+    repo.add_settings_change(conn, "alpha", "tools.files", False, "u1",
+                             at="2026-10-02T00:00:00.000+00:00")  # fmt: skip
+    repo.add_settings_change(conn, "beta", "show_cost", True, "u1")
+    rows = repo.settings_changes(conn, "alpha")
+    assert [(r.key, r.value, r.user_id) for r in rows] == [
+        ("tools.files", False, "u1"), ("tools.files", True, "u1")]  # fmt: skip
+
+
+def test_clear_record_removes_versions_notes_and_marks(conn: sqlite3.Connection, locs) -> None:  # type: ignore[no-untyped-def]
+    from rubban.service import plans
+    from rubban.store import repo
+
+    cid, other = db_conversation(conn), db_conversation(conn)
+    for c in (cid, other):
+        vid = repo.record_file_version(conn, c, "a.png", 1, 1)
+        assert vid
+        repo.add_file_note(conn, version_id=vid, kind="image", x_pct=1, y_pct=1, t_ms=None,
+                           page=None, text="private words", author="u")  # fmt: skip
+        repo.set_mark(conn, c, vid, "approved", "u")
+    plans.clear_record(conn, locs, cid)
+    for table in ("file_version", "file_note", "file_mark"):
+        rows = conn.execute(f"SELECT conversation_id FROM {table}").fetchall()
+        assert [r[0] for r in rows] == [other], table
+
+
+def test_retention_takes_the_versions_of_pruned_replies_and_expires_notes_and_marks(
+    conn: sqlite3.Connection,
+) -> None:
+    """When retention prunes messages, a version only a pruned reply named goes, unless it has
+    notes or a mark; notes and marks older than ``max_age_days`` expire. No row is left
+    pointing at nothing."""
+    from datetime import UTC, datetime, timedelta
+
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    old = (datetime.now(UTC) - timedelta(days=40)).isoformat()
+    recent = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+
+    def message(at: str) -> str:
+        return repo.add_conversation_message(conn, conversation_id=cid, author="agent",
+                                             text="reply", max_age_days=None, max_messages=None,
+                                             created_at=at)  # fmt: skip
+
+    gone, kept = message(old), message(recent)
+    plain = repo.record_file_version(conn, cid, "a.png", 1, 1, message_id=gone, at=old)
+    noted = repo.record_file_version(conn, cid, "a.png", 2, 1, message_id=gone, at=old)
+    marked = repo.record_file_version(conn, cid, "a.png", 3, 1, message_id=gone, at=old)
+    fresh_note = repo.record_file_version(conn, cid, "a.png", 4, 1, message_id=gone, at=old)
+    named = repo.record_file_version(conn, cid, "b.png", 1, 1, message_id=kept, at=recent)
+    assert plain and noted and marked and fresh_note and named
+    note_args = {"kind": "image", "x_pct": 1, "y_pct": 1, "t_ms": None, "page": None,
+                 "author": "u"}  # fmt: skip
+    old_note = repo.add_file_note(conn, version_id=noted, text="old", at=old, **note_args)
+    new_note = repo.add_file_note(conn, version_id=fresh_note, text="new", at=recent,
+                                  **note_args)  # fmt: skip
+    repo.set_mark(conn, cid, marked, "approved", "u")
+    conn.execute("UPDATE file_mark SET at = ? WHERE version_id = ?", (old, marked))
+    repo.set_mark(conn, cid, named, "changes", "u")
+    assert repo.prune_conversation(conn, cid, max_age_days=30, max_messages=100) == 1
+    left = {v.id for v in repo.file_versions(conn, cid)}
+    # The pruned reply's versions went once nothing kept them; a recent note keeps its own.
+    assert left == {fresh_note, named}
+    assert {n.id for n in repo.file_notes(conn, cid)} == {new_note.id}
+    assert old_note.id not in {r[0] for r in conn.execute("SELECT id FROM file_note")}
+    assert set(repo.file_marks(conn, cid)) == {named}
+    for table in ("file_note", "file_mark"):  # nothing points at a version that went
+        assert not conn.execute(
+            f"SELECT 1 FROM {table} t WHERE NOT EXISTS"
+            " (SELECT 1 FROM file_version v WHERE v.id = t.version_id)"
+        ).fetchall(), table
+
+
+def test_retention_never_deletes_a_note_being_sent(conn: sqlite3.Connection) -> None:
+    """Review: a note past the age limit while its Send is typing it stays, with its version;
+    once given back (or sent), the next sweep decides as for any other."""
+    from datetime import UTC, datetime, timedelta
+
+    from rubban.store import repo
+
+    cid = db_conversation(conn)
+    old = (datetime.now(UTC) - timedelta(days=40)).isoformat()
+    vid = repo.record_file_version(conn, cid, "a.png", 1, 1, at=old)
+    assert vid
+    note = repo.add_file_note(conn, version_id=vid, text="old", at=old, kind="image", x_pct=1,
+                              y_pct=1, t_ms=None, page=None, author="u")  # fmt: skip
+    assert [n.id for n in repo.reserve_file_notes(conn, cid, vid)] == [note.id]  # sending
+    repo.prune_conversation(conn, cid, max_age_days=30, max_messages=100)
+    assert [n.id for n in repo.file_notes(conn, cid)] == [note.id]
+    assert {v.id for v in repo.file_versions(conn, cid)} == {vid}
+    repo.release_file_notes(conn, [note.id])
+    repo.prune_conversation(conn, cid, max_age_days=30, max_messages=100)
+    assert repo.file_notes(conn, cid) == [] and repo.file_versions(conn, cid) == []
+
+
+# --- 010: schema v16, the user's palette (plan.md) --------------------------------------------
+
+
+def test_v16_migrates_a_v15_database_keeping_every_user(tmp_path: Path) -> None:
+    """Every user row survives with its data and reads Ember; only the three palettes fit."""
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    _user(conn, "ana")
+    conn.execute("UPDATE board_user SET theme = 'dark', locale = 'ar' WHERE id = 'ana'")
+    _user(conn, "bo")
+    before = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM board_user")}
+    undo_v16(conn)
+    conn.execute("PRAGMA user_version=15")
+    assert "palette" not in {r["name"] for r in conn.execute("PRAGMA table_info(board_user)")}
+    db.migrate(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    after = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM board_user")}
+    assert after == before
+    assert {r["palette"] for r in after.values()} == {"ember"}
+    col = next(r for r in conn.execute("PRAGMA table_info(board_user)") if r["name"] == "palette")
+    assert col["notnull"] == 1 and col["dflt_value"] == "'ember'"
+    for ok in ("ember", "slate", "tide"):
+        conn.execute("UPDATE board_user SET palette = ? WHERE id = 'ana'", (ok,))
+    for bad in ("Ember", "", "neon", None):
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("UPDATE board_user SET palette = ? WHERE id = 'ana'", (bad,))
+    assert conn.execute("SELECT palette FROM board_user WHERE id = 'ana'").fetchone()[0] == "tide"
+
+
+def test_a_broken_v16_rolls_back_and_keeps_every_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A v16 that fails part way (here: a planted bad statement after the column is added)
+    leaves the database at v15, with no palette column and every user row as it was."""
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    _user(conn, "ana")
+    undo_v16(conn)
+    conn.execute("PRAGMA user_version=15")
+    before = [dict(r) for r in conn.execute("SELECT * FROM board_user")]
+    good = db._MIGRATIONS[16]  # pyright: ignore[reportPrivateUsage]
+    broken = good + "\n    UPDATE board_user SET palette = 'neon';\n"
+    monkeypatch.setitem(db._MIGRATIONS, 16, broken)  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(sqlite3.IntegrityError):
+        db.migrate(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 15
+    assert "palette" not in {r["name"] for r in conn.execute("PRAGMA table_info(board_user)")}
+    assert [dict(r) for r in conn.execute("SELECT * FROM board_user")] == before
+
+
+def test_v17_keeps_every_launch_and_adds_the_mode_event(tmp_path: Path) -> None:
+    """010 review: the hook event that reported a permission mode is kept; a v16 launch keeps
+    its mode and reads no event (its badge then says "hook", as before)."""
+    from rubban.store import repo
+
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    lid = repo.record_launch(
+        conn, workspace="demo", member="api", kind="member_session", tmux_session="rub_demo_api",
+        tmux_window="claude", argv=["claude"], settings_path=None,
+    )  # fmt: skip
+    repo.set_permission_mode(conn, lid, "auto", "2026-10-21T10:00:00.000+00:00")
+    undo_v17(conn)
+    conn.execute("PRAGMA user_version=16")
+    before = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
+    db.migrate(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 17
+    after = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
+    assert after.pop("permission_mode_event") is None and after == before
+    repo.set_permission_mode(conn, lid, "auto", None, "PreToolUse")
+    got = repo.get_launch(conn, lid)
+    assert got is not None and got.permission_mode_event == "PreToolUse"

@@ -1,8 +1,8 @@
 {
-  "_doc": "Arabic review list (Constitution XI-b). Every Arabic entry here is composed in Arabic from the concept but NOT yet confirmed by a native reader; only the maintainer can confirm. 'areas' holds every ar key added or changed on branch 002, grouped for review, with the current Arabic, the English source and a note where relevant. 'carried_from_001' lists keys unchanged since 001 that are still unconfirmed. To confirm an entry, delete it from this file.",
-  "status": "unconfirmed: nothing in this file has been confirmed by the maintainer (T092, 2026-10-20).",
+  "_doc": "Arabic review list (Constitution XI-b). Lists every Arabic term and key that is composed in Arabic from the concept but NOT yet confirmed by a native reader, across features (001, 002, 003 Remote Control, 004, 005, 006, 007, 008 and their review fixes); only the maintainer can confirm. 'terms' fixes one Arabic term per concept for the whole catalogue. 'areas' groups the keys by feature, with the current Arabic, the English source and a note where relevant. 'open_questions' are term choices still to decide. 'fixes_t092' and 'fixes_review_006' record wording fixed after review. 'carried_from_001' lists keys unchanged since 001 that are still unconfirmed. To confirm an entry, delete it from this file.",
+  "status": "unconfirmed: nothing in this file has been confirmed by the maintainer (T092 2026-10-20; whole-branch review of 006, 2026-10-21).",
   "terms": {
-    "_doc": "One concept, one term (XI-b). Enforced across the 002 keys; reuse these when adding keys. Entries marked open are listed under open_questions.",
+    "_doc": "One concept, one term (XI-b), across the whole catalogue. Reuse these when adding keys. Entries marked open are listed under open_questions.",
     "lead": "القائدة (feminine; CLI status lines from 001 say الجلسة القائدة for the lead's session)",
     "member": "عضو",
     "project": "مشروع",
@@ -47,7 +47,36 @@
     "Stale (display state: no recent signal)": "لا إشارة حديثة",
     "Offline (display state: not running, not stopped by Rubban)": "غير متصلة",
     "Stopped (display state: Rubban stopped it)": "متوقفة",
-    "usage limit / rate-limited": "حدّ الاستخدام / بلغت حدّ الاستخدام"
+    "usage limit / rate-limited": "حدّ الاستخدام / بلغت حدّ الاستخدام",
+    "lock / locked / unlock (006 session lock)": "أقفِل / مقفلة (الجلسة) / افتح القفل",
+    "Retry (006, after a rate limit)": "أعد المحاولة (button) / إعادة محاولة (record tag); continue stays in English",
+    "Compact (006, Claude Code's /compact)": "ضغط السياق",
+    "Restart (006: stop and resume a conversation)": "أعد التشغيل / إعادة التشغيل",
+    "usage (008 page and figures)": "الاستخدام",
+    "status line (Claude Code's statusLine)": "سطر الحالة",
+    "context / context window": "السياق / نافذة السياق",
+    "Claude Code's estimate (cost)": "تقدير Claude Code",
+    "resets (plan window)": "يتجدّد في {{time}}",
+    "plan usage / plan window (subscription, 008)": "استخدام الاشتراك / الفترة (never الخطة or النافذة)",
+    "settings layers (local / project / user)": "الإعدادات المحلية للمجلد / إعدادات المشروع في المجلد / إعداداتك على مستوى المستخدم",
+    "copy to clipboard (004 message Copy button)": "انسخ (button) / نُسخ الردّ / تعذّر النسخ; distinct from نسخة (worktree copy)",
+    "file / download / open in new tab (004 file viewer)": "ملف / نزّل / افتح في علامة تبويب جديدة",
+    "this computer (004: the machine running Rubban, seen from a browser on it)": "هذا الجهاز",
+    "tool (Claude Code tool)": "أداة / أدوات",
+    "live session (context pane)": "الجلسة الحيّة",
+    "file version (007 workbench)": "الإصدار {{n}} من {{of}} (open: same word as a Claude Code version; never نسخة, which is the worktree copy)",
+    "note (007, pinned on a file version)": "ملاحظة / الملاحظات; its marker is العلامة (not ثبّت, which is pinning a conversation)",
+    "Approved / Needs changes (007 marks)": "معتمد / يحتاج تعديلات (masculine, agreeing with الإصدار); the GitHub review decision uses the same معتمد and طُلبت تعديلات (never تمّت الموافقة or تغييرات)",
+    "workbench tool (007 Tools settings)": "أداة الملفات / أداة الملاحظات; Tools heading الأدوات",
+    "Partner shell (007)": "الطرفية المرافقة (open: see open_questions 'shell vs terminal'); definite in the Tools list like its siblings",
+    "PRs & CI (007)": "طلبات الدمج والفحوص — one term on the toolbar, Tools settings and the pane title; no (CI) suffix (open)",
+    "saved prompt (006)": "نص جاهز / النصوص الجاهزة (never a calque of 'prompt'); its chip is الزر; its label is الاسم",
+    "attach / upload (006 images)": "أرفق / إرفاق (attach); رفع / جارٍ الرفع (upload); أزل (remove from the message, distinct from احذف delete)",
+    "tap / click": "انقر / النقر (one verb for tap and click)",
+    "back (navigation)": "عُد إلى … (never ارجع)",
+    "try again": "حاول مجددًا (never حاول مرة أخرى); أعد المحاولة only for the 006 Retry button and the CLI",
+    "as of (008 stale reading)": "حتى {{time}}; its hidden term is آخر قراءة, so the value never repeats it",
+    "count limits with {{max}}": "worded so no counted noun follows the number (عدد الأحرف … {{max}}، أقصى عدد للصور … {{max}}، الحد الأقصى …: {{max}}), since {{max}} is not pluralised; counts with {{count}} use all six Arabic plural forms"
   },
   "open_questions": [
     {
@@ -64,11 +93,15 @@
     },
     {
       "topic": "character: حرف or محرف",
-      "note": "Length limits use both: حرف in 001 keys and some 002 keys (board:errors.bad_title, cli:conv.bad_title, cli:help.arg_title, cli:help.arg_query, cli:help.arg_conv, cli:conv.id_too_short, board:errors.query_too_short), محرف in others (slug, copy name, file name, space title rules). Both read naturally; pick one."
+      "note": "Length limits use both: حرف in 001 keys and some 002 keys (board:errors.bad_title, cli:conv.bad_title, cli:help.arg_title, cli:help.arg_query, cli:help.arg_conv, cli:conv.id_too_short, board:errors.query_too_short), محرف in others (slug, copy name, file name, space title rules). Both read naturally; pick one. Messages whose limit is a variable ({{max}}) are now worded 'عدد الأحرف … {{max}}' so no counted noun follows the number (board:prompts.editor.label_hint, prompts.errors.label_too_long, prompts.errors.text_too_long, workbench.notes.errors.note_too_long); they use the plural أحرف of حرف. محارف التحكم (control characters) stays as the technical term."
     },
     {
       "topic": "button form",
-      "note": "board:plan.implement.next / back / close use verbal nouns (متابعة، رجوع، إغلاق) while most 002 buttons are imperatives (ابدأ، احفظ). Both are common in Arabic UIs; check against 001 dialogs before aligning."
+      "note": "board:plan.implement.next / back use verbal nouns (متابعة، رجوع) while most buttons are imperatives (ابدأ، احفظ، أقفِل، أعد التشغيل). Both are common in Arabic UIs; check against 001 dialogs before aligning."
+    },
+    {
+      "topic": "shell vs terminal",
+      "note": "طرفية is both the embedded terminal of an agent's session (001) and the 007 Partner shell (الطرفية المرافقة، طرفيتك). The owner phrase disambiguates (board:workbench.partner.title says طرفيتك أنت، لا جلسة الوكيل). Option if readers confuse them: صدفة for shell. Left as is."
     }
   ],
   "fixes_t092": [
@@ -1431,11 +1464,6 @@
         "en": "Nothing was sent. Read the plan in each message box, change it if you like, and send it yourself."
       },
       {
-        "key": "board:plan.implement.close",
-        "ar": "إغلاق",
-        "en": "Close"
-      },
-      {
         "key": "board:plan.member_of_lead",
         "ar": "جزء من محادثة التخطيط مع القائدة: افتحها",
         "en": "Part of the lead's plan conversation: open it"
@@ -2209,8 +2237,9 @@
       },
       {
         "key": "cli:member.set_nothing",
-        "ar": "لا شيء لتغييره: حدّد --brief on|off أو --worktrees on|off.",
-        "en": "Nothing to change: give --brief on|off or --worktrees on|off."
+        "ar": "لا شيء لتغييره: حدّد --brief on|off أو --worktrees on|off أو --remote-control on|off|project.",
+        "en": "Nothing to change: give --brief on|off, --worktrees on|off or --remote-control on|off|project.",
+        "note": "Refreshed to the current catalogue."
       },
       {
         "key": "cli:member.brief_on",
@@ -2774,8 +2803,9 @@
       },
       {
         "key": "cli:project.set_nothing",
-        "ar": "لا شيء لتغييره: حدّد --max-age-days أو --max-messages أو --board-start.",
-        "en": "Nothing to change: give --max-age-days, --max-messages or --board-start."
+        "ar": "لا شيء لتغييره: حدّد --max-age-days أو --max-messages أو --board-start أو --remote-control أو --lead-remote-control.",
+        "en": "Nothing to change: give --max-age-days, --max-messages, --board-start, --remote-control or --lead-remote-control.",
+        "note": "Refreshed to the current catalogue."
       },
       {
         "key": "cli:project.bad_on_off",
@@ -4212,7 +4242,7 @@
         "key": "board:context.close",
         "ar": "أغلق",
         "en": "Close",
-        "note": "New (005 board layout). Closes that drawer. Imperative, like terminal.close; plan.implement.close uses the verbal noun (see open question button form)."
+        "note": "New (005 board layout). The one Close of the board (also the tools', the file sheet's and Start implementation's since the 006 review fixes, which removed file.close, workbench.close and plan.implement.close). Imperative, like terminal.close."
       },
       {
         "key": "board:tabs.tab",
@@ -4237,6 +4267,2652 @@
         "ar": "أخفِ الجلسة الحيّة",
         "en": "Hide the live session",
         "note": "Hides the wide layout's live-session pane (maintainer request during the 005 review). Unconfirmed."
+      }
+    ],
+    "saved_prompts_and_attachments_006": [
+      {
+        "key": "board:prompts.title",
+        "ar": "نصوص جاهزة",
+        "en": "Saved prompts",
+        "note": "New (006 saved prompts). Concept: short texts the owner keeps to put in the message box; composed as نصوص جاهزة (ready texts), not a calque of 'prompt'. Proposed term for 'saved prompt': نص جاهز."
+      },
+      {
+        "key": "board:prompts.new",
+        "ar": "جديد",
+        "en": "New",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.new_label",
+        "ar": "نص جاهز جديد",
+        "en": "New saved prompt",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.edit",
+        "ar": "عدّل «{{label}}» أو احذفه",
+        "en": "Edit or delete “{{label}}”",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.load_failed",
+        "ar": "تعذّر تحميل النصوص الجاهزة.",
+        "en": "Saved prompts couldn't be loaded.",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.reload",
+        "ar": "حاول مجددًا",
+        "en": "Try again",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.editor.title_new",
+        "ar": "نص جاهز جديد",
+        "en": "New saved prompt",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.editor.title_edit",
+        "ar": "تعديل نص جاهز",
+        "en": "Edit saved prompt",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.editor.label",
+        "ar": "الاسم",
+        "en": "Label",
+        "note": "The chip's short name; العنوان is taken by conversation and space titles."
+      },
+      {
+        "key": "board:prompts.editor.label_hint",
+        "ar": "يظهر على الزر، ويجب ألّا يتجاوز عدد أحرفه {{max}}.",
+        "en": "Shown on the chip. Up to {{max}} characters.",
+        "note": "New (006 saved prompts and attachments). Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:prompts.editor.text",
+        "ar": "النص",
+        "en": "Text",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.editor.text_hint",
+        "ar": "النقر على الزر يضع هذا النص في خانة الرسالة كما كُتب تمامًا، ولا يُرسل شيء حتى تضغط «أرسل».",
+        "en": "Tapping the chip puts this text in the message box exactly as written. Nothing is sent until you press Send.",
+        "note": "New (006 saved prompts and attachments). Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:prompts.editor.scope",
+        "ar": "لمن",
+        "en": "For",
+        "note": "Legend of the radio group: who the prompt is for."
+      },
+      {
+        "key": "board:prompts.editor.scope_member",
+        "ar": "{{name}} فقط",
+        "en": "Only {{name}}",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.editor.scope_lead",
+        "ar": "القائدة فقط",
+        "en": "Only the lead",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.editor.scope_project",
+        "ar": "كل جلسات هذا المشروع",
+        "en": "Every session in this project",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.editor.scope_fixed",
+        "ar": "لا يمكن تغيير هذا بعد الحفظ.",
+        "en": "This can't be changed after saving.",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.editor.saved_by",
+        "ar": "حفظه {{user}}",
+        "en": "Saved by {{user}}",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.editor.save",
+        "ar": "احفظ",
+        "en": "Save",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.editor.delete",
+        "ar": "احذف",
+        "en": "Delete",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.editor.delete_confirm",
+        "ar": "أتريد حذف النص الجاهز «{{label}}»؟ سيُحذف عند كل من يستخدم هذه اللوحة.",
+        "en": "Delete the saved prompt “{{label}}”? It goes for everyone who uses this board.",
+        "note": "Reviewed T033: لكل من → عند كل من (deleted for everyone, not on their behalf). Unconfirmed."
+      },
+      {
+        "key": "board:prompts.errors.bad_scope",
+        "ar": "اختر لمن هذا النص.",
+        "en": "Choose who the prompt is for.",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.errors.label_empty",
+        "ar": "اكتب اسمًا للنص.",
+        "en": "Give the prompt a label.",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.errors.label_too_long",
+        "ar": "الاسم طويل جدًا: يجب ألّا يتجاوز عدد أحرفه {{max}}.",
+        "en": "The label is too long: up to {{max}} characters.",
+        "note": "New (006 saved prompts and attachments). Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:prompts.errors.empty_text",
+        "ar": "اكتب النص.",
+        "en": "Write the prompt's text.",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.errors.text_too_long",
+        "ar": "النص أطول من أن يُرسل في رسالة واحدة: يجب ألّا يتجاوز عدد أحرفه {{max}}.",
+        "en": "The text is too long for one message: up to {{max}} characters.",
+        "note": "max is 8000 in practice, so the singular genitive حرف. Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:prompts.errors.control_characters",
+        "ar": "لا يمكن حفظ محارف التحكم (مثل Escape). احذفها وحاول مجددًا.",
+        "en": "Control characters (such as Escape) can't be saved. Remove them and try again.",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:prompts.errors.slash_not_allowed",
+        "ar": "من الأوامر التي تبدأ بشرطة مائلة لا يُحفظ إلا {{command}}، وحده دون أي نص آخر.",
+        "en": "Of the slash commands, only {{command}} can be saved, and only on its own.",
+        "note": "{{command}} is /compact, isolated by the interpolation."
+      },
+      {
+        "key": "board:prompts.errors.prompt_limit",
+        "ar": "بلغت النصوص الجاهزة هنا حدّها الأقصى ({{max}}). احذف واحدًا منها أولًا.",
+        "en": "There are already {{max}} saved prompts here. Delete one first.",
+        "note": "New (006 saved prompts and attachments). Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:attach.button",
+        "ar": "أرفق صورة",
+        "en": "Attach image",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.list_label",
+        "ar": "صور مرفقة للإرسال",
+        "en": "Images to send",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.sent_label",
+        "ar": "الصور المرسلة",
+        "en": "Images sent",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.remove",
+        "ar": "أزل {{name}}",
+        "en": "Remove {{name}}",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.uploading",
+        "ar": "جارٍ الرفع، {{percent}}",
+        "en": "Uploading, {{percent}}",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.progress_label",
+        "ar": "جارٍ رفع {{name}}",
+        "en": "Uploading {{name}}",
+        "note": "New (006 saved prompts and attachments). Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:attach.wait",
+        "ar": "جارٍ رفع الصور… يصبح الإرسال متاحًا حين تُرفق كلها.",
+        "en": "Uploading… Send is available once every image is attached.",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.drop",
+        "ar": "أفلت الصور هنا لإرفاقها",
+        "en": "Drop images here to attach them",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.open",
+        "ar": "افتح {{name}} ({{size}}) في علامة تبويب جديدة",
+        "en": "Open {{name}} ({{size}}) in a new tab",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.blocked.composer_disabled",
+        "ar": "الكتابة من اللوحة معطّلة.",
+        "en": "Writing from the board is turned off.",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.blocked.too_old",
+        "ar": "إرفاق الصور يحتاج إصدارًا أحدث من Claude Code على الجهاز المضيف.",
+        "en": "Attaching images needs a newer Claude Code on the host.",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.blocked.no_conversation",
+        "ar": "ليست لهذه الجلسة محادثة بعد تُرفق بها الصور.",
+        "en": "This session has no conversation to attach images to yet.",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.blocked.unknown",
+        "ar": "لا يمكن إرفاق الصور الآن.",
+        "en": "Images can't be attached right now.",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.errors.attachment_too_large",
+        "ar": "لم تُرفق: أقصى حجم للصورة {{max}}.",
+        "en": "Not attached: an image can be at most {{max}}.",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.errors.not_an_image",
+        "ar": "لم تُرفق: لا تُقبل إلا صور PNG وJPEG وGIF وWebP.",
+        "en": "Not attached: only PNG, JPEG, GIF and WebP images can be.",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.errors.upload_quota",
+        "ar": "لم تُرفق: لديك صور كثيرة تنتظر الإرسال. أرسل بعضها أو أزِلها أولًا.",
+        "en": "Not attached: you have too many images waiting to be sent. Send or remove some first.",
+        "note": "Reviewed T033: fixed agreement, أزله → أزِلها (non-human plural takes the feminine singular pronoun). Unconfirmed."
+      },
+      {
+        "key": "board:attach.errors.too_many_attachments",
+        "ar": "أقصى عدد للصور في الرسالة الواحدة {{max}}.",
+        "en": "A message can carry up to {{max}} images.",
+        "note": "max is 5: صور (3–10 plural). Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:attach.errors.bad_attachment",
+        "ar": "لم يعد ممكنًا إرسال إحدى الصور. أزلها وأرفقها من جديد.",
+        "en": "One of the images can't be sent any more. Remove it and attach it again.",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.errors.no_conversation",
+        "ar": "لم تُرفق: ليست لهذه الجلسة محادثة بعد.",
+        "en": "Not attached: this session has no conversation yet.",
+        "note": "New (006 saved prompts and attachments)."
+      },
+      {
+        "key": "board:attach.errors.too_old",
+        "ar": "لم تُرفق: إرفاق الصور يحتاج إصدارًا أحدث من Claude Code على الجهاز المضيف.",
+        "en": "Not attached: attaching images needs a newer Claude Code on the host.",
+        "note": "New (006 saved prompts and attachments)."
+      }
+    ],
+    "session_lock_and_retry_006": [
+      {
+        "key": "board:errors.locked",
+        "ar": "الجلسة مقفلة من اللوحة، فلم يُرسل إليها شيء.",
+        "en": "This session is locked from the board, so nothing was sent to it.",
+        "note": "New (006 session lock and Retry). The one refusal for every action while the conversation is locked (replaces attach.errors.locked). Term: مقفلة."
+      },
+      {
+        "key": "board:lock.mark",
+        "ar": "مقفلة",
+        "en": "Locked",
+        "note": "New (006 session lock and Retry). Screen-reader word beside the lock glyph on rows, tiles, tabs and queue items (the session is locked). Feminine: الجلسة."
+      },
+      {
+        "key": "board:lock.by",
+        "ar": "مقفلة من اللوحة، أقفلها {{user}} في {{time}}",
+        "en": "Locked from the board by {{user}} at {{time}}",
+        "note": "New (006 session lock and Retry). Lock line under the thread title, in the composer and on the permission card; also the lock mark's tooltip. {{time}} is a locale-formatted clock time or date and time; {{user}} a board user's display name."
+      },
+      {
+        "key": "board:lock.lock",
+        "ar": "أقفِل",
+        "en": "Lock",
+        "note": "New (006 session lock and Retry). Toolbar toggle (aria-pressed) and ⋯ menu item that locks the session's conversation against typing from the board."
+      },
+      {
+        "key": "board:lock.unlock",
+        "ar": "افتح القفل",
+        "en": "Unlock",
+        "note": "New (006 session lock and Retry). Button on the composer's lock line and ⋯ menu item."
+      },
+      {
+        "key": "board:lock.hint",
+        "ar": "أقفِل جلسة {{name}} كي لا يُكتب فيها شيء من اللوحة حتى يُفتح قفلها. تبقى الطرفية وتطبيق Claude متاحين.",
+        "en": "Lock {{name}}'s session so nothing can be typed into it from the board until it is unlocked. The terminal and the Claude app still work.",
+        "note": "New (006 session lock and Retry). Tooltip of Lock while unlocked, and its note in the ⋯ menu. Avoids a pronoun for {{name}} (the Lead is feminine)."
+      },
+      {
+        "key": "board:lock.result.locked",
+        "ar": "أُقفلت جلسة {{name}}: لا يمكن الكتابة فيها من اللوحة حتى يُفتح قفلها.",
+        "en": "{{name}}'s session is locked: nothing can be typed into it from the board until it is unlocked.",
+        "note": "New (006 session lock and Retry). Thread notice after pressing Lock."
+      },
+      {
+        "key": "board:lock.result.unlocked",
+        "ar": "فُتح قفل جلسة {{name}}.",
+        "en": "{{name}}'s session is unlocked.",
+        "note": "New (006 session lock and Retry). Thread notice after pressing Unlock."
+      },
+      {
+        "key": "board:lock.errors.already_locked",
+        "ar": "هذه المحادثة مقفلة من قبل.",
+        "en": "This conversation was already locked.",
+        "note": "New (006 session lock and Retry). Lock refused: someone locked it first."
+      },
+      {
+        "key": "board:lock.errors.not_locked",
+        "ar": "هذه المحادثة ليست مقفلة.",
+        "en": "This conversation wasn't locked.",
+        "note": "New (006 session lock and Retry). Unlock refused: it was not locked (someone unlocked it first)."
+      },
+      {
+        "key": "board:lock.errors.no_conversation",
+        "ar": "ليست لهذه الجلسة محادثة بعد تُقفل.",
+        "en": "This session has no conversation to lock yet.",
+        "note": "Reviewed T033: aligned with attach.blocked.no_conversation (ليست لهذه الجلسة محادثة بعد …). Unconfirmed."
+      },
+      {
+        "key": "board:retry.button",
+        "ar": "أعد المحاولة",
+        "en": "Retry",
+        "note": "New (006 session lock and Retry). Button in the rate-limited notice, rail row, deck tile and queue item: sends the word continue to the session once."
+      },
+      {
+        "key": "board:retry.button_named",
+        "ar": "أعد المحاولة مع {{name}}",
+        "en": "Retry {{name}}",
+        "note": "New (006 session lock and Retry). Accessible name of the compact Retry button in rows, tiles and queue items; must contain the visible word."
+      },
+      {
+        "key": "board:retry.pending",
+        "ar": "جارٍ إرسال «continue»…",
+        "en": "Sending “continue”…",
+        "note": "New (006 session lock and Retry). Retry button while its request is in flight. continue stays in English: it is the exact text typed into Claude Code."
+      },
+      {
+        "key": "board:retry.note",
+        "ar": "يرسل زر «أعد المحاولة» كلمة «continue» إلى {{name}} حين تضغطه. لا يعيد ربّان المحاولة من تلقاء نفسه.",
+        "en": "Retry sends “continue” to {{name}} when you press it. Rubban never retries on its own.",
+        "note": "Reviewed T033: the product name is ربّان everywhere else in ar (app.name), not Latin Rubban. continue stays in English (the exact text sent). Unconfirmed."
+      },
+      {
+        "key": "board:retry.limit",
+        "ar": "قد يكون حدّ الاستخدام ما زال قائمًا.",
+        "en": "The limit may still apply.",
+        "note": "New (006 session lock and Retry). Note in the rate-limited notice: Rubban does not know when the limit lifts. Term: حدّ الاستخدام (display.rate_limited)."
+      },
+      {
+        "key": "board:retry.tag",
+        "ar": "إعادة محاولة",
+        "en": "Retry",
+        "note": "New (006 session lock and Retry). Tag shown in the record in place of the text of a message sent by Retry (a noun, not the button's verb)."
+      },
+      {
+        "key": "board:retry.result.delivered",
+        "ar": "أُرسلت كلمة «continue» إلى {{name}}.",
+        "en": "“continue” sent to {{name}}.",
+        "note": "New (006 session lock and Retry). Result line after Retry was delivered."
+      },
+      {
+        "key": "board:retry.errors.not_rate_limited",
+        "ar": "لم يعد حدّ الاستخدام قائمًا على الجلسة، فلم يُرسل إليها شيء.",
+        "en": "The session isn't rate-limited any more, so nothing was sent.",
+        "note": "Reviewed T033: recomposed; «لم تعد الجلسة عند حدّ الاستخدام» was unidiomatic. Mirrors retry.limit (حدّ الاستخدام … قائمًا). Unconfirmed."
+      },
+      {
+        "key": "board:timeline.kind.locked",
+        "ar": "أُقفلت",
+        "en": "Locked",
+        "note": "New (006 session lock and Retry). Timeline event: the conversation was locked from the board (no user known)."
+      },
+      {
+        "key": "board:timeline.kind.unlocked",
+        "ar": "فُتح قفلها",
+        "en": "Unlocked",
+        "note": "New (006 session lock and Retry). Timeline event: the conversation was unlocked (no user known)."
+      },
+      {
+        "key": "board:timeline.locked_by",
+        "ar": "أقفلها {{user}}",
+        "en": "Locked by {{user}}",
+        "note": "New (006 session lock and Retry). Timeline event with who locked the conversation (feminine: المحادثة)."
+      },
+      {
+        "key": "board:timeline.unlocked_by",
+        "ar": "فتح قفلها {{user}}",
+        "en": "Unlocked by {{user}}",
+        "note": "New (006 session lock and Retry). Timeline event with who unlocked the conversation."
+      },
+      {
+        "key": "board:tabs.tab_locked",
+        "ar": "{{name}}، {{state}}، مقفلة",
+        "en": "{{name}}, {{state}}, locked",
+        "note": "New (006 session lock and Retry). Accessible name of an open-conversation tab whose session is locked."
+      },
+      {
+        "key": "board:action_card.images_not_resent",
+        "ar": "الصور لا تُرسل مجددًا؛ أرفقها من جديد.",
+        "en": "Images aren't sent again; attach them anew.",
+        "note": "New (006 review): why Send it again is off for a message that was only images. Unconfirmed."
+      },
+      {
+        "key": "board:action_card.text_only_resent",
+        "ar": "يُرسل النص وحده مجددًا؛ أرفق الصور من جديد.",
+        "en": "Only the text is sent again; attach the images anew.",
+        "note": "New (006 review): Send it again for text plus images resends the text alone. Unconfirmed."
+      }
+    ],
+    "compact_and_restart_006": [
+      {
+        "key": "board:statusbar.compact",
+        "ar": "ضغط السياق",
+        "en": "Compact",
+        "note": "New (006 US4 Compact and Restart). Composed in Arabic; unconfirmed. Term: Compact = ضغط السياق (Claude Code's /compact summarises the conversation to free context)."
+      },
+      {
+        "key": "board:statusbar.compact_hint",
+        "ar": "يرسل {{command}} إلى {{name}}، فيلخّص Claude Code المحادثة حتى الآن ليفسح مكانًا في السياق.",
+        "en": "Sends {{command}} to {{name}}: Claude Code summarises the conversation so far to free context.",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.compact_confirm",
+        "ar": "أترسل {{command}} إلى {{name}}؟ سيلخّص Claude Code المحادثة حتى الآن ليفسح مكانًا في السياق.",
+        "en": "Send {{command}} to {{name}}? Claude Code summarises the conversation so far to free context.",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.compact_go",
+        "ar": "أرسل {{command}}",
+        "en": "Send {{command}}",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.compact_sent",
+        "ar": "أُرسل أمر ضغط السياق إلى {{name}}.",
+        "en": "Compact sent to {{name}}.",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.compact_blocked.too_old",
+        "ar": "ضغط السياق من اللوحة يحتاج إصدارًا أحدث من Claude Code على الجهاز المضيف.",
+        "en": "Compact needs a newer Claude Code on the host.",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.compact_blocked.working",
+        "ar": "الجلسة تعمل الآن؛ يتاح ضغط السياق حين تنتهي جولتها.",
+        "en": "The session is busy: Compact is available once it has finished.",
+        "note": "Reviewed T033: «حين تنتهي» had no object; uses the catalogue's turn term (الجولة) and its working state (تعمل). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.compact_errors.too_old",
+        "ar": "لم يُرسل شيء: ضغط السياق يحتاج إصدارًا أحدث من Claude Code على الجهاز المضيف.",
+        "en": "Not sent: Compact needs a newer Claude Code on the host.",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.compact_errors.not_submitted_draft",
+        "ar": "كان في خانة إدخال جلسة {{name}} نصٌّ مكتوب من قبل، فلم يُرسل {{command}}، وبقي مكتوبًا فيها بعد ذلك النص.",
+        "en": "Something was already typed in {{name}}'s input box, so {{command}} was not sent. It is waiting there after that text.",
+        "note": "Reviewed T033: «وهو ينتظر» read as a person waiting; the command is left typed in the box, so وبقي مكتوبًا. Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.compact_errors.not_submitted_dialog",
+        "ar": "ظهر سؤال في الجلسة، فلم يُرسل {{command}}، وبقي مكتوبًا في خانة الإدخال داخل الجلسة.",
+        "en": "A question appeared in the session, so {{command}} was not sent. It is waiting in the session's input box.",
+        "note": "Reviewed T033: same recomposition as not_submitted_draft (وبقي مكتوبًا). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.compact_errors.not_submitted_state_changed",
+        "ar": "بدأت الجلسة العمل، فلم يُرسل {{command}}، وبقي مكتوبًا في خانة الإدخال داخل الجلسة.",
+        "en": "The session started working, so {{command}} was not sent. It is waiting in the session's input box.",
+        "note": "Reviewed T033: same recomposition as not_submitted_draft (وبقي مكتوبًا). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.restart",
+        "ar": "أعد التشغيل",
+        "en": "Restart",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.restart_hint",
+        "ar": "يوقف محادثة {{name}} ثم يستأنفها بالإعدادات نفسها.",
+        "en": "Stops {{name}}'s conversation and resumes it with the same settings.",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.restart_confirm",
+        "ar": "أتعيد تشغيل {{name}}؟ سيوقف ربّان هذه المحادثة ثم يستأنفها بالإعدادات نفسها.",
+        "en": "Restart {{name}}? Rubban stops this conversation and resumes it with the same settings.",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.restart_cut",
+        "ar": "ستنقطع الجولة الجارية.",
+        "en": "The current turn will be cut off.",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.restart_go",
+        "ar": "أعد التشغيل",
+        "en": "Restart",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.restart_unknown_confirm",
+        "ar": "أتعيد تشغيل {{name}} رغم ذلك؟ إن لم يعد Claude Code يحتفظ بهذه المحادثة فستبقى متوقفة وسيخبرك ربّان بذلك.",
+        "en": "Restart {{name}} anyway? If Claude Code no longer has this conversation, it stays stopped and Rubban says so.",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.restart_anyway",
+        "ar": "أعد التشغيل رغم ذلك",
+        "en": "Restart anyway",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.restart_done",
+        "ar": "أُعيد تشغيل {{name}}: أوقف ربّان المحادثة ثم استأنفها.",
+        "en": "{{name}} restarted: Rubban stopped the conversation and resumed it.",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.restart_blocked.waiting_on_me",
+        "ar": "أجب أولًا عن سؤال الجلسة: إعادة التشغيل الآن ستقطعه.",
+        "en": "Answer the session's question first: restarting now would cut it off.",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.restart_blocked.not_resumable",
+        "ar": "لا يمكن إعادة التشغيل: لا يستطيع Claude Code استئناف هذه المحادثة.",
+        "en": "Can't be restarted: Claude Code can't resume this conversation.",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.restart_errors.restart_failed",
+        "ar": "أوقف ربّان محادثة {{name}} لكنه لم يستطع تشغيلها من جديد. ما زال يمكن استئنافها من سجلّها.",
+        "en": "Rubban stopped {{name}}'s conversation but couldn't start it again. It can still be resumed from its record.",
+        "note": "New (006 US4 Compact and Restart). Unconfirmed."
+      },
+      {
+        "key": "board:statusbar.restart_errors.waiting_on_me",
+        "ar": "جلسة {{name}} تنتظر جوابك، فلم يُوقَف شيء. أجب عن سؤالها أولًا.",
+        "en": "{{name}} is waiting for your answer, so nothing was stopped. Answer it first.",
+        "note": "Reviewed T033: «أجب عنها» answered the session itself; the reader answers its question. Unconfirmed."
+      },
+      {
+        "key": "board:composer.result.slash_not_allowed",
+        "ar": "لا بد أن يكون {{command}} وحده في الرسالة، بلا نص آخر ولا صور ولا إشارات.",
+        "en": "{{command}} must be sent on its own, with nothing else in the message: no other text, images or mentions.",
+        "note": "Reworded (006 review): states the real rule, /compact alone in the message; other text starting with / is sent as typed. Composed from the concept. Unconfirmed."
+      }
+    ],
+    "usage_and_status_008": [
+      {
+        "key": "board:usage.title",
+        "ar": "الاستخدام",
+        "en": "Usage",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.subtitle",
+        "ar": "أرقام Claude Code نفسه، من سطر الحالة فيه",
+        "en": "Claude Code's own figures, from its status line",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.filters",
+        "ar": "تصفية الاستخدام",
+        "en": "Usage filters",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.range.label",
+        "ar": "المدة",
+        "en": "Range",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.range.7d",
+        "ar": "7 أيام",
+        "en": "7 days",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.range.30d",
+        "ar": "30 يومًا",
+        "en": "30 days",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.range.all",
+        "ar": "الكل",
+        "en": "All",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.all_models",
+        "ar": "كل النماذج",
+        "en": "All models",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.search",
+        "ar": "ابحث في العناوين",
+        "en": "Search titles",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.search_placeholder",
+        "ar": "عنوان المحادثة",
+        "en": "Conversation title",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.empty",
+        "ar": "لم يُبلَّغ عن أي استخدام في هذه المدة.",
+        "en": "No usage reported in this range.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.context",
+        "ar": "السياق",
+        "en": "Context",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.context_value",
+        "ar": "{{pct}} · {{used}} من {{size}}",
+        "en": "{{pct}} · {{used}} of {{size}}",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.context_title",
+        "ar": "مقدار ما امتلأ من نافذة السياق. {{source}}.",
+        "en": "How full the context window is. {{source}}.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.source",
+        "ar": "من سطر الحالة في Claude Code، {{age}}",
+        "en": "From Claude Code's status line, {{age}}",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.source_no_age",
+        "ar": "من سطر الحالة في Claude Code",
+        "en": "From Claude Code's status line",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.as_of",
+        "ar": "حتى {{time}}",
+        "en": "as of {{time}}",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed. Shown beside dimmed (stale) figures; {{time}} is a clock time or date and time. Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:usage.stale_term",
+        "ar": "آخر قراءة",
+        "en": "Last reported",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.effort",
+        "ar": "مستوى الجهد",
+        "en": "Effort",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed. Claude Code's effort level (low…max), shown as Claude Code's own word in Latin."
+      },
+      {
+        "key": "board:usage.lines",
+        "ar": "الأسطر",
+        "en": "Lines",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.lines_title",
+        "ar": "عدُّ Claude Code لتعديلات هذه الجلسة. {{source}}.",
+        "en": "Claude Code's count of this session's edits. {{source}}.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.lines_sr",
+        "ar": "أسطر مضافة: {{added}}، أسطر محذوفة: {{removed}}",
+        "en": "Added: {{added}}, removed: {{removed}}",
+        "note": "Reviewed T118: Was أُضيف/حُذف (bare verbs); now the lines-added/removed terms used by col.lines_added. Unconfirmed."
+      },
+      {
+        "key": "board:usage.lines_hint",
+        "ar": "بحسب عدّ Claude Code نفسه للتعديلات",
+        "en": "Claude Code's own count of the edits",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.lines_added_note",
+        "ar": "الأسطر المضافة، بحسب عدّ Claude Code نفسه",
+        "en": "Lines added, by Claude Code's own count",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.estimate",
+        "ar": "تقدير Claude Code",
+        "en": "Claude Code's estimate",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.cost_value",
+        "ar": "≈ {{amount}}",
+        "en": "≈ {{amount}}",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.cost_title",
+        "ar": "تقدير Claude Code بسعر القائمة، وليس فاتورة. {{source}}.",
+        "en": "Claude Code's estimate at list price, not a bill. {{source}}.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.cost_none",
+        "ar": "لم يُبلَّغ عن تكلفة، أو أن هذا المشروع لا يعرض التكلفة",
+        "en": "No cost reported, or this project doesn't show cost",
+        "note": "Replaces usage.cost_hidden: cost is null either because it was not reported or because the project hides it. Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.why_unknown",
+        "ar": "لماذا لا يُعرف الاستخدام",
+        "en": "Why usage is unknown",
+        "note": "Reviewed T118: Was سبب عدم معرفة الاستخدام (nominal calque); now a direct question. Unconfirmed."
+      },
+      {
+        "key": "board:usage.missing.too_old",
+        "ar": "لا يستطيع ربّان قراءة استخدام السياق من هذا الإصدار من Claude Code.",
+        "en": "Rubban can't read context use from this Claude Code version.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.missing.started_before",
+        "ar": "بدأت هذه الجلسة قبل أن يتمكّن ربّان من قراءة الاستخدام، وتظهر أرقامها بعد إعادة تشغيلها.",
+        "en": "This session started before Rubban could read usage. Its figures show after a restart.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.missing.owner_off",
+        "ar": "سطر الحالة معطّل في إعدادات Claude Code لهذا العضو، فلا يستطيع ربّان قراءة الاستخدام.",
+        "en": "The status line is turned off in this member's Claude Code settings, so Rubban can't read usage.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.missing.owner_unsupported",
+        "ar": "إعداد سطر الحالة الخاص بهذا العضو من نوع لا يمسّه ربّان، فلا يستطيع قراءة الاستخدام.",
+        "en": "This member's own status line setting is of a kind Rubban leaves alone, so Rubban can't read usage.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.missing.managed",
+        "ar": "الإعدادات المُدارة هي التي تحدّد سطر الحالة، فلا يستطيع ربّان قراءة الاستخدام.",
+        "en": "Managed settings decide the status line, so Rubban can't read usage.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.missing.not_reported",
+        "ar": "لم يُبلغ Claude Code عن استخدام هذه الجلسة بعد.",
+        "en": "Claude Code hasn't reported usage for this session yet.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.missing.field",
+        "ar": "لم يُبلغ عنه Claude Code",
+        "en": "Not reported by Claude Code",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.missing.unknown",
+        "ar": "لا قراءة استخدام لدى ربّان لهذه الجلسة.",
+        "en": "Rubban has no usage reading for this session.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.resets",
+        "ar": "يتجدّد في {{time}}",
+        "en": "resets {{time}}",
+        "note": "Reviewed T118: Added في: {{time}} is a clock time, a weekday and time, or a date and time. Unconfirmed."
+      },
+      {
+        "key": "board:usage.plan.label",
+        "ar": "استخدام الاشتراك",
+        "en": "Plan usage",
+        "note": "Reviewed T118: Was استخدام الخطة: الخطة is the catalogue's term for Claude Code plans (plan mode, plan documents); the subscription plan is الاشتراك. Unconfirmed."
+      },
+      {
+        "key": "board:usage.plan.five",
+        "ar": "الساعات الخمس",
+        "en": "5-hour",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed. Claude Code's 5-hour plan window. Rendered as الساعات الخمس rather than a digit to read as a name."
+      },
+      {
+        "key": "board:usage.plan.week",
+        "ar": "الأسبوع",
+        "en": "Week",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.plan.source",
+        "ar": "على مستوى الحساب، من سطر الحالة في Claude Code، {{age}}",
+        "en": "Account-wide, from Claude Code's status line, {{age}}",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.plan.reset_passed",
+        "ar": "تجدّدت هذه الفترة منذ آخر قراءة من Claude Code",
+        "en": "This window has reset since Claude Code last reported it",
+        "note": "Reviewed T118: Was النافذة (calque of 'window'; النافذة is a tmux side window in this catalogue); a plan window is الفترة. Unconfirmed."
+      },
+      {
+        "key": "board:usage.headline.cost",
+        "ar": "التكلفة حتى الآن",
+        "en": "Cost to date",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.headline.lines",
+        "ar": "الأسطر المعدّلة",
+        "en": "Lines changed",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.headline.last7",
+        "ar": "آخر 7 أيام",
+        "en": "Last 7 days",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.headline.last7_lines",
+        "ar": "الأسطر المعدّلة في آخر 7 أيام",
+        "en": "Lines changed, last 7 days",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.headline.change",
+        "ar": "{{pct}} مقارنةً بالأيام السبعة السابقة",
+        "en": "{{pct}} against the 7 days before",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.headline.change_none",
+        "ar": "لا نسبة تغيّر: لا شيء في الأيام السبعة السابقة",
+        "en": "No change figure: nothing in the 7 days before",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.headline.cache",
+        "ar": "كفاءة التخزين المؤقت",
+        "en": "Cache efficiency",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed. Cache efficiency: share of input tokens read from Claude Code's prompt cache. التخزين المؤقت is the usual term; open for review."
+      },
+      {
+        "key": "board:usage.headline.cache_sub",
+        "ar": "نسبة المُدخلات المقروءة من التخزين المؤقت، في آخر استدعاء لكل محادثة",
+        "en": "Share of input read from cache, in each conversation's latest call",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.headline.cache_none",
+        "ar": "لم يُبلَّغ عن أي استدعاء بعد",
+        "en": "No calls reported yet",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.conversation_count_zero",
+        "ar": "لا محادثات",
+        "en": "{{count}} conversations",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.conversation_count_one",
+        "ar": "محادثة واحدة",
+        "en": "{{count}} conversation",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.conversation_count_two",
+        "ar": "محادثتان",
+        "en": "{{count}} conversations",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.conversation_count_few",
+        "ar": "{{count}} محادثات",
+        "en": "{{count}} conversations",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.conversation_count_many",
+        "ar": "{{count}} محادثة",
+        "en": "{{count}} conversations",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.conversation_count_other",
+        "ar": "{{count}} محادثة",
+        "en": "{{count}} conversations",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.without_zero",
+        "ar": "لا محادثات بلا بيانات استخدام.",
+        "en": "{{count}} conversations without usage data: an older Claude Code, a session started before Rubban read usage, or a status line turned off.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.without_one",
+        "ar": "محادثة واحدة بلا بيانات استخدام: إصدار أقدم من Claude Code، أو جلسة بدأت قبل أن يقرأ ربّان الاستخدام، أو سطر حالة معطّل.",
+        "en": "{{count}} conversation without usage data: an older Claude Code, a session started before Rubban read usage, or a status line turned off.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.without_two",
+        "ar": "محادثتان بلا بيانات استخدام: إصدار أقدم من Claude Code، أو جلسة بدأت قبل أن يقرأ ربّان الاستخدام، أو سطر حالة معطّل.",
+        "en": "{{count}} conversations without usage data: an older Claude Code, a session started before Rubban read usage, or a status line turned off.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.without_few",
+        "ar": "{{count}} محادثات بلا بيانات استخدام: إصدار أقدم من Claude Code، أو جلسة بدأت قبل أن يقرأ ربّان الاستخدام، أو سطر حالة معطّل.",
+        "en": "{{count}} conversations without usage data: an older Claude Code, a session started before Rubban read usage, or a status line turned off.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.without_many",
+        "ar": "{{count}} محادثة بلا بيانات استخدام: إصدار أقدم من Claude Code، أو جلسة بدأت قبل أن يقرأ ربّان الاستخدام، أو سطر حالة معطّل.",
+        "en": "{{count}} conversations without usage data: an older Claude Code, a session started before Rubban read usage, or a status line turned off.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.without_other",
+        "ar": "{{count}} محادثة بلا بيانات استخدام: إصدار أقدم من Claude Code، أو جلسة بدأت قبل أن يقرأ ربّان الاستخدام، أو سطر حالة معطّل.",
+        "en": "{{count}} conversations without usage data: an older Claude Code, a session started before Rubban read usage, or a status line turned off.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.footnote",
+        "ar": "الأيام هي الأيام التي أبلغ فيها Claude Code عن الأرقام، والجولات هي التي رآها ربّان. والمبالغ تقدير Claude Code نفسه بسعر القائمة، ولا تظهر إلا في المشاريع التي تفعّل عرضها.",
+        "en": "Days are the days Claude Code reported the figures. Turns are the ones Rubban saw. Money is Claude Code's own estimate at list price, shown only for projects that turn it on.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.show_table",
+        "ar": "اعرض جدولًا",
+        "en": "Show as table",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.day.cost",
+        "ar": "التكلفة يومًا بيوم",
+        "en": "Cost per day",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.day.lines",
+        "ar": "الأسطر المعدّلة يومًا بيوم",
+        "en": "Lines changed per day",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.day.active",
+        "ar": "وقت العمل يومًا بيوم",
+        "en": "Active time per day",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.day.table",
+        "ar": "الأرقام يومًا بيوم",
+        "en": "Figures per day",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.day.show",
+        "ar": "اعرض",
+        "en": "Show",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.day.pick.cost",
+        "ar": "التكلفة",
+        "en": "Cost",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.day.pick.lines",
+        "ar": "الأسطر",
+        "en": "Lines",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.day.pick.active",
+        "ar": "وقت العمل",
+        "en": "Active time",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.by_day_note",
+        "ar": "بحسب اليوم الذي أبلغ فيه Claude Code عنها",
+        "en": "By the day Claude Code reported them",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.chart.max",
+        "ar": "الأعلى: {{value}}",
+        "en": "Highest: {{value}}",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.chart.summary",
+        "ar": "{{title}}، من {{from}} إلى {{to}}، وأعلاها {{max}}. اختر «اعرض جدولًا» لترى رقم كل يوم.",
+        "en": "{{title}}, {{from}} to {{to}}, highest {{max}}. Show as table gives every day's figure.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.chart.bar",
+        "ar": "{{day}}: {{value}}",
+        "en": "{{day}}: {{value}}",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.col.day",
+        "ar": "اليوم",
+        "en": "Day",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.col.cost",
+        "ar": "التكلفة (تقدير Claude Code)",
+        "en": "Cost (Claude Code's estimate)",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.col.lines",
+        "ar": "الأسطر",
+        "en": "Lines",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.col.lines_added",
+        "ar": "الأسطر المضافة",
+        "en": "Lines added",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.col.active",
+        "ar": "وقت العمل",
+        "en": "Active time",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.col.conversations",
+        "ar": "المحادثات",
+        "en": "Conversations",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.col.title",
+        "ar": "العنوان",
+        "en": "Title",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.col.context",
+        "ar": "السياق",
+        "en": "Context",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.col.turns",
+        "ar": "الجولات التي رآها ربّان",
+        "en": "Turns Rubban saw",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.model_unknown",
+        "ar": "لم يُبلَّغ عن النموذج",
+        "en": "Model not reported",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.by_model",
+        "ar": "حسب النموذج",
+        "en": "By model",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.by_model_active",
+        "ar": "وقت العمل، بحسب عدّ Claude Code نفسه",
+        "en": "Active time, by Claude Code's own count",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.by_project",
+        "ar": "حسب المشروع",
+        "en": "By project",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.by_member",
+        "ar": "حسب العضو",
+        "en": "By member",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:usage.conversations",
+        "ar": "المحادثات",
+        "en": "Conversations",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:inav.usage",
+        "ar": "الاستخدام",
+        "en": "Usage",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:display.rate_limited_resets",
+        "ar": "أبلغ Claude Code عن بلوغ حدّ الاستخدام · يتجدّد في {{time}}",
+        "en": "Claude Code reported a usage limit · resets {{time}}",
+        "note": "Reviewed T118: Same as usage.resets: يتجدّد في {{time}}. Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.show_cost",
+        "ar": "تقدير التكلفة",
+        "en": "Cost estimate",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.show_cost_label",
+        "ar": "اعرض تقدير Claude Code لتكلفة جلسات هذا المشروع",
+        "en": "Show Claude Code's cost estimate for this project's sessions",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.show_cost_note",
+        "ar": "معطّل ما لم تفعّله. الرقم تقدير Claude Code نفسه بسعر القائمة، وليس فاتورة. يظهر في شريط الحالة وفي صفحة الاستخدام.",
+        "en": "Off unless you turn it on. The figure is Claude Code's own estimate at list price, not a bill. It shows in the status bar and on the Usage page.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "cli:status.status_line.none",
+        "ar": "    سطر الحالة: ليس لك سطر خاص · يقرأ ربّان الاستخدام عبر سطره",
+        "en": "    status line: none of yours · Rubban reads usage from it",
+        "note": "New (008). rub status --show-config sub-line; {{layer}} is a cli:status.status_line_layer.* entry, {{version}} a dotted version number. Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "cli:status.status_line.command",
+        "ar": "    سطر الحالة: سطرك أنت، من {{layer}} · يقرأ ربّان الاستخدام عبره",
+        "en": "    status line: yours, from {{layer}} · Rubban reads usage from it",
+        "note": "New (008). rub status --show-config sub-line; {{layer}} is a cli:status.status_line_layer.* entry, {{version}} a dotted version number. Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "cli:status.status_line.off",
+        "ar": "    سطر الحالة: عطّلته أنت ({{layer}}) · لا قراءة استخدام",
+        "en": "    status line: you turned it off ({{layer}}) · no usage",
+        "note": "New (008). rub status --show-config sub-line; {{layer}} is a cli:status.status_line_layer.* entry, {{version}} a dotted version number. Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "cli:status.status_line.unsupported",
+        "ar": "    سطر الحالة: سطرك من نوع لا يستطيع ربّان تمريره ({{layer}}) · لا قراءة استخدام",
+        "en": "    status line: yours is a kind Rubban can't pass through ({{layer}}) · no usage",
+        "note": "New (008). rub status --show-config sub-line; {{layer}} is a cli:status.status_line_layer.* entry, {{version}} a dotted version number. Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "cli:status.status_line.managed",
+        "ar": "    سطر الحالة: تحدّده الإعدادات المُدارة · لا قراءة استخدام",
+        "en": "    status line: set by managed settings · no usage",
+        "note": "New (008). rub status --show-config sub-line; {{layer}} is a cli:status.status_line_layer.* entry, {{version}} a dotted version number. Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "cli:status.status_line.too_old",
+        "ar": "    سطر الحالة: إصدار Claude Code أقدم من أن يقرأ ربّان الاستخدام (يلزم {{version}} أو أحدث)",
+        "en": "    status line: Claude Code too old for usage (needs {{version}} or newer)",
+        "note": "New (008). rub status --show-config sub-line; {{layer}} is a cli:status.status_line_layer.* entry, {{version}} a dotted version number. Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "cli:status.status_line.started_before",
+        "ar": "    سطر الحالة: بدأت هذه الجلسة قبل أن يقرأ ربّان الاستخدام · لا قراءة استخدام حتى إعادة تشغيلها",
+        "en": "    status line: this session started before Rubban read usage · no usage until it restarts",
+        "note": "New (008). rub status --show-config sub-line; {{layer}} is a cli:status.status_line_layer.* entry, {{version}} a dotted version number. Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "cli:status.status_line.unknown",
+        "ar": "    سطر الحالة: غير معروف",
+        "en": "    status line: unknown",
+        "note": "New (008). rub status --show-config sub-line; {{layer}} is a cli:status.status_line_layer.* entry, {{version}} a dotted version number. Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "cli:status.status_line_layer.local",
+        "ar": "الإعدادات المحلية للمجلد",
+        "en": "the folder's local settings",
+        "note": "New (008). Claude Code settings layer that decided the owner's status line (the project layer is the folder's .claude/settings.json, not a Rubban project, hence في المجلد). Unconfirmed."
+      },
+      {
+        "key": "cli:status.status_line_layer.project",
+        "ar": "إعدادات المشروع في المجلد",
+        "en": "the folder's project settings",
+        "note": "New (008). Claude Code settings layer that decided the owner's status line (the project layer is the folder's .claude/settings.json, not a Rubban project, hence في المجلد). Unconfirmed."
+      },
+      {
+        "key": "cli:status.status_line_layer.user",
+        "ar": "إعداداتك على مستوى المستخدم",
+        "en": "your user-level settings",
+        "note": "New (008). Claude Code settings layer that decided the owner's status line (the project layer is the folder's .claude/settings.json, not a Rubban project, hence في المجلد). Unconfirmed."
+      },
+      {
+        "key": "board:usage.headline.change_unreported",
+        "ar": "لا نسبة تغيّر: لم يُبلَّغ عن تكلفة أحد الأسبوعين",
+        "en": "No change figure: a week has no reported cost",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed. Mirrors change_none wording (لا نسبة تغيّر)."
+      }
+    ],
+    "markdown_replies_004": [
+      {
+        "key": "board:message.copy",
+        "ar": "انسخ",
+        "en": "Copy",
+        "note": "Button under an agent reply; imperative like other board buttons (اعرض، ابحث). New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:message.copied",
+        "ar": "نُسخ الردّ",
+        "en": "Copied",
+        "note": "Status after a successful copy; names the reply. New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:message.copy_failed",
+        "ar": "تعذّر النسخ",
+        "en": "Couldn't copy",
+        "note": "Status when the clipboard is unavailable or refused. New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:markdown.footnotes",
+        "ar": "الحواشي",
+        "en": "Footnotes",
+        "note": "Hidden heading of the footnote list at the end of an agent reply; screen readers only. New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:markdown.back_to_reference",
+        "ar": "عُد إلى الإحالة {{n}}",
+        "en": "Back to reference {{n}}",
+        "note": "aria-label of the return link after a footnote; imperative like other board links (ارجع). {{n}} is Intl-formatted, may be '1-2'. New (004). Composed in Arabic; unconfirmed. Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:markdown.task_done",
+        "ar": "منجَز",
+        "en": "Done",
+        "note": "Accessible name of a checked task-list glyph (read-only); agrees with بند (masculine). New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:markdown.task_open",
+        "ar": "غير منجَز",
+        "en": "Not done",
+        "note": "Accessible name of an unchecked task-list glyph (read-only); pairs with منجَز. New (004). Composed in Arabic; unconfirmed."
+      }
+    ],
+    "progress_and_files_004": [
+      {
+        "key": "board:progress.last_zero",
+        "ar": "آخر أداة: {{tool}} · {{elapsed}}",
+        "en": "Last: {{tool}} · {{count}} tools · {{elapsed}} (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{tool}} is an LTR island; {{elapsed}} is Intl-formatted. New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:progress.last_one",
+        "ar": "آخر أداة: {{tool}} · أداة واحدة · {{elapsed}}",
+        "en": "Last: {{tool}} · {{count}} tool · {{elapsed}}",
+        "note": "Plural per Arabic CLDR forms; {{tool}} is an LTR island; {{elapsed}} is Intl-formatted. New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:progress.last_two",
+        "ar": "آخر أداة: {{tool}} · أداتان · {{elapsed}}",
+        "en": "Last: {{tool}} · {{count}} tools · {{elapsed}} (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{tool}} is an LTR island; {{elapsed}} is Intl-formatted. New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:progress.last_few",
+        "ar": "آخر أداة: {{tool}} · {{count}} أدوات · {{elapsed}}",
+        "en": "Last: {{tool}} · {{count}} tools · {{elapsed}} (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{tool}} is an LTR island; {{elapsed}} is Intl-formatted. New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:progress.last_many",
+        "ar": "آخر أداة: {{tool}} · {{count}} أداة · {{elapsed}}",
+        "en": "Last: {{tool}} · {{count}} tools · {{elapsed}} (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{tool}} is an LTR island; {{elapsed}} is Intl-formatted. New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:progress.last_other",
+        "ar": "آخر أداة: {{tool}} · {{count}} أداة · {{elapsed}}",
+        "en": "Last: {{tool}} · {{count}} tools · {{elapsed}}",
+        "note": "Plural per Arabic CLDR forms; {{tool}} is an LTR island; {{elapsed}} is Intl-formatted. New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:progress.no_tool_zero",
+        "ar": "لا أدوات بعد · {{elapsed}}",
+        "en": "{{count}} tools · {{elapsed}} (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{tool}} is an LTR island; {{elapsed}} is Intl-formatted. New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:progress.no_tool_one",
+        "ar": "أداة واحدة · {{elapsed}}",
+        "en": "{{count}} tool · {{elapsed}}",
+        "note": "Plural per Arabic CLDR forms; {{tool}} is an LTR island; {{elapsed}} is Intl-formatted. New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:progress.no_tool_two",
+        "ar": "أداتان · {{elapsed}}",
+        "en": "{{count}} tools · {{elapsed}} (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{tool}} is an LTR island; {{elapsed}} is Intl-formatted. New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:progress.no_tool_few",
+        "ar": "{{count}} أدوات · {{elapsed}}",
+        "en": "{{count}} tools · {{elapsed}} (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{tool}} is an LTR island; {{elapsed}} is Intl-formatted. New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:progress.no_tool_many",
+        "ar": "{{count}} أداة · {{elapsed}}",
+        "en": "{{count}} tools · {{elapsed}} (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{tool}} is an LTR island; {{elapsed}} is Intl-formatted. New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:progress.no_tool_other",
+        "ar": "{{count}} أداة · {{elapsed}}",
+        "en": "{{count}} tools · {{elapsed}}",
+        "note": "Plural per Arabic CLDR forms; {{tool}} is an LTR island; {{elapsed}} is Intl-formatted. New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.chips_label",
+        "ar": "الملفات المذكورة في هذا الردّ",
+        "en": "Files in this reply",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.kind.video",
+        "ar": "فيديو",
+        "en": "Video",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.kind.audio",
+        "ar": "ملف صوتي",
+        "en": "Audio",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.kind.image",
+        "ar": "صورة",
+        "en": "Image",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.kind.pdf",
+        "ar": "ملف PDF",
+        "en": "PDF",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.kind.text",
+        "ar": "ملف نصي",
+        "en": "Text",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.kind.other",
+        "ar": "ملف",
+        "en": "File",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.download",
+        "ar": "نزّل",
+        "en": "Download",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.new_tab",
+        "ar": "افتح في علامة تبويب جديدة",
+        "en": "Open in new tab",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.open_local",
+        "ar": "افتح على هذا الجهاز",
+        "en": "Open on this computer",
+        "note": "'this computer' = هذا الجهاز (the machine running Rubban, the host). New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.opened_local",
+        "ar": "فُتح الملف على هذا الجهاز.",
+        "en": "Opened on this computer.",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.close_pane",
+        "ar": "عُد إلى الجلسة الحيّة",
+        "en": "Back to live session",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.no_preview",
+        "ar": "لا يمكن عرض هذا الملف هنا. نزّله أو افتحه في علامة تبويب جديدة.",
+        "en": "This file can't be shown here. Download it or open it in a new tab.",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.pdf_hint",
+        "ar": "تُفتح ملفات PDF في علامة تبويب جديدة.",
+        "en": "PDFs open in a new tab.",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.truncated",
+        "ar": "لا يظهر هنا إلا أول هذا الملف.",
+        "en": "Only the start of this file is shown.",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.text_label",
+        "ar": "محتوى {{name}}",
+        "en": "Contents of {{name}}",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.error.not_found",
+        "ar": "لم يعد هذا الملف موجودًا.",
+        "en": "This file is no longer there.",
+        "note": "Same wording as its pair (gone / 404). New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.error.not_local",
+        "ar": "لا يعمل «افتح على هذا الجهاز» إلا على الجهاز الذي يشغّل ربّان.",
+        "en": "Open on this computer works only on the computer that runs Rubban.",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.error.not_openable",
+        "ar": "لا يمكن فتح هذا النوع من الملفات على هذا الجهاز من اللوحة.",
+        "en": "This kind of file can't be opened on this computer from the board.",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.error.not_previewable",
+        "ar": "لا يمكن عرض هذا الملف على هيئة نص.",
+        "en": "This file can't be shown as text.",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.error.range_not_satisfiable",
+        "ar": "تعذّرت قراءة هذا الملف من ذلك الموضع.",
+        "en": "This file could not be read from that point.",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.error.open_failed",
+        "ar": "تعذّر على الجهاز فتح هذا الملف.",
+        "en": "The computer could not open this file.",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:file.error.bad_request",
+        "ar": "طلبت اللوحة هذا الملف بطريقة لم تقبلها الخدمة.",
+        "en": "The board asked for this file in a way the service did not accept.",
+        "note": "New (004). Composed in Arabic; unconfirmed."
+      }
+    ],
+    "workbench_007": [
+      {
+        "key": "board:toolbar.files",
+        "ar": "الملفات",
+        "en": "Files",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.files.title",
+        "ar": "الملفات · {{name}}",
+        "en": "Files · {{name}}",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.files.no_conversation",
+        "ar": "ليست لدى {{name}} محادثة بعد، فلا ملفات لعرضها.",
+        "en": "{{name}} has no conversation yet, so there are no files to list.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.files.checked",
+        "ar": "آخر تحقّق: {{time}}",
+        "en": "Checked {{time}}",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.files.refresh",
+        "ar": "حدّث",
+        "en": "Refresh",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.files.empty",
+        "ar": "لم تذكر ردود {{name}} أي ملف بعد.",
+        "en": "{{name}}'s replies haven't named any files yet.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.files.version_size",
+        "ar": "الإصدار {{n}} من {{of}} · {{size}}",
+        "en": "v{{n}} of {{of}} · {{size}}",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.files.version",
+        "ar": "الإصدار {{n}} من {{of}}",
+        "en": "v{{n}} of {{of}}",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.files.missing",
+        "ar": "غير موجود",
+        "en": "missing",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.files.more",
+        "ar": "لا تظهر هنا إلا أحدث الملفات.",
+        "en": "Only the most recent files are listed.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.files.footnote",
+        "ar": "لا ينسخ ربّان الملفات أبدًا، فلا يمكن فتح إلا الإصدار الموجود الآن على الجهاز المضيف.",
+        "en": "Rubban never copies files: only the version that is on disk now can be opened.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.files.stale",
+        "ar": "تغيّر هذا الإصدار منذ ذلك الحين، فلا يُعرض منه شيء.",
+        "en": "This version changed since; showing nothing.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.files.errors.not_found",
+        "ar": "أداة الملفات معطّلة في هذا المشروع.",
+        "en": "The Files tool is off for this project.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.mark.approved",
+        "ar": "معتمد",
+        "en": "Approved",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.mark.changes",
+        "ar": "يحتاج تعديلات",
+        "en": "Needs changes",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.mark.by_approved",
+        "ar": "اعتمده {{user}}",
+        "en": "Approved by {{user}}",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.mark.by_changes",
+        "ar": "علّمه {{user}} بأنه يحتاج تعديلات",
+        "en": "Marked as needing changes by {{user}}",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.mark.mine_approved",
+        "ar": "اعتمدت هذا الإصدار.",
+        "en": "You approved this version.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.mark.mine_changes",
+        "ar": "علّمت هذا الإصدار بأنه يحتاج تعديلات.",
+        "en": "You marked this version as needing changes.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.title",
+        "ar": "الملاحظات",
+        "en": "Notes",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.add",
+        "ar": "أضف ملاحظة",
+        "en": "Add a note",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.add_page",
+        "ar": "أضف ملاحظة على صفحة",
+        "en": "Add a page note",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.hint_place",
+        "ar": "انقر حيث تريد وضع الملاحظة، أو حرّك العلامة بمفاتيح الأسهم.",
+        "en": "Tap where the note goes, or move the pin with the arrow keys.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.hint_text",
+        "ar": "انقر على السطر الذي تخصّه الملاحظة، أو حرّك العلامة بمفاتيح الأسهم.",
+        "en": "Tap the line the note is about, or move the pin with the arrow keys.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.hint_pdf",
+        "ar": "اكتب رقم الصفحة ثم ملاحظتك.",
+        "en": "Type the page number and your note.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.pin_place",
+        "ar": "موضع الملاحظة: {{x}} من اليسار، {{y}} من الأعلى",
+        "en": "Note position: {{x}} from the left, {{y}} from the top",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.pin_line",
+        "ar": "موضع الملاحظة: {{y}} من الأعلى",
+        "en": "Note position: {{y}} from the top",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.place",
+        "ar": "{{x}} من اليسار، {{y}} من الأعلى",
+        "en": "{{x}} from the left, {{y}} from the top",
+        "note": "Notes list meta line; the media is never mirrored, so اليسار is the physical left in RTL too. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.place_line",
+        "ar": "السطر عند {{y}} من الأعلى",
+        "en": "Line at {{y}} from the top",
+        "note": "Notes list meta line for a text file. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.at_time",
+        "ar": "عند {{time}}",
+        "en": "At {{time}}",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.page",
+        "ar": "الصفحة {{page}}",
+        "en": "Page {{page}}",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.page_label",
+        "ar": "الصفحة",
+        "en": "Page",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.text_label",
+        "ar": "الملاحظة",
+        "en": "Note",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.save",
+        "ar": "احفظ الملاحظة",
+        "en": "Save note",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.edit",
+        "ar": "عدّل",
+        "en": "Edit",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.delete",
+        "ar": "احذف",
+        "en": "Delete",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.added",
+        "ar": "أُضيفت الملاحظة. لا تُرسل إلا حين تضغط «أرسل».",
+        "en": "Note added. It is sent only when you press Send.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.saved",
+        "ar": "حُفظت الملاحظة.",
+        "en": "Note saved.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.deleted",
+        "ar": "حُذفت الملاحظة.",
+        "en": "Note deleted.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.empty",
+        "ar": "لا ملاحظات على هذا الإصدار بعد.",
+        "en": "No notes on this version yet.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.state.unsent",
+        "ar": "لم تُرسل",
+        "en": "Not sent",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.state.sending",
+        "ar": "جارٍ الإرسال",
+        "en": "Sending",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.state.sent",
+        "ar": "أُرسلت",
+        "en": "Sent",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.none_unsent",
+        "ar": "لا ملاحظات غير مرسلة على هذا الإصدار.",
+        "en": "There are no unsent notes on this version.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.never_sent",
+        "ar": "لا يُرسل شيء إلى {{name}} حتى تضغط «أرسل». أما «معتمد» و«يحتاج تعديلات» فلا يُرسلان أبدًا.",
+        "en": "Nothing is sent to {{name}} until you press Send. Approved and Needs changes are never sent.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.errors.no_notes",
+        "ar": "لا ملاحظات غير مرسلة لإرسالها (ربما أُرسلت للتو).",
+        "en": "There are no unsent notes to send (they may have just been sent).",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.errors.too_many_notes",
+        "ar": "الحد الأقصى للملاحظات غير المرسلة على الإصدار الواحد: {{max}}. أرسل بعضها أو احذف بعضها أولًا.",
+        "en": "A file version can have at most {{max}} unsent notes. Send or delete some first.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed. Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:workbench.notes.errors.note_too_long",
+        "ar": "يجب ألّا يتجاوز عدد أحرف الملاحظة {{max}}.",
+        "en": "A note can be at most {{max}} characters.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed. Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:workbench.notes.errors.note_sent",
+        "ar": "أُرسلت هذه الملاحظة من قبل، فلا يمكن تغييرها.",
+        "en": "That note was already sent, so it can't be changed.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.errors.not_found",
+        "ar": "لم تعد هذه الملاحظة أو هذا الإصدار موجودًا، أو عُطّلت أداة الملاحظات.",
+        "en": "This note or version is no longer there, or the Notes tool was turned off.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:errors.needs_files",
+        "ar": "الملاحظات تحتاج أداة الملفات: فعّل الملفات أولًا.",
+        "en": "Notes need the Files tool: turn Files on first.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.tools",
+        "ar": "الأدوات",
+        "en": "Tools",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.tools_note",
+        "ar": "كل أداة معطّلة حتى تفعّلها، وفي هذا المشروع وحده.",
+        "en": "Each tool is off until you turn it on, for this project only.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.tool.files",
+        "ar": "الملفات",
+        "en": "Files",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.tool_help.files",
+        "ar": "تعرض الملفات التي ذكرتها ردود كل وكيل مع إصداراتها، وتفتح الإصدار الموجود الآن على الجهاز المضيف. وتعطيل الملفات يعطّل الملاحظات أيضًا.",
+        "en": "Lists the files each agent's replies named, with their versions, and opens the one on disk now. Turning Files off turns Notes off too.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.tool.notes",
+        "ar": "الملاحظات",
+        "en": "Notes",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.tool_help.notes",
+        "ar": "ضع ملاحظات على مواضع من إصدار الملف، وأرسلها إلى الوكيل في رسالة واحدة حين تضغط «أرسل». ويمكنك أن تعلّم الإصدار بأنه «معتمد» أو «يحتاج تعديلات».",
+        "en": "Pin notes on a file version and send them to the agent in one message when you press Send. Mark versions Approved or Needs changes.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.tool.prs",
+        "ar": "طلبات الدمج والفحوص",
+        "en": "PRs & CI",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.tool_help.prs",
+        "ar": "تعرض طلبات الدمج المفتوحة لكل عضو ونتائج فحوصها، وتقرؤها عبر gh الخاص بك على هذا الجهاز.",
+        "en": "Shows each member's open pull requests and their checks, read through your own gh on this computer.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.tool.memory",
+        "ar": "الذاكرة",
+        "en": "Memory",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.tool_help.memory",
+        "ar": "تعرض ملفات الذاكرة والتعليمات التي يقرؤها Claude Code لكل عضو، للقراءة فقط.",
+        "en": "Shows Claude Code's memory and instruction files for each member, read-only.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.tool.partner",
+        "ar": "الطرفية المرافقة",
+        "en": "Partner shell",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed. Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:settings_project.tool_help.partner",
+        "ar": "تفتح طرفيتك أنت في مجلد العضو، بجانب جلسته. تحتاج الطرفية في المتصفح.",
+        "en": "Opens your own shell in a member's folder, beside its session. Needs the web terminal.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.notes_needs_files",
+        "ar": "فعّل الملفات أولًا، فالملاحظات توضع على الملفات.",
+        "en": "Turn on Files first: notes are pinned on files.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.changes",
+        "ar": "التغييرات الأخيرة",
+        "en": "Recent changes",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.changes_empty",
+        "ar": "لم يُسجَّل أي تغيير في الإعدادات بعد.",
+        "en": "No settings changes recorded yet.",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_setting",
+        "ar": "الإعداد",
+        "en": "Setting",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_value",
+        "ar": "القيمة الجديدة",
+        "en": "Changed to",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_by",
+        "ar": "بواسطة",
+        "en": "By",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_at",
+        "ar": "الوقت",
+        "en": "When",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_on",
+        "ar": "مفعّل",
+        "en": "On",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_off",
+        "ar": "معطّل",
+        "en": "Off",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.history_max_age_days",
+        "ar": "مدة الاحتفاظ بالرسائل (بالأيام)",
+        "en": "Days messages are kept",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.history_max_messages",
+        "ar": "عدد الرسائل المحفوظة في كل محادثة",
+        "en": "Messages kept per conversation",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.start_conversations",
+        "ar": "البدء من اللوحة",
+        "en": "Starting from the board",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.remote_control",
+        "ar": "ميزة Remote Control",
+        "en": "Remote Control",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.show_cost",
+        "ar": "تقدير التكلفة",
+        "en": "Cost estimate",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.tools_files",
+        "ar": "أداة الملفات",
+        "en": "Files tool",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.tools_notes",
+        "ar": "أداة الملاحظات",
+        "en": "Notes tool",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.tools_prs",
+        "ar": "أداة طلبات الدمج والفحوص",
+        "en": "PRs & CI tool",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.tools_memory",
+        "ar": "أداة الذاكرة",
+        "en": "Memory tool",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.tools_partner",
+        "ar": "أداة الطرفية المرافقة",
+        "en": "Partner shell tool",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.partner_opened",
+        "ar": "فُتحت الطرفية المرافقة",
+        "en": "Partner shell opened",
+        "note": "New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.errors.notes_too_long_zero",
+        "ar": "الملاحظات أطول مما تتسع له رسالة واحدة، ولا تتسع حتى أولاها. احذف بعضها أو اختصره، ثم أرسل مجددًا.",
+        "en": "Too many notes for one message: only the first {{count}} would fit. Delete or shorten some, then send again. (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.errors.notes_too_long_one",
+        "ar": "الملاحظات أكثر مما تتسع له رسالة واحدة: لا تتسع إلا الملاحظة الأولى. احذف بعضها أو اختصره، ثم أرسل مجددًا.",
+        "en": "Too many notes for one message: only the first {{count}} would fit. Delete or shorten some, then send again.",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.errors.notes_too_long_two",
+        "ar": "الملاحظات أكثر مما تتسع له رسالة واحدة: لا تتسع إلا الملاحظتان الأوليان. احذف بعضها أو اختصره، ثم أرسل مجددًا.",
+        "en": "Too many notes for one message: only the first {{count}} would fit. Delete or shorten some, then send again. (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.errors.notes_too_long_few",
+        "ar": "الملاحظات أكثر مما تتسع له رسالة واحدة: لا تتسع إلا أول {{count}} ملاحظات. احذف بعضها أو اختصره، ثم أرسل مجددًا.",
+        "en": "Too many notes for one message: only the first {{count}} would fit. Delete or shorten some, then send again. (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.errors.notes_too_long_many",
+        "ar": "الملاحظات أكثر مما تتسع له رسالة واحدة: لا تتسع إلا أول {{count}} ملاحظة. احذف بعضها أو اختصره، ثم أرسل مجددًا.",
+        "en": "Too many notes for one message: only the first {{count}} would fit. Delete or shorten some, then send again. (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.errors.notes_too_long_other",
+        "ar": "الملاحظات أكثر مما تتسع له رسالة واحدة: لا تتسع إلا أول {{count}} ملاحظة. احذف بعضها أو اختصره، ثم أرسل مجددًا.",
+        "en": "Too many notes for one message: only the first {{count}} would fit. Delete or shorten some, then send again.",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.send_zero",
+        "ar": "أرسل الملاحظات إلى {{name}}",
+        "en": "Send {{count}} notes to {{name}} (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.send_one",
+        "ar": "أرسل ملاحظة واحدة إلى {{name}}",
+        "en": "Send {{count}} note to {{name}}",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.send_two",
+        "ar": "أرسل ملاحظتين إلى {{name}}",
+        "en": "Send {{count}} notes to {{name}} (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.send_few",
+        "ar": "أرسل {{count}} ملاحظات إلى {{name}}",
+        "en": "Send {{count}} notes to {{name}} (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.send_many",
+        "ar": "أرسل {{count}} ملاحظة إلى {{name}}",
+        "en": "Send {{count}} notes to {{name}} (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.send_other",
+        "ar": "أرسل {{count}} ملاحظة إلى {{name}}",
+        "en": "Send {{count}} notes to {{name}}",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.sent_zero",
+        "ar": "لم تُرسل أي ملاحظة إلى {{name}}.",
+        "en": "Sent {{count}} notes to {{name}}. (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.sent_one",
+        "ar": "أُرسلت ملاحظة واحدة إلى {{name}}.",
+        "en": "Sent {{count}} note to {{name}}.",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.sent_two",
+        "ar": "أُرسلت ملاحظتان إلى {{name}}.",
+        "en": "Sent {{count}} notes to {{name}}. (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.sent_few",
+        "ar": "أُرسلت {{count}} ملاحظات إلى {{name}}.",
+        "en": "Sent {{count}} notes to {{name}}. (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.sent_many",
+        "ar": "أُرسلت {{count}} ملاحظة إلى {{name}}.",
+        "en": "Sent {{count}} notes to {{name}}. (en form: other)",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.notes.sent_other",
+        "ar": "أُرسلت {{count}} ملاحظة إلى {{name}}.",
+        "en": "Sent {{count}} notes to {{name}}.",
+        "note": "Plural per Arabic CLDR forms; {{name}} is an LTR island. New (007 workbench). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:toolbar.prs",
+        "ar": "طلبات الدمج والفحوص",
+        "en": "PRs & CI",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:toolbar.memory",
+        "ar": "الذاكرة",
+        "en": "Memory",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:toolbar.partner",
+        "ar": "الطرفية المرافقة",
+        "en": "Partner",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.title",
+        "ar": "طلبات الدمج والفحوص · {{name}}",
+        "en": "PRs & CI · {{name}}",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.checked",
+        "ar": "آخر قراءة عبر gh: {{time}}",
+        "en": "Read through gh {{time}}",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.repo",
+        "ar": "افتح المستودع على GitHub",
+        "en": "Open the repository on GitHub",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.empty",
+        "ar": "ليست لدى {{name}} طلبات دمج مفتوحة.",
+        "en": "{{name}} has no open pull requests.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.footnote",
+        "ar": "تُقرأ عبر gh الخاص بك على هذا الجهاز، ولا يُرسَل شيء إلى أي جهة جديدة.",
+        "en": "Read through your own gh on this computer. Nothing is sent anywhere new.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.number",
+        "ar": "#{{number}}",
+        "en": "#{{number}}",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.updated",
+        "ar": "حُدِّث {{age}}",
+        "en": "Updated {{age}}",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.failing",
+        "ar": "الفحوص الفاشلة:",
+        "en": "Failing checks:",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.new_tab",
+        "ar": "(يُفتح في علامة تبويب جديدة)",
+        "en": "(opens in a new tab)",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.checks.passing",
+        "ar": "الفحوص ناجحة",
+        "en": "Checks passing",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.checks.failing",
+        "ar": "فحوص فاشلة",
+        "en": "Checks failing",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.checks.pending",
+        "ar": "الفحوص جارية",
+        "en": "Checks running",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.checks.none",
+        "ar": "لا فحوص",
+        "en": "No checks",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.checks.unknown",
+        "ar": "حالة الفحوص غير معروفة",
+        "en": "Checks unknown",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.review.approved",
+        "ar": "معتمد",
+        "en": "Approved",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed. Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:workbench.prs.review.changes_requested",
+        "ar": "طُلبت تعديلات",
+        "en": "Changes requested",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed. Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:workbench.prs.review.review_required",
+        "ar": "تلزم مراجعة",
+        "en": "Review required",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.review.none",
+        "ar": "لا قرار مراجعة",
+        "en": "No review decision",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.errors.gh_missing",
+        "ar": "أداة GitHub لسطر الأوامر (gh) غير مثبّتة على الجهاز المضيف. ثبّتها على الجهاز الذي يعمل عليه ربّان، وسجّل الدخول فيها، ثم حدّث.",
+        "en": "The GitHub CLI (gh) isn't installed on the host. Install it on the computer Rubban runs on, sign in, then refresh.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.errors.gh_signed_out",
+        "ar": "لم يُسجَّل الدخول في gh على الجهاز المضيف. شغّل {{command}} على الجهاز الذي يعمل عليه ربّان، ثم حدّث.",
+        "en": "gh isn't signed in on the host. Run {{command}} on the computer Rubban runs on, then refresh.",
+        "note": "Slot replaced by an LTR element; keep it exactly once. New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.errors.no_github_remote",
+        "ar": "ليس لمجلد {{name}} مستودع بعيد على GitHub، فلا طلبات دمج لعرضها.",
+        "en": "{{name}}'s folder has no GitHub remote, so there are no pull requests to show.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.errors.gh_timeout",
+        "ar": "تأخّر gh كثيرًا في الرد. تحقّق من شبكة الجهاز المضيف، ثم حدّث.",
+        "en": "gh took too long to answer. Check the host's network, then refresh.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.prs.errors.gh_failed",
+        "ar": "تعذّر على gh عرض طلبات الدمج لهذا المجلد. حاول مجددًا لاحقًا، أو تحقّق من gh على الجهاز المضيف.",
+        "en": "gh couldn't list the pull requests for this folder. Try again later, or check gh on the host.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed. Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:workbench.prs.errors.not_found",
+        "ar": "أداة طلبات الدمج والفحوص معطّلة في هذا المشروع، أو لم يعد هذا الوكيل فيه.",
+        "en": "PRs & CI is off for this project, or this agent is no longer in it.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.title",
+        "ar": "الذاكرة · {{name}}",
+        "en": "Memory · {{name}}",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.checked",
+        "ar": "آخر قراءة من الجهاز المضيف: {{time}}",
+        "en": "Read from the host {{time}}",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.ambiguous",
+        "ar": "تعذّر تمييز ذاكرة هذا المجلد من ذاكرة مجلد آخر، فلا تظهر هنا إلا ملفات التعليمات.",
+        "en": "Memory for this folder can't be told apart from another folder's, so only the instruction files are listed.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.empty",
+        "ar": "ليست لدى {{name}} ملفات تعليمات أو ذاكرة.",
+        "en": "{{name}} has no instruction or memory files.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.shared",
+        "ar": "هذه ملفات المالك نفسه، وتُعرض للقراءة فقط لكل من سجّل الدخول إلى هذا المشروع.",
+        "en": "These are the owner's own files, shown read-only to everyone signed in to this project.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.back",
+        "ar": "عُد إلى القائمة",
+        "en": "Back to the list",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.truncated",
+        "ar": "يُعرض أول {{shown}} من {{size}}.",
+        "en": "Showing the first {{shown}} of {{size}}.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.changed",
+        "ar": "تغيّر {{age}}",
+        "en": "Changed {{age}}",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.kind.instructions",
+        "ar": "تعليمات",
+        "en": "Instructions",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.kind.memory",
+        "ar": "ذاكرة",
+        "en": "Memory",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.errors.not_found",
+        "ar": "لم يعد هذا الملف موجودًا، أو أداة الذاكرة معطّلة في هذا المشروع.",
+        "en": "This file isn't there any more, or Memory is off for this project.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.errors.not_text",
+        "ar": "هذا الملف ليس نصًّا، فلا يُعرض.",
+        "en": "This file isn't text, so it isn't shown.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.stale",
+        "ar": "لم يتغيّر منذ 30 يومًا",
+        "en": "Not changed in 30 days",
+        "note": "New (007 Memory). Badge: file not modified for 30+ days; distinct from display.stale (no recent signal). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.refused.linked",
+        "ar": "رابط إلى مكان آخر، فلا يُعرض",
+        "en": "Linked from elsewhere, so not shown",
+        "note": "New (007 Memory). Symlink pointing outside the memory folder; listed but not opened. Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.refused.credentials",
+        "ar": "يبدو أنه يحوي بيانات اعتماد، فلا يُعرض",
+        "en": "Looks like sign-in credentials, so not shown",
+        "note": "New (007 Memory). بيانات اعتماد reuses errors.cloud_credential_error's term. Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.errors.looks_like_credentials",
+        "ar": "يبدو أن هذا الملف يحوي بيانات اعتماد لتسجيل الدخول، فلا يُعرض.",
+        "en": "This file looks like it holds sign-in credentials, so it isn't shown.",
+        "note": "New (007 Memory). 409 on open after content scan. Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.partner.title",
+        "ar": "طرفيتك أنت، لا جلسة الوكيل",
+        "en": "Your shell, not the agent's",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.partner.intro",
+        "ar": "طرفية خاصة بك في مجلد {{name}}. ما تكتبه فيها يعمل باسمك على هذا الجهاز، ولا يراه الوكيل، ولا يكتب فيها ربّان شيئًا أبدًا.",
+        "en": "A shell of your own in {{name}}'s folder. What you type runs as you on this computer; the agent doesn't see it and Rubban never types into it.",
+        "note": "Slot replaced by an LTR element; keep it exactly once. New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.partner.open",
+        "ar": "افتح طرفيتك",
+        "en": "Open your shell",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.partner.frame_title",
+        "ar": "طرفيتك في مجلد {{name}}",
+        "en": "Your shell in {{name}}'s folder",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.partner.errors.forbidden",
+        "ar": "لا يفتح طرفية هنا إلا المالك.",
+        "en": "Only the owner can open a shell here.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.partner.errors.terminal_off",
+        "ar": "الطرفية في المتصفح معطّلة. فعّلها في إعدادات ربّان لتفتح طرفية هنا.",
+        "en": "The web terminal is off. Turn it on in Rubban's settings to open a shell here.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      },
+      {
+        "key": "board:workbench.partner.errors.no_shell",
+        "ar": "لم يُعثر على طرفية الدخول الخاصة بحسابك على الجهاز المضيف.",
+        "en": "No login shell was found for your account on the host.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed. Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:workbench.partner.errors.name_clash",
+        "ar": "جلسة tmux أخرى تستخدم اسم هذه الطرفية. أغلقها على الجهاز المضيف، ثم حاول مجددًا.",
+        "en": "Another tmux session already uses the shell's name. Close it on the host, then try again.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed. Reworded in the 006 whole-branch review (see fixes_review_006)."
+      },
+      {
+        "key": "board:workbench.partner.errors.not_found",
+        "ar": "أداة الطرفية المرافقة معطّلة في هذا المشروع، أو لم يعد هذا الوكيل فيه.",
+        "en": "Partner is off for this project, or this agent is no longer in it.",
+        "note": "New (007 PRs & CI, Memory, Partner). Composed in Arabic; unconfirmed."
+      }
+    ],
+    "review_fixes_006": [
+      {
+        "key": "board:workbench.errors.missing_path",
+        "ar": "لم يعد مجلد {{name}} موجودًا على الجهاز المضيف.",
+        "en": "{{name}}'s folder isn't on the host any more.",
+        "note": "New (006 review fixes). Composed in Arabic from the concept; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.errors.too_large",
+        "ar": "هذا الملف كبير جدًا، فلا يُعرض.",
+        "en": "This file is too large, so it isn't shown.",
+        "note": "New (006 review fixes). Composed in Arabic from the concept; unconfirmed."
+      },
+      {
+        "key": "board:lock.locking",
+        "ar": "جارٍ إقفال جلسة {{name}}…",
+        "en": "Locking {{name}}'s session…",
+        "note": "New (006 review fixes). Composed in Arabic from the concept; unconfirmed."
+      },
+      {
+        "key": "board:lock.unlocking",
+        "ar": "جارٍ فتح قفل جلسة {{name}}…",
+        "en": "Unlocking {{name}}'s session…",
+        "note": "New (006 review fixes). Composed in Arabic from the concept; unconfirmed."
+      },
+      {
+        "key": "board:workbench.memory.refused.too_large",
+        "ar": "كبير جدًا، فلا يُعرض",
+        "en": "Too large, so not shown",
+        "note": "New (006 review fixes). Composed in Arabic from the concept, in the form of its siblings (…، فلا يُعرض); unconfirmed."
+      },
+      {
+        "key": "board:terminal.unavailable",
+        "ar": "تعذّر تشغيل الطرفية على الجهاز المضيف. حاول مجددًا، أو استخدم رابط تطبيق Claude أو rub attach.",
+        "en": "The terminal could not start on the host. Try again, or use the Claude app link or rub attach.",
+        "note": "Changed in the 006 whole-branch review: حاول مرة أخرى -> حاول مجددًا (one term for 'try again'); unconfirmed."
+      },
+      {
+        "key": "board:thread.clear_failed",
+        "ar": "لم تُمسح المحادثة. حاول مجددًا.",
+        "en": "The conversation was not cleared. Try again.",
+        "note": "Changed in the 006 whole-branch review: حاول مرة أخرى -> حاول مجددًا (one term for 'try again'); unconfirmed."
+      }
+    ],
+    "010": [
+      {
+        "key": "board:terminal.place",
+        "ar": "موضع الطرفية",
+        "en": "Terminal position",
+        "note": "New (010 FR-019). aria-label of the two-button group in the terminal's bar (split and wide layouts) that chooses where the terminal sits. موضع: where it is placed; الطرفية as in terminal.title. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.place_docked",
+        "ar": "ثابتة",
+        "en": "Docked",
+        "note": "New (010 FR-019). Button in that group: the terminal in its fixed place (the pane beside the thread, or the box over the board). Feminine, agreeing with الطرفية under the group label; ثابتة/عائمة is the fixed/floating pair. Changed in the 010 i18n review from مثبّتة, which the catalogue already uses for pinned conversations (المثبّتة) and for installed software. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.place_overlay",
+        "ar": "عائمة",
+        "en": "Overlay",
+        "note": "New (010 FR-019). Button in that group: the terminal floats over the thread and its live-session pane, the board faintly visible behind it. عائمة as in نافذة عائمة (floating window). Unconfirmed."
+      },
+      {
+        "key": "board:thread.about",
+        "ar": "عن هذا السجلّ",
+        "en": "About this record",
+        "note": "New (010 phone). The ⓘ button in a thread's head (aria-label) and the title of the sheet it opens, which explains that the thread is a record of your messages and the session's replies. Uses the open term سجلّ; unconfirmed."
+      },
+      {
+        "key": "board:terminal.size",
+        "ar": "حجم النص",
+        "en": "Text size",
+        "note": "New (010 phone). Group label (aria-label) of the terminal's text-size buttons in its top bar. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.size_down",
+        "ar": "تصغير النص",
+        "en": "Smaller text",
+        "note": "New (010 phone). Icon button (aria-label) that makes the terminal's text smaller. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.size_up",
+        "ar": "تكبير النص",
+        "en": "Larger text",
+        "note": "New (010 phone). Icon button (aria-label) that makes the terminal's text larger. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.key.left",
+        "ar": "←",
+        "en": "←",
+        "note": "New (010 phone). Key bar glyph for the left arrow key; the same arrow in every locale (the terminal's key keeps its meaning in RTL)."
+      },
+      {
+        "key": "board:terminal.key.right",
+        "ar": "→",
+        "en": "→",
+        "note": "New (010 phone). Key bar glyph for the right arrow key; the same arrow in every locale."
+      },
+      {
+        "key": "board:terminal.key_name.up",
+        "ar": "سهم لأعلى",
+        "en": "Up arrow",
+        "note": "New (010 phone). Accessible name of the key bar's ↑ key, which sends the Up arrow key to the terminal. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.key_name.down",
+        "ar": "سهم لأسفل",
+        "en": "Down arrow",
+        "note": "New (010 phone). Accessible name of the key bar's ↓ key. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.key_name.left",
+        "ar": "سهم لليسار",
+        "en": "Left arrow",
+        "note": "New (010 phone). Accessible name of the key bar's ← key; it means the terminal's left arrow even in RTL. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.key_name.right",
+        "ar": "سهم لليمين",
+        "en": "Right arrow",
+        "note": "New (010 phone). Accessible name of the key bar's → key. Unconfirmed."
+      },
+      {
+        "key": "board:settings.colours",
+        "ar": "الألوان",
+        "en": "Colours",
+        "note": "New (010 palettes). Legend of the palette group (three swatch buttons) in the account menu/sheet, beside المظهر (light/dark). Concept: the board's colour palette, a second choice independent of light/dark. Not لوحة: board:palette.* already means the command palette. Unconfirmed."
+      },
+      {
+        "key": "board:settings.colours_ember",
+        "ar": "جمر",
+        "en": "Ember",
+        "note": "New (010 palettes). Name of the default palette on its swatch button: graphite planes with an orange accent; English 'Ember' (a glowing coal). A name, not a description. Unconfirmed."
+      },
+      {
+        "key": "board:settings.colours_slate",
+        "ar": "أردواز",
+        "en": "Slate",
+        "note": "New (010 palettes). Name of the cool blue-grey palette on its swatch button; English 'Slate' (the stone). أردواز is the stone's name; إردواز is also attested. Unconfirmed."
+      },
+      {
+        "key": "board:settings.colours_tide",
+        "ar": "مدّ",
+        "en": "Tide",
+        "note": "New (010 palettes). Name of the sea-teal palette (the 006 colours) on its swatch button; English 'Tide'. مدّ is the rising tide. Unconfirmed."
+      },
+      {
+        "key": "board:deck.roster_zero",
+        "ar": "لا وكلاء خاملين",
+        "en": "{{count}} idle · waiting for their first instruction",
+        "note": "New (010 FR-018). The deck's roster row of idle agents with no turn yet (shown only from three up; every Arabic plural form composed). لا النافية للجنس: its adjective is accusative (خاملين), fixed in the 010 i18n review from خاملون. خامل for an agent (masculine, الوكيل), as خاملة is for a session (state.idle); بانتظار أول تعليمات reuses reasons.no_turn_yet. Unconfirmed."
+      },
+      {
+        "key": "board:deck.roster_one",
+        "ar": "وكيل واحد خامل · بانتظار أول تعليمات",
+        "en": "{{count}} idle · waiting for its first instruction",
+        "note": "New (010 FR-018). Roster row, one agent. Unconfirmed."
+      },
+      {
+        "key": "board:deck.roster_two",
+        "ar": "وكيلان خاملان · بانتظار أول تعليمات",
+        "en": "{{count}} idle · waiting for their first instruction",
+        "note": "New (010 FR-018). Roster row, dual. Unconfirmed."
+      },
+      {
+        "key": "board:deck.roster_few",
+        "ar": "{{count}} وكلاء خاملين · بانتظار أول تعليمات",
+        "en": "{{count}} idle · waiting for their first instruction",
+        "note": "New (010 FR-018). Roster row, 3–10 (the usual case). The counted noun after 3–10 is genitive plural and its adjective follows it (وكلاء خاملين), fixed in the 010 i18n review from خاملون. Unconfirmed."
+      },
+      {
+        "key": "board:deck.roster_many",
+        "ar": "{{count}} وكيلًا خاملًا · بانتظار أول تعليمات",
+        "en": "{{count}} idle · waiting for their first instruction",
+        "note": "New (010 FR-018). Roster row, 11–99 (tamyiz: وكيلًا خاملًا). Unconfirmed."
+      },
+      {
+        "key": "board:deck.roster_other",
+        "ar": "{{count}} وكيل خامل · بانتظار أول تعليمات",
+        "en": "{{count}} idle · waiting for their first instruction",
+        "note": "New (010 FR-018). Roster row, 100 and up. Unconfirmed."
+      },
+      {
+        "key": "board:permission_mode.label",
+        "ar": "وضع الأذونات",
+        "en": "Permission mode",
+        "note": "New (010 FR-021). Screen-reader prefix of the badge that names a session's permission mode when Claude Code reports one beyond default or plan (tile, thread head, queue row). أذونات as in plan.mode.value.bypassPermissions. Unconfirmed."
+      },
+      {
+        "key": "board:permission_mode.other",
+        "ar": "وضع غير الوضع الافتراضي",
+        "en": "A mode other than the default",
+        "note": "New (010 FR-021). The badge's word for a reported mode the catalogue has no name for (never the raw code). Unconfirmed."
+      },
+      {
+        "key": "board:permission_mode.hint",
+        "ar": "ضُبط في Claude Code نفسه، ولا يغيّره ربّان أبدًا.",
+        "en": "Set in Claude Code itself. Rubban never changes it.",
+        "note": "New (010 FR-021). Screen-reader description of the badge: the mode was set in Claude Code (settings or Shift+Tab), never by Rubban (Constitution IV). Unconfirmed."
+      },
+      {
+        "key": "board:permission_mode.note",
+        "ar": "{{mode}} ({{observed}}). ضُبط في Claude Code نفسه، ولا يغيّره ربّان أبدًا.",
+        "en": "{{mode}} ({{observed}}). Set in Claude Code itself: Rubban never changes it.",
+        "note": "New (010 FR-021). On-screen note when the phone's thread-head badge is pressed: the mode's word, then its source and age (card.observed), then the same sentence as permission_mode.hint. Unconfirmed."
       }
     ]
   },
@@ -4649,5 +7325,102 @@
       "cli:workspace.lead_on",
       "cli:workspace.member"
     ]
-  }
+  },
+  "fixes_review_006": [
+    {
+      "key": "board:workbench.notes.errors.note_too_long",
+      "kind": "number agreement",
+      "change": "{{max}} is 1000, so حرفًا (accusative, right only for 11–99) was wrong; reworded with عدد أحرف … {{max}} so no noun follows the number whatever the limit"
+    },
+    {
+      "key": "board:prompts.editor.label_hint",
+      "kind": "number agreement",
+      "change": "حتى {{max}} حرفًا was right only while the limit is 11–99; reworded so no noun follows the number"
+    },
+    {
+      "key": "board:prompts.errors.label_too_long",
+      "kind": "number agreement",
+      "change": "as label_hint"
+    },
+    {
+      "key": "board:prompts.errors.text_too_long",
+      "kind": "number agreement",
+      "change": "حرف was right only for 100+; reworded so no noun follows the number"
+    },
+    {
+      "key": "board:prompts.errors.prompt_limit",
+      "kind": "number agreement",
+      "change": "نصًا جاهزًا was right only for 11–99; reworded as reaching the limit ({{max}})"
+    },
+    {
+      "key": "board:attach.errors.too_many_attachments",
+      "kind": "number agreement",
+      "change": "صور was right only for 3–10; reworded as أقصى عدد للصور … {{max}}"
+    },
+    {
+      "key": "board:workbench.notes.errors.too_many_notes",
+      "kind": "unclear pronoun",
+      "change": "احذفه -> احذف بعضها"
+    },
+    {
+      "key": "board:usage.as_of",
+      "kind": "said twice",
+      "change": "the status bar reads the hidden term usage.stale_term (آخر قراءة) then this value, which also began with آخر قراءة; now حتى {{time}}, which also stands alone beside the context meter"
+    },
+    {
+      "key": "board:attach.progress_label",
+      "kind": "unidiomatic",
+      "change": "bare verbal noun -> جارٍ رفع {{name}}, like attach.uploading"
+    },
+    {
+      "key": "board:settings_project.tool.partner",
+      "kind": "inconsistent form",
+      "change": "indefinite -> الطرفية المرافقة, like its sibling tool names and the toolbar"
+    },
+    {
+      "key": "board:markdown.back_to_reference",
+      "kind": "inconsistent term",
+      "change": "ارجع -> عُد, like file.close_pane and workbench.memory.back"
+    },
+    {
+      "key": "board:prompts.editor.text_hint",
+      "kind": "inconsistent term",
+      "change": "لمس -> النقر, the verb used for tap elsewhere"
+    },
+    {
+      "key": "board:workbench.prs.errors.gh_failed",
+      "kind": "inconsistent term",
+      "change": "حاول مرة أخرى -> حاول مجددًا"
+    },
+    {
+      "key": "board:workbench.partner.errors.name_clash",
+      "kind": "inconsistent term",
+      "change": "حاول مرة أخرى -> حاول مجددًا"
+    },
+    {
+      "key": "board:terminal.unavailable",
+      "kind": "inconsistent term",
+      "change": "حاول مرة أخرى -> حاول مجددًا (001 key, aligned with the rest of the catalogue)"
+    },
+    {
+      "key": "board:thread.clear_failed",
+      "kind": "inconsistent term",
+      "change": "حاول مرة أخرى -> حاول مجددًا (002 key, aligned)"
+    },
+    {
+      "key": "board:workbench.partner.errors.no_shell",
+      "kind": "English left in Arabic",
+      "change": "dropped the English (login shell) and the doubled على"
+    },
+    {
+      "key": "board:workbench.prs.review.approved",
+      "kind": "two terms for one concept",
+      "change": "تمّت الموافقة -> معتمد, the term of the 007 Approved mark"
+    },
+    {
+      "key": "board:workbench.prs.review.changes_requested",
+      "kind": "two terms for one concept",
+      "change": "طُلبت تغييرات -> طُلبت تعديلات, matching يحتاج تعديلات"
+    }
+  ]
 }

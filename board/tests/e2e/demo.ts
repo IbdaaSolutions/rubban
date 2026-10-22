@@ -23,6 +23,17 @@ export const HAS_TTYD = (() => {
   }
 })();
 
+/** Whether gh is on PATH: without it PRs & CI says "gh isn't installed" before any remote is looked
+ * at, so the "No GitHub remote" check (007 K3) needs it. */
+export const HAS_GH = (() => {
+  try {
+    execFileSync("which", ["gh"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
 /** A value as the board puts it into a sentence: direction-isolated (Constitution XI, i18n.ts). */
 export const iso = (value: string): string => `\u2068${value}\u2069`;
 // Per port, so two test runs at once never send hook events to each other's demo service.
@@ -33,11 +44,42 @@ const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 type Info = { socket: string; spool: string; tmux: string; tokens: Record<string, string> };
 const info = (): Info => JSON.parse(readFileSync(E2E_INFO, "utf-8")) as Info;
 
+/** The folder a demo tmux window's shell is in now (tmux's own report). Partner shells run on a
+ * server of their own (the demo's socket name + "-partner", launch/tmux.py partner_socket). */
+export function paneFolder(session: string, window: string, partner = false): string {
+  return execFileSync("tmux", ["-L", partner ? `${info().tmux}-partner` : info().tmux, "display-message", "-p", "-t", `=${session}:=${window}`, "#{pane_current_path}"], {
+    encoding: "utf-8",
+  }).trim();
+}
+
 /** What a demo session's pane shows now (tmux capture), to check what reached the session. */
 export function paneText(member: string): string {
   return execFileSync("tmux", ["-L", info().tmux, "capture-pane", "-p", "-J", "-t", `=rub_harbour_${member}:=claude`], {
     encoding: "utf-8",
   });
+}
+
+/** Where a demo session's cursor is now (tmux's own report): proves how many keys reached it. */
+export function paneCursor(member: string): number {
+  return Number(
+    execFileSync("tmux", ["-L", info().tmux, "display-message", "-p", "-t", `=rub_harbour_${member}:=claude`, "#{cursor_x}"], {
+      encoding: "utf-8",
+    }).trim(),
+  );
+}
+
+/** Whether a demo session's pane is in tmux copy mode now (``#{pane_in_mode}``, 010 FR-020). */
+export function paneInMode(member: string): boolean {
+  return (
+    execFileSync("tmux", ["-L", info().tmux, "display-message", "-p", "-t", `=rub_harbour_${member}:=claude`, "#{pane_in_mode}"], {
+      encoding: "utf-8",
+    }).trim() === "1"
+  );
+}
+
+/** Leave copy mode, if the pane is in it (so later tests see the prompt). */
+export function leaveCopyMode(member: string): void {
+  if (paneInMode(member)) execFileSync("tmux", ["-L", info().tmux, "send-keys", "-t", `=rub_harbour_${member}:=claude`, "-X", "cancel"]);
 }
 
 /** Send one hook event through the real rub-hook forwarder, as Claude Code would. */
@@ -77,7 +119,7 @@ export async function prefer(page: Page, locale: string, user = "owner"): Promis
   await page.goto("/");
   const r = await page.request.post("/api/v1/auth/login", { data: { username: user, password: PASSWORD } });
   const { csrf } = (await r.json()) as { csrf: string };
-  await page.request.patch("/api/v1/me", { data: { locale, theme: "system" }, headers: { "x-rubban-csrf": csrf } });
+  await page.request.patch("/api/v1/me", { data: { locale, theme: "system", palette: "ember" }, headers: { "x-rubban-csrf": csrf } });
   await page.request.post("/api/v1/auth/logout", { headers: { "x-rubban-csrf": csrf } });
 }
 
@@ -88,8 +130,9 @@ export async function noOverflow(page: Page): Promise<void> {
 }
 
 /** No WCAG 2.1 AA violations on the page as it stands. */
-export async function axeClean(page: Page): Promise<void> {
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+export async function axeClean(page: Page, exclude?: string): Promise<void> {
+  const builder = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]);
+  const results = await (exclude ? builder.exclude(exclude) : builder).analyze();
   expect(results.violations, JSON.stringify(results.violations.map((v) => [v.id, v.nodes[0]?.target]))).toEqual([]);
 }
 
@@ -136,4 +179,26 @@ export async function rewriteCards(page: Page, change: (card: Card) => void): Pr
 /** A plural catalogue sentence for `count`, in that language's plural form (i18next's rule). */
 export function sayCount(code: string, key: string, count: number, values: Record<string, string> = {}): string {
   return say(code, `${key}_${new Intl.PluralRules(code).select(count)}`, { ...values, count: String(count) });
+}
+
+/** Write to a member through the board's API, as the composer would (its CSRF header too), once
+ * any turn an earlier test started has ended (a working session refuses a new message). */
+export async function compose(page: Page, member: string, text: string): Promise<void> {
+  await settled(page, member);
+  const me = (await (await page.request.get("/api/v1/me")).json()) as { csrf: string };
+  const cards = (await (await page.request.get("/api/v1/cards")).json()) as { cards: { id: string; name: string }[] };
+  const card = cards.cards.find((c) => c.name === member);
+  expect(card).toBeTruthy();
+  const r = await page.request.post(`/api/v1/cards/${card?.id}/compose`, { data: { text }, headers: { "x-rubban-csrf": me.csrf } });
+  expect(r.status()).toBeLessThan(300);
+}
+
+/** Wait until a member's card is no longer working (its turn has ended). */
+export async function settled(page: Page, member: string): Promise<void> {
+  await expect
+    .poll(async () => {
+      const cards = (await (await page.request.get("/api/v1/cards")).json()) as { cards: { name: string; lane: string }[] };
+      return cards.cards.find((c) => c.name === member)?.lane;
+    }, { timeout: 15_000 })
+    .not.toBe("working");
 }

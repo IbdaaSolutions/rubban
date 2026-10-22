@@ -35,6 +35,15 @@ CAPABILITIES: dict[str, tuple[int, ...]] = {
     # CLAUDE_CODE_BRIDGE_SESSION_ID in hook commands while Remote Control is connected, so a hook
     # without it means "off" (research F-rc). Older or unknown: a hook's silence says nothing.
     "bridge_env": (2, 1, 304),
+    # 006 (research R1, R2, measured 2026-10-21 on 2.1.306): an image named by absolute path in a
+    # message is read by the session, and a pasted `/compact` runs as Claude Code's command.
+    # Attach and Compact refuse (`too_old`) on an older or unknown CLI.
+    "image_path_read": (2, 1, 306),
+    "typed_compact": (2, 1, 306),
+    # 008 (research U1, measured 2026-10-21 on 2.1.306): a `--settings` statusLine command gets
+    # the documented status-line input. On an older or unknown CLI no status line is added and
+    # the launch records `too_old`.
+    "statusline_usage": (2, 1, 306),
 }
 
 _VERSION = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")

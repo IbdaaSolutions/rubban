@@ -12,12 +12,14 @@ import re
 from pathlib import Path
 
 from rubban.cli.conversation import REFUSALS
+from rubban.cli.session import STATUS_LINE_LAYERS
 from rubban.config.brief import ERRORS as BRIEF_ERRORS
 from rubban.config.models import Signal
 from rubban.config.spaces import ERRORS as SPACE_ERRORS
 from rubban.discovery.inheritance import Effect, Kind
 from rubban.launch.lead import LEAD_OUTCOMES
 from rubban.launch.project import MEMBER_OUTCOMES
+from rubban.launch.settings import SHOWN_OUTCOMES
 from rubban.paths import LOCATION_CODES
 
 REPO = Path(__file__).resolve().parents[2]
@@ -43,6 +45,9 @@ DYNAMIC = {
     "cli:up.tool_": ["missing", "too_old", "unparseable"],
     "cli:lanes.": ["working", "waiting_on_me", "ready_to_review", "idle", "offline", "unknown"],
     "cli:status.service_": ["running", "stopped"],
+    # 008: `rub status --show-config`'s status line row, from the code's own lists.
+    "cli:status.status_line.": sorted(SHOWN_OUTCOMES),
+    "cli:status.status_line_layer.": list(STATUS_LINE_LAYERS),
 }
 
 

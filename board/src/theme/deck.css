@@ -1,0 +1,388 @@
+/* --- the deck's tiles and roster (010 FR-018, US6), and the permission-mode badge (FR-021) ----
+   A tile is one link to the agent's thread; Terminal and the Claude app sit in its head beside
+   the link (on a phone's two-column tile, under it), never inside it. The identity edge is
+   decorative; state is glyph + word (StateBadge), never colour alone (XII). Tokens only, logical
+   properties only, so RTL mirrors with the document. Imported after app.css (main.tsx). */
+
+.deck-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--space-4);
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+}
+
+@media (max-width: 47.99rem) {
+  .deck-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-inline: var(--space-3);
+    gap: var(--space-2);
+  }
+}
+
+.tile {
+  --id: transparent;
+  --tile-pad: var(--space-4);
+  --tile-tool: 2.25rem; /* one icon session part, as drawn for a mouse */
+  position: relative;
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+  transition: border-color var(--fast) var(--ease);
+}
+
+@media (pointer: coarse), (max-width: 47.99rem) {
+  .tile {
+    --tile-tool: var(--touch);
+  }
+}
+
+.tile::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  block-size: 3px;
+  background: var(--id); /* identity edge: decorative, never state */
+  pointer-events: none;
+}
+
+.tile--waiting {
+  border: 2px solid var(--attention);
+}
+
+.tile:has(.tile-link:hover) {
+  border-color: var(--line-strong);
+}
+
+.tile-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+/* The link fills the tile: everything but the session controls opens the thread. */
+.tile-link {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding: var(--tile-pad);
+  color: var(--ink);
+  text-decoration: none;
+  border-radius: inherit;
+}
+
+.tile-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.tile-link:hover .tile-name {
+  text-decoration: underline;
+}
+
+/* The head leaves room for the session controls at its end (two icon parts and their border). */
+.tile-h {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  min-block-size: var(--tile-tool);
+  padding-inline-end: calc(2 * var(--tile-tool) + var(--space-2));
+}
+
+.tile-name {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-role {
+  margin-block-start: calc(-1 * var(--space-1));
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-tools {
+  position: absolute;
+  inset-block-start: var(--tile-pad);
+  inset-inline-end: var(--tile-pad);
+  display: flex;
+}
+
+.tile-tools .session-part {
+  min-block-size: var(--tile-tool);
+  min-inline-size: var(--tile-tool);
+  padding-inline: 0;
+}
+
+/* One state line: glyph and word, then the age, then the source in small type (V). */
+.tile-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  row-gap: 0;
+  min-inline-size: 0;
+}
+
+.tile-state .state {
+  align-self: center;
+}
+
+.tile-age {
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+}
+
+.tile-src {
+  color: var(--ink-soft);
+  font-size: var(--text-2xs);
+}
+
+/* The main text: what it is doing, or its last reply's first line. */
+.tile-last {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--ink);
+  unicode-bidi: plaintext;
+  overflow-wrap: anywhere;
+}
+
+/* Model · Effort … · Context …%: at the tile's foot, labelled, only when there is a reading. */
+.tile-readings {
+  --sep: 1.1em;
+  margin-block-start: auto;
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--line);
+  overflow: hidden; /* clips the separator a wrapped line would start with */
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+}
+
+.tile-readings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: var(--space-1);
+  margin-inline-start: calc(-1 * var(--sep));
+}
+
+.tile-reading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+/* Every reading starts with its separator; the first on each line falls in the clipped margin. */
+.tile-reading::before {
+  content: "·";
+  flex: none;
+  inline-size: var(--sep);
+  text-align: center;
+}
+
+.tile-term,
+.tile-reading .ctx-label {
+  color: var(--ink-soft);
+}
+
+.tile-reading bdi,
+.tile-reading .ctx-text {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.tile-reading .ctx {
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+}
+
+.tile-reading .ctx-meter {
+  inline-size: 3.5rem;
+}
+
+.tile-foot {
+  padding: 0 var(--tile-pad) var(--tile-pad);
+}
+
+/* A phone's two-column tile: tighter, and its session controls under the link, so the name keeps
+   the head's width. */
+.tile--mini {
+  --tile-pad: var(--space-3);
+}
+
+.tile--mini .tile-link {
+  gap: var(--space-1);
+}
+
+.tile--mini .tile-h {
+  min-block-size: 0;
+  padding-inline-end: 0;
+}
+
+.tile--mini .tile-name {
+  font-size: var(--text-sm);
+}
+
+.tile--mini .tile-tools {
+  position: static;
+  padding: 0 var(--tile-pad) var(--tile-pad);
+}
+
+.tile--mini .tile-foot {
+  padding-block-start: 0;
+}
+
+/* --- the idle roster: agents with nothing to show yet, one row of names ---------------------- */
+
+.deck-roster {
+  margin: var(--space-3) var(--space-4) 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+}
+
+.roster-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.roster-h .state {
+  flex: none;
+}
+
+.roster-age,
+.roster-src {
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.roster-src {
+  font-size: var(--text-2xs);
+}
+
+.roster-age + .roster-src::before {
+  content: "·";
+  margin-inline-end: var(--space-2);
+}
+
+.roster-names {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.roster-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: 2.25rem;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--raised);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.roster-name:hover {
+  background: var(--hover);
+  border-color: var(--line-strong);
+}
+
+.roster-name .roster-age,
+.roster-name .roster-src {
+  font-weight: 400;
+}
+
+@media (max-width: 47.99rem) {
+  .deck-roster {
+    margin-inline: var(--space-3);
+    padding: var(--space-3);
+  }
+}
+
+/* --- the permission-mode badge (FR-021): a mode set in Claude Code beyond default or plan.
+   An outlined mark with its word, never a lane colour (it is not a state) and never colour
+   alone; its source and age beside it in small type. ---------------------------------------- */
+
+.mode-flag {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-inline-size: 0;
+}
+
+.mode-flag-mark,
+.mode-flag-press {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0.0625rem var(--space-2);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-pill);
+  background: var(--raised);
+  color: var(--ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mode-flag-press {
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  min-block-size: 1.75rem;
+  cursor: pointer;
+}
+
+.mode-flag-press:hover {
+  background: var(--hover);
+}
+
+.mode-flag-src {
+  color: var(--ink-soft);
+  font-size: var(--text-2xs);
+}
+
+.tile .mode-flag,
+.queue-main .mode-flag {
+  align-self: flex-start;
+}

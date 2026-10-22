@@ -117,13 +117,13 @@ code {
 }
 
 .button-primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: var(--accent-ink);
 }
 
 .button-primary:hover {
-  background: var(--accent);
+  background: var(--accent-fill);
   filter: brightness(1.08);
 }
 
@@ -250,7 +250,7 @@ textarea {
   inline-size: 0.5rem;
   block-size: 0.5rem;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--accent-fill);
   flex: none;
 }
 
@@ -318,17 +318,31 @@ textarea {
   align-items: center;
   gap: var(--space-3);
   padding-inline: var(--space-4);
-  background: var(--surface);
+  background: var(--chrome); /* the frame: header, icon navigation, footer and tabs */
   border-block-end: 1px solid var(--line);
   min-inline-size: 0;
 }
 
 .wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   font-size: var(--text-lg);
   font-weight: 600;
   color: var(--ink);
   text-decoration: none;
   letter-spacing: 0.01em;
+}
+
+/* 010: the brand mark, in the palette's brand colour (orange in Ember and Slate). Decorative. */
+.wordmark::before {
+  content: "";
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  border-radius: var(--radius-xs);
+  background: var(--brand);
+  box-shadow: inset 0 0 0 2px var(--chrome), 0 0 0 1px var(--brand);
+  flex: none;
 }
 
 html[dir="rtl"] .wordmark {
@@ -557,8 +571,8 @@ html[dir="rtl"] .ext {
 }
 
 .segment input:checked + span {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: var(--accent-ink);
 }
 
@@ -567,13 +581,127 @@ html[dir="rtl"] .ext {
   outline-offset: 2px;
 }
 
+/* 010: the palette swatches (account menu and sheet). The chosen one is pressed: the selected
+   rule as its edge, a tint and a check, and its name is always written (never colour alone). */
+.swatches {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.swatches legend {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  margin-block-end: var(--space-1);
+  padding: 0;
+}
+
+.swatch-row {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.swatch {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--touch);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.swatch:hover {
+  background: var(--hover);
+}
+
+.swatch[aria-pressed="true"] {
+  border-color: var(--selected-rule);
+  box-shadow: inset 0 0 0 1px var(--selected-rule);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.swatch[data-swatch="ember"] {
+  --sw-1: var(--swatch-ember-1);
+  --sw-2: var(--swatch-ember-2);
+  --sw-3: var(--swatch-ember-3);
+}
+
+.swatch[data-swatch="slate"] {
+  --sw-1: var(--swatch-slate-1);
+  --sw-2: var(--swatch-slate-2);
+  --sw-3: var(--swatch-slate-3);
+}
+
+.swatch[data-swatch="tide"] {
+  --sw-1: var(--swatch-tide-1);
+  --sw-2: var(--swatch-tide-2);
+  --sw-3: var(--swatch-tide-3);
+}
+
+.swatch-chip {
+  display: flex;
+  block-size: 1.25rem;
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.swatch-chip > span {
+  flex: 1;
+}
+
+.swatch-chip > :nth-child(1) {
+  flex: 2;
+  background: var(--sw-1);
+}
+
+.swatch-chip > :nth-child(2) {
+  background: var(--sw-2);
+}
+
+.swatch-chip > :nth-child(3) {
+  background: var(--sw-3);
+}
+
+.swatch-name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.swatch-check {
+  display: inline-flex;
+  color: var(--accent);
+  visibility: hidden;
+}
+
+.swatch[aria-pressed="true"] .swatch-check {
+  visibility: visible;
+}
+
+/* the account menu as a phone's bottom sheet (010 FR-015): the menu's own column of controls */
+.account-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 /* --- thread list -------------------------------------------------------------------------- */
 
 .threads {
   position: relative;
   overflow-y: auto;
   scrollbar-color: var(--control-line) transparent;
-  background: var(--surface);
+  background: var(--rail);
   border-inline-end: 1px solid var(--line);
   padding-block: var(--space-3);
 }
@@ -625,12 +753,11 @@ html[dir="rtl"] .ext {
   border-inline-start: var(--rule) solid transparent;
 }
 
+/* plain, hovered, selected and needs-you rows each read apart: a needs-you row has its
+   attention rule and tint, the selected row the palette's selected rule, tint and a thin ring
+   (never colour alone: the group, the flag and aria-current say it too) */
 .thread-row:hover {
-  background: var(--raised);
-}
-
-.thread-row.is-selected {
-  background: var(--accent-soft);
+  background: var(--hover);
 }
 
 .thread-row.is-attention {
@@ -638,8 +765,14 @@ html[dir="rtl"] .ext {
   border-inline-start-color: var(--attention);
 }
 
+.thread-row.is-attention:hover {
+  box-shadow: inset 0 0 0 1px var(--attention);
+}
+
 .thread-row.is-selected {
-  box-shadow: inset 0 0 0 2px var(--accent);
+  background: var(--accent-soft);
+  border-inline-start-color: var(--selected-rule);
+  box-shadow: inset 0 0 0 1px var(--selected-rule);
 }
 
 .thread-row-state {
@@ -749,7 +882,7 @@ html[dir="rtl"] .ext {
   row-gap: var(--space-2);
   gap: var(--space-2) var(--space-3);
   padding: var(--space-3) var(--space-4);
-  background: var(--surface);
+  background: var(--rail);
   border-block-end: 1px solid var(--line);
 }
 
@@ -941,7 +1074,10 @@ html[dir="rtl"] .ext {
   gap: var(--space-3);
 }
 
-/* 005 FR-005: every message start-aligned, at a readable measure, under its author line */
+/* 005 FR-005: every message start-aligned, at a readable measure, under its author line. A
+   reply with a table or a code block may take its card wider than the measure, up to the
+   thread's own width (its text still keeps the measure), and that block scrolls sideways inside
+   itself beyond that. */
 .message {
   flex: none; /* a full thread scrolls; messages never squash */
   inline-size: 100%;
@@ -950,16 +1086,44 @@ html[dir="rtl"] .ext {
 }
 
 .message-body {
+  --message-pad: var(--space-4);
   margin-block-start: var(--space-1);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--message-pad);
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: var(--msg-agent);
   border: 1px solid var(--line);
+  box-shadow: var(--card-shadow);
+}
+
+.message:has(.md-table, .markdown pre) {
+  max-inline-size: 100%;
+}
+
+.message:has(.md-table, .markdown pre) .message-body {
+  inline-size: fit-content;
+  min-inline-size: min(100%, var(--measure));
+  max-inline-size: 100%;
+}
+
+.message:has(.md-table, .markdown pre) :is(.message-body > :not(.message-md), .message-md > :not(pre, .md-table)) {
+  max-inline-size: calc(var(--measure) - 2 * var(--message-pad) - 2px);
 }
 
 .message-mine .message-body {
-  background: var(--raised);
-  border-color: var(--control-line);
+  background: var(--msg-mine);
+  border-color: var(--msg-mine-line);
+  border-inline-start: var(--rule) solid var(--accent);
+}
+
+.message-lead .message-body {
+  background: var(--msg-lead);
+  border-color: var(--line-strong);
+}
+
+/* another signed-in user's message: a person's, like yours, without your accent rule */
+.message-user .message-body {
+  background: var(--msg-mine);
+  border-color: var(--msg-mine-line);
 }
 
 .message-meta {
@@ -1001,6 +1165,143 @@ html[dir="rtl"] .ext {
   overflow-wrap: anywhere;
 }
 
+/* 004 US5: an agent reply rendered from its Markdown. Each block takes its own direction
+   (dir="auto"); code is a left-to-right island that scrolls sideways rather than wrapping. */
+.message-md {
+  white-space: normal;
+}
+
+.markdown :is(h4, h5, h6, ul, ol, blockquote, table, figure) {
+  margin: 0;
+}
+
+.markdown > * + * {
+  margin-block-start: var(--space-2);
+}
+
+.markdown :is(h4, h5, h6) {
+  font-size: var(--text-md);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.markdown h6 {
+  font-size: var(--text-sm);
+}
+
+.markdown :is(ul, ol) {
+  padding-inline-start: var(--space-5);
+}
+
+.markdown li + li {
+  margin-block-start: var(--space-1);
+}
+
+.markdown blockquote {
+  padding-inline-start: var(--space-3);
+  border-inline-start: 3px solid var(--control-line);
+  color: var(--ink-soft);
+}
+
+.markdown pre {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+  border-radius: var(--radius-sm);
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  font-size: var(--text-sm);
+  white-space: pre;
+  text-align: start; /* dir="ltr", so start is the left */
+}
+
+.markdown pre code {
+  padding: 0;
+  background: transparent;
+}
+
+/* A table is as wide as its words need (never a word broken letter by letter: the reply's text
+   may break anywhere, a cell may not) and scrolls sideways inside its own frame, never the page. */
+.markdown .md-table {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.markdown table {
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.markdown :is(th, td) {
+  min-inline-size: 4ch;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  text-align: start;
+  word-break: normal;
+  overflow-wrap: normal; /* break only between words: a column is at least its longest word */
+}
+
+.markdown th {
+  background: var(--sunk);
+  font-weight: 600;
+}
+
+.markdown a {
+  overflow-wrap: anywhere;
+}
+
+/* a task list: the box is a glyph with its state in words (aria-label), never a bare checkbox */
+.markdown .contains-task-list {
+  padding-inline-start: var(--space-2);
+  list-style: none;
+}
+
+.markdown .md-task {
+  display: inline-flex;
+  vertical-align: -0.15em;
+  margin-inline-end: var(--space-1);
+  color: var(--ink-soft);
+}
+
+.markdown .md-task.is-done {
+  color: var(--ink);
+}
+
+/* the way back from a footnote points the way the note reads */
+.markdown .md-backref {
+  display: inline-block;
+}
+
+.markdown .md-backref:dir(rtl) {
+  transform: scaleX(-1);
+}
+
+.markdown .footnotes {
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+  border-block-start: 1px solid var(--line);
+  padding-block-start: var(--space-2);
+}
+
+.markdown hr {
+  border: 0;
+  border-block-start: 1px solid var(--line);
+}
+
+.message-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--ink-soft);
+}
+
+.message-copy {
+  font-size: var(--text-xs);
+}
+
 .message-note {
   margin-block-start: var(--space-1);
   font-size: var(--text-xs);
@@ -1027,8 +1328,9 @@ html[dir="rtl"] .button-float {
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4) var(--space-4);
-  background: var(--surface);
-  border-block-start: 1px solid var(--line);
+  background: var(--panel); /* its own panel, raised above the thread */
+  border-block-start: 1px solid var(--line-strong);
+  box-shadow: var(--panel-shadow);
   position: relative;
 }
 
@@ -1153,15 +1455,278 @@ html[dir="rtl"] .button-float {
 
 .composer-box {
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
   gap: var(--space-2);
+  position: relative;
+  min-inline-size: 0;
 }
 
 .composer-box textarea {
-  flex: 1;
+  inline-size: 100%;
   resize: vertical;
   min-block-size: 3rem;
   max-block-size: 40dvh;
+}
+
+/* Dropping images on the box (006): a dashed outline and a line saying so, never colour alone. */
+.composer-box.is-dropping textarea {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+}
+
+.composer-drop {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: var(--space-2);
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--ink);
+  pointer-events: none;
+}
+
+/* Attach (start), then Send (end), under the box (006 board-ui). */
+.composer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.composer-send {
+  margin-inline-start: auto;
+  gap: var(--space-2);
+}
+
+.attach {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.attach-button {
+  gap: var(--space-2);
+}
+
+.attach-reason {
+  font-size: var(--text-xs);
+  color: var(--ink-soft);
+}
+
+/* Saved prompts (006 US1): one row that scrolls sideways, never widening the page. */
+.saved-prompts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  flex-wrap: wrap;
+}
+
+.saved-prompts-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.saved-prompts-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 0;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0 0 var(--space-1);
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+
+.saved-prompts-row > li {
+  flex: none;
+}
+
+.prompt-chip {
+  display: inline-flex;
+  align-items: stretch;
+  min-block-size: 2rem;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.prompt-chip-use,
+.prompt-chip-edit {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.prompt-chip-use {
+  max-inline-size: 16rem;
+  padding-inline: var(--space-3) var(--space-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.prompt-chip-edit {
+  justify-content: center;
+  padding-inline: var(--space-1) var(--space-2);
+  border-inline-start: 1px solid var(--line);
+  color: var(--ink-soft);
+}
+
+.prompt-chip-use:hover:not(:disabled),
+.prompt-chip-edit:hover {
+  background: var(--sunk);
+}
+
+.prompt-chip-use:disabled {
+  color: var(--ink-soft);
+  cursor: not-allowed;
+}
+
+.prompt-chip-use:focus-visible,
+.prompt-chip-edit:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.prompt-chip-new .chip-add {
+  gap: var(--space-1);
+}
+
+.saved-prompts-note {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+}
+
+.prompt-editor-text {
+  min-block-size: 6rem;
+  resize: vertical;
+}
+
+.prompt-editor-delete {
+  margin-inline-start: auto;
+}
+
+/* Attachment chips (006 US2): thumbnail, name, size or progress or why not, and remove. */
+.attach-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-inline-size: min(20rem, 100%);
+  min-inline-size: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.attach-chip.is-failed {
+  border-color: var(--error);
+  border-inline-start-width: var(--rule);
+  background: var(--error-bg);
+}
+
+.attach-thumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: var(--thumb);
+  block-size: var(--thumb);
+  border-radius: var(--radius-sm);
+  background: var(--sunk);
+  color: var(--ink-soft);
+  overflow: hidden;
+}
+
+.attach-thumb img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.attach-meta {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.attach-name {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.attach-sub {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--ink-soft);
+}
+
+.attach-error {
+  color: var(--error);
+}
+
+.attach-progress {
+  inline-size: 4rem;
+  block-size: 0.4rem;
+  accent-color: var(--accent);
+}
+
+.attach-remove {
+  flex: none;
+}
+
+.attach-remove:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.attach-chip-sent:hover {
+  border-color: var(--control-line);
+}
+
+.attach-chip-sent:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.message-attachments {
+  margin-block-start: var(--space-2);
 }
 
 .composer-status {
@@ -1213,6 +1778,49 @@ html[dir="rtl"] .button-float {
   }
 }
 
+/* Overlay (010 FR-019): over the thread and its context pane (every column after the rail),
+   not modal. The background alone is about 92% opaque, so the board shows faintly through it;
+   the frame's own backdrop is cleared (TerminalHost frameSeeThrough), its text stays opaque. */
+.workspace:has(> .terminal-overlay) {
+  position: relative;
+}
+
+.terminal-overlay {
+  position: absolute;
+  grid-column: 2 / -1;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  border-inline-start: 1px solid var(--line);
+  background: color-mix(in srgb, var(--terminal-bg) 92%, transparent);
+  backdrop-filter: blur(3px);
+  box-shadow: var(--shadow);
+}
+
+.terminal-overlay .terminal-frame {
+  background: transparent;
+  color-scheme: normal; /* the same as ttyd's page: a mismatch would paint an opaque backdrop */
+}
+
+.terminal-place {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-1);
+}
+
+.terminal-place-option {
+  gap: var(--space-1);
+  min-block-size: var(--touch);
+}
+
+.terminal-place-option[aria-pressed="true"] {
+  font-weight: 600;
+  color: var(--accent);
+}
+
 .terminal-head {
   display: flex;
   align-items: center;
@@ -1236,13 +1844,14 @@ html[dir="rtl"] .button-float {
   overflow-x: auto;
 }
 
+/* A touch screen: the key bar instead of the Ctrl+] hint (the one query for both, 010 review;
+   the message box's own hint is left out by the box itself where it is compact). */
 @media (pointer: coarse) {
   .terminal-keys {
     display: flex;
   }
 
-  .terminal-hint,
-  .composer-hint {
+  .terminal-hint {
     display: none;
   }
 }
@@ -1291,16 +1900,26 @@ html[dir="rtl"] .button-float {
 
 /* narrow screens: one row of header actions, the box above its button, less fine print */
 @media (max-width: 47.99rem) {
-  .composer-box {
-    flex-wrap: wrap;
+  .saved-prompts {
+    flex-wrap: nowrap;
   }
 
-  .composer-box textarea {
-    flex-basis: 100%;
+  .saved-prompts-title > span {
+    /* the row keeps its room on a phone; the group still names itself to screen readers */
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
-  .composer-box .button {
-    margin-inline-start: auto;
+  .prompt-editor[open] {
+    inline-size: 100vw;
+    max-inline-size: 100vw;
+    margin-block-end: 0;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
   }
 }
 
@@ -1538,6 +2157,10 @@ html[dir="rtl"] .button-float {
 }
 
 .conversation-actions .refusal,
+.prompt-editor-why p {
+  margin: 0;
+}
+
 .sheet-body .refusal {
   margin: 0;
 }
@@ -2324,12 +2947,6 @@ html[dir="rtl"] .icon.mirror {
   min-block-size: var(--touch);
 }
 
-@media (pointer: coarse) {
-  .session-part {
-    min-block-size: var(--touch);
-    min-inline-size: var(--touch);
-  }
-}
 
 /* --- permission card (FR-021): full, compact, touch ---------------------------------------- */
 
@@ -2510,7 +3127,7 @@ html[dir="rtl"] .icon.mirror {
 
 .queue-item.is-selected {
   background: var(--accent-soft);
-  border-inline-start-color: var(--accent);
+  border-inline-start-color: var(--selected-rule);
 }
 
 .queue-item .session-control {
@@ -2712,7 +3329,7 @@ html[dir="rtl"] .icon.mirror {
   flex-direction: column;
   min-block-size: 0;
   min-inline-size: 0;
-  background: var(--surface);
+  background: var(--rail);
   border-inline-start: 1px solid var(--line);
   overflow-y: auto;
 }
@@ -2836,23 +3453,6 @@ html[dir="rtl"] .icon.mirror {
   padding-inline-end: var(--space-4);
 }
 
-.deck-grid {
-  list-style: none;
-  margin: 0;
-  padding: 0 var(--space-4);
-  display: grid;
-  gap: var(--space-3);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
-}
-
-@media (max-width: 47.99rem) {
-  .deck-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding-inline: var(--space-3);
-    gap: var(--space-2);
-  }
-}
-
 .deck-empty {
   margin: var(--space-4);
   padding: var(--space-5);
@@ -2863,115 +3463,7 @@ html[dir="rtl"] .icon.mirror {
   justify-items: start;
 }
 
-.tile {
-  --id: transparent;
-  position: relative;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  overflow: hidden;
-}
-
-.tile::before {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  inset-block-start: 0;
-  block-size: 3px;
-  background: var(--id); /* identity edge: decorative, never state */
-}
-
-.tile--waiting {
-  border: 2px solid var(--attention);
-}
-
-.tile > article {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  block-size: 100%;
-}
-
-.tile-h {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-inline-size: 0;
-}
-
-.tile-name {
-  flex: 1;
-  min-inline-size: 0;
-  font-size: var(--text-md);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tile-name a {
-  color: var(--ink);
-  text-decoration: none;
-}
-
-.tile-name a:hover {
-  text-decoration: underline;
-}
-
-.tile-age {
-  flex: none;
-  color: var(--ink-soft);
-  font-size: var(--text-xs);
-}
-
-.tile-role {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-2);
-  color: var(--ink-soft);
-  font-size: var(--text-sm);
-}
-
-.tile-role > span + span::before {
-  content: "·";
-  margin-inline-end: var(--space-2);
-}
-
-.tile-last {
-  font-size: var(--text-sm);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  unicode-bidi: plaintext;
-}
-
-.tile-src {
-  color: var(--ink-soft);
-  font-size: var(--text-xs);
-}
-
-.tile-acts {
-  margin-block-start: auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.tile-open {
-  min-block-size: 2.25rem;
-  padding-inline: var(--space-3);
-}
-
-.tile--mini > article {
-  padding: var(--space-3);
-  gap: var(--space-1);
-}
-
-.tile--mini .tile-name {
-  font-size: var(--text-sm);
-}
+/* The deck grid and its tiles live in deck.css (010 FR-018). */
 
 /* --- the Needs you band (amber means needs you, nothing else) ------------------------------ */
 
@@ -3013,6 +3505,7 @@ html[dir="rtl"] .icon.mirror {
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface);
+  box-shadow: var(--card-shadow);
   color: var(--ink);
   text-decoration: none;
 }
@@ -3065,11 +3558,6 @@ html[dir="rtl"] .icon.mirror {
   color: var(--surface);
 }
 
-@media (pointer: coarse) {
-  .filter-chip {
-    min-block-size: var(--touch);
-  }
-}
 
 .team-strip {
   border-block-end: 1px solid var(--line);
@@ -3424,7 +3912,7 @@ html[dir="rtl"] .icon.mirror {
   align-items: stretch;
   gap: var(--space-1);
   padding: var(--space-3) var(--space-1);
-  background: var(--surface);
+  background: var(--chrome);
   border-inline-end: 1px solid var(--line);
   overflow-y: auto;
 }
@@ -3461,7 +3949,7 @@ html[dir="rtl"] .icon.mirror {
   min-block-size: 2rem;
   padding: var(--space-1) var(--space-4);
   border-block-start: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--chrome);
   color: var(--ink-soft);
   font-size: var(--text-xs);
 }
@@ -3487,7 +3975,7 @@ html[dir="rtl"] .icon.mirror {
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
   border-block-start: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--chrome);
   padding-block-end: env(safe-area-inset-bottom);
 }
 
@@ -3506,6 +3994,7 @@ html[dir="rtl"] .icon.mirror {
 .bottom-tab[aria-current="page"] {
   color: var(--accent);
   font-weight: 600;
+  box-shadow: inset 0 3px 0 var(--selected-rule);
 }
 
 .bottom-icon {
@@ -3581,7 +4070,7 @@ html[dir="rtl"] .icon.mirror {
 .tabstrip {
   padding: var(--space-1) var(--space-2) 0;
   border-block-end: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--chrome);
   overflow-x: auto;
   scrollbar-width: thin;
   flex: none;
@@ -3598,8 +4087,9 @@ html[dir="rtl"] .icon.mirror {
 }
 
 .tab.is-selected {
-  background: var(--surface);
+  background: var(--rail); /* joined to the thread's head below it */
   border-color: var(--line);
+  box-shadow: inset 0 3px 0 var(--selected-rule);
   color: var(--ink);
   margin-block-end: -1px;
   padding-block-end: 1px;
@@ -3647,7 +4137,7 @@ html[dir="rtl"] .icon.mirror {
   gap: var(--space-1);
   padding: var(--space-1) var(--space-4);
   border-block-start: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--strip);
 }
 
 .tool {
@@ -3658,7 +4148,7 @@ html[dir="rtl"] .icon.mirror {
   padding-inline: var(--space-2);
   border: 1px solid var(--control-line);
   border-radius: var(--radius-sm);
-  background: var(--surface);
+  background: var(--raised);
   color: var(--ink);
   font: inherit;
   font-size: var(--text-sm);
@@ -3667,7 +4157,7 @@ html[dir="rtl"] .icon.mirror {
 }
 
 .tool:hover {
-  background: var(--raised);
+  background: var(--hover);
 }
 
 .statusbar {
@@ -3676,33 +4166,103 @@ html[dir="rtl"] .icon.mirror {
   gap: var(--space-1) var(--space-5);
   margin: 0;
   padding: var(--space-1) var(--space-4) var(--space-2);
-  background: var(--surface);
+  background: var(--strip);
   color: var(--ink-soft);
   font-size: var(--text-xs);
 }
 
-.statusbar > div {
+.statusbar {
+  align-items: center;
+}
+
+.statusbar-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  margin: 0;
+}
+
+.statusbar-facts > div {
   display: flex;
   gap: var(--space-1);
 }
 
-.statusbar dd {
+/* 006 US4: Compact and Restart, at the bar's end (the design's bottom right). */
+.statusbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.statusbar-act-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.statusbar-act {
+  gap: var(--space-1);
+  min-block-size: 2rem;
+  padding-inline: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.statusbar-act[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+/* Why an action is off: shown while its button has focus or the pointer (and in its title). */
+.statusbar-why {
+  position: absolute;
+  inset-block-end: calc(100% + var(--space-1));
+  inset-inline-end: 0;
+  z-index: 5;
+  inline-size: max-content;
+  max-inline-size: min(20rem, 80vw);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+  color: var(--ink);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  visibility: hidden;
+}
+
+.statusbar-act:focus-visible + .statusbar-why,
+.statusbar-act:hover + .statusbar-why {
+  visibility: visible;
+}
+
+.statusbar-result {
+  display: flex;
+  flex-direction: column;
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+.statusbar-result:empty {
+  display: none;
+}
+
+.statusbar-result.is-error {
+  font-weight: 600;
+}
+
+.confirm-warn {
+  font-weight: 600;
+}
+
+.statusbar-facts dd {
   margin: 0;
   color: var(--ink);
   font-weight: 600;
 }
 
-@media (max-width: 47.99rem) {
-  .thread > .thread-head {
-    order: -2;
-  }
-
-  .thread > .statusbar {
-    order: -1; /* phones: a strip under the header */
-    border-block-end: 1px solid var(--line);
-    padding-block: var(--space-1);
-  }
-}
+/* phones: the head, then the folded status line under it (phone.css, 010 FR-006, FR-017) */
 
 /* the live session as a drawer, 768–1279 (FR-002) */
 .drawer {
@@ -3835,21 +4395,1182 @@ html[dir="rtl"] .drawer[open] {
   }
 }
 
-/* Touch: every control at least 44px (WCAG 2.5.5 target, 005 FR-025). Last in the file, so the
-   compact sizes above (queue rows, icon session controls, team chips, compact permission
-   answers) give way on a coarse pointer whatever their specificity. */
-@media (pointer: coarse) {
-  .session-control-icon .session-part,
-  .queue-item .session-part {
-    min-block-size: var(--touch);
-    min-inline-size: var(--touch);
-  }
+/* Session lock (006 US5): a glyph with its word for screen readers, never a colour alone. */
+.lock-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--ink-soft);
+}
 
-  .team-chip {
-    min-block-size: var(--touch);
-  }
+.lock-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
 
-  .perm[data-form="compact"] .action-buttons .button {
-    min-block-size: var(--touch);
+.lock-line > .icon {
+  flex: none;
+}
+
+.composer-locked {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+}
+
+.composer-unlock {
+  margin-inline-start: auto;
+}
+
+.action-locked {
+  margin-block: var(--space-2);
+}
+
+.thread-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.tool[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--raised);
+  font-weight: 600;
+}
+
+.tool:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+/* Retry (006 US3): the button and the result of its press. */
+.retry {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.retry-button {
+  gap: var(--space-2);
+}
+
+.retry-result {
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+
+.retry-result:empty {
+  display: none;
+}
+
+.retry-result.is-error {
+  font-weight: 600;
+}
+
+.retry-compact .retry-button {
+  min-block-size: 2.25rem;
+  padding-inline: var(--space-2);
+}
+
+.retry-compact .retry-result {
+  font-size: var(--text-xs);
+}
+
+.agent-row-item.has-retry {
+  display: flex;
+  flex-direction: column;
+}
+
+.agent-row-item.has-retry > .retry {
+  padding-inline: var(--space-3);
+  padding-block-end: var(--space-2);
+}
+
+.queue-item > .retry {
+  margin-block-start: var(--space-2);
+}
+
+.message-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+/* Touch: every control at least 44px (WCAG 2.5.5 target, 005 FR-025, Constitution XII), on a
+   coarse pointer and at phone widths. One class for every control that is drawn smaller for a
+   mouse (queue rows, icon session controls, team and filter chips, compact permission answers,
+   the saved-prompt chips' buttons, an image chip's remove, the 006 lock, Retry, Compact and
+   Restart, the toolbar's tools): put `touch-target` on the control itself. !important, so the
+   compact sizes drawn for a mouse give way whatever their specificity or place in the file. */
+@media (pointer: coarse), (max-width: 47.99rem) {
+  .touch-target {
+    min-block-size: var(--touch) !important;
+    min-inline-size: var(--touch) !important;
   }
+}
+
+/* --- 008 usage and status: the context meter, the status bar's usage facts, the footer's plan
+   windows and the usage page. A meter always has its % beside it as text (never colour alone); a
+   stale figure is drawn in the soft ink and says "as of" in words. --------------------------- */
+
+.ctx {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+.ctx-meter {
+  display: inline-block;
+  inline-size: 4.5rem;
+  block-size: 0.375rem;
+  border-radius: var(--radius-pill);
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 1px var(--control-line);
+  overflow: hidden;
+  flex: none;
+}
+
+.ctx-fill {
+  display: block;
+  block-size: 100%;
+  background: var(--accent-fill);
+  border-radius: inherit;
+}
+
+.ctx-label,
+.ctx-asof {
+  color: var(--ink-soft);
+}
+
+.ctx-text {
+  font-variant-numeric: tabular-nums;
+}
+
+.ctx.is-stale,
+.statusbar-facts .is-stale dd {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.statusbar-missing dd {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.usage-lines {
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-resets {
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+}
+
+/* the plan windows: the footer (wide) and the More screen (phone) */
+.plan {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+}
+
+.plan-w {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.plan-w .ctx-meter {
+  inline-size: 3rem;
+}
+
+.plan-pct {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-footer .plan {
+  margin-inline-start: auto;
+}
+
+/* the usage page */
+.usage-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-inline: var(--space-4);
+  min-inline-size: 0;
+}
+
+.usage-filters {
+  display: grid;
+  gap: var(--space-2) var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+  align-items: end;
+  padding-block-start: var(--space-3);
+}
+
+.usage-range,
+.usage-q {
+  grid-column: 1 / -1;
+}
+
+/* every control takes its track's width and no more, so none can overlap the next (the space
+   filter's own minimum width is for its other places) */
+.usage-filters > .field {
+  min-inline-size: 0;
+}
+
+.usage-filters .select {
+  inline-size: 100%;
+  min-inline-size: 0;
+  text-overflow: ellipsis;
+}
+
+@media (min-width: 48rem) {
+  .usage-range,
+  .usage-q {
+    grid-column: span 2;
+  }
+}
+
+.usage-range .segment span,
+.usage-metric .segment span {
+  min-block-size: var(--touch);
+}
+
+.usage-q .search-input {
+  inline-size: 100%;
+}
+
+.usage-cards {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+
+.usage-card,
+.usage-chart,
+.usage-convs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.usage-card-label,
+.usage-chart-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.usage-card-value {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* "≈ $42.11" stays on one line: the sign and the amount are one unit */
+.usage-amount {
+  white-space: nowrap;
+}
+
+.usage-card-sub {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.usage-card-note {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+}
+
+.usage-grid {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+
+.usage-chart.is-wide {
+  grid-column: 1 / -1;
+}
+
+.usage-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.usage-toggle[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.usage-metric {
+  max-inline-size: 24rem;
+}
+
+.usage-bars {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.usage-axis-max,
+.usage-axis {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+}
+
+.usage-axis {
+  display: flex;
+  justify-content: space-between;
+}
+
+.usage-svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 10rem; /* a readable minimum on every screen (008 US5) */
+}
+
+[dir="rtl"] .usage-svg {
+  transform: scaleX(-1); /* time runs from the start side in either direction */
+}
+
+.usage-svg-bar {
+  fill: var(--accent);
+}
+
+.usage-svg-base {
+  stroke: var(--control-line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.usage-barlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.usage-bar-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.usage-bar-top > span {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  color: var(--ink-soft);
+}
+
+.usage-bar-count::before {
+  content: "·";
+  margin-inline-end: var(--space-2);
+}
+
+.usage-bar-project {
+  margin-inline-start: var(--space-2);
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.usage-bar-track {
+  display: block;
+  block-size: 0.5rem;
+  margin-block-start: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--sunk);
+  overflow: hidden;
+}
+
+.usage-bar-fill {
+  display: block;
+  block-size: 100%;
+  background: var(--accent-fill);
+  border-radius: inherit;
+}
+
+.usage-table-wrap {
+  overflow-x: auto; /* a wide table scrolls inside its card, never the page */
+  max-inline-size: 100%;
+}
+
+.usage-table td,
+.usage-table th {
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-table th[scope="row"] {
+  font-weight: 600;
+}
+
+.usage-row {
+  cursor: pointer;
+}
+
+.usage-row:hover {
+  background: var(--raised);
+}
+
+.usage-conv-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.usage-conv {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-block-size: var(--touch);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.usage-conv:hover {
+  background: var(--raised);
+}
+
+.usage-conv-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.usage-conv-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.usage-conv-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.usage-conv-facts > div {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.usage-conv-facts dt {
+  color: var(--ink-soft);
+}
+
+.usage-conv-facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.usage-without {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px dashed var(--control-line);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+}
+
+.usage-foot {
+  margin: 0;
+}
+
+/* --- 004 US4: files a reply names, and the file viewer ------------------------------------- */
+
+.file-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--touch);
+  max-inline-size: 100%;
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-line);
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.file-chip:hover {
+  background: var(--sunk);
+}
+
+.file-chip-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+
+.file-chip-size {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+}
+
+.context-file {
+  overflow-y: auto;
+}
+
+.file-viewer {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  flex: 1;
+}
+
+.file-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-block-end: 1px solid var(--line);
+  min-block-size: 3.25rem;
+}
+
+.file-title {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.file-title-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-close {
+  flex: none;
+}
+
+.file-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) var(--space-4) 0;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.file-path {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) 0;
+}
+
+.file-result:empty {
+  display: none;
+}
+
+.file-result {
+  padding: var(--space-2) var(--space-4) 0;
+  font-size: var(--text-sm);
+}
+
+.file-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  min-block-size: 0;
+}
+
+.file-body .context-note {
+  padding: 0;
+}
+
+.file-media {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 70dvh;
+  object-fit: contain;
+  background: var(--sunk);
+  border-radius: var(--radius-sm);
+}
+
+.file-audio {
+  inline-size: 100%;
+}
+
+.file-text {
+  margin: 0;
+  padding: var(--space-3);
+  max-block-size: 70dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  background: var(--sunk);
+  color: var(--ink);
+  border-radius: var(--radius-sm);
+}
+
+/* a phone: the file as a full-screen sheet (below 768) */
+.file-sheet {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  inline-size: 100%;
+  max-inline-size: none;
+  block-size: 100dvh;
+  max-block-size: none;
+  padding: 0;
+  border: 0;
+  background: var(--surface);
+  color: var(--ink);
+  overflow-y: auto;
+}
+
+.file-sheet:not([open]) {
+  display: none;
+}
+
+.file-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.file-sheet::backdrop {
+  background: var(--backdrop);
+}
+
+.file-drawer {
+  overflow-y: auto;
+}
+
+/* --- 007 US1: the Files tool, notes pinned on a version, and the settings' Tools section ---- */
+
+.context-tool,
+.context-tool-body {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.context-tool-body[hidden] {
+  display: none;
+}
+
+.files-pane {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.files-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.files-checked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.files-list,
+.files-versions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.files-item {
+  padding-block-end: var(--space-2);
+  border-block-end: 1px solid var(--line);
+}
+
+.files-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-block-size: var(--touch);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+}
+
+button.files-row {
+  cursor: pointer;
+}
+
+button.files-row:hover {
+  background: var(--raised);
+}
+
+.files-row-old {
+  margin-inline-start: var(--space-5);
+  inline-size: auto;
+}
+
+.files-row-missing {
+  border-style: dashed;
+  color: var(--ink-soft);
+}
+
+.files-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: var(--radius-sm);
+  background: var(--terminal-bg);
+  color: var(--terminal-ink);
+}
+
+.files-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.files-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.files-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+}
+
+.files-missing {
+  font-style: italic;
+}
+
+.files-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.files-mark-approved {
+  color: var(--lane-ready);
+}
+
+.files-mark-changes {
+  color: var(--attention);
+}
+
+/* pins: a layer over the media, in percentages of it */
+.file-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.pin-frame {
+  position: relative;
+  align-self: flex-start;
+  max-inline-size: 100%;
+}
+
+.pin-frame-text {
+  align-self: stretch;
+}
+
+.pin-media {
+  display: block;
+}
+
+.pin-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pin-layer[data-placing="true"] {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.pin {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 1.75rem;
+  block-size: 1.75rem;
+  padding-inline: var(--space-1);
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--accent-ink);
+  border-radius: var(--radius-pill);
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  box-shadow: var(--shadow);
+}
+
+.pin-sent {
+  border-style: dashed;
+  background: var(--ink-soft);
+}
+
+/* the pin being placed: a 44px target that takes the arrow keys */
+.pin-draft {
+  min-inline-size: var(--touch);
+  block-size: var(--touch);
+  pointer-events: auto;
+  cursor: move;
+  border-color: var(--focus);
+  background: var(--surface);
+  color: var(--focus);
+}
+
+.pin-frame-text .pin {
+  transform: translateY(-50%);
+}
+
+.pin-static {
+  position: static;
+  flex: none;
+  transform: none;
+  box-shadow: none;
+}
+
+.pin-text {
+  padding: 0;
+}
+
+.pin-text-body {
+  margin: 0;
+  padding: var(--space-3);
+  padding-inline-start: calc(var(--space-3) + 2rem);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--line);
+}
+
+.notes-title {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.note-draft,
+.note-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.note-draft textarea,
+.note-edit textarea {
+  inline-size: 100%;
+  font: inherit;
+}
+
+.note-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.note-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.note-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+}
+
+.note-meta .link-button {
+  min-block-size: var(--touch);
+}
+
+.note-state {
+  font-weight: 600;
+}
+
+.note-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notes-actions .button[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+/* project settings: the tools and the recent changes */
+.tool-switches {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-subtitle {
+  margin-block-start: var(--space-3);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.settings-changes {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.settings-changes th,
+.settings-changes td {
+  padding: var(--space-2);
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+
+/* --- 007 US2 to US4: PRs & CI, Memory and the partner shell ------------------------------- */
+
+a.files-row {
+  text-decoration: none;
+}
+
+a.files-row:hover {
+  background: var(--raised);
+}
+
+.pr-row .files-name {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.pr-number {
+  flex: none;
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.pr-checks,
+.pr-review {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 600;
+}
+
+.pr-checks-passing {
+  color: var(--lane-ready);
+}
+
+.pr-checks-failing {
+  color: var(--error);
+}
+
+.pr-checks-pending {
+  color: var(--lane-working);
+}
+
+.pr-checks-none,
+.pr-checks-unknown,
+.pr-review-none {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.pr-review-changes_requested {
+  color: var(--attention);
+}
+
+.pr-failing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin-block-start: var(--space-1);
+  color: var(--error);
+  font-size: var(--text-xs);
+}
+
+.pr-failing-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+.pr-open {
+  background: transparent;
+  color: var(--ink-soft);
+}
+
+.tool-link {
+  align-self: flex-start;
+  min-block-size: var(--touch);
+}
+
+.tool-error code {
+  font-family: var(--font-mono);
+}
+
+.memory-label {
+  margin: 0;
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+.memory-text {
+  margin: 0;
+  padding: var(--space-3);
+  max-block-size: 70dvh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--sunk);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.memory-stale {
+  color: var(--attention);
+}
+
+/* A memory file listed but not shown: dashed, with its reason in words, and nothing to press. */
+.memory-row-refused {
+  border-style: dashed;
+}
+
+.memory-refused {
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+}
+
+.tool-pane-partner .files-body {
+  flex: 1;
+  min-block-size: 0;
+}
+
+.tool-pane-partner .button {
+  align-self: flex-start;
+  min-block-size: var(--touch);
 }

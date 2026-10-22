@@ -233,7 +233,7 @@ export function Conversation({ id }: { id: string }) {
       {messages.length === 0 ? (
         <p className="thread-empty-note">{t("conversation.empty")}</p>
       ) : (
-        <Messages thread={thread} messages={messages} annotate={annotate} />
+        <Messages thread={thread} messages={messages} annotate={annotate} conversation={id} />
       )}
     </section>
   );

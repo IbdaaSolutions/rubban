@@ -271,6 +271,7 @@ def test_v2_binds_by_launch_and_token_and_keeps_the_mode(locs: paths.Locations) 
     ing.handle(v2("Stop", lid, reply="the plan is ready", permission_mode="plan"))
     launch = repo.get_launch(ing.conn, lid)
     assert launch is not None and launch.permission_mode == "plan"
+    assert launch.permission_mode_event == "Stop"  # the event that said it last (010 review)
     assert _replies(ing, cid) == ["the plan is ready"]
     rows = ing.conn.execute("SELECT launch_id, claude_session_id FROM observation").fetchall()
     assert {(r["launch_id"], r["claude_session_id"]) for r in rows} == {(lid, SID)}
@@ -306,6 +307,39 @@ def test_clear_opens_a_new_conversation_and_late_replies_stay_put(locs: paths.Lo
     ing.handle(v2("Stop", lid, session_id=new_sid, reply="first reply after the clear"))
     assert _replies(ing, cid) == ["late reply from before the clear"]
     assert _replies(ing, new_cid) == ["first reply after the clear"]
+
+
+def test_a_terminal_clear_never_unlocks_the_board(locs: paths.Locations) -> None:
+    """006 review: the lock is per conversation, and /clear (or /resume) in the terminal moves
+    the launch to another one. A lock open on the old conversation is carried to the new one,
+    by the same user, at the binding time; nothing is carried when it was not locked."""
+    ing, lid, a = setup_v2(locs)
+    ing.handle(v2("SessionStart", lid, session_title="api", source="startup",
+                  received_at="2099-01-01T12:00:00.000+00:00"))  # fmt: skip
+    held = repo.lock_conversation(ing.conn, a, "user-1")
+    b_sid = "01a15668-eac2-72fe-afa0-c2183fec0e00"
+    ing.handle(v2("SessionStart", lid, session_id=b_sid, session_title="api", source="clear",
+                  received_at="2099-01-01T12:01:00.000+00:00"))  # fmt: skip
+    current = repo.current_session(ing.conn, lid)
+    assert current is not None and current[0] != a
+    b = current[0]
+    carried = repo.open_lock(ing.conn, b)
+    assert carried is not None and carried.locked_by == "user-1"
+    assert carried.locked_at == repo.current_session_since(ing.conn, lid)  # when it was bound
+    assert repo.open_lock(ing.conn, a) == held  # the old one stays as it was
+    # /resume back to A, already locked: nothing changes, nothing is refused.
+    ing.handle(v2("SessionStart", lid, session_title="api", source="resume",
+                  received_at="2099-01-01T12:02:00.000+00:00"))  # fmt: skip
+    assert repo.current_session(ing.conn, lid) == (a, SID)
+    assert repo.session_locks(ing.conn, a) == [held]
+    # Unlocked on the board, then /clear: the next conversation is not locked.
+    repo.unlock_conversation(ing.conn, a, "user-1")
+    ing.handle(v2("SessionStart", lid, session_id="01a15668-eac2-72fe-afa0-c2183fec0e01",
+                  session_title="api", source="clear",
+                  received_at="2099-01-01T12:03:00.000+00:00"))  # fmt: skip
+    after = repo.current_session(ing.conn, lid)
+    assert after is not None and after[0] not in (a, b)
+    assert repo.session_locks(ing.conn, after[0]) == []
 
 
 def test_a_replayed_old_session_start_never_reopens(locs: paths.Locations) -> None:
@@ -611,3 +645,326 @@ def test_a_time_without_a_zone_is_not_trusted(locs: paths.Locations) -> None:
     ing.handle(env("SessionStart", session_title="api", received_at="2026-10-21T10:00:00"))
     (row,) = ing.conn.execute("SELECT received_at FROM observation").fetchall()
     assert datetime.fromisoformat(row["received_at"]).tzinfo is not None
+
+
+# --- 008: status-line readings (research U3, U4; T106) ----------------------------------------
+
+READING: dict[str, object] = {
+    "model": "claude-opus-5-5", "effort": "high", "cost": 0.25, "lines_added": 4,
+    "duration_ms": 1000, "context_tokens": 48_000, "context_pct": 24, "five_pct": 40,
+}  # fmt: skip
+
+
+def status(lid: str, **kw: object) -> bytes:
+    base: dict[str, object] = {
+        "v": 2, "kind": "statusline", "launch": lid, "token": TOKEN,
+        "received_at": "2026-01-01T12:00:00.000+00:00", "session_id": SID, "usage": READING,
+    }  # fmt: skip
+    return json.dumps(base | kw).encode()
+
+
+def _card(ing: Ingest, lid: str) -> object:
+    from datetime import UTC
+
+    from rubban.service.state import derive
+
+    launch = repo.get_launch(ing.conn, lid)
+    assert launch is not None
+    return derive(repo.observations(ing.conn, lid), launched_at=launch.started_at,
+                  ended_at=None, last_opened_at=None,
+                  now=datetime(2099, 1, 1, 12, 0, 30, tzinfo=UTC))  # fmt: skip
+
+
+def test_a_status_reading_is_recorded_and_is_never_an_observation(locs: paths.Locations) -> None:
+    ing, lid, cid = setup_v2(locs)
+    changed: list[str] = []
+    ing.on_change = changed.append
+    ing.handle(v2("SessionStart", lid, session_title="api", source="startup"))
+    ing.handle(v2("UserPromptSubmit", lid, prompt_id="p1"))
+    before, count = _card(ing, lid), len(repo.observations(ing.conn, lid))
+    assert ing.handle(status(lid))
+    s = repo.usage_for_session(ing.conn, SID)
+    assert s is not None and (s.conversation_id, s.launch_id) == (cid, lid)
+    assert (s.model, s.cost_usd, s.context_pct, s.five_pct) == ("claude-opus-5-5", 0.25, 24, 40)
+    assert s.at == "2026-01-01T12:00:00.000+00:00" and s.baseline is False
+    assert len(repo.observations(ing.conn, lid)) == count  # Principle V: a lane never moves
+    assert _card(ing, lid) == before
+    assert changed[-1] == lid  # the board hears of it
+    plan = repo.plan_usage(ing.conn)
+    assert plan is not None and plan.launch_id == lid
+
+
+def test_a_status_reading_with_a_huge_number_keeps_its_other_fields(
+    locs: paths.Locations,
+) -> None:
+    """Re-validated at ingest: a cost too large for a float is dropped alone (U3)."""
+    ing, lid, _cid = setup_v2(locs)
+    ing.handle(v2("SessionStart", lid, session_title="api", source="startup"))
+    assert ing.handle(status(lid, usage={"model": "opus", "cost": 10**400}))
+    s = repo.usage_for_session(ing.conn, SID)
+    assert s is not None and (s.model, s.cost_usd) == ("opus", None)
+
+
+@pytest.mark.parametrize(
+    "forged",
+    [{"token": "forged"}, {"token": None}, {"launch": "no-such-launch"}, {"v": 1},
+     {"session_id": "s1"}, {"session_id": "/w/api"}, {"kind": "other"}],
+)  # fmt: skip
+def test_an_unproven_or_malformed_reading_is_dropped(
+    locs: paths.Locations, forged: dict[str, object]
+) -> None:
+    ing, lid, _cid = setup_v2(locs)
+    assert not ing.handle(status(lid, **forged))
+    assert ing.conn.execute("SELECT COUNT(*) FROM usage_sample").fetchone()[0] == 0
+    assert ing.conn.execute("SELECT COUNT(*) FROM observation").fetchone()[0] == 0
+
+
+def test_the_service_validates_a_reading_again(locs: paths.Locations) -> None:
+    ing, lid, _cid = setup_v2(locs)
+    bad: dict[str, object] = {
+        "model": "/w/api/../model", "effort": "turbo", "cost": float("nan"), "lines_added": True,
+        "context_pct": 150, "context_tokens": {"nested": 1}, "five_pct": 250, "cwd": "/w/api",
+        "transcript_path": "/w/t.jsonl", "week_pct": 12.4,
+    }  # fmt: skip
+    assert ing.handle(status(lid, usage=bad))
+    row = dict(ing.conn.execute("SELECT * FROM usage_sample").fetchone())
+    assert "/w/" not in json.dumps(row)
+    assert (row["model"], row["effort"], row["cost_usd"], row["lines_added"]) == (None,) * 4
+    assert (row["context_pct"], row["context_tokens"]) == (None, None)
+    assert (row["five_pct"], row["week_pct"]) == (100, 12)  # clamped, rounded
+    assert ing.handle(status(lid, usage="not an object", received_at="2026-01-01T12:01:00+00:00"))
+    assert ing.conn.execute("SELECT model FROM usage_sample").fetchone()[0] is None
+
+
+def test_an_unbound_session_is_kept_without_a_conversation(locs: paths.Locations) -> None:
+    ing, lid, _cid = setup_v2(locs)
+    other = "0b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3"
+    assert ing.handle(status(lid, session_id=other))
+    s = repo.usage_for_session(ing.conn, other)
+    assert s is not None and s.conversation_id is None and s.launch_id == lid
+
+
+def test_a_reading_is_never_taken_from_the_spool(locs: paths.Locations) -> None:
+    ing, lid, _cid = setup_v2(locs)
+    assert not ing.handle(status(lid), spooled=True)
+    locs.spool.mkdir(parents=True, exist_ok=True)
+    (locs.spool / "demo.jsonl").write_bytes(status(lid) + b"\n")
+    assert ing.replay_spool(locs.spool) == 0
+    assert repo.usage_for_session(ing.conn, SID) is None
+
+
+def test_a_branch_launchs_own_session_starts_from_a_baseline(locs: paths.Locations) -> None:
+    conn = db.connect(locs.database)
+    origin = repo.create_conversation(conn, workspace="demo", member="api", folder="/w/api")
+    lid = add_launch(conn, "api", hook_token_hash=settings.token_hash(TOKEN), launch_mode="branch")
+    cid = repo.create_conversation(
+        conn, workspace="demo", member="api", folder="/w/api", origin="branch", origin_id=origin,
+        claude_session_id=SID, bound_source="launch_flag",
+    )  # fmt: skip
+    repo.link_launch(conn, lid, cid, SID)
+    ing = Ingest(conn)
+    assert ing.handle(status(lid))
+    assert repo.usage_for_session(conn, SID).baseline is True  # type: ignore[union-attr]
+    # Only the branch's own session is a baseline: a /clear session on the same launch starts
+    # at zero and its first reading is its own spend (review).
+    after_clear = "0b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3"
+    cleared = repo.create_conversation(
+        conn, workspace="demo", member="api", folder="/w/api", origin="after_clear",
+        origin_id=cid, claude_session_id=after_clear, bound_source="hook",
+    )  # fmt: skip
+    repo.open_launch_session(conn, lid, cleared, after_clear)
+    assert ing.handle(status(lid, session_id=after_clear))
+    assert repo.usage_for_session(conn, after_clear).baseline is False  # type: ignore[union-attr]
+    unknown = "2b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3"  # a session this launch never bound
+    assert ing.handle(status(lid, session_id=unknown))
+    assert repo.usage_for_session(conn, unknown).baseline is False  # type: ignore[union-attr]
+    # A later reading of the same session is never a baseline again: it adds its increase.
+    assert ing.handle(status(lid, usage=READING | {"cost": 0.75},
+                             received_at="2026-01-01T12:01:00.000+00:00"))  # fmt: skip
+    (added,) = conn.execute("SELECT cost_usd FROM usage_daily WHERE session_id = ?", (SID,))
+    assert added[0] == pytest.approx(0.5)
+    new_lid, _new_cid = setup_v2_more(conn)
+    assert ing.handle(status(new_lid, session_id="1b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3"))
+    other = repo.usage_for_session(conn, "1b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3")
+    assert other is not None and other.baseline is False
+
+
+def test_a_branch_launchs_first_reading_before_its_binding_is_a_baseline(
+    locs: paths.Locations,
+) -> None:
+    """``launch_mode`` is known before the session binding arrives (U9): the branch's first
+    session, still unbound, starts from a baseline."""
+    conn = db.connect(locs.database)
+    origin = repo.create_conversation(conn, workspace="demo", member="api", folder="/w/api")
+    lid = add_launch(conn, "api", hook_token_hash=settings.token_hash(TOKEN), launch_mode="branch")
+    cid = repo.create_conversation(conn, workspace="demo", member="api", folder="/w/api",
+                                   origin="branch", origin_id=origin)  # fmt: skip
+    repo.link_launch(conn, lid, cid)
+    assert Ingest(conn).handle(status(lid))
+    assert repo.usage_for_session(conn, SID).baseline is True  # type: ignore[union-attr]
+
+
+def setup_v2_more(conn: sqlite3.Connection) -> tuple[str, str]:
+    """A second, non-branch launch: its readings are never baselines."""
+    sid = "1b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3"
+    lid = add_launch(conn, "web", hook_token_hash=settings.token_hash(TOKEN), launch_mode="new")
+    cid = repo.create_conversation(conn, workspace="demo", member="web", folder="/w/web",
+                                   claude_session_id=sid, bound_source="launch_flag")  # fmt: skip
+    repo.link_launch(conn, lid, cid, sid)
+    return lid, cid
+
+
+def test_a_branch_conversation_on_an_unmarked_launch_starts_from_a_baseline(
+    locs: paths.Locations,
+) -> None:
+    """The bound conversation's own origin also says branch (review)."""
+    conn = db.connect(locs.database)
+    origin = repo.create_conversation(conn, workspace="demo", member="api", folder="/w/api")
+    lid = add_launch(conn, "api", hook_token_hash=settings.token_hash(TOKEN), launch_mode="new")
+    cid = repo.create_conversation(
+        conn, workspace="demo", member="api", folder="/w/api", origin="branch", origin_id=origin,
+        claude_session_id=SID, bound_source="launch_flag",
+    )  # fmt: skip
+    repo.link_launch(conn, lid, cid, SID)
+    assert Ingest(conn).handle(status(lid))
+    assert repo.usage_for_session(conn, SID).baseline is True  # type: ignore[union-attr]
+
+
+def test_usage_broadcasts_are_coalesced_per_launch_and_hooks_are_not(
+    locs: paths.Locations,
+) -> None:
+    """At most one usage-driven change per launch per USAGE_EVERY; a held one still fires once
+    the interval has passed (``flush_usage``); a hook's change is never held back."""
+    ing, lid, _cid = setup_v2(locs)
+    changed: list[str] = []
+    ing.on_change = changed.append
+    clock = [100.0]
+    ing.clock = lambda: clock[0]
+    stamp = iter(f"2026-01-01T12:00:{n:02}.000+00:00" for n in range(60))
+    assert ing.handle(status(lid, received_at=next(stamp)))
+    assert changed == [lid]  # the first fires at once
+    clock[0] += 1
+    ing.handle(status(lid, received_at=next(stamp)))
+    ing.handle(status(lid, received_at=next(stamp)))
+    assert changed == [lid]  # held: one pending
+    ing.handle(v2("UserPromptSubmit", lid, prompt_id="p1"))
+    assert changed == [lid, lid]  # a hook is never delayed
+    ing.flush_usage()
+    assert changed == [lid, lid]  # not due yet
+    clock[0] += Ingest.USAGE_EVERY
+    ing.flush_usage()
+    assert changed == [lid] * 3  # the pending one fires, once
+    ing.flush_usage()
+    assert changed == [lid] * 3
+    clock[0] += Ingest.USAGE_EVERY
+    ing.handle(status(lid, received_at=next(stamp)))
+    assert changed == [lid] * 4
+
+
+def test_usage_timers_of_ended_launches_are_forgotten(locs: paths.Locations) -> None:
+    """The per-launch usage interval is memory only and goes once the launch has ended, as
+    Remote Control's link does (review)."""
+    ing, lid, _cid = setup_v2(locs)
+    ing.clock = lambda: 100.0
+    ing.handle(status(lid, received_at="2026-01-01T12:00:00.000+00:00"))
+    ing.handle(status(lid, received_at="2026-01-01T12:00:01.000+00:00"))
+    assert lid in ing.usage_told and lid in ing.usage_held
+    ing.pids[lid], ing.pid_misses["ended"] = 4242, 1.0  # pane ids, memory only too
+    ing.keep_only_usage({lid})
+    assert lid in ing.usage_told and lid in ing.usage_held and ing.pids == {lid: 4242}
+    assert ing.pid_misses == {}
+    ing.keep_only_usage(set())
+    assert ing.usage_told == {} and ing.usage_held == set() and ing.pids == {}
+
+
+async def test_a_held_usage_change_fires_on_the_event_loop(locs: paths.Locations) -> None:
+    import asyncio
+
+    ing, lid, _cid = setup_v2(locs)
+    changed: list[str] = []
+    ing.on_change = changed.append
+    ing.USAGE_EVERY = 0.05  # type: ignore[misc]
+    ing.handle(status(lid, received_at="2026-01-01T12:00:00.000+00:00"))
+    ing.handle(status(lid, received_at="2026-01-01T12:00:01.000+00:00"))
+    assert changed == [lid]
+    await asyncio.sleep(0.2)
+    assert changed == [lid, lid]
+
+
+def test_fractional_plan_percentages_reach_the_board_rounded(locs: paths.Locations) -> None:
+    """Claude Code may report fractional percentages (U1): the plan windows are whole numbers."""
+    import time as clock
+
+    from rubban.service import usage
+
+    ing, lid, _cid = setup_v2(locs)
+    reset = int(clock.time()) + 3_600
+    reading = {"five_pct": 40.6, "five_resets_at": reset, "week_pct": 12.4}
+    assert ing.handle(status(lid, usage=reading, received_at=db.now()))
+    plan = usage.plan_json(ing.conn)
+    assert plan is not None
+    assert plan["five"] == {"pct": 41, "resets_at": usage._iso_epoch(reset),  # pyright: ignore[reportPrivateUsage]
+                            "source": "statusline"}  # fmt: skip
+    assert plan["week"] == {"pct": 12, "resets_at": None, "source": "statusline"}
+
+
+# --- 007 W9.7: file versions are recorded when a reply is ingested ------------------------------
+
+
+def test_a_reply_records_the_versions_of_the_files_it_names(
+    locs: paths.Locations, tmp_path: Path
+) -> None:
+    """Recorded at the Stop that records the reply, whatever the tools say (the reply is
+    recorded either way): a later reply after the file changed adds a second version."""
+    member = tmp_path / "api"
+    (member / "out").mkdir(parents=True)
+    (member / "out" / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n one")
+    (member / ".env").write_text("SECRET=1")
+    ing, lid, cid = setup_v2(locs)
+    ing.conn.execute("UPDATE conversation SET folder = ? WHERE id = ?", (str(member), cid))
+    ing.handle(v2("SessionStart", lid, session_title="api", source="startup"))
+    ing.handle(v2("Stop", lid, reply="Made `out/a.png`, kept .env and `missing.png`."))
+    first = repo.file_versions(ing.conn, cid)
+    assert [(v.rel, v.size) for v in first] == [("out/a.png", 12)]
+    mid = repo.conversation_messages(ing.conn, cid).messages[-1].id
+    assert first[0].message_id == mid
+    ing.handle(
+        v2("Stop", lid, reply="Same `out/a.png`.", received_at="2099-01-01T12:01:00.000+00:00")
+    )
+    assert [v.id for v in repo.file_versions(ing.conn, cid)] == [first[0].id]  # the same one
+    # Named by the newer reply now, so retention keeps it while a reply naming it is kept.
+    newer = repo.conversation_messages(ing.conn, cid).messages[-1].id
+    assert repo.file_versions(ing.conn, cid)[0].message_id == newer != mid
+    (member / "out" / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n two!")
+    ing.handle(
+        v2("Stop", lid, reply="Changed out/a.png.", received_at="2099-01-01T12:02:00.000+00:00")
+    )
+    assert [v.size for v in repo.file_versions(ing.conn, cid)] == [12, 13]
+
+
+def test_a_reply_cleared_while_its_files_are_walked_records_no_version(
+    locs: paths.Locations, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The walk runs after the reply is recorded (on a worker, in the service). A Clear that
+    lands meanwhile took the reply: its versions are not recorded afterwards, so nothing of
+    the cleared record comes back. Checked where the versions are written."""
+    from rubban.service import plans, workbench_files
+
+    member = tmp_path / "api"
+    (member / "out").mkdir(parents=True)
+    (member / "out" / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n one")
+    ing, lid, cid = setup_v2(locs)
+    ing.conn.execute("UPDATE conversation SET folder = ? WHERE id = ?", (str(member), cid))
+    real = workbench_files.reply_files
+
+    def walk_then_clear(root: Path | None, text: str) -> list[Any]:
+        refs = real(root, text)
+        assert refs  # the file was found
+        plans.clear_record(ing.conn, locs, cid)  # a Clear between recording and writing
+        return refs
+
+    monkeypatch.setattr(workbench_files, "reply_files", walk_then_clear)
+    ing.handle(v2("SessionStart", lid, session_title="api", source="startup"))
+    ing.handle(v2("Stop", lid, reply="Made `out/a.png`."))
+    assert repo.conversation_messages(ing.conn, cid).messages == []
+    assert repo.file_versions(ing.conn, cid) == []

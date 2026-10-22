@@ -1,7 +1,10 @@
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, ApiError, type Preset, type ProjectDetail } from "../api";
+import { api, ApiError, TOOL_NAMES, type Preset, type ProjectDetail, type SettingsChange, type ToolName, type Tools } from "../api";
+import { UserName } from "../components/LockMark";
+import { formatCount } from "../components/numbers";
+import { messageTime } from "../components/time";
 import { BriefEditor } from "./BriefEditor";
 import { BackLink } from "../components/BackLink";
 import { Ltr } from "../components/Ltr";
@@ -14,7 +17,8 @@ import { projectHref } from "./router";
 // whether the board may start sessions, launch presets, and per-member switches. Every change is
 // saved by the service into the project's own configuration and said back; nothing is assumed.
 // A preset has no permission field: there is none to set (Constitution IV). The project brief is
-// edited here too, and ticked per member (FR-051).
+// edited here too, and ticked per member (FR-051). 008: whether cost estimates show. 007: the
+// workbench tools, each off until turned on, and the project's recent settings changes.
 
 const RANGE = { days: [1, 3650], messages: [50, 20000] } as const;
 
@@ -68,6 +72,8 @@ export function ProjectSettings({ project }: { project: string }) {
             <Retention project={project} detail={detail} onSaved={setDetail} />
             <BoardStart project={project} detail={detail} onSaved={setDetail} />
             <RemoteControl project={project} detail={detail} onSaved={setDetail} />
+            <ShowCost project={project} detail={detail} onSaved={setDetail} />
+            <ToolSwitches project={project} detail={detail} onSaved={setDetail} />
             <Presets project={project} presets={presets} onSaved={setPresets} />
             <BriefEditor project={project} />
             <Members project={project} detail={detail} onSaved={setDetail} />
@@ -239,6 +245,194 @@ function RemoteControl({ project, detail, onSaved }: { project: string; detail: 
       <p className="thread-record-note">{t("settings_project.remote_control_note")}</p>
       <Result saved={saved} failed={failed} />
     </section>
+  );
+}
+
+/** Claude Code's own cost estimate for this project's sessions (008 FR-005): off unless the owner
+ * turns it on. It shows in the status bar and on the usage page, always labelled as an estimate. */
+function ShowCost({ project, detail, onSaved }: { project: string; detail: ProjectDetail; onSaved: (d: ProjectDetail) => void }) {
+  const { t } = useTranslation();
+  const [saved, setSaved] = useState<Saved>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const id = useId();
+  const change = async (on: boolean) => {
+    setSaved(null);
+    setFailed(null);
+    try {
+      const r = await api.projectSettings(project, { show_cost: on });
+      // What the service saved, never what was asked for: read back when the answer leaves it out.
+      const saved = typeof r.show_cost === "boolean" ? r.show_cost : (await api.project(project)).show_cost === true;
+      onSaved({ ...detail, show_cost: saved });
+      setSaved("saved");
+    } catch (err) {
+      setFailed(refusalText(t, err));
+    }
+  };
+  return (
+    <section className="panel panel-wide settings-section" aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`} className="sheet-title">
+        {t("settings_project.show_cost")}
+      </h2>
+      <label className="filter-toggle" htmlFor={id}>
+        <input
+          id={id}
+          type="checkbox"
+          checked={detail.show_cost === true}
+          aria-describedby={`${id}-note`}
+          onChange={(e) => void change(e.target.checked)}
+        />
+        <span>{t("settings_project.show_cost_label")}</span>
+      </label>
+      <p id={`${id}-note`} className="thread-record-note">
+        {t("settings_project.show_cost_note")}
+      </p>
+      <Result saved={saved} failed={failed} />
+    </section>
+  );
+}
+
+const NO_TOOLS: Tools = { files: false, notes: false, prs: false, memory: false, partner: false };
+
+/** 007 (research W1, W9.13): the project's workbench tools, each with what it does. Notes are
+ *  pinned on files, so the Notes switch is off, with why, while Files is off; turning Files off
+ *  turns Notes off with it (said in Files' own help). Below: the last 20 settings changes. */
+export function ToolSwitches({ project, detail, onSaved }: { project: string; detail: ProjectDetail; onSaved: (d: ProjectDetail) => void }) {
+  const { t } = useTranslation();
+  const [saved, setSaved] = useState<Saved>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [changes, setChanges] = useState<SettingsChange[] | null>(null);
+  const [changesFailed, setChangesFailed] = useState<string | null>(null);
+  const [asked, setAsked] = useState(0);
+  const id = useId();
+  const tools = detail.tools ?? NO_TOOLS;
+
+  useEffect(() => {
+    let live = true;
+    api.settingsHistory(project).then(
+      (r) => {
+        if (!live) return;
+        setChanges(r.changes);
+        setChangesFailed(null);
+      },
+      (err: unknown) => live && setChangesFailed(errorText(t, err)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [project, asked, t]);
+
+  const change = async (name: ToolName, on: boolean) => {
+    setSaved(null);
+    setFailed(null);
+    setBusy(true);
+    // Notes cannot stay on without files: both go off together.
+    const ask: Partial<Tools> = name === "files" && !on && tools.notes ? { files: false, notes: false } : { [name]: on };
+    try {
+      const r = await api.projectSettings(project, { tools: ask });
+      // What the service saved, never what was asked for: read back when the answer leaves it out.
+      const now = r.tools ?? (await api.project(project)).tools ?? NO_TOOLS;
+      onSaved({ ...detail, tools: now });
+      setSaved("saved");
+    } catch (err) {
+      setFailed(refusalText(t, err));
+    } finally {
+      setBusy(false);
+      setAsked((n) => n + 1);
+    }
+  };
+
+  return (
+    <section className="panel panel-wide settings-section" aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`} className="sheet-title">
+        {t("settings_project.tools")}
+      </h2>
+      <p className="thread-record-note">{t("settings_project.tools_note")}</p>
+      <ul className="tool-switches">
+        {TOOL_NAMES.map((name) => {
+          const off = name === "notes" && !tools.files;
+          return (
+            <li key={name} className="tool-switch">
+              <label className="filter-toggle" htmlFor={`${id}-${name}`}>
+                <input
+                  id={`${id}-${name}`}
+                  type="checkbox"
+                  role="switch"
+                  checked={tools[name] && !off}
+                  disabled={busy || off}
+                  aria-describedby={`${id}-${name}-help${off ? ` ${id}-${name}-why` : ""}`}
+                  onChange={(e) => void change(name, e.target.checked)}
+                />
+                <span>{t(`settings_project.tool.${name}`)}</span>
+              </label>
+              <p id={`${id}-${name}-help`} className="thread-record-note">
+                {t(`settings_project.tool_help.${name}`)}
+              </p>
+              {off && (
+                <p id={`${id}-${name}-why`} className="thread-record-note">
+                  {t("settings_project.notes_needs_files")}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <Result saved={saved} failed={failed} />
+      <h3 className="settings-subtitle">{t("settings_project.changes")}</h3>
+      {changesFailed ? (
+        <p className="thread-result" role="alert">
+          {changesFailed}
+        </p>
+      ) : changes === null ? (
+        <p className="empty">{t("board.loading")}</p>
+      ) : changes.length === 0 ? (
+        <p className="empty">{t("settings_project.changes_empty")}</p>
+      ) : (
+        <SettingsChanges changes={changes} />
+      )}
+    </section>
+  );
+}
+
+/** The project's newest settings changes, as the service recorded them: what, to what, who, when. */
+function SettingsChanges({ changes }: { changes: SettingsChange[] }) {
+  const { t, i18n } = useTranslation();
+  const value = (v: unknown) =>
+    typeof v === "boolean" ? (
+      t(v ? "settings_project.change_on" : "settings_project.change_off")
+    ) : typeof v === "number" ? (
+      formatCount(v, i18n.language)
+    ) : v === null || v === undefined ? (
+      t("context.unknown")
+    ) : (
+      <Ltr value={typeof v === "string" ? v : JSON.stringify(v)} />
+    );
+  return (
+    <table className="settings-changes">
+      <thead>
+        <tr>
+          <th scope="col">{t("settings_project.change_setting")}</th>
+          <th scope="col">{t("settings_project.change_value")}</th>
+          <th scope="col">{t("settings_project.change_by")}</th>
+          <th scope="col">{t("settings_project.change_at")}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {changes.map((c, i) => (
+          <tr key={`${c.at}-${c.key}-${i}`}>
+            {/* A setting the board has no words for is shown by its own name, as an LTR code. */}
+            <td>{i18n.exists(`settings_project.change_key.${c.key.replace(/\./g, "_")}`) ? t(`settings_project.change_key.${c.key.replace(/\./g, "_")}`) : <Ltr value={c.key} />}</td>
+            <td>{value(c.value)}</td>
+            <td>
+              <UserName name={c.user} removed={c.user_removed} />
+            </td>
+            <td>
+              <time dateTime={c.at}>{messageTime(c.at, i18n.language)}</time>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 

@@ -5,6 +5,7 @@ import { useLive } from "../app/live";
 import { sourceText } from "./ConversationState";
 import type { Shown } from "./displayState";
 import { duration, relativeAge } from "./time";
+import { resetText } from "./usage";
 
 /** Seconds since a shown state was observed, on the service's clock (Constitution V). */
 function useStateAge(): (shown: Pick<Shown, "ageSeconds" | "at">) => number | null {
@@ -24,9 +25,10 @@ function useStateAge(): (shown: Pick<Shown, "ageSeconds" | "at">) => number | nu
  *  Stopped, Rate-limited). Nothing observed says so, never a guess. */
 export function useStateText() {
   const { t, i18n } = useTranslation();
+  const { serviceNow } = useLive();
   const ageOf = useStateAge();
   const observed = useCallback(
-    (shown: Shown): string | null => {
+    (shown: Pick<Shown, "source" | "ageSeconds" | "at">): string | null => {
       if (shown.source === null) return null;
       const seconds = ageOf(shown);
       const source = sourceText(t, shown.source);
@@ -45,11 +47,24 @@ export function useStateText() {
       }
       if (shown.state === "stopped" && (shown.source === "cli" || shown.source === "board"))
         return t(`display.stopped_by.${shown.source}`);
-      if (shown.state === "rate_limited") return t("display.rate_limited_detail");
+      if (shown.state === "rate_limited") {
+        // The reset time only from a full window still ahead (008 research U6); a past one is never said.
+        const time = resetText(shown.resetsAt, i18n.language, serviceNow());
+        return time ? t("display.rate_limited_resets", { time }) : t("display.rate_limited_detail");
+      }
       if (shown.state === "offline" && shown.source === null) return t("display.not_running");
       return null;
     },
-    [ageOf, t, i18n.language],
+    [ageOf, t, i18n.language, serviceNow],
   );
-  return { observed, age, detail };
+  /** "resets 14:05" for a Rate-limited state whose reset time is known and ahead, else null. */
+  const resets = useCallback(
+    (shown: Pick<Shown, "state" | "resetsAt">): string | null => {
+      if (shown.state !== "rate_limited") return null;
+      const time = resetText(shown.resetsAt, i18n.language, serviceNow());
+      return time ? t("usage.resets", { time }) : null;
+    },
+    [t, i18n.language, serviceNow],
+  );
+  return { observed, age, detail, resets };
 }

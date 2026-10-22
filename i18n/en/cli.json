@@ -287,6 +287,21 @@
       "member": "    Remote Control: {{state}} (next start: {{next}}, by the member's own setting)",
       "lead": "    Remote Control: {{state}} (next start: {{next}}, by the lead's own setting)",
       "project": "    Remote Control: {{state}} (next start: {{next}}, as the project's setting)"
+    },
+    "status_line": {
+      "none": "    status line: none of yours · Rubban reads usage from it",
+      "command": "    status line: yours, from {{layer}} · Rubban reads usage from it",
+      "off": "    status line: you turned it off ({{layer}}) · no usage",
+      "unsupported": "    status line: yours is a kind Rubban can't pass through ({{layer}}) · no usage",
+      "managed": "    status line: set by managed settings · no usage",
+      "too_old": "    status line: Claude Code too old for usage (needs {{version}} or newer)",
+      "started_before": "    status line: this session started before Rubban read usage · no usage until it restarts",
+      "unknown": "    status line: unknown"
+    },
+    "status_line_layer": {
+      "local": "the folder's local settings",
+      "project": "the folder's project settings",
+      "user": "your user-level settings"
     }
   },
   "lanes": {

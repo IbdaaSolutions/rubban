@@ -523,6 +523,8 @@ stopping says the copies are the user's (quickstart V14).
   `specs/002-spaces-and-history/contracts/cli.md` kept in sync. [V]
 - [x] T092 [P] Arabic review list: every new `ar` key confirmed or listed in
   `i18n/ar/_review.json` (Constitution XI-b); parity check green. [V]
+  (That file started with 002's keys but now lists the unconfirmed Arabic terms and keys across
+  features, 001 to 008; each later feature adds its own, and an entry is deleted once confirmed.)
 - [x] T093 Update the akhiq Project profile (`.claude/skills/akhiq/SKILL.md`) for new paths and
   the `perf` marker; prove any new check fails on known-bad input
   (`tests/safety/test_gates_fail_on_bad_input.py`). [V]

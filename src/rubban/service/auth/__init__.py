@@ -35,6 +35,7 @@ class User:
     locale: str | None
     theme: str
     is_owner: bool
+    palette: str  # 010: 'ember', 'slate' or 'tide'
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,7 @@ def _user(r: sqlite3.Row) -> User:
         locale=r["locale"],
         theme=r["theme"],
         is_owner=bool(r["is_owner"]),
+        palette=r["palette"],
     )
 
 
@@ -179,12 +181,19 @@ def remove_user(conn: sqlite3.Connection, user_id: str) -> bool:
 
 
 def update_preferences(
-    conn: sqlite3.Connection, user_id: str, *, locale: str | None = None, theme: str | None = None
+    conn: sqlite3.Connection,
+    user_id: str,
+    *,
+    locale: str | None = None,
+    theme: str | None = None,
+    palette: str | None = None,
 ) -> None:
     if locale is not None:
         conn.execute("UPDATE board_user SET locale = ? WHERE id = ?", (locale, user_id))
     if theme is not None:
         conn.execute("UPDATE board_user SET theme = ? WHERE id = ?", (theme, user_id))
+    if palette is not None:
+        conn.execute("UPDATE board_user SET palette = ? WHERE id = ?", (palette, user_id))
 
 
 # --- sessions ----------------------------------------------------------------------------------

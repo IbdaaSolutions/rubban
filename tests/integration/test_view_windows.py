@@ -41,6 +41,12 @@ def test_two_viewers_each_see_their_own_window(tmp_path: Path, tmux_socket: str)
         seen = _windows(tmux_socket)
         assert seen.pop("rub_demo_api") == "claude"  # the session itself is never switched
         assert sorted(seen.values()) == ["wt-a", "wt-b"]
+        # 010 FR-020: each viewer's own session has the mouse on, so a wheel scrolls back.
+        viewer_sessions = [n for n in _windows(tmux_socket) if n != "rub_demo_api"]
+        for n in viewer_sessions:
+            on = subprocess.run(["tmux", "-L", tmux_socket, "show-options", "-v", "-t", n,
+                                 "mouse"], capture_output=True, text=True, check=True)  # fmt: skip
+            assert on.stdout.strip() == "on", n
         # Viewer sessions carry no Rubban tags: never counted as sessions Rubban started.
         assert [s.name for s in tmux.owned_sessions("demo")] == ["rub_demo_api"]
     finally:

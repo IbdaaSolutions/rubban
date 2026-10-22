@@ -1,7 +1,22 @@
-/* Rubban design tokens: a pilot's instrument panel. Chart-paper and deep-ink surfaces, one
-   restrained sea-teal accent, amber only for "needs you", coral only for failures. Status is
-   shape + word, never colour alone (buoy glyphs, WCAG 1.4.1). Text and control-boundary pairs
-   are chosen for AA contrast on their surfaces (FR-098). Logical properties only. */
+/* Rubban design tokens (010): three palettes, each light and dark, on one token contract.
+
+   - data-palette on <html> picks the palette (ember, slate, tide); data-theme picks light or
+     dark, and without it the system decides. Ember also sits on bare :root, so a board with no
+     palette attribute is Ember.
+   - Planes form one ladder, from the frame in: chrome (header, icon navigation, footer, tabs)
+     < the reading canvas (--bg) < the rail and side pane < cards (--surface) < raised controls,
+     plus the message box (--panel) and the tool strip under it (--strip). Each step is a
+     visible step (1.12:1 or more), lines show on every plane (1.6:1), text is AA on all of them.
+     tests/unit/palettes.test.tsx reads this file and checks every pair, for every palette.
+   - State is shape + word, never colour alone (WCAG 1.4.1). Lanes still get distinct hues, none
+     in the accent's, so colour backs up the word instead of competing with it.
+   - Ember: neutral graphite and paper planes, so the colour that does appear means something.
+     Orange is the accent: the brand mark, the primary action, the active and selected item,
+     links and the context meter. It never marks state: what needs you is gold, with its flag.
+   - Slate: cool blue-grey planes and a blue accent. Orange is what needs you here; working is
+     violet, so it never collides with the accent.
+   - Tide: the 006 sea-teal palette, kept for continuity.
+   Logical properties only (app.css). */
 
 :root {
   --font: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, sans-serif;
@@ -30,15 +45,16 @@
   --radius-pill: 999px;
   --rule: 3px;
   --touch: 44px;
+  --thumb: 40px; /* an image chip's thumbnail: a fixed box, so nothing shifts as it loads */
   --header-h: 3.5rem;
   --list-w: clamp(15rem, 32vw, 19rem);
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --fast: 120ms;
   --slow: 180ms;
-  --terminal-bg: #0b1218; /* terminals stay dark in both themes */
+  --terminal-bg: #0b1218; /* terminals stay dark in both themes and every palette */
   --terminal-ink: #d9e4ea;
   --terminal-cursor: #5cc3be; /* ttyd draws these three itself: service/terminal.py, tested */
-  --backdrop: rgb(5 12 18 / 0.55);
+  --backdrop: rgb(5 7 10 / 0.6);
   --terminal-dim: #8fa3ae; /* secondary text on terminal-bg: the folder under a command (7:1) */
 
   /* pane widths (005): extra screen goes to panes, never to message text */
@@ -48,35 +64,56 @@
   --context-w: 26rem;
   --context-w-wide: max(44rem, 36vw); /* ≥700px from 1800 wide (005 FR-004) */
   --inav-w: 4.5rem;
+  --identity-size: 10px; /* identity (005 FR-013): a mark beside an agent's name, never state */
 
-  /* light: chart paper */
-  --bg: #eef2f3;
+  /* palette swatches (010): a fixed preview of each palette (card, accent, needs you), the same
+     whatever palette and mode are showing, so each swatch always looks like its own palette */
+  --swatch-ember-1: #34383f;
+  --swatch-ember-2: #ff9a52;
+  --swatch-ember-3: #f2cf45;
+  --swatch-slate-1: #2a384c;
+  --swatch-slate-2: #86b8ff;
+  --swatch-slate-3: #ff9a52;
+  --swatch-tide-1: #20354a;
+  --swatch-tide-2: #5cc3be;
+  --swatch-tide-3: #f2b257;
+
+  /* Ember, light (the default palette) */
+  --chrome: #d8d4ce;
+  --bg: #e4e1dc;
+  --rail: #f2f0ec;
   --surface: #ffffff;
-  --raised: #f7f9fa;
-  --sunk: #e3eaec;
-  --ink: #13293d;
-  --ink-soft: #46596a;
-  --line: #d3dde1;
-  --control-line: #6a7c88;
-  --accent: #0d6a6e;
-  --accent-ink: #ffffff;
-  --accent-soft: #dcefee;
+  --raised: #eeece8;
+  --sunk: #e5e2dc;
+  --strip: #e8e5e0;
+  --panel: #ffffff;
+  --hover: #e2dfd9;
+  --line: #a39d94;
+  --line-strong: #857f76;
+  --control-line: #6f6a62;
+  --ink: #1b1a18;
+  --ink-soft: #55514b;
+  --accent: #a43808;
+  --accent-fill: #f06414;
+  --accent-ink: #1b1a18;
+  --accent-soft: #fde3d2;
   --focus: #1d4ed8;
-  --attention: #8a4200;
-  --attention-bg: #fff1dc;
-  --error: #a7261d;
-  --error-bg: #fdebe9;
-  --shadow: 0 10px 30px rgb(19 41 61 / 0.14), 0 2px 6px rgb(19 41 61 / 0.08);
-
-  --lane-working: #0d6a6e;
-  --lane-waiting: #8a4200;
-  --lane-ready: #23692a;
-  --lane-idle: #546572;
-  --lane-offline: #5f6b73;
-  --lane-unknown: #5d6266;
-
-  /* identity (005 FR-013): a 10px mark beside an agent's name. Decorative, never state. */
-  --identity-size: 10px;
+  --brand: #c2410c;
+  --selected-rule: #c2410c;
+  --attention: #785400;
+  --attention-bg: #fff3c4;
+  --error: #be123c;
+  --error-bg: #fde8ec;
+  --msg-agent: var(--surface);
+  --msg-lead: #fbf3e6;
+  --msg-mine: #eef3fd;
+  --msg-mine-line: #9fb1d4;
+  --lane-working: #1b55bd;
+  --lane-waiting: #785400;
+  --lane-ready: #135f35;
+  --lane-idle: #4b5563;
+  --lane-offline: #545454;
+  --lane-unknown: #545454;
   --id-lead: #4a5a68;
   --id-1: #2f5fb3;
   --id-2: #6b4fb8;
@@ -84,32 +121,344 @@
   --id-4: #6f6a1f;
   --id-5: #1f6f8b;
   --id-6: #8a5a3c;
+  --shadow: 0 12px 32px rgb(28 24 18 / 0.18), 0 2px 6px rgb(28 24 18 / 0.1);
+  --panel-shadow: 0 -6px 18px rgb(28 24 18 / 0.1);
+  --card-shadow: 0 1px 2px rgb(28 24 18 / 0.12), 0 3px 10px rgb(28 24 18 / 0.07);
 }
 
+/* Ember, dark: the system's dark, unless light was chosen, and the dark choice */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0c151c;
-    --surface: #121e27;
-    --raised: #172631;
-    --sunk: #0a1117;
+    --chrome: #08090a;
+    --bg: #1b1d21;
+    --rail: #272a30;
+    --surface: #34383f;
+    --raised: #40454c;
+    --sunk: #15171a;
+    --strip: #141619;
+    --panel: #2d3137;
+    --hover: #32363c;
+    --line: #5b616a;
+    --line-strong: #787f89;
+    --control-line: #9198a2;
+    --ink: #f3f1ee;
+    --ink-soft: #c0c4ca;
+    --accent: #ff9a52;
+    --accent-fill: #ff9a52;
+    --accent-ink: #1c0d02;
+    --accent-soft: #4a2c17;
+    --focus: #7db3ff;
+    --brand: #ff9a52;
+    --selected-rule: #ff9a52;
+    --attention: #f2cf45;
+    --attention-bg: #3d3416;
+    --error: #ff7a95;
+    --error-bg: #451c27;
+    --msg-agent: var(--surface);
+    --msg-lead: #3b3229;
+    --msg-mine: #2c3448;
+    --msg-mine-line: #56658c;
+    --lane-working: #85b8ff;
+    --lane-waiting: #f2cf45;
+    --lane-ready: #6ad99a;
+    --lane-idle: #c4c8ce;
+    --lane-offline: #aeb3ba;
+    --lane-unknown: #aeb3ba;
+    --id-lead: #a9b8c3;
+    --id-1: #8fb0ee;
+    --id-2: #b7a4f0;
+    --id-3: #e79ac6;
+    --id-4: #cfc77a;
+    --id-5: #7cc8e3;
+    --id-6: #d9a988;
+    --shadow: 0 14px 36px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.45);
+    --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
+    --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
+  }
+}
+
+:root[data-theme="dark"] {
+  --chrome: #08090a;
+  --bg: #1b1d21;
+  --rail: #272a30;
+  --surface: #34383f;
+  --raised: #40454c;
+  --sunk: #15171a;
+  --strip: #141619;
+  --panel: #2d3137;
+  --hover: #32363c;
+  --line: #5b616a;
+  --line-strong: #787f89;
+  --control-line: #9198a2;
+  --ink: #f3f1ee;
+  --ink-soft: #c0c4ca;
+  --accent: #ff9a52;
+  --accent-fill: #ff9a52;
+  --accent-ink: #1c0d02;
+  --accent-soft: #4a2c17;
+  --focus: #7db3ff;
+  --brand: #ff9a52;
+  --selected-rule: #ff9a52;
+  --attention: #f2cf45;
+  --attention-bg: #3d3416;
+  --error: #ff7a95;
+  --error-bg: #451c27;
+  --msg-agent: var(--surface);
+  --msg-lead: #3b3229;
+  --msg-mine: #2c3448;
+  --msg-mine-line: #56658c;
+  --lane-working: #85b8ff;
+  --lane-waiting: #f2cf45;
+  --lane-ready: #6ad99a;
+  --lane-idle: #c4c8ce;
+  --lane-offline: #aeb3ba;
+  --lane-unknown: #aeb3ba;
+  --id-lead: #a9b8c3;
+  --id-1: #8fb0ee;
+  --id-2: #b7a4f0;
+  --id-3: #e79ac6;
+  --id-4: #cfc77a;
+  --id-5: #7cc8e3;
+  --id-6: #d9a988;
+  --shadow: 0 14px 36px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.45);
+  --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
+  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
+}
+
+/* Slate, light */
+:root[data-palette="slate"] {
+  --chrome: #cbd4df;
+  --bg: #dce3eb;
+  --rail: #eceff4;
+  --surface: #ffffff;
+  --raised: #eaeef3;
+  --sunk: #e0e6ed;
+  --strip: #e3e8ef;
+  --panel: #ffffff;
+  --hover: #dde3eb;
+  --line: #8d9bb0;
+  --line-strong: #73839b;
+  --control-line: #5e6e86;
+  --ink: #0f1a2a;
+  --ink-soft: #44526a;
+  --accent: #1450b8;
+  --accent-fill: #1450b8;
+  --accent-ink: #ffffff;
+  --accent-soft: #dce8fb;
+  --focus: #7c2d12;
+  --brand: #c2410c;
+  --selected-rule: #1450b8;
+  --attention: #983804;
+  --attention-bg: #fff0e4;
+  --error: #be123c;
+  --error-bg: #fde8ee;
+  --msg-agent: var(--surface);
+  --msg-lead: #f6f2fd;
+  --msg-mine: #eef4ff;
+  --msg-mine-line: #9bb3dd;
+  --lane-working: #6d28d9;
+  --lane-waiting: #983804;
+  --lane-ready: #0c6330;
+  --lane-idle: #4b5768;
+  --lane-offline: #515151;
+  --lane-unknown: #515151;
+  --id-lead: #4a5a68;
+  --id-1: #2f5fb3;
+  --id-2: #6b4fb8;
+  --id-3: #a03c78;
+  --id-4: #6f6a1f;
+  --id-5: #1f6f8b;
+  --id-6: #8a5a3c;
+  --shadow: 0 12px 32px rgb(28 24 18 / 0.18), 0 2px 6px rgb(28 24 18 / 0.1);
+  --panel-shadow: 0 -6px 18px rgb(28 24 18 / 0.1);
+  --card-shadow: 0 1px 2px rgb(28 24 18 / 0.12), 0 3px 10px rgb(28 24 18 / 0.07);
+}
+
+/* Slate, dark: the system's dark, unless light was chosen, and the dark choice */
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="slate"]:not([data-theme="light"]) {
+    --chrome: #05080d;
+    --bg: #141c28;
+    --rail: #1f2a3a;
+    --surface: #2a384c;
+    --raised: #35455c;
+    --sunk: #0f151e;
+    --strip: #0f151e;
+    --panel: #243143;
+    --hover: #273448;
+    --line: #506582;
+    --line-strong: #6b819f;
+    --control-line: #8ea1bc;
+    --ink: #eef2f7;
+    --ink-soft: #b9c4d3;
+    --accent: #86b8ff;
+    --accent-fill: #86b8ff;
+    --accent-ink: #04122b;
+    --accent-soft: #213b63;
+    --focus: #b9d4ff;
+    --brand: #ff9a52;
+    --selected-rule: #86b8ff;
+    --attention: #ff9a52;
+    --attention-bg: #45291a;
+    --error: #ff7a95;
+    --error-bg: #461c29;
+    --msg-agent: var(--surface);
+    --msg-lead: #302f4a;
+    --msg-mine: #213858;
+    --msg-mine-line: #52729f;
+    --lane-working: #bba8fc;
+    --lane-waiting: #ff9a52;
+    --lane-ready: #5ee08f;
+    --lane-idle: #c8d1dd;
+    --lane-offline: #adb7c4;
+    --lane-unknown: #adb7c4;
+    --id-lead: #a9b8c3;
+    --id-1: #8fb0ee;
+    --id-2: #b7a4f0;
+    --id-3: #e79ac6;
+    --id-4: #cfc77a;
+    --id-5: #7cc8e3;
+    --id-6: #d9a988;
+    --shadow: 0 14px 36px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.45);
+    --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
+    --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
+  }
+}
+
+:root[data-palette="slate"][data-theme="dark"] {
+  --chrome: #05080d;
+  --bg: #141c28;
+  --rail: #1f2a3a;
+  --surface: #2a384c;
+  --raised: #35455c;
+  --sunk: #0f151e;
+  --strip: #0f151e;
+  --panel: #243143;
+  --hover: #273448;
+  --line: #506582;
+  --line-strong: #6b819f;
+  --control-line: #8ea1bc;
+  --ink: #eef2f7;
+  --ink-soft: #b9c4d3;
+  --accent: #86b8ff;
+  --accent-fill: #86b8ff;
+  --accent-ink: #04122b;
+  --accent-soft: #213b63;
+  --focus: #b9d4ff;
+  --brand: #ff9a52;
+  --selected-rule: #86b8ff;
+  --attention: #ff9a52;
+  --attention-bg: #45291a;
+  --error: #ff7a95;
+  --error-bg: #461c29;
+  --msg-agent: var(--surface);
+  --msg-lead: #302f4a;
+  --msg-mine: #213858;
+  --msg-mine-line: #52729f;
+  --lane-working: #bba8fc;
+  --lane-waiting: #ff9a52;
+  --lane-ready: #5ee08f;
+  --lane-idle: #c8d1dd;
+  --lane-offline: #adb7c4;
+  --lane-unknown: #adb7c4;
+  --id-lead: #a9b8c3;
+  --id-1: #8fb0ee;
+  --id-2: #b7a4f0;
+  --id-3: #e79ac6;
+  --id-4: #cfc77a;
+  --id-5: #7cc8e3;
+  --id-6: #d9a988;
+  --shadow: 0 14px 36px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.45);
+  --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
+  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
+}
+
+/* Tide, light */
+:root[data-palette="tide"] {
+  --chrome: #cad7dd;
+  --bg: #dce6ea;
+  --rail: #edf3f5;
+  --surface: #ffffff;
+  --raised: #ecf2f4;
+  --sunk: #e1e9ec;
+  --strip: #e9f0f2;
+  --panel: #ffffff;
+  --hover: #dae5e9;
+  --line: #93a5ae;
+  --line-strong: #82979f;
+  --control-line: #62747f;
+  --ink: #13293d;
+  --ink-soft: #44576a;
+  --accent: #0b6266;
+  --accent-fill: #0b6266;
+  --accent-ink: #ffffff;
+  --accent-soft: #cfe8e7;
+  --focus: #1d4ed8;
+  --brand: #0b6266;
+  --selected-rule: #0b6266;
+  --attention: #8a4200;
+  --attention-bg: #fff2d9;
+  --error: #b0203a;
+  --error-bg: #fdebe9;
+  --msg-agent: var(--surface);
+  --msg-lead: #eef8f7;
+  --msg-mine: #edf3fb;
+  --msg-mine-line: #9fb4c6;
+  --lane-working: #1f57b5;
+  --lane-waiting: #8a4200;
+  --lane-ready: #23692a;
+  --lane-idle: #435462;
+  --lane-offline: #4e4e4e;
+  --lane-unknown: #505050;
+  --id-lead: #4a5a68;
+  --id-1: #2f5fb3;
+  --id-2: #6b4fb8;
+  --id-3: #a03c78;
+  --id-4: #6f6a1f;
+  --id-5: #1f6f8b;
+  --id-6: #8a5a3c;
+  --shadow: 0 10px 30px rgb(19 41 61 / 0.14), 0 2px 6px rgb(19 41 61 / 0.08);
+  --panel-shadow: 0 -4px 14px rgb(19 41 61 / 0.08);
+  --card-shadow: none;
+}
+
+/* Tide, dark: the system's dark, unless light was chosen, and the dark choice */
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="tide"]:not([data-theme="light"]) {
+    --chrome: #040a0e;
+    --bg: #0e1a23;
+    --rail: #172735;
+    --surface: #20354a;
+    --raised: #2a4359;
+    --sunk: #08121a;
+    --strip: #0f1c26;
+    --panel: #1c3241;
+    --hover: #223a4b;
+    --line: #41596b;
+    --line-strong: #5d7889;
+    --control-line: #8aa0ad;
     --ink: #e4ecf0;
-    --ink-soft: #a3b6c1;
-    --line: #233441;
-    --control-line: #7f95a2;
+    --ink-soft: #a9bcc7;
     --accent: #5cc3be;
+    --accent-fill: #5cc3be;
     --accent-ink: #052124;
-    --accent-soft: #143238;
+    --accent-soft: #18464e;
     --focus: #93c5fd;
+    --brand: #5cc3be;
+    --selected-rule: #5cc3be;
     --attention: #f2b257;
-    --attention-bg: #2a2012;
+    --attention-bg: #382a11;
     --error: #ff8f84;
     --error-bg: #2d1615;
-    --shadow: 0 12px 34px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
-    --lane-working: #5cc3be;
+    --msg-agent: var(--surface);
+    --msg-lead: #123540;
+    --msg-mine: #1d2f47;
+    --msg-mine-line: #4f6c8a;
+    --lane-working: #8ab8ff;
     --lane-waiting: #f2b257;
     --lane-ready: #7fcf86;
-    --lane-idle: #9fb0ba;
-    --lane-offline: #9aa6ad;
+    --lane-idle: #c2d0d8;
+    --lane-offline: #a3aeb5;
     --lane-unknown: #a9afb3;
     --id-lead: #a9b8c3;
     --id-1: #8fb0ee;
@@ -118,32 +467,47 @@
     --id-4: #cfc77a;
     --id-5: #7cc8e3;
     --id-6: #d9a988;
+    --shadow: 0 12px 34px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
+    --panel-shadow: 0 -6px 18px rgb(0 0 0 / 0.38);
+    --card-shadow: none;
   }
 }
 
-:root[data-theme="dark"] {
-  --bg: #0c151c;
-  --surface: #121e27;
-  --raised: #172631;
-  --sunk: #0a1117;
+:root[data-palette="tide"][data-theme="dark"] {
+  --chrome: #040a0e;
+  --bg: #0e1a23;
+  --rail: #172735;
+  --surface: #20354a;
+  --raised: #2a4359;
+  --sunk: #08121a;
+  --strip: #0f1c26;
+  --panel: #1c3241;
+  --hover: #223a4b;
+  --line: #41596b;
+  --line-strong: #5d7889;
+  --control-line: #8aa0ad;
   --ink: #e4ecf0;
-  --ink-soft: #a3b6c1;
-  --line: #233441;
-  --control-line: #7f95a2;
+  --ink-soft: #a9bcc7;
   --accent: #5cc3be;
+  --accent-fill: #5cc3be;
   --accent-ink: #052124;
-  --accent-soft: #143238;
+  --accent-soft: #18464e;
   --focus: #93c5fd;
+  --brand: #5cc3be;
+  --selected-rule: #5cc3be;
   --attention: #f2b257;
-  --attention-bg: #2a2012;
+  --attention-bg: #382a11;
   --error: #ff8f84;
   --error-bg: #2d1615;
-  --shadow: 0 12px 34px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
-  --lane-working: #5cc3be;
+  --msg-agent: var(--surface);
+  --msg-lead: #123540;
+  --msg-mine: #1d2f47;
+  --msg-mine-line: #4f6c8a;
+  --lane-working: #8ab8ff;
   --lane-waiting: #f2b257;
   --lane-ready: #7fcf86;
-  --lane-idle: #9fb0ba;
-  --lane-offline: #9aa6ad;
+  --lane-idle: #c2d0d8;
+  --lane-offline: #a3aeb5;
   --lane-unknown: #a9afb3;
   --id-lead: #a9b8c3;
   --id-1: #8fb0ee;
@@ -152,4 +516,14 @@
   --id-4: #cfc77a;
   --id-5: #7cc8e3;
   --id-6: #d9a988;
+  --shadow: 0 12px 34px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
+  --panel-shadow: 0 -6px 18px rgb(0 0 0 / 0.38);
+  --card-shadow: none;
+}
+
+/* A system asking for more contrast gets the stronger line in every palette (010 edge cases). */
+@media (prefers-contrast: more) {
+  :root {
+    --line: var(--line-strong) !important;
+  }
 }

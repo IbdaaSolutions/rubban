@@ -214,14 +214,42 @@ def test_key_scanner_catches_aliased_sends(source: str) -> None:
     assert key_sends(source), source
 
 
+# A second narrow exception (010 FR-020): ``leave_copy_mode`` in the tmux driver gives tmux copy
+# mode its own ``cancel`` command (``send-keys -X cancel``), only while the pane is in copy mode
+# (``#{pane_mode}``). ``-X`` is a copy-mode command, never a key typed into the program, and out
+# of a mode tmux refuses it and sends nothing (MEASURED, specs/010-palettes-and-phone/plan.md).
+# Exactly that form, in that file: any other ``-X`` command, or a key beside it, is still refused.
+COPY_CANCEL = "send-keys -t -X cancel"
+
+
+def unexpected_sends(rel: Path, source: str) -> list[str]:
+    found = key_sends(source)
+    if rel == UP_DEFINED_IN:
+        # press_up's own definition, and leave_copy_mode's cancel.
+        found = [x for x in found if x not in ("send-keys -t Up", COPY_CANCEL)]
+    return [f"{rel}: {x}" for x in found]
+
+
+def test_copy_cancel_exemption_is_exactly_one_form_in_one_file() -> None:
+    cancel = '_run("send-keys", "-t", target, "-X", "cancel")\n'
+    assert unexpected_sends(UP_DEFINED_IN, cancel) == []
+    assert unexpected_sends(Path("service/terminal.py"), cancel)  # anywhere else: refused
+    for planted in [
+        '_run("send-keys", "-t", target, "-X", "copy-pipe-and-cancel")\n',
+        '_run("send-keys", "-t", target, "-X", "send-keys")\n',
+        '_run("send-keys", "-t", target, "-X", "cancel", "Enter")\n',
+        '_run("send-keys", "-t", target, "-X", "cancel", "2")\n',
+        '_run("send-keys", "-t", target, "-X", "Enter")\n',
+        '_run("send-keys", "-t", target, "-X", cmd)\n',
+        '_run("send-keys", "-t", target, "BTab")\n',
+    ]:
+        assert unexpected_sends(UP_DEFINED_IN, planted), planted
+
+
 def test_no_code_sends_a_mode_switch_or_an_option_key() -> None:
     bad: list[str] = []
     for f in sources():
-        rel, source = f.relative_to(SRC), f.read_text("utf-8")
-        found = key_sends(source)
-        if rel == UP_DEFINED_IN:
-            found = [x for x in found if x != "send-keys -t Up"]  # press_up's own definition
-        bad += [f"{rel}: {x}" for x in found]
+        bad += unexpected_sends(f.relative_to(SRC), f.read_text("utf-8"))
     assert bad == []
 
 

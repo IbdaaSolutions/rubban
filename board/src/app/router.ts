@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 //   #/search?q=…&project=…          search across projects (the query stays in the address)
 //   #/users                         user management (owner)
 //   #/spaces                        spaces: group projects (owner)
+//   #/usage?range=…&project=…       usage (008): the filters stay in the address
 // Addresses from before projects (#/t/…, #/history/…) still work: project is null and the
 // shell replaces them with the same place in the project being viewed.
 export type Route =
@@ -29,7 +30,8 @@ export type Route =
   | { name: "settings"; project: string }
   | { name: "search"; query: string }
   | { name: "users" }
-  | { name: "spaces" };
+  | { name: "spaces" }
+  | { name: "usage"; query: string };
 
 function inProject(project: string | null, parts: string[], query = ""): Route | null {
   if (parts[0] === "t" && parts[1]) {
@@ -57,6 +59,7 @@ export function parse(hash: string): Route {
   if (parts[0] === "c" && parts[1]) return { name: "conversation", id: parts[1] };
   if (parts[0] === "users") return { name: "users" };
   if (parts[0] === "spaces") return { name: "spaces" };
+  if (parts[0] === "usage") return { name: "usage", query };
   return inProject(null, parts) ?? { name: "home" };
 }
 
@@ -77,6 +80,7 @@ export function href(route: Route): string {
   if (route.name === "search") return route.query ? `#/search?${route.query}` : "#/search";
   if (route.name === "users") return "#/users";
   if (route.name === "spaces") return "#/spaces";
+  if (route.name === "usage") return route.query ? `#/usage?${route.query}` : "#/usage";
   return "#/";
 }
 

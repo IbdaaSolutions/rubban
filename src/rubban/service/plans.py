@@ -33,6 +33,7 @@ from datetime import UTC, datetime, timedelta
 
 from rubban import paths
 from rubban.launch import lock, settings
+from rubban.service import attachments
 from rubban.store import repo
 
 MAX_BYTES = 256 * 1024  # kept per version; a longer plan is cut and marked truncated
@@ -321,11 +322,26 @@ def _clear(conn: sqlite3.Connection, locs: paths.Locations, conversation_id: str
                         os.unlink(name, dir_fd=dir_fd)
 
 
-def clear_record(conn: sqlite3.Connection, locs: paths.Locations, conversation_id: str) -> int:
+def clear_record(
+    conn: sqlite3.Connection,
+    locs: paths.Locations,
+    conversation_id: str,
+    *,
+    attachment_folder: bool = True,
+) -> int:
     """The one clear action (FR-035), whatever asks for it (a conversation, its thread, the
     room, the CLI): the record and its search entries, its plan documents and their sources,
-    and the review marks that pointed at them (Codex final-8). Returns the messages removed."""
+    the review marks that pointed at them (Codex final-8), every image attached to its
+    messages, sent or not (006 R6), its usage readings (008 research U4; the account's plan
+    windows stay), its file versions, notes and marks (007), and its past board locks (006; an
+    open lock stays, so clearing never unlocks). Returns the messages removed.
+    ``attachment_folder`` False leaves the images' folder to the caller
+    (``attachments.remove_folder``: the service runs it off the event loop)."""
     removed = repo.clear_conversation(conn, conversation_id)
+    attachments.delete_for_conversation(conn, locs, conversation_id, folder=attachment_folder)
     clear(conn, locs, conversation_id)
     repo.clear_reviews(conn, conversation_id)
+    repo.clear_usage(conn, conversation_id)
+    repo.clear_workbench(conn, conversation_id)  # 007: its file versions, notes and marks
+    repo.clear_session_locks(conn, conversation_id)  # 006: its past locks (an open one stays)
     return removed

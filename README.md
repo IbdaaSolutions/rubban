@@ -111,6 +111,116 @@ it stays: it is yours to keep or remove. Branching a copy conversation runs in t
 *new* copy is refused (not measured, so not offered).
 Rubban runs no git commands.
 
+## Session actions
+
+(Added by the 006 branch. Platform facts, each labelled MEASURED / INFERRED / GUESSED:
+[specs/006-session-actions/research.md](specs/006-session-actions/research.md).)
+
+**Saved prompts.** Reusable prompts, shared per project, member and the lead. Tapping one fills
+the box; nothing is sent until you press Send. The only slash command allowed is `/compact`.
+
+**Images.** Attach PNG, JPEG, GIF or WebP files, 10 MB each, up to 5 per message. They are kept
+in Rubban's own state folder, never in a member's folder. The message names each image's
+absolute path, so the agent may ask your permission to read it (MEASURED, Claude Code 2.1.306,
+2026-10-21). Images follow the conversation's retention and are removed when it is cleared.
+
+**Retry.** While a session is Rate-limited, **Retry** sends "continue", only when you press it.
+Rubban never retries on its own.
+
+**Compact.** Types `/compact` into an idle session. Refused if something is already typed in the
+session's input box.
+
+**Restart.** Stops the session and resumes it with the same settings. Refused while a permission
+request waits, and refused before stopping if the conversation could not come back.
+
+**Session lock.** A lock is per conversation. While it is on, every board route that types into
+the session is blocked, including permission answers, interrupt and Remote Control. Stop,
+Restart, Resume, the terminal and the Claude app still work. The board shows who locked or
+unlocked it, and the timeline records it. A `/clear` in the terminal carries the lock to the new
+conversation.
+
+## Following the agents' work
+
+(Added by the 004 branch. Platform facts, each labelled MEASURED / INFERRED / GUESSED:
+[specs/004-follow-agent-work/research.md](specs/004-follow-agent-work/research.md).)
+
+**Progress line.** While an agent works, its tile shows "Last: <tool> · N tools · elapsed". It
+names tools only, never a tool's input or output. If the data has stopped arriving, the line is
+shown as stale rather than as live.
+
+**Replies as Markdown.** An agent's reply is rendered with headings, lists, code, tables and
+links; links open in a new tab. Raw HTML is shown as text and images are never loaded: they appear
+as their alt text or link. Your own messages stay plain text. **Copy** copies the reply exactly
+as written.
+
+**File chips.** A file an agent names inside its own folder (or its separate copy) becomes a
+chip. It opens in the side pane, or in a sheet on a phone. Video, audio, images and text preview
+inline, PDFs open in a new tab, and everything else downloads. Rubban never serves a file outside
+that folder, one reached through a link, or a hidden or credential file. It always serves the file
+as it is now, never a cached copy.
+
+**Open on this computer.** Offered only when the board is opened on the same machine as the
+service and you turned on `[board] open_locally` in the service config. If a local reverse proxy
+sits in front of the board, list it in `trusted_proxies`.
+
+Handoffs between sessions and several lead conversations are waiting for a maintainer decision.
+
+## Workbench tools
+
+(Design and platform facts: [specs/007-workbench/research.md](specs/007-workbench/research.md).)
+
+The workbench is a set of optional panes around a session on the board (files the agent named,
+pull requests, memory files and a partner shell), opt-in per project through the `[board.tools]`
+table in the project's config.
+
+Each tool is off by default. The project owner turns it on, per project, in **Project settings →
+Tools**, and every change is recorded. A tool that is off is absent from the toolbar.
+
+**Files.** The files an agent named, with their versions. Rubban never copies a file, so only the
+current version opens; older ones are shown as missing.
+
+**Notes.** Pin notes on an image, a video frame, a text preview or a PDF page. **Send N notes**
+sends one plain message through the normal guarded message path; nothing is sent before you press
+it. The Approved and Needs changes marks are never sent.
+
+**PRs & CI.** The owner's own `gh`, read only, run with one fixed command. Rubban passes no token,
+and refreshes at most once a minute while the pane is open.
+
+**Memory.** Read only: `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `AGENTS.md` and Claude
+Code's auto-memory for the folder. Credential files are never read, and content that looks like
+credentials or a symlinked or hard-linked file is not shown. If the folder can't be told apart
+from another, only the instruction files are listed.
+
+**Partner shell.** Owner only, and needs `[terminal]` enabled. Your own login shell in the member
+folder, on a separate tmux server: "Your shell, not the agent's". Rubban never types into it, and
+`rub down` ends it.
+
+Browser preview and Ask Rubban are waiting for a maintainer decision.
+
+## Usage and status
+
+(Added by the 008 branch. Platform facts, each labelled MEASURED / INFERRED / GUESSED:
+[specs/008-usage-status/research.md](specs/008-usage-status/research.md).)
+
+The status bar, the agent tiles, the footer and the **Usage** page show, per session: context
+used, lines added and removed, Claude Code's own cost estimate, the model and effort, the 5-hour
+and weekly plan windows with their reset times, and the reset time of a Rate-limited session.
+The cost estimate is **off by default** per project; turn it on with **Show cost** in the
+project's settings. Days are attributed to when Claude Code reported them.
+
+**Where it comes from.** Claude Code's documented status-line input (fields MEASURED on 2.1.306,
+2026-10-21), read through a small Rubban wrapper added to each session's launch settings. The
+owner's own status line still runs and shows exactly as before. If the owner turned the status
+line off, uses a kind Rubban can't pass through, or managed settings set one, Rubban adds
+nothing and the board shows "—".
+
+**What it never does.** It reads no transcripts, calls no Anthropic API, runs no git commands,
+keeps no price tables and fetches nothing from a third party. The owner's own status-line
+command is the owner's own code and sits outside Rubban's network guarantee.
+
+`rub status --show-config` shows the outcome and which settings layer decided it, never the
+command text.
+
 ## Requirements
 
 - macOS (Apple silicon is the tested platform), tmux ≥ 3.7, Python ≥ 3.14, uv

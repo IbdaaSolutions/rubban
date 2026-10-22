@@ -42,8 +42,9 @@ test("a member's history: running first, then date groups and months (FR-004)", 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page, "/#/p/harbour/t/app");
   const head = page.locator(".thread-head");
-  if (layoutOf(page) === "phone") await head.getByRole("button", { name: "More actions" }).click(); // History is in ⋯ there
-  await head.getByRole("link", { name: "History", exact: true }).click();
+  const phone = layoutOf(page) === "phone";
+  if (phone) await head.getByRole("button", { name: "More actions" }).click(); // History is in ⋯ there, a sheet (010)
+  await (phone ? page.locator("dialog.thread-sheet") : head).getByRole("link", { name: "History", exact: true }).click();
   await expect(page).toHaveURL(/#\/p\/harbour\/history\/app$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Conversations with ${iso("app")}`);
   const groups = page.locator("section.date-group h2");
@@ -261,7 +262,8 @@ for (const [locale, w] of [
     const phone = layoutOf(page) === "phone";
     const opener = phone ? head.getByRole("button", { name: say(locale, "thread.more") }) : head.getByRole("button", { name: w.open, exact: true });
     await opener.click();
-    if (phone) await head.locator(".menu-panel").getByRole("button", { name: w.open, exact: true }).click();
+    // 010 FR-015: a phone's ⋯ opens as a bottom sheet.
+    if (phone) await page.locator("dialog.thread-sheet .thread-sheet-menu").getByRole("button", { name: w.open, exact: true }).click();
     const dialog = page.getByRole("dialog", { name: w.title });
     await expect(dialog).toBeVisible();
     await dialog.getByRole("radio", { name: new RegExp(w.plan) }).check();

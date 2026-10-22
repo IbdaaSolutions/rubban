@@ -19,7 +19,7 @@ from pathlib import Path
 
 from rubban import paths
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 17
 
 # launch_conversation.claude_session_id while a launch has not reported its session yet (part of
 # the primary key, so it cannot be NULL). Never a real session id; ingest replaces it on binding.
@@ -470,7 +470,256 @@ _MIGRATIONS: dict[int, str] = {
     12: """
     ALTER TABLE launch_record ADD COLUMN ended_by TEXT CHECK (ended_by IN ('cli', 'board'));
     """,
+    # 13 (006): saved prompts, image attachments and session locks (006 data-model.md).
+    13: """
+    -- Shared prompts that fill the board's message box; never sent by themselves. Kept per
+    -- project, so workspace and member are plain text (removing a member leaves them inert).
+    CREATE TABLE saved_prompt (
+        id TEXT PRIMARY KEY,
+        workspace TEXT NOT NULL,
+        scope TEXT NOT NULL CHECK (scope IN ('project', 'member', 'lead')),
+        member TEXT CHECK ((member IS NOT NULL) = (scope = 'member')),
+        label TEXT NOT NULL CHECK (length(label) BETWEEN 1 AND 80),
+        -- 8000 is composer.MAX_CHARS: a saved prompt must fit one message. Change both.
+        text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 8000),
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_by TEXT,
+        updated_at TEXT
+    );
+    CREATE INDEX saved_prompt_by_scope ON saved_prompt (workspace, scope, member);
+
+    -- An image the owner attached to a board message. The file is
+    -- <state>/attachments/<conversation_id>/<id>.<ext>; name is for display only, never a path.
+    -- uploaded -> sending (reserved by one compose) -> sent (with its message), or back.
+    -- message_id is not a reference: retention removes messages, and a sweep then removes the
+    -- attachments left without one (and their files).
+    CREATE TABLE attachment (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversation (id) ON DELETE CASCADE,
+        launch_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('uploaded', 'sending', 'sent')),
+        message_id TEXT CHECK ((message_id IS NOT NULL) = (state = 'sent')),
+        reserved_at TEXT,                  -- when a compose took it (stale ones go back)
+        uploaded_by TEXT NOT NULL,
+        uploaded_at TEXT NOT NULL,
+        media_type TEXT NOT NULL
+            CHECK (media_type IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp')),
+        size INTEGER NOT NULL CHECK (size BETWEEN 1 AND 10485760),
+        name TEXT NOT NULL CHECK (length(name) <= 120)
+    );
+    CREATE INDEX attachment_by_conversation ON attachment (conversation_id);
+    CREATE INDEX attachment_by_message ON attachment (message_id);
+
+    -- Who locked a conversation against typing from the board, and who unlocked it. The open
+    -- lock is the row not yet unlocked; history is kept for the timeline (006 FR-008).
+    CREATE TABLE session_lock (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversation (id) ON DELETE CASCADE,
+        locked_by TEXT NOT NULL,
+        locked_at TEXT NOT NULL,
+        unlocked_by TEXT,
+        unlocked_at TEXT,
+        CHECK ((unlocked_by IS NULL) = (unlocked_at IS NULL))
+    );
+    CREATE UNIQUE INDEX session_lock_open ON session_lock (conversation_id)
+        WHERE unlocked_at IS NULL;
+
+    -- NULL for every message but the "continue" a Retry press sends.
+    ALTER TABLE room_message ADD COLUMN kind TEXT CHECK (kind IS NULL OR kind = 'retry');
+    """,
+    # 14 (008): usage readings from Claude Code's status line (008 data-model.md, research U4).
+    # Numbers only: no text, no path. Field rules are checked at ingest (research U3).
+    14: """
+    -- What the launch's status line was decided to be (research U2, C13). NULL: a launch from
+    -- before v14 (shown as "started before").
+    ALTER TABLE launch_record ADD COLUMN statusline TEXT CHECK (statusline IN (
+        'installed', 'too_old', 'owner_off', 'owner_unsupported', 'managed'));
+
+    -- The newest reading per Claude session id (cumulative values survive a resume, U1).
+    CREATE TABLE usage_sample (
+        session_id TEXT PRIMARY KEY,
+        launch_id TEXT NOT NULL REFERENCES launch_record (id) ON DELETE CASCADE,
+        conversation_id TEXT REFERENCES conversation (id) ON DELETE CASCADE,  -- NULL: unbound
+        at TEXT NOT NULL,
+        model TEXT,
+        effort TEXT,
+        version TEXT,
+        cost_usd REAL CHECK (cost_usd IS NULL OR cost_usd >= 0),
+        lines_added INTEGER,
+        lines_removed INTEGER,
+        duration_ms INTEGER,
+        context_size INTEGER,
+        context_tokens INTEGER,
+        context_pct INTEGER CHECK (context_pct IS NULL OR context_pct BETWEEN 0 AND 100),
+        cur_input INTEGER,
+        cur_output INTEGER,
+        cur_cache_write INTEGER,
+        cur_cache_read INTEGER,
+        five_pct INTEGER CHECK (five_pct IS NULL OR five_pct BETWEEN 0 AND 100),
+        five_resets_at INTEGER,            -- epoch seconds
+        week_pct INTEGER CHECK (week_pct IS NULL OR week_pct BETWEEN 0 AND 100),
+        week_resets_at INTEGER,
+        baseline INTEGER NOT NULL DEFAULT 0 CHECK (baseline IN (0, 1))  -- a branch's first row
+    );
+    CREATE INDEX usage_sample_by_conversation ON usage_sample (conversation_id);
+    CREATE INDEX usage_sample_by_launch ON usage_sample (launch_id);
+
+    -- What each session added per host-local day and model: daily AMOUNTS, not cumulative
+    -- values (research U9). usage_sample keeps the cumulative values they are measured from.
+    CREATE TABLE usage_daily (
+        session_id TEXT NOT NULL,
+        day TEXT NOT NULL,                 -- YYYY-MM-DD, the host's local date when received
+        model TEXT NOT NULL DEFAULT '',    -- '' when not reported
+        utc_offset_min INTEGER NOT NULL,
+        conversation_id TEXT REFERENCES conversation (id) ON DELETE CASCADE,
+        launch_id TEXT NOT NULL REFERENCES launch_record (id) ON DELETE CASCADE,
+        workspace TEXT NOT NULL,
+        member TEXT,                       -- NULL for the lead
+        at TEXT NOT NULL,                  -- the last update that day
+        cost_usd REAL CHECK (cost_usd IS NULL OR cost_usd >= 0),
+        lines_added INTEGER,
+        lines_removed INTEGER,
+        duration_ms INTEGER,
+        PRIMARY KEY (session_id, day, model)
+    );
+    CREATE INDEX usage_daily_by_day ON usage_daily (day);
+    CREATE INDEX usage_daily_by_workspace ON usage_daily (workspace, day);
+    CREATE INDEX usage_daily_by_conversation ON usage_daily (conversation_id);
+
+    -- The account's plan windows, newest reading only (they are account-wide).
+    CREATE TABLE plan_usage (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        at TEXT NOT NULL,
+        launch_id TEXT REFERENCES launch_record (id) ON DELETE SET NULL,  -- NULL once cleared
+        five_pct INTEGER CHECK (five_pct IS NULL OR five_pct BETWEEN 0 AND 100),
+        five_resets_at INTEGER,
+        week_pct INTEGER CHECK (week_pct IS NULL OR week_pct BETWEEN 0 AND 100),
+        week_resets_at INTEGER
+    );
+    """,
+    # 15 (007): the partner shell's launch kind, the settings record, file versions, notes and
+    # marks (007 data-model.md; research W1, W6, W9.6). Nothing here is read from a member.
+    15: """
+    -- SQLite cannot alter a CHECK, so launch_record is rebuilt (as room_message was in v5) with
+    -- every column, CHECK and index it had. Other tables reference it, so this version runs with
+    -- foreign keys off (_REBUILDS): ids are copied unchanged and nothing cascades.
+    CREATE TABLE launch_record_v15 (
+        id TEXT PRIMARY KEY,
+        workspace TEXT NOT NULL,
+        member TEXT,                       -- NULL for the lead
+        kind TEXT NOT NULL CHECK (kind IN (
+            'member_session', 'lead_session', 'aux_window', 'partner_shell')),
+        tmux_session TEXT NOT NULL,
+        tmux_window TEXT NOT NULL,
+        argv TEXT NOT NULL,                -- JSON list; never contains secrets
+        settings_path TEXT,
+        started_at TEXT NOT NULL,
+        ended_at TEXT,
+        claude_session_id TEXT,
+        cwd TEXT,
+        hook_token_hash TEXT,
+        bound_at TEXT,
+        launch_mode TEXT CHECK (launch_mode IN ('new', 'resume', 'branch')),
+        permission_mode TEXT,
+        permission_mode_at TEXT,
+        brief_revision INTEGER,
+        board_origin INTEGER NOT NULL DEFAULT 0,
+        exited_at TEXT,
+        ended_by TEXT CHECK (ended_by IN ('cli', 'board')),
+        statusline TEXT CHECK (statusline IN (
+            'installed', 'too_old', 'owner_off', 'owner_unsupported', 'managed'))
+    );
+    INSERT INTO launch_record_v15 (id, workspace, member, kind, tmux_session, tmux_window, argv,
+        settings_path, started_at, ended_at, claude_session_id, cwd, hook_token_hash, bound_at,
+        launch_mode, permission_mode, permission_mode_at, brief_revision, board_origin,
+        exited_at, ended_by, statusline)
+        SELECT id, workspace, member, kind, tmux_session, tmux_window, argv, settings_path,
+        started_at, ended_at, claude_session_id, cwd, hook_token_hash, bound_at, launch_mode,
+        permission_mode, permission_mode_at, brief_revision, board_origin, exited_at, ended_by,
+        statusline FROM launch_record;
+    DROP TABLE launch_record;
+    ALTER TABLE launch_record_v15 RENAME TO launch_record;
+    CREATE INDEX launch_ws ON launch_record (workspace, ended_at);
+    CREATE INDEX launch_claude ON launch_record (claude_session_id);
+
+    -- Who changed a project setting from the board, and when (research W1). value is JSON.
+    CREATE TABLE settings_change (
+        id TEXT PRIMARY KEY,
+        workspace TEXT NOT NULL,
+        key TEXT NOT NULL,
+        value TEXT NOT NULL,
+        user_id TEXT,
+        at TEXT NOT NULL
+    );
+    CREATE INDEX settings_change_by_ws ON settings_change (workspace, at);
+
+    -- A (modified time, size) a reply's named file had when Rubban saw it (W9.7). Rubban never
+    -- copies the file: only the version that still matches it can be shown. At most 20 per
+    -- (conversation, rel), evicting only versions with no notes or mark (W9.6). message_id is
+    -- not a reference: retention removes messages.
+    CREATE TABLE file_version (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversation (id) ON DELETE CASCADE,
+        rel TEXT NOT NULL CHECK (length(rel) BETWEEN 1 AND 4096),
+        mtime_ns INTEGER NOT NULL,
+        size INTEGER NOT NULL CHECK (size >= 0),
+        first_seen_at TEXT NOT NULL,
+        message_id TEXT,
+        UNIQUE (conversation_id, rel, mtime_ns, size)
+    );
+    CREATE INDEX file_version_by_rel ON file_version (conversation_id, rel, first_seen_at);
+
+    -- A note pinned on one version, kept as typed; sent only by a press (W3, W9.9):
+    -- unsent -> sending (reserved by one Send) -> sent, or back to unsent.
+    CREATE TABLE file_note (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversation (id) ON DELETE CASCADE,
+        rel TEXT NOT NULL,
+        version_id TEXT NOT NULL REFERENCES file_version (id),
+        state TEXT NOT NULL DEFAULT 'unsent' CHECK (state IN ('unsent', 'sending', 'sent')),
+        kind TEXT NOT NULL CHECK (kind IN ('image', 'video', 'pdf', 'text', 'other')),
+        x_pct REAL NOT NULL CHECK (x_pct BETWEEN 0 AND 100),
+        y_pct REAL NOT NULL CHECK (y_pct BETWEEN 0 AND 100),
+        t_ms INTEGER CHECK (t_ms IS NULL OR t_ms >= 0),
+        page INTEGER CHECK (page IS NULL OR page >= 1),
+        text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 1000),
+        author TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        sent_at TEXT CHECK ((sent_at IS NOT NULL) = (state = 'sent'))
+    );
+    CREATE INDEX file_note_by_version ON file_note (version_id, state);
+    CREATE INDEX file_note_by_file ON file_note (conversation_id, rel, state);
+
+    -- Approved or Needs changes on one version; shown, never sent (US1 scenario 3).
+    CREATE TABLE file_mark (
+        conversation_id TEXT NOT NULL REFERENCES conversation (id) ON DELETE CASCADE,
+        rel TEXT NOT NULL,
+        version_id TEXT NOT NULL REFERENCES file_version (id),
+        mark TEXT NOT NULL CHECK (mark IN ('approved', 'changes')),
+        user_id TEXT NOT NULL,
+        at TEXT NOT NULL,
+        PRIMARY KEY (conversation_id, version_id)
+    );
+    """,
+    # 16 (010): each user's board palette. SQLite adds a column with a constant default and a
+    # CHECK in place, so every existing row keeps its data and reads 'ember'; no rebuild.
+    16: """
+    ALTER TABLE board_user ADD COLUMN palette TEXT NOT NULL DEFAULT 'ember'
+        CHECK (palette IN ('ember', 'slate', 'tide'));
+    """,
+    # 17 (010 review): the hook event that last reported a launch's permission mode, so the badge
+    # names its source as every other state does ("hook:Stop"). NULL for a mode recorded before.
+    17: """
+    ALTER TABLE launch_record ADD COLUMN permission_mode_event TEXT;
+    """,
 }
+
+# Versions that rebuild a table other tables reference. They run with foreign keys off, as
+# SQLite's documented table rebuild requires: with them on, dropping the old table would delete
+# its rows first, cascading into (or failing on) every table that points at it. Each names the
+# table it rebuilds: only that table and the tables pointing at it are checked afterwards.
+_REBUILDS: dict[int, str] = {15: "launch_record"}
 
 # Keys allowed inside observation.detail (contracts/hook-ingest.md). Anything else is dropped.
 DETAIL_KEYS = frozenset(
@@ -542,22 +791,64 @@ def connect(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
+def _children(conn: sqlite3.Connection, table: str) -> list[str]:
+    """The tables with a foreign key to ``table``, by name."""
+    rows = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+        " ORDER BY name"
+    ).fetchall()
+    out: list[str] = []
+    for (name,) in rows:
+        keys = conn.execute(f'PRAGMA foreign_key_list("{name}")').fetchall()
+        if any(str(fk[2]) == table for fk in keys):
+            out.append(str(name))
+    return out
+
+
+def _check_foreign_keys(conn: sqlite3.Connection, rebuilt: str) -> None:
+    """Before a rebuild commits (007 review I1): every key of the rebuilt table and of the
+    tables pointing at it still points at a row, as SQLite's documented table rebuild asks; the
+    rest of the database is not scanned. Any row that does not fails the migration, which then
+    rolls back whole. The message names the table, never a row's content."""
+    for table in [rebuilt, *(c for c in _children(conn, rebuilt) if c != rebuilt)]:
+        bad = conn.execute(f'PRAGMA foreign_key_check("{table}")').fetchall()
+        if bad:
+            raise sqlite3.IntegrityError(
+                f"foreign_key_check after rebuilding {rebuilt}: {len(bad)} rows in table {table}"
+                " point at no row"
+            )
+
+
 def migrate(conn: sqlite3.Connection) -> None:
     """Apply pending migrations under the write lock, reading the version inside it, so two
     processes initialising a fresh database cannot both run the same migration."""
-    conn.execute("BEGIN IMMEDIATE")
+    keys = int(conn.execute("PRAGMA foreign_keys").fetchone()[0])
+    # Read before the lock only to decide whether keys go off (a pragma that is a no-op inside
+    # a transaction); the version that counts is read again under the lock.
+    pending = range(int(conn.execute("PRAGMA user_version").fetchone()[0]) + 1, SCHEMA_VERSION + 1)
+    rebuild = keys and any(v in _REBUILDS for v in pending)
+    if rebuild:
+        conn.execute("PRAGMA foreign_keys=OFF")
     try:
-        current = int(conn.execute("PRAGMA user_version").fetchone()[0])
-        for version in range(current + 1, SCHEMA_VERSION + 1):
-            for statement in _split(_MIGRATIONS[version]):
-                conn.execute(statement)
-            if (data := _DATA_MIGRATIONS.get(version)) is not None:
-                data(conn)
-            conn.execute(f"PRAGMA user_version={version}")
-        conn.execute("COMMIT")
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+            applied = range(current + 1, SCHEMA_VERSION + 1)
+            for version in applied:
+                for statement in _split(_MIGRATIONS[version]):
+                    conn.execute(statement)
+                if (data := _DATA_MIGRATIONS.get(version)) is not None:
+                    data(conn)
+                conn.execute(f"PRAGMA user_version={version}")
+            for rebuilt in dict.fromkeys(_REBUILDS[v] for v in applied if v in _REBUILDS):
+                _check_foreign_keys(conn, rebuilt)  # with keys off, nothing else would notice
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        if rebuild:
+            conn.execute("PRAGMA foreign_keys=ON")
 
 
 def migrate_v9_data(conn: sqlite3.Connection) -> None:

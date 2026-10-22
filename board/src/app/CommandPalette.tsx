@@ -1,6 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Modal } from "../components/Modal";
 import { itemHref } from "./Home";
 import { ROOM, useLive } from "./live";
 import { NewConversationDialog } from "./NewConversation";
@@ -31,8 +32,6 @@ export function CommandPalette() {
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   const [startWith, setStartWith] = useState<{ project: string; thread: string } | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const returnTo = useRef<Element | null>(null);
   const listId = useId();
   const titleId = useId();
 
@@ -52,20 +51,11 @@ export function CommandPalette() {
     };
   }, []);
 
-  useEffect(() => {
-    const d = dialog.current;
-    if (open && d && !d.open) {
-      returnTo.current = document.activeElement;
-      d.showModal?.();
-    }
-  }, [open]);
-
+  // Focus goes back to what had it when the palette opened (the Modal), once it has gone.
   const close = () => {
-    dialog.current?.close?.();
     setOpen(false);
     setQ("");
     setActive(0);
-    if (returnTo.current instanceof HTMLElement) returnTo.current.focus();
   };
 
   const commands = useMemo<Command[]>(() => {
@@ -126,15 +116,7 @@ export function CommandPalette() {
   return (
     <>
       {open && (
-        <dialog
-          ref={dialog}
-          className="sheet palette"
-          aria-labelledby={titleId}
-          onCancel={(e) => {
-            e.preventDefault();
-            close();
-          }}
-        >
+        <Modal className="sheet palette" labelledBy={titleId} onClose={close}>
           <div className="sheet-body">
             <h2 id={titleId} className="visually-hidden">
               {t("palette.title")}
@@ -190,7 +172,7 @@ export function CommandPalette() {
             </ul>
             {commands.length === 0 && <p className="empty">{t("palette.none")}</p>}
           </div>
-        </dialog>
+        </Modal>
       )}
       {startWith && (
         <NewConversationDialog project={startWith.project} thread={startWith.thread} onClose={() => setStartWith(null)} />

@@ -179,6 +179,32 @@ Update 2026-10-19: items 1 and 3 (partly) were measured in
 can't use HTTP hooks (E3), and a hung HTTP hook endpoint adds about 2.7 s per
 turn (E6). The design therefore uses async command hooks.
 
+Update 2026-10-21: session actions (Claude Code 2.1.306), in
+`specs/006-session-actions/research.md`:
+
+- R1: a session can read an image by absolute path (MEASURED, 2026-10-21, 2.1.306).
+- R2: a pasted `/compact` runs as the command, and the slash menu opens above
+  the input box (MEASURED, 2026-10-21, 2.1.306).
+
+Update 2026-10-21: usage and status, in `specs/008-usage-status/research.md`:
+
+- U1: the status-line input fields (MEASURED, 2026-10-21, 2.1.306; also documented at
+  code.claude.com/docs/en/statusline).
+- U9: revisions after the implementation review (per-reading deltas, branch baselines, stdin
+  and cancellation behaviour of the wrapper).
+
+Update 2026-10-21: following the agents' work (file references, progress, Markdown), in
+`specs/004-follow-agent-work/research.md`:
+
+- P1–P5: how progress, Markdown and file references are derived and served, with the revisions
+  after review (P5; credential locations refused by name, hard links refused). Platform claims
+  there are labelled in place; the PDF-under-sandbox behaviour is INFERRED, not measured.
+
+Update 2026-10-21: workbench panes, in `specs/007-workbench/research.md`:
+
+- W1–W9: how each tool is switched on, file versions and notes, `gh` read-only, memory paths
+  and the partner shell. Browser preview and Ask Rubban are deferred (W8, W9.11).
+
 1. Run a nested member with `--settings '{"claudeMdExcludes":[…]}'` and
    confirm the parent CLAUDE.md is gone (2.5) and AGENTS.md behaviour holds (2.8).
 2. Check whether parent `.claude/` skills, agents and settings are discovered (2.9).

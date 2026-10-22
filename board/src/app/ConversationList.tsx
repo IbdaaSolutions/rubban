@@ -5,6 +5,7 @@ import { api, ApiError, type ConversationItem } from "../api";
 import { BackLink } from "../components/BackLink";
 import { ConversationState, CopyTag, shownState, stateObserved, stateWord } from "../components/ConversationState";
 import { Ltr } from "../components/Ltr";
+import { useTicker } from "../components/ticker";
 import { relativeAge } from "../components/time";
 import { activityTime, DateGroups, fullTime } from "./DateGroups";
 import { ROOM, useLive } from "./live";
@@ -48,12 +49,9 @@ export function errorText(
 export function NotRefreshed({ since }: { since: Date | null }) {
   const { t, i18n } = useTranslation();
   const { serviceNow } = useLive();
-  // Its own clock: while the feed is down nothing else re-renders, but the age still grows.
-  const [now, setNow] = useState(() => serviceNow());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(serviceNow()), 15_000);
-    return () => window.clearInterval(timer);
-  }, [serviceNow]);
+  // The shared clock: while the feed is down nothing else re-renders, but the age still grows.
+  useTicker(15_000);
+  const now = serviceNow();
   if (!since) return null;
   const age = relativeAge(Math.max(0, (now.getTime() - since.getTime()) / 1000), i18n.language);
   return (

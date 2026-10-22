@@ -24,11 +24,11 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import websockets
 from fastapi import FastAPI, Request, WebSocket
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from starlette.websockets import WebSocketDisconnect
 
 from rubban import paths
-from rubban.launch import tmux
+from rubban.launch import partner, tmux
 from rubban.service import auth, proxyheaders
 from rubban.service.authz import Action, authorize
 from rubban.store import repo
@@ -37,6 +37,8 @@ if TYPE_CHECKING:
     from rubban.service.app import Board
 
 PREFIX = "/term"
+# xterm.js renderer ttyd's client uses: "dom" draws text at every device pixel ratio (010 T033).
+TERMINAL_RENDERER = "dom"
 # ttyd's own colours, from the board's --terminal-* tokens (kept equal by a test, XII).
 TERMINAL_THEME = '{"background": "#0b1218", "foreground": "#d9e4ea", "cursor": "#5cc3be"}'
 SESSION_CHECK_SECONDS = 2.0
@@ -93,7 +95,10 @@ class TerminalProxy:
             "-b", f"{PREFIX}/{launch.id}",
             # The board's terminal colours and a readable size (client options, not the session).
             "-t", f"theme={TERMINAL_THEME}", "-t", "fontSize=14",
-            *tmux.view_argv(launch.tmux_session, launch.tmux_window or tmux.CLAUDE_WINDOW),
+            # ttyd's default WebGL renderer draws no text at a device pixel ratio above 1 (phones,
+            # HiDPI); the DOM renderer draws at every ratio (010 plan.md, T033, MEASURED).
+            "-t", f"rendererType={TERMINAL_RENDERER}",
+            *self._view(launch),
         ]  # fmt: skip
         proc = subprocess.Popen(  # noqa: S603 — fixed argv, no shell
             argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
@@ -104,6 +109,13 @@ class TerminalProxy:
         while not os.path.exists(sock) and time.monotonic() < deadline and proc.poll() is None:
             await asyncio.sleep(0.02)  # never block the loop that also ingests hooks
         return t
+
+    @staticmethod
+    def _view(launch: repo.Launch) -> list[str]:
+        """A partner shell is viewed on its own tmux server, every session on the main one."""
+        if launch.kind == partner.KIND:
+            return partner.view_argv(launch)
+        return tmux.view_argv(launch.tmux_session, launch.tmux_window or tmux.CLAUDE_WINDOW)
 
     async def stop_idle(self) -> None:
         limit = self.idle_minutes * 60
@@ -141,8 +153,22 @@ class TerminalProxy:
                     with contextlib.suppress(Exception):
                         await ws.close(code=4401)
 
+    async def close_launch(self, launch_id: str, code: int) -> None:
+        """Close every terminal socket open on one launch with ``code`` and stop its ttyd
+        (007 W9.3: a partner shell whose tool was turned off)."""
+        for ws in list(self.sockets.get(launch_id, ())):
+            with contextlib.suppress(Exception):
+                await ws.close(code=code)
+        await self._kill(launch_id)
+
     def mount(self, app: FastAPI, board: Board) -> None:
-        from rubban.service.app import COOKIE, error  # local: avoid import cycle
+        from rubban.service.app import (  # local: avoid import cycle
+            COOKIE,
+            CSRF_HEADER,
+            WS_CLOSE_FORBIDDEN,
+            error,
+            tool_on,
+        )
 
         def session_launch(
             cookie: str | None, card_id: str
@@ -150,12 +176,49 @@ class TerminalProxy:
             session = auth.session_for(board.conn, cookie)
             if session is None:
                 return "signed_out"
-            if not authorize(session.user, Action.SESSION_TERMINAL, card_id):
-                return "forbidden"
             launch = repo.get_launch(board.conn, card_id)
+            # A partner shell (007 W9.4) is the owner's: its action is asked instead, once.
+            # (``is_partner``: the ``partner`` module is imported here and stays unshadowed.)
+            is_partner = launch is not None and launch.kind == partner.KIND
+            action = Action.PARTNER_SHELL if is_partner else Action.SESSION_TERMINAL
+            if not authorize(session.user, action, card_id):
+                return "forbidden"
             if launch is None or launch.ended_at is not None or launch.kind == "aux_window":
                 return "not_found"
+            if is_partner and not tool_on(board.workspace(launch.workspace), "partner"):
+                return "not_found"  # only while the project's partner tool is on (W9.3)
             return session, launch
+
+        @app.post("/api/v1/cards/{card_id}/terminal/leave-scroll")
+        async def term_leave_scroll(card_id: str, request: Request) -> Response:
+            """010 FR-020: the terminal's next key after a wheel goes to the program, not tmux
+            copy mode. The board holds that key, calls this, then sends the same key (and only
+            it). Same sign-in and authorisation as the terminal, plus the CSRF header; only a
+            pane of this launch's own Rubban session, and only while in copy mode."""
+            cookie = request.cookies.get(COOKIE)
+            signed_in = auth.session_for(board.conn, cookie)
+            if signed_in is None:
+                return error(401, "signed_out")
+            if not auth.csrf_ok(signed_in, request.headers.get(CSRF_HEADER)):
+                return error(403, "csrf")
+            found = session_launch(cookie, card_id)
+            if isinstance(found, str):
+                return error(
+                    401 if found == "signed_out" else (404 if found == "not_found" else 403), found
+                )
+            _session, launch = found
+            del _session
+            # No card action reaches a partner shell (007 W6): there the key goes on as pressed.
+            if launch.kind == partner.KIND:
+                return error(404, "not_found")
+            window = launch.tmux_window or tmux.CLAUDE_WINDOW
+            try:
+                left = await asyncio.to_thread(
+                    tmux.leave_copy_mode, launch.tmux_session, launch.workspace, window
+                )
+            except OSError, tmux.TmuxError:
+                return error(503, "terminal_unavailable")
+            return JSONResponse({"left": left})
 
         @app.websocket(PREFIX + "/{card_id}/ws")
         async def term_ws(ws: WebSocket, card_id: str) -> None:
@@ -182,7 +245,18 @@ class TerminalProxy:
                 return
             await ws.accept(subprotocol="tty")
             ws.state.rubban_session = session.id
-            self.sockets[card_id].add(ws)
+            if launch.kind == partner.KIND:
+                # Registered under the project's partner lock, then checked again (007 review
+                # P2): a change that turned partner off meanwhile closed only the sockets it
+                # knew of, so this one closes itself, and its ttyd stops.
+                async with board.partner_locks[launch.workspace]:
+                    self.sockets[card_id].add(ws)
+                    if not isinstance(session_launch(ws.cookies.get(COOKIE), card_id), tuple):
+                        await self.close_launch(card_id, WS_CLOSE_FORBIDDEN)
+                        self.sockets[card_id].discard(ws)
+                        return
+            else:
+                self.sockets[card_id].add(ws)
             try:
                 async with websockets.unix_connect(
                     t.socket,

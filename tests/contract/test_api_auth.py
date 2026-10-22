@@ -266,12 +266,48 @@ def test_non_object_json_bodies_are_bad_requests(env: Env, body: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "body", [{"locale": []}, {"locale": {}}, {"theme": 3}, {"theme": ["dark"]}]
+    "body",
+    [
+        {"locale": []},
+        {"locale": {}},
+        {"theme": 3},
+        {"theme": ["dark"]},
+        {"palette": 1},
+        {"palette": ["slate"]},
+        {"palette": {"name": "tide"}},
+    ],
 )
 def test_wrongly_typed_preferences_are_bad_requests(env: Env, body: dict[str, object]) -> None:
     csrf = env.login("owner")
     r = env.client.patch("/api/v1/me", json=body, headers={"x-rubban-csrf": csrf})
     assert r.status_code == 400 and r.json()["error"]["code"] == "bad_request"
+
+
+def test_palette_is_read_and_saved_through_me(env: Env) -> None:
+    """010 US2: /me carries the palette (Ember until chosen); PATCH saves one of the three and
+    leaves the other preferences alone; absent changes nothing."""
+    csrf = env.login("owner")
+    me = env.client.get("/api/v1/me").json()
+    assert me["palette"] == "ember" and me["theme"] == "system"
+    for palette in ("slate", "tide", "ember", "tide"):
+        r = env.client.patch("/api/v1/me", json={"palette": palette},
+                             headers={"x-rubban-csrf": csrf})  # fmt: skip
+        assert r.status_code == 200 and r.json() == {"ok": True}
+        assert env.client.get("/api/v1/me").json()["palette"] == palette
+    r = env.client.patch("/api/v1/me", json={"theme": "dark"}, headers={"x-rubban-csrf": csrf})
+    assert r.status_code == 200
+    me = env.client.get("/api/v1/me").json()
+    assert (me["palette"], me["theme"]) == ("tide", "dark")
+
+
+@pytest.mark.parametrize("palette", ["neon", "Ember", "", " slate"])
+def test_an_unknown_palette_is_refused_and_changes_nothing(env: Env, palette: str) -> None:
+    csrf = env.login("owner")
+    r = env.client.patch("/api/v1/me", json={"palette": palette, "theme": "dark"},
+                         headers={"x-rubban-csrf": csrf})  # fmt: skip
+    assert r.status_code == 400 and r.json()["error"]["code"] == "unknown_palette"
+    me = env.client.get("/api/v1/me").json()
+    assert (me["palette"], me["theme"]) == ("ember", "system")
 
 
 def test_the_owner_cannot_be_removed_and_stays_signed_in(env: Env) -> None:

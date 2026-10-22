@@ -7,6 +7,7 @@ import { expect, test } from "vitest";
 
 import { stateObserved } from "../../src/components/ConversationState";
 import { INTERPOLATION } from "../../src/i18n";
+import { changeText, fieldMissing, linesText, missingKey, moneyText, percentText, planAge, planView, resetText, tokensText } from "../../src/components/usage";
 
 // FR-081 / Constitution V: a conversation's state always says where it came from and how old it
 // is; nothing observed reads as an unknown source, never as a guess. Real catalogues, every locale.
@@ -133,4 +134,75 @@ test("every display state has a word in every locale", () => {
     for (const s of ["working", "waiting_on_me", "ready_to_review", "idle", "stopped", "offline", "stale", "unknown", "starting", "rate_limited", "failed"])
       expect(display[s], `${code} display.${s}`).toBeTruthy();
   }
+});
+
+// 008: usage figures in the locale's own formats, "—" with a reason when unknown, never 0.
+
+const sample = {
+  at: "2026-10-20T09:58:00Z", age_seconds: 120, stale: false, source: "statusline" as const, model: "opus", effort: "high",
+  context_pct: 61, context_tokens: 122_000, context_size: 200_000, lines_added: 412, lines_removed: 96, cost_usd: 3.12,
+};
+
+test("usage numbers use the locale's formats: percent, compact tokens, dollars, signed lines", () => {
+  expect(percentText(61, "en")).toBe("61%");
+  expect(tokensText(122_000, "en")).toBe("122K");
+  expect(moneyText(3.12, "en")).toBe("$3.12");
+  expect(linesText(412, 96, "en")).toEqual({ added: "+412", removed: "-96" });
+  // Another locale gets its own formatting from Intl, never an English string.
+  expect(percentText(61, "ar")).toBe(new Intl.NumberFormat("ar", { style: "percent", maximumFractionDigits: 0 }).format(0.61));
+});
+
+test("a week-on-week change is signed, and has no figure when the earlier week was zero", () => {
+  expect(changeText(29, "en")).toBe("+29%");
+  expect(changeText(-12, "en")).toBe("-12%");
+  expect(changeText(0, "en")).toBe("0%");
+  expect(changeText(null, "en")).toBeNull();
+  expect(changeText(Number.NaN, "en")).toBeNull();
+});
+
+test("every missing reason has words in every locale; an unknown code reads as the generic reason", async () => {
+  for (const code of ["en", "ar"]) {
+    const t = await tFor(code);
+    for (const why of ["too_old", "started_before", "owner_off", "owner_unsupported", "managed", "not_reported"] as const) {
+      const key = missingKey(why);
+      expect(key).toBe(`usage.missing.${why}`);
+      expect(t(key)).not.toBe(key);
+    }
+    expect(missingKey(null)).toBe("usage.missing.unknown");
+    expect(missingKey("something_new" as never)).toBe("usage.missing.unknown");
+    expect(t("usage.missing.unknown")).not.toBe("usage.missing.unknown");
+    expect(t("usage.missing.field")).not.toBe("usage.missing.field");
+  }
+  // No sample: the card's reason. A sample with a null field: "not reported by Claude Code".
+  expect(fieldMissing(null, "too_old", null)).toBe("usage.missing.too_old");
+  expect(fieldMissing(sample, null, null)).toBe("usage.missing.field");
+  expect(fieldMissing(sample, null, 0)).toBeNull(); // a reported zero is a value, not unknown
+});
+
+test("a reset time already past is never shown", () => {
+  const nowD = new Date("2026-10-20T10:00:00");
+  expect(resetText("2026-10-20T09:59:00", "en", nowD)).toBeNull();
+  expect(resetText(null, "en", nowD)).toBeNull();
+  expect(resetText("2026-10-20T18:47:00", "en", nowD)).toBe(new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(new Date("2026-10-20T18:47:00")));
+});
+
+test("plan windows: hidden once older than 6 h, a passed reset shows as reset, an unreported window as unknown", () => {
+  const nowMs = Date.parse("2026-10-20T10:00:00Z");
+  const plan = {
+    five: { pct: 41, resets_at: "2026-10-20T12:00:00Z" },
+    week: { pct: 12, resets_at: "2026-10-20T09:00:00Z" },
+    at: "2026-10-20T09:00:00Z",
+    age_seconds: 3600,
+  };
+  expect(planView(plan, 3600, nowMs)).toEqual({ five: { pct: 41, resetsAt: "2026-10-20T12:00:00Z" }, week: "past" });
+  expect(planView({ ...plan, week: null }, 3600, nowMs)?.week).toBeNull();
+  expect(planView(plan, 6 * 3600, nowMs)).not.toBeNull();
+  expect(planView(plan, 6 * 3600 + 1, nowMs)).toBeNull();
+  expect(planView(null, 0, nowMs)).toBeNull();
+  // Its age moves on with no new message: the service's age plus the time since it arrived.
+  const received = nowMs;
+  expect(planAge(plan, received, received + 5 * 3600 * 1000 + 1000, 0)).toBe(3600 + 5 * 3600 + 1);
+  expect(planView(plan, planAge(plan, received, received + 5 * 3600 * 1000 + 1000, 0), nowMs)).toBeNull();
+  // Without an age from the service, from its time on the service clock.
+  expect(planAge({ ...plan, age_seconds: null }, received, received, nowMs)).toBe(3600);
 });

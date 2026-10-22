@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { axeClean, iso, layoutOf, noOverflow, paneText, prefer, PYTHON, say, signIn } from "./demo";
+import { axeClean, compose, iso, layoutOf, noOverflow, paneText, prefer, PYTHON, say, settled, signIn } from "./demo";
 
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -29,8 +29,8 @@ test("Arabic mirrors the layout; English does not", async ({ page }) => {
     if (!b) throw new Error(`not laid out: ${sel}`);
     return b;
   };
-  // On a tile the state glyph comes first in reading order: left in LTR, right in RTL.
-  const glyphLeftOfName = async () => (await box("li.tile .tile-glyph")).x < (await box("li.tile .tile-name")).x;
+  // On a tile's state line the glyph comes first in reading order: left in LTR, right in RTL.
+  const glyphLeftOfName = async () => (await box("li.tile .tile-state .state svg")).x < (await box("li.tile .tile-state .state-word")).x;
   await expect(page.locator("li.tile").first()).toBeVisible();
   expect(await glyphLeftOfName()).toBe(true);
   const rail = layoutOf(page) !== "phone"; // below 768, one screen at a time
@@ -180,7 +180,7 @@ test("Arabic at 390: queue, deck, thread and bottom tabs right to left, with no 
   await tabs.nth(1).click();
   await expect(page).toHaveURL(/#\/p\/harbour$/);
   await expect(page.locator(".deck-grid li.tile")).toHaveCount(6);
-  expect((await box("li.tile .tile-glyph")).x).toBeGreaterThan((await box("li.tile .tile-name")).x);
+  expect((await box("li.tile .tile-state .state svg")).x).toBeGreaterThan((await box("li.tile .tile-state .state-word")).x);
   await noOverflow(page);
   await axeClean(page);
   // A thread: the back arrow and "open in the app" mirror; the terminal glyph and the command stay
@@ -200,4 +200,118 @@ test("Arabic at 390: queue, deck, thread and bottom tabs right to left, with no 
   await expect(page).toHaveURL(/#\/p\/harbour\/t\/room$/);
   await expect(page.locator(".team-strip")).toBeVisible();
   await noOverflow(page);
+});
+
+// 006 A9 (T032): the saved prompts and a locked conversation's lock line, right to left at 390,
+// each control a 44px target, axe AA in light and dark.
+test("Arabic at 390: saved prompts and the lock line, right to left, 44px, axe clean light and dark (006 A9)", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone-390", "the 390 phone");
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+  await prefer(page, "ar");
+  await signIn(page, "/#/p/harbour/t/studio");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  // 010 FR-008: on a phone the prompts are behind one button in the box's row, as a bottom sheet.
+  const fold = page.getByRole("button", { name: say("ar", "prompts.title") });
+  expect((await fold.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await fold.click();
+  const sheet = page.locator("dialog.saved-prompts-sheet");
+  const use = sheet.getByRole("button", { name: /^Run the tests/ });
+  await expect(use).toBeVisible();
+  // The label is the owner's own text, as saved: an isolate in the Arabic sheet.
+  await expect(use.locator("bdi")).toHaveText("Run the tests");
+  for (const b of await sheet.getByRole("button").all()) {
+    expect((await b.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
+  // The sheet reads from the right: its title right of its Close button.
+  const title = await sheet.locator(".bottom-sheet-title").boundingBox();
+  const close = await sheet.getByRole("button", { name: say("ar", "context.close") }).boundingBox();
+  expect((title?.x ?? 0) > (close?.x ?? 0)).toBe(true);
+  await noOverflow(page);
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await axeClean(page);
+  }
+  await page.keyboard.press("Escape");
+  // infra is locked: the box is off and the lock line says who and when, the name an LTR island.
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/#/p/harbour/t/infra");
+  const line = page.locator("form.composer .lock-line");
+  await expect(line).toBeVisible();
+  await expect(line.locator("bdi[dir=ltr]")).toHaveText("owner");
+  await expect(page.getByLabel(say("ar", "composer.label_agent", { name: "infra" }))).toBeDisabled();
+  const unlock = line.getByRole("button", { name: say("ar", "lock.unlock") });
+  expect((await unlock.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await noOverflow(page);
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await axeClean(page);
+  }
+});
+
+test("Arabic: the usage page right to left at 1440 and 390, figures as LTR islands, axe clean light and dark (008 T117)", async ({ page }, info) => {
+  test.skip(!["desktop", "phone-390"].includes(info.project.name), "1440 and the 390 phone");
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+  await prefer(page, "ar");
+  await signIn(page, "/#/usage");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expect(page.getByRole("heading", { level: 1, name: say("ar", "usage.title") })).toBeVisible();
+  const cards = page.locator(".usage-card");
+  await expect(cards).toHaveCount(3);
+  await expect(cards.nth(0).locator(".usage-card-label")).toHaveText(say("ar", "usage.headline.cost"));
+  await expect(cards.nth(0).locator(".usage-card-note")).toHaveText(say("ar", "usage.estimate"));
+  await expect(cards.nth(0).locator(".usage-card-value bdi[dir=ltr]").first()).toBeVisible(); // money stays LTR
+  const chart = page.locator(".usage-chart").first();
+  await chart.getByRole("button", { name: say("ar", "usage.show_table") }).click();
+  await expect(chart.locator("table")).toBeVisible();
+  if (layoutOf(page) === "phone") {
+    expect(await page.locator("ul.usage-conv-list > li").count()).toBeGreaterThan(1);
+  }
+  await noOverflow(page);
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await axeClean(page);
+  }
+  // studio's status bar in Arabic: the cost fact keeps its label, the figure an LTR island in the
+  // locale's own digits.
+  await page.goto("/#/p/harbour/t/studio");
+  // On a phone the facts are in the sheet the folded status line opens (010 FR-006).
+  const phone = info.project.name === "phone-390";
+  if (phone) await page.locator(".status-fold").click();
+  const bar = page.locator(phone ? "dialog.statusbar-sheet" : ".statusbar");
+  const cost = bar.locator(".statusbar-facts > div", { has: page.locator("dt", { hasText: say("ar", "usage.estimate") }) });
+  await expect(cost.locator("dd bdi[dir=ltr]").first()).toHaveText(/\S/);
+  await expect(bar.getByRole("meter", { name: say("ar", "usage.context") })).toHaveAttribute("aria-valuenow", "61");
+  await noOverflow(page);
+});
+
+// 004 F5 (T212): an Arabic sentence in a reply reads right to left in its own paragraph, its
+// command a left-to-right island; the thread with Markdown, chips and an open viewer is axe AA
+// clean in Arabic at 390, 1024 and 1440, light and dark.
+test("004 F5: Arabic in a reply reads right to left with its code left to right; axe clean in Arabic", async ({ page }, info) => {
+  await prefer(page, "ar");
+  await signIn(page, "/#/p/harbour/t/studio");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  const asked = `F5 ${info.project.name} ${Date.now()}`;
+  await compose(page, "studio", asked);
+  const reply = page.locator("[role=log] .message-agent").last();
+  await expect(reply).toContainText(asked, { timeout: 15_000 });
+  await settled(page, "studio");
+  const para = reply.locator(".markdown p", { hasText: "هذه جملة تجريبية" });
+  await expect(para).toHaveAttribute("dir", "auto");
+  expect(await para.evaluate((el) => getComputedStyle(el).direction)).toBe("rtl");
+  const code = para.locator("code");
+  await expect(code).toHaveText("uv run pytest");
+  expect(await code.evaluate((el) => getComputedStyle(el).direction)).toBe("ltr");
+  // The English opening line keeps its own direction inside the Arabic page.
+  const opening = reply.locator(".markdown p").first();
+  expect(await opening.evaluate((el) => getComputedStyle(el).direction)).toBe("ltr");
+  await expect(reply.locator("ul.file-chips bdi[dir=ltr]").first()).toHaveText("promo.png");
+  await noOverflow(page);
+  if (!["phone-390", "tablet", "desktop"].includes(info.project.name)) return;
+  await reply.locator("button.file-chip").first().click();
+  await expect(page.locator(".file-viewer img.file-media")).toBeVisible();
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: scheme });
+    await axeClean(page);
+  }
 });

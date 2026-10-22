@@ -18,23 +18,58 @@ from __future__ import annotations
 import json
 import os
 import re
+import struct
 import sys
 import termios
 import threading
 import time
 import tty
 import uuid
+import zlib
 
 from rubban import hookfwd
 
 PASTE_MARKS = re.compile(r"\x1b\[[0-9;]*[~A-Za-z]")  # bracketed-paste start/end sequences
+PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
 MENTION = re.compile(r"(?<!\S)@([a-z0-9][a-z0-9-]*)")
 DEMO = "No Claude runs behind this demo, so nothing was done."
 
 
+# A member reply's Markdown (004 US5, research P4): every element the board renders, a raw
+# <script> line that must stay inert text, and an Arabic sentence with an LTR command inside.
+MARKDOWN = """
+
+## What a reply can hold
+
+- a list item with `inline code`
+- a [link](https://example.com)
+
+```
+uv run pytest
+```
+
+| Step | State |
+|------|-------|
+| tests | passed |
+
+<script>alert(1)</script>
+
+هذه جملة تجريبية، والأمر `uv run pytest` يبقى من اليسار إلى اليمين."""
+# 004 US4 (research P4): two files this stand-in made in its own folder at start, one path
+# outside the folder and one that does not exist; only the first two become file chips.
+FILES = (
+    "\n\nI made `out/promo.png` and `notes/summary.txt`. Not shown as files: `../outside.txt`"
+    " and `missing.png`."
+)
+# PreToolUse / PostToolUse for these before each Stop (004 US3): the board's progress line.
+TOOLS = ("Read", "Grep", "Bash")
+TOOL_GAP = 0.5
+
+
 def reply_for(member: str, line: str) -> str:
     if member != "lead":
-        return f"(Demo {member}) A real {member} session would work on this now: “{line}”. {DEMO}"
+        opening = f"(Demo {member}) A real {member} session would work on this now: “{line}”."
+        return f"{opening} {DEMO}" + MARKDOWN + FILES
     names = MENTION.findall(line)
     if "all" in names:
         return (
@@ -91,6 +126,35 @@ def answer_dialog(member: str, tool: str, fire: object) -> None:
         termios.tcsetattr(fd, termios.TCSADRAIN, saved)
 
 
+def png() -> bytes:
+    """A 1x1 PNG, made here so the demo holds no binary file."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    header = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+    pixel = zlib.compress(b"\x00\x1f\x6f\xb4")
+    body = chunk(b"IHDR", header) + chunk(b"IDAT", pixel) + chunk(b"IEND", b"")
+    return b"\x89PNG\r\n\x1a\n" + body
+
+
+def make_files() -> None:
+    """What a real member might have produced: in its own (temporary) folder, as Claude Code
+    would, never by Rubban. Only when absent, so a start or a Restart never changes a file's
+    modified time (007: studio's ``out/promo.png`` keeps the version the demo seeded)."""
+    os.makedirs("out", exist_ok=True)
+    os.makedirs("notes", exist_ok=True)
+    promo = os.path.join("out", "promo.png")
+    if not os.path.exists(promo):
+        with open(promo, "wb") as f:
+            f.write(png())
+    summary = os.path.join("notes", "summary.txt")
+    if not os.path.exists(summary):
+        with open(summary, "w", encoding="utf-8") as f:
+            f.write("Demo summary: invented text for the board's file preview.\n")
+
+
 def announce(sock: str, base: list[str], member: str) -> None:
     deadline = time.monotonic() + 120
     while not os.path.exists(sock) and time.monotonic() < deadline:
@@ -107,7 +171,17 @@ def main(argv: list[str]) -> None:
     dialog = next((x.removeprefix("dialog:") for x in extras if x.startswith("dialog:")), None)
     base = ["--ws", workspace, "--member", member, "--socket", sock, "--spool", spool,
             f"--token={token}"]  # fmt: skip
+    # Ask the terminal for bracketed paste, as Claude Code does, so tmux marks the board's pastes.
+    print("\x1b[?2004h", end="", flush=True)
+    # The terminal must not echo the paste marks as visible "^[[200~": Claude Code's own input box
+    # never shows them, and a typed command must be all the box holds (006 Compact).
+    if sys.stdin.isatty():
+        attrs = termios.tcgetattr(sys.stdin.fileno())
+        attrs[3] &= ~termios.ECHOCTL
+        termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, attrs)
     print(f"demo {member}: Claude Code stand-in, canned replies, no Claude", flush=True)
+    if member != "lead":
+        make_files()
     # Claude Code puts the connection's id in every hook's environment while Remote Control is
     # on (002 research F-rc). A made-up one, so the board offers this session's "Open in Claude
     # app" link as it does for a real one; none for a session started without it ("norc").
@@ -129,8 +203,15 @@ def main(argv: list[str]) -> None:
 
         answer_dialog(member, dialog, fire_seed)
     print(prompt, end="", flush=True)
+    pending = ""
     for raw in sys.stdin:
-        line = PASTE_MARKS.sub("", raw).strip()
+        # A bracketed paste may hold newlines (a message with image paths, 006): as in Claude
+        # Code, they stay in the input box until the paste has ended and Enter is pressed.
+        pending += raw
+        if pending.count(PASTE_START) > pending.count(PASTE_END):
+            continue
+        line = PASTE_MARKS.sub("", pending).strip()
+        pending = ""
         if not line:
             continue
         prompt_id = str(uuid.uuid4())
@@ -141,8 +222,12 @@ def main(argv: list[str]) -> None:
 
         fire({"hook_event_name": "UserPromptSubmit", "prompt": line, "session_title": member})
         print("\u2736 Working\u2026", flush=True)  # a running turn's own line, as Claude Code's
-        time.sleep(2)  # "working" long enough to see on the board
-        reply = reply_for(member, line)
+        time.sleep(TOOL_GAP)  # "working" long enough to see on the board (2 s in all)
+        for tool in TOOLS:
+            fire({"hook_event_name": "PreToolUse", "tool_name": tool})
+            time.sleep(TOOL_GAP)
+            fire({"hook_event_name": "PostToolUse", "tool_name": tool})
+        reply = reply_for(member, line.splitlines()[0])
         print(reply, flush=True)
         fire({"hook_event_name": "Stop", "last_assistant_message": reply})
         print(prompt, end="", flush=True)

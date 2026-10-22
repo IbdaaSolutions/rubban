@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type ConversationItem, type ImplementHolder, type ImplementResult, type PlanDocument, type PlanReview, type RoomMessage } from "../api";
 import { Ltr } from "../components/Ltr";
+import { Modal } from "../components/Modal";
 import { stateObserved } from "../components/ConversationState";
 import { refusalText } from "./ConversationActions";
 import { errorText } from "./ConversationList";
@@ -263,7 +264,6 @@ export function PlanPanel({
 function ImplementDialog({ conversation, onClose }: { conversation: ConversationItem; onClose: () => void }) {
   const { t } = useTranslation();
   const { setDraft } = useLive();
-  const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const project = conversation.project;
   const [members, setMembers] = useState<string[] | null>(null);
@@ -274,10 +274,6 @@ function ImplementDialog({ conversation, onClose }: { conversation: Conversation
   const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
-    const d = dialog.current;
-    if (d && !d.open) d.showModal?.();
-  }, []);
-  useEffect(() => {
     api.project(project).then(
       (r) => setMembers(r.members.map((m) => m.name)),
       (err: unknown) => {
@@ -287,10 +283,7 @@ function ImplementDialog({ conversation, onClose }: { conversation: Conversation
     );
   }, [project, t]);
 
-  const close = () => {
-    dialog.current?.close?.();
-    onClose();
-  };
+  const close = onClose;
   const step = async <R,>(fn: () => Promise<R>, done: (r: R) => void) => {
     setBusy(true);
     setFailed(null);
@@ -334,15 +327,7 @@ function ImplementDialog({ conversation, onClose }: { conversation: Conversation
   const held = holders?.some((h) => h.holding?.start_mode === "plan") ?? false;
 
   return (
-    <dialog
-      ref={dialog}
-      className="sheet"
-      aria-labelledby={title}
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
-      }}
-    >
+    <Modal className="sheet" labelledBy={title} onClose={close}>
       <div className="sheet-body">
         <h2 id={title} className="sheet-title">
           {t("plan.implement.title")}
@@ -373,7 +358,7 @@ function ImplementDialog({ conversation, onClose }: { conversation: Conversation
             <p className="thread-record-note">{t("plan.implement.draft_note")}</p>
             <div className="action-buttons sheet-buttons">
               <button type="button" className="button" onClick={close}>
-                {t("plan.implement.close")}
+                {t("context.close")}
               </button>
             </div>
           </>
@@ -454,6 +439,6 @@ function ImplementDialog({ conversation, onClose }: { conversation: Conversation
           </p>
         )}
       </div>
-    </dialog>
+    </Modal>
   );
 }

@@ -4,12 +4,14 @@ import { useTranslation } from "react-i18next";
 import type { CardData } from "../api";
 import { openTerminal } from "../app/router";
 import { Icon } from "./Icon";
+import { showWhy } from "./WhyNote";
 
 // The real session, one action away (Constitution VI, 005 FR-020): Terminal · Open in Claude app,
 // the same two-part control on every thread header, tile, queue item and live pane. It takes the
 // few facts a card or a project summary row both carry, so a queue item of a project the board is
 // not viewing reaches its own launch (research R2). A part that cannot work is shown disabled with
-// its reason, never hidden as if the session had none.
+// its reason, never hidden as if the session had none; a press on it shows that reason on screen
+// (010 FR-011: a touch screen never shows a title).
 export interface SessionTarget {
   project: string | null;
   thread: string; // "room" for the lead, else the member's name
@@ -63,13 +65,16 @@ export function SessionControl({
       <button
         id={terminalId}
         type="button"
-        className="session-part"
+        className="session-part touch-target"
         aria-disabled={terminalWhy !== null || undefined}
         aria-describedby={terminalWhy ? `${id}-t` : undefined}
         title={terminalWhy ?? (icon ? t("session.terminal_named", { name: target.name }) : undefined)}
         aria-label={icon ? t("session.terminal_named", { name: target.name }) : undefined}
-        onClick={() => {
-          if (terminalWhy !== null) return;
+        onClick={(e) => {
+          if (terminalWhy !== null) {
+            showWhy(terminalWhy, e.currentTarget);
+            return;
+          }
           if (onTerminal) onTerminal();
           else openTerminal(target.project, target.thread, target.card);
         }}
@@ -79,7 +84,7 @@ export function SessionControl({
       </button>
       {appWhy === null && target.remote_control_url ? (
         <a
-          className="session-part"
+          className="session-part touch-target"
           href={target.remote_control_url}
           target="_blank"
           rel="noreferrer noopener"
@@ -99,10 +104,11 @@ export function SessionControl({
       ) : (
         <button
           type="button"
-          className="session-part"
+          className="session-part touch-target"
           aria-disabled="true"
           aria-describedby={`${id}-a`}
           title={appWhy ?? undefined}
+          onClick={(e) => appWhy && showWhy(appWhy, e.currentTarget)}
           aria-label={icon ? t("session.app_named", { name: target.name }) : undefined}
         >
           <Icon name="open_app" size={18} />

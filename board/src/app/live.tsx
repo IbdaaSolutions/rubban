@@ -2,9 +2,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import {
   connectLive,
+  planOf,
   type CardData,
   type ConversationItem,
   type LiveConnection,
+  type PlanUsage,
   type ProjectSummary,
   type RoomMessage,
   type StopRecord,
@@ -12,6 +14,7 @@ import {
   type WorkspaceInfo,
 } from "../api";
 import { displayState, type Shown } from "../components/displayState";
+import { useTicker } from "../components/ticker";
 
 // One live connection for the whole signed-in board (FR-088): opening a thread, the terminal or
 // the users page never drops it. Threads arrive per changed thread and are merged here. The feed
@@ -52,6 +55,9 @@ export interface Live {
   /** Goes up on every project summary (005): views that fetch another project's data on demand
    *  (the queue's detail) fetch again when it moves, so nothing outlives what it shows. */
   summaryRevision: number;
+  /** 008: the account-wide plan windows as last sent (null: none), and when this device got them
+   *  (Date.now()), so their age moves on with no new message (research U6). */
+  plan: { value: PlanUsage; receivedAt: number } | null;
 }
 
 export const LiveContext = createContext<Live | null>(null);
@@ -67,13 +73,14 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [spacesRevision, setSpacesRevision] = useState<string | null>(null);
   const [changed, setChanged] = useState<Live["changed"]>(null);
   const [summaryRevision, setSummaryRevision] = useState(0);
+  const [plan, setPlan] = useState<Live["plan"]>(null);
   const clockOffset = useRef(0); // service clock minus this device's, from hello
   // Stable, so views can depend on it without reloading on every update.
   const serviceNow = useCallback(() => new Date(Date.now() + clockOffset.current), []);
   const receivedAt = useRef(0);
   // Drafts survive navigation (FR-091), per project: two projects may have a member of one name.
   const [draftsByProject] = useState(() => new Map<string, Map<string, { text: string; mentions: string[] }>>());
-  const [, tick] = useState(0);
+  useTicker(15_000); // ages move on: the shared clock redraws the board's ages
   const connection = useRef<LiveConnection | null>(null);
   const wanted = useRef<string | null>(null); // the project asked for; null: the default
   const shown = useRef<string | null>(null); // the project the shown data belongs to
@@ -94,6 +101,10 @@ export function LiveProvider({ children }: { children: ReactNode }) {
           setProjects(m.projects);
           setSpacesRevision(m.spaces_revision ?? null);
           setSummaryRevision((n) => n + 1);
+        }
+        if (m.type === "plan_usage") {
+          const value = planOf(m);
+          setPlan(value ? { value, receivedAt: Date.now() } : null);
         }
         // Any project's: a conversation open from search or Home may belong to another one.
         if (m.type === "conversation") setChanged((old) => ({ conversation: m.conversation, n: (old?.n ?? 0) + 1 }));
@@ -120,10 +131,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         if (wanted.current !== null) send({ type: "view", project: wanted.current }); // per connection
       },
     );
-    const timer = window.setInterval(() => tick((n) => n + 1), 15000); // ages move on
     return () => {
       connection.current?.stop();
-      window.clearInterval(timer);
     };
   }, []);
 
@@ -178,8 +187,9 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       view,
       changed,
       summaryRevision,
+      plan,
     }),
-    [cards, workspace, threads, online, drafts, setDraft, threadMeta, revision, serviceNow, projects, spacesRevision, project, view, changed, summaryRevision],
+    [cards, workspace, threads, online, drafts, setDraft, threadMeta, revision, serviceNow, projects, spacesRevision, project, view, changed, summaryRevision, plan],
   );
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
 }

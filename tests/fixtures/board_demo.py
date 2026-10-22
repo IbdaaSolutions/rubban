@@ -10,18 +10,30 @@ file, the hook socket and spool paths are written there, so end-to-end tests can
 through the real ``rub-hook`` forwarder. Each session ``<name>`` is bound to Claude session
 ``demo-<name>``.
 
-The seeded states (005 adds Stopped, Stale, the models and the third permission):
+The seeded states (005 adds Stopped, Stale, the models and the third permission; 006 adds the
+saved prompts, an attached image and a session lock; 007 adds the workbench tools, studio's
+file versions and its memory files):
 
 harbour (the lead and six members)
     lead     Idle (no turn yet), so the room's message box is usable.
     app      Working (a tool started 40 s ago), started with ``--model=opus``.
     site     Waiting on me: a Bash permission 2 min old, started with ``--model=sonnet``.
-    infra    Stale: its last signal is a tool start 3 h old (past the 2 h tool limit).
-    studio   Ready to review: a turn it ended about a minute ago.
+    infra    Stale: its last signal is a tool start 3 h old (past the 2 h tool limit). Its
+             conversation is locked by the owner (006), so nothing can be typed into it.
+    studio   Ready to review: a turn it ended about a minute ago. Its thread holds a message
+             from the owner with a small generated PNG attached (006), kept under the demo's
+             state folder like any upload, and it can be restarted (a stand-in transcript).
+             007: two replies name ``out/promo.png``: v2 of 2 is on disk (written before the
+             stand-in starts, which never rewrites it), v1 of 2 is missing. Its ``CLAUDE.md``
+             and auto-memory (``brand.md``, a 45-day-old ``old-notes.md``, a ``linked.md``
+             symlink pointing outside); the config folder's credentials and settings stay out.
     docs     Stopped by ``rub down`` (``ended_by='cli'``) 15 min ago: no card, no process.
     billing  Failed with ``rate_limit`` (Rate-limited). Its running conversation is a plan
              conversation of the lead's "Checkout redesign plan", in plan mode 45 s ago.
-atlas (no lead)
+    prompts  Saved prompts (006): "Run the tests" and "Summarise what changed" for the
+             project, "Open a PR" for studio.
+    tools    007: every workbench tool on (files, notes, PRs & CI, memory, partner).
+atlas (no lead; workbench tools at the default, all off)
     mobile   Waiting on me: a Bash permission 3 min old.
     backend  Waiting on me: a Bash permission 10 min old (the third one, oldest first).
 """
@@ -35,20 +47,45 @@ import json
 import os
 import shlex
 import shutil
+import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
+import time
+import zlib
+from collections.abc import Callable
 from pathlib import Path
 
 DEMO_PASSWORD = "demo-password-123"  # test-only credential for a throwaway local service
 DEMO_COMMAND = 'echo "demo command" > demo.txt'  # what the stand-in dialog asks (demo_agent.py)
 
 
+def demo_png(width: int = 64, height: int = 40) -> bytes:
+    """A small PNG made here, so the demo carries no binary file: two bands of colour. The same
+    bytes every run (zlib is deterministic for the same input and level)."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    rows = b"".join(
+        b"\x00" + bytes((30, 110, 200) if y < height // 2 else (240, 180, 40)) * width
+        for y in range(height)
+    )
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)  # 8-bit RGB
+    return (
+        b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows, 9))
+        + chunk(b"IEND", b"")
+    )  # fmt: skip
+
+
 def _reap_stale_demos() -> None:
     """A demo killed by a signal never runs its cleanup: stop tmux servers of dead demos."""
     tmp = Path(os.environ.get("TMUX_TMPDIR", "/tmp")) / f"tmux-{os.getuid()}"
     for sock in tmp.glob("rubban-e2e-*"):
-        pid = sock.name.removeprefix("rubban-e2e-")
+        # The demo's own server and its 007 partner-shell server (``<socket>-partner``).
+        pid = sock.name.removeprefix("rubban-e2e-").removesuffix("-partner")
         if not pid.isdigit():
             continue
         try:
@@ -93,11 +130,12 @@ def main() -> None:
     os.environ.update(
         PATH=f"{stand_in}{os.pathsep}{os.environ['PATH']}",
         CLAUDE_CONFIG_DIR=str(base / "claude-config"),  # never the user's own ~/.claude
-        FAKE_CLAUDE_REPLY="1", FAKE_CLAUDE_SCRIPT="start", FAKE_CLAUDE_VERSION="2.1.304",
+        FAKE_CLAUDE_REPLY="1", FAKE_CLAUDE_SCRIPT="start", FAKE_CLAUDE_VERSION="2.1.306",
     )  # fmt: skip
 
     def cleanup() -> None:
-        subprocess.run(["tmux", "-L", sock, "kill-server"], capture_output=True, check=False)
+        for server in (sock, f"{sock}-partner"):  # 007: partner shells have a server of their own
+            subprocess.run(["tmux", "-L", server, "kill-server"], capture_output=True, check=False)
         shutil.rmtree(base, ignore_errors=True)
         shutil.rmtree(os.environ["RUBBAN_RUNTIME_DIR"], ignore_errors=True)
 
@@ -124,6 +162,15 @@ def main() -> None:
     root = base / "ws"
     for n in names:
         (root / n).mkdir(parents=True, exist_ok=True)
+    # 007: studio's out/promo.png, written before its stand-in starts (which then leaves it
+    # alone), with the bytes the stand-in makes, 90 s old: version 2 of 2 on the board.
+    from demo_agent import png as agent_png
+
+    promo = root / "studio" / "out" / "promo.png"
+    promo.parent.mkdir(parents=True, exist_ok=True)
+    promo.write_bytes(agent_png())
+    t2 = time.time_ns() - 90 * 10**9
+    os.utime(promo, ns=(t2, t2))
     ws = cfg.Workspace.model_validate(
         {
             "name": "harbour",
@@ -488,6 +535,55 @@ def main() -> None:
     )  # fmt: skip
     repo.add_lifecycle_event(conn, in_copy, "started", "board", at=ts(7_000))
     repo.add_lifecycle_event(conn, in_copy, "stopped", "board", at=ts(6_400))
+    # --- 006: saved prompts, an attached image and a session lock. Invented demo text. --------
+    # The stand-in reports 2.1.306 (above), the version Attach and Compact were measured on.
+    for scope, member, label, text in [
+        ("project", None, "Run the tests", "Run the tests and tell me what fails."),
+        ("project", None, "Summarise what changed", "Summarise what changed since my last "
+                                                    "message, in five lines or fewer."),
+        ("member", "studio", "Open a PR", "Open a pull request for this work."),
+    ]:  # fmt: skip
+        repo.add_prompt(conn, workspace="harbour", scope=scope, member=member, label=label,
+                        text=text, user_id=owner.id, at=ts(day))  # fmt: skip
+    # studio: the owner's message that asked for its turn, with an image, stored as an upload
+    # is (<state>/attachments/<conversation>/<id>.png, 0600) and sent with its message.
+    studio_conv = repo.launch_conversation_of(conn, launch_ids["studio"])
+    assert studio_conv is not None
+    image, shot = demo_png(), db.new_id()
+    paths.write_private_file(locs.attachments / studio_conv / f"{shot}.png", image)
+    repo.add_attachment(
+        conn, conversation_id=studio_conv, launch_id=launch_ids["studio"], uploaded_by=owner.id,
+        media_type="image/png", size=len(image), name="icon-grid.png", attachment_id=shot,
+        at=ts(250),
+    )  # fmt: skip
+    repo.reserve_attachments(conn, [shot], conversation_id=studio_conv, user_id=owner.id)
+    asked = "Use this grid for the new icon set."
+    with repo.transaction(conn):
+        mid = repo.add_conversation_message(
+            conn, conversation_id=studio_conv, author="user", text=asked, user_id=owner.id,
+            launch_id=launch_ids["studio"], created_at=ts(245), max_age_days=None,
+            max_messages=None,
+        )  # fmt: skip
+        repo.mark_sent(conn, [shot], message_id=mid)
+    repo.title_from_first_message(conn, studio_conv, asked)
+    # Claude Code still has studio's running conversation, so Restart can be pressed on it.
+    from rubban.launch import resumable as studio_resumable
+
+    kept = studio_resumable.transcript_path(root / "studio", "demo-studio")
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_text('{"type": "stand-in"}\n')
+    seed_workbench(conn, base, root, studio_conv, launch_ids["studio"], promo, t2, ts)
+    # infra: locked by the owner 10 minutes ago.
+    infra_conv = repo.launch_conversation_of(conn, launch_ids["infra"])
+    assert infra_conv is not None
+    repo.lock_conversation(conn, infra_conv, owner.id, at=ts(600))
+    seed_usage(conn, launch_ids | {"lead": lead_id}, now, ts)
+    harbour = cfg.load_workspace(locs.workspaces / "harbour.toml")
+    # atlas: no cost, and its workbench tools stay at the default (all off).
+    tools = cfg.Tools(files=True, notes=True, prs=True, memory=True, partner=True)  # 007
+    cfg.save_workspace(locs, harbour.model_copy(update={
+        "show_cost": True, "board": harbour.board.model_copy(update={"tools": tools}),
+    }))  # fmt: skip
     conn.close()
     info = os.environ.get("RUBBAN_E2E_INFO")
     if info:
@@ -503,6 +599,133 @@ def main() -> None:
             "utf-8",
         )
     run_foreground(locs, "harbour")
+
+
+def seed_workbench(
+    conn: sqlite3.Connection, base: Path, root: Path, studio_conv: str, studio_launch: str,
+    promo: Path, t2: int, ts: Callable[[int], str],
+) -> None:  # fmt: skip
+    """007: studio's two replies naming out/promo.png and the two versions they saw (v1 is on
+    no disk, so it reads "missing"), and its memory and instruction files. Invented text."""
+    from rubban.launch import resumable
+    from rubban.store import repo
+
+    replies = [
+        (7200, "(Demo studio) First cut of the promo image: out/promo.png"),
+        (90, "(Demo studio) Brighter background on out/promo.png, same size."),
+    ]
+    mids: list[str] = []
+    for sec, text in replies:
+        mids.append(repo.add_room_message(
+            conn, workspace="harbour", thread="studio", launch_id=studio_launch, author="agent",
+            text=text, created_at=ts(sec),
+        ))  # fmt: skip
+    st = promo.stat()
+    repo.record_file_version(
+        conn, studio_conv, "out/promo.png", t2 - 7200 * 10**9, st.st_size + 37,
+        message_id=mids[0], at=ts(7200),
+    )  # fmt: skip
+    repo.record_file_version(
+        conn, studio_conv, "out/promo.png", st.st_mtime_ns, st.st_size, message_id=mids[1],
+        at=ts(90),
+    )  # fmt: skip
+    studio = root / "studio"
+    (studio / "CLAUDE.md").write_text(
+        '# studio\n\nUse the brand palette in docs/palette.md. Say "crossing", never "trip".\n'
+    )
+    config = base / "claude-config"
+    memory = config / "projects" / resumable.encoded(studio) / "memory"
+    memory.mkdir(parents=True, exist_ok=True)
+    (memory / "brand.md").write_text("Primary colour is harbour blue.\n")
+    old = memory / "old-notes.md"
+    old.write_text("Early notes on the timetable layout, kept for reference.\n")
+    aged = time.time() - 45 * 86_400
+    os.utime(old, (aged, aged))
+    elsewhere = base / "elsewhere.md"
+    elsewhere.write_text("A note kept outside the memory folder.\n")
+    (memory / "linked.md").symlink_to(elsewhere)
+    # Neither may appear in the Memory list: only memory and instruction files are shown.
+    (config / ".credentials.json").write_text('{"demo": "stand-in, not a credential"}\n')
+    (config / "settings.json").write_text("{}\n")
+
+
+def seed_usage(
+    conn: sqlite3.Connection, launches: dict[str, str], now: dt.datetime, ts: Callable[[int], str]
+) -> None:
+    """008 (quickstart): status-line readings over 14 days for harbour's sessions, through the
+    real store path (``record_usage``), so the daily amounts are what ingest would keep. studio
+    ends on "Context 61% · 122k of 200k", "+412 / -96" and $14.86; app switches model on some days;
+    billing's own reading has a full 5-hour window, so its Rate-limited card says when it resets;
+    the newest reading (studio's) leaves the account's plan windows at 41% and 12%. atlas: mobile
+    reports usage (its project shows no cost), backend's own status line is off. Invented
+    numbers."""
+    from rubban.store import repo
+
+    for lid in launches.values():
+        conn.execute("UPDATE launch_record SET statusline = 'installed' WHERE id = ?", (lid,))
+    rows = conn.execute("SELECT id, member FROM launch_record WHERE workspace = 'atlas'").fetchall()
+    atlas: dict[str, str] = {r["member"]: r["id"] for r in rows}
+    conn.execute("UPDATE launch_record SET statusline = 'installed' WHERE id = ?",
+                 (atlas["mobile"],))  # fmt: skip
+    conn.execute("UPDATE launch_record SET statusline = 'owner_off' WHERE id = ?",
+                 (atlas["backend"],))  # fmt: skip
+    epoch = int(now.timestamp())
+    final: dict[str, dict[str, object]] = {
+        "studio": {"cost": 14.86, "lines_added": 412, "lines_removed": 96,
+                   "context_tokens": 122_000, "context_pct": 61, "effort": "high"},
+        "app": {"cost": 9.4, "lines_added": 640, "lines_removed": 210,
+                "context_tokens": 88_000, "context_pct": 44, "effort": "xhigh"},
+        "site": {"cost": 4.2, "lines_added": 150, "lines_removed": 40,
+                 "context_tokens": 52_000, "context_pct": 26, "effort": "medium"},
+        "infra": {"cost": 2.75, "lines_added": 60, "lines_removed": 12,
+                  "context_tokens": 30_000, "context_pct": 15, "effort": "medium"},
+        "docs": {"cost": 1.1, "lines_added": 90, "lines_removed": 30,
+                 "context_tokens": 20_000, "context_pct": 10, "effort": "low"},
+        "billing": {"cost": 6.3, "lines_added": 120, "lines_removed": 64,
+                    "context_tokens": 140_000, "context_pct": 70, "effort": "high"},
+        "lead": {"cost": 3.5, "lines_added": 0, "lines_removed": 0,
+                 "context_tokens": 64_000, "context_pct": 32, "effort": "high"},
+        "mobile": {"cost": 2.0, "lines_added": 75, "lines_removed": 20,
+                   "context_tokens": 41_000, "context_pct": 21, "effort": "medium"},
+    }  # fmt: skip
+    # The newest reading of each, seconds ago: current for the running ones (the stand-ins send
+    # hooks once they start, and a reading far behind them reads as stale, U8a); infra's is as
+    # old as its last signal; docs' is from before it was stopped. billing's comes before
+    # studio's, so studio's is the account's newest.
+    last_at = {"studio": 2, "app": 3, "site": 3, "infra": 3 * 3_600 + 30, "docs": 960,
+               "billing": 4, "lead": 3, "mobile": 3}  # fmt: skip
+    day = 86_400
+    for name, end in final.items():
+        lid = atlas["mobile"] if name == "mobile" else launches[name]
+        session = "demo-atlas-mobile" if name == "mobile" else f"demo-{name}"
+        for k in range(13, -1, -1):  # 14 days, oldest first; cumulative values grow (U1)
+            share = ((14 - k) / 14) ** 1.6  # busier lately, so the weeks differ
+            model = "claude-sonnet-4-6" if name == "app" and k % 4 == 1 else "claude-opus-5-5"
+            reading: dict[str, object] = {
+                "model": model, "effort": end["effort"], "version": "2.1.306",
+                "cost": round(float(end["cost"]) * share, 2),  # type: ignore[arg-type]
+                "lines_added": int(int(end["lines_added"]) * share),  # type: ignore[call-overload]
+                "lines_removed": int(int(end["lines_removed"]) * share),  # type: ignore[call-overload]
+                "duration_ms": int(3_600_000 * 4 * share),
+                "context_size": 200_000, "context_tokens": end["context_tokens"],
+                "context_pct": end["context_pct"], "cur_input": 4_000, "cur_output": 900,
+                "cur_cache_write": 6_000, "cur_cache_read": 30_000,
+            }  # fmt: skip
+            ago = last_at[name] if k == 0 else k * day + 3_600
+            if name == "billing" and k == 0:  # the full window that rate-limited it
+                reading |= {"five_pct": 100, "five_resets_at": epoch + 2 * 3_600 + 600,
+                            "week_pct": 12, "week_resets_at": epoch + 4 * day}  # fmt: skip
+            if name == "studio" and k == 0:  # the newest: the account's plan windows now
+                reading |= {"five_pct": 41, "five_resets_at": epoch + 3 * 3_600,
+                            "week_pct": 12, "week_resets_at": epoch + 4 * day}  # fmt: skip
+            repo.record_usage(conn, lid, session, reading, ts(ago), branch_first=False)
+            if name in ("app", "studio") and k > 0:  # turns Rubban saw on earlier days
+                for turn in range(1 + k % 3):
+                    repo.add_observation(
+                        conn, launch_id=lid, source="hook:Stop", kind="turn_ended",
+                        received_at=ts(ago - 600 * (turn + 1)), prompt_id=f"d{k}-{turn}",
+                        claude_session_id=session,
+                    )  # fmt: skip
 
 
 if __name__ == "__main__":

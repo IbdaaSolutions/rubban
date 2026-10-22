@@ -4,9 +4,12 @@ import { useTranslation } from "react-i18next";
 import type { CardData, RoomMessage } from "../api";
 import { Icon } from "../components/Icon";
 import { Identity } from "../components/Identity";
+import { LockMark } from "../components/LockMark";
 import { Ltr } from "../components/Ltr";
+import { RetryButton } from "../components/RetryButton";
 import { formatCount } from "../components/numbers";
 import { PermissionCard } from "../components/PermissionCard";
+import { ProgressLine } from "../components/ProgressLine";
 import { StateBadge } from "../components/StateBadge";
 import { stateClass, type Shown } from "../components/displayState";
 import { StateIcon } from "../components/LaneIcon";
@@ -69,8 +72,10 @@ export function ThreadList({
     // Alt/Option+0 opens the Lead, +1–9 the agents in order (FR-016).
     const hint = thread === ROOM ? 0 : index >= 0 && index < 9 ? index + 1 : null;
     const role = thread === ROOM ? null : (workspace?.members?.find((m) => m.name === thread)?.role ?? null);
+    // Retry beside the row, never inside its link (006 US3): only while the card allows it.
+    const retry = card !== null && shown.state === "rate_limited" && card.retry_block_reason === null;
     return (
-      <li key={`${emphasis ? "n" : "a"}-${thread}`}>
+      <li key={`${emphasis ? "n" : "a"}-${thread}`} className={retry ? "agent-row-item has-retry" : undefined}>
         <a
           className={`thread-row agent-row${selected === thread ? " is-selected" : ""}${emphasis ? " is-attention" : ""}`}
           href={threadHref(project, thread)}
@@ -84,6 +89,7 @@ export function ThreadList({
             <span className="thread-row-top">
               <Identity index={thread === ROOM ? "lead" : index} />
               <strong className="thread-row-name">{thread === ROOM ? name : <Ltr value={name} />}</strong>
+              <LockMark lock={card?.session_lock ?? null} />
               {role && <span className="thread-row-role">{role}</span>}
               {card?.model && (
                 <span className="thread-row-model" title={t("source.launch")}>
@@ -103,11 +109,18 @@ export function ThreadList({
             <span className="thread-row-activity">
               <StateBadge shown={shown} />
               <span className="thread-row-snippet" dir="auto">
-                {text.detail(shown) ?? activity(thread, card)}
+                {text.detail(shown) ??
+                  (card?.progress && card.lane !== "waiting_on_me" && !card.error ? (
+                    // 004 US3: what the open turn did last, cut to the row.
+                    <ProgressLine progress={card.progress} shown={shown} />
+                  ) : (
+                    activity(thread, card)
+                  ))}
               </span>
             </span>
           </span>
         </a>
+        {retry && <RetryButton card={card.id} name={name} compact />}
       </li>
     );
   };
@@ -160,7 +173,7 @@ export function ThreadList({
       {top}
       <div className="filters rail-filters" role="group" aria-label={t("nav.filter")}>
         {FILTERS.map((f) => (
-          <button key={f} type="button" className="filter-chip" aria-pressed={filter === f} onClick={() => setFilter(f)}>
+          <button key={f} type="button" className="filter-chip touch-target" aria-pressed={filter === f} onClick={() => setFilter(f)}>
             {t(FILTER_KEY[f])}
           </button>
         ))}

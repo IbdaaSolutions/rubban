@@ -16,7 +16,7 @@ export function TeamStrip({ items }: { items: { thread: string; name: string; le
       <ul>
         {items.map((i) => (
           <li key={i.thread}>
-            <a className={`team-chip${i.shown.state === "waiting_on_me" ? " is-attention" : ""}`} href={i.href}>
+            <a className={`team-chip touch-target${i.shown.state === "waiting_on_me" ? " is-attention" : ""}`} href={i.href}>
               <span className={`state ${stateClass(i.shown.state)}`} aria-hidden="true">
                 <StateIcon state={i.shown.state} />
               </span>

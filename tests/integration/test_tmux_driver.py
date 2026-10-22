@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from rubban import paths
 from rubban.launch import tmux
 
 
@@ -107,6 +108,50 @@ def test_claude_windows_pass_terminal_signals_through(tmux_socket: str, tmp_path
     assert opt("=rub_demo_api:=claude", "-gw") == "off"  # never changed globally
 
 
+def test_rubban_sessions_and_their_viewers_scroll_with_the_mouse(  # 010 T064, FR-020
+    tmux_socket: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A wheel, trackpad or swipe over a session's terminal scrolls back through its output:
+    tmux's ``mouse`` is on as a SESSION option of every session Rubban creates (the partner
+    server's too) and of each viewer's grouped session, whose own options are what an attached
+    client uses. Never global: the user's other sessions keep tmux's default."""
+    import os
+
+    tmux.create_session(
+        name="rub_demo_api", workspace="demo", member="api", cwd=tmp_path,
+        window="claude", argv=["sleep", "30"],
+    )  # fmt: skip
+    subprocess.run(["tmux", "-L", tmux_socket, "new-session", "-d", "-s", "theirs", "sleep 30"],
+                   check=True)  # fmt: skip
+
+    def mouse(sock: str, *where: str) -> str:
+        out = subprocess.run(
+            ["tmux", "-L", sock, "-f", os.devnull, "show-options", *where, "-v", "mouse"],
+            capture_output=True, text=True, check=True,
+        )  # fmt: skip
+        return out.stdout.strip()
+
+    assert mouse(tmux_socket, "-t", "rub_demo_api") == "on"
+    assert mouse(tmux_socket, "-t", "theirs") == ""  # the user's session: untouched
+    assert mouse(tmux_socket, "-g") == "off"  # never set globally
+    try:
+        with tmux.partner_server():
+            tmux.create_session(
+                name="rub_demo_api_sh", workspace="demo", member="api", cwd=tmp_path,
+                window="sh", argv=["sleep", "30"],
+            )  # fmt: skip
+        assert mouse(tmux.partner_socket(), "-t", "rub_demo_api_sh") == "on"
+        assert mouse(tmux.partner_socket(), "-g") == "off"
+        # A viewer's grouped session turns it on for itself, in the same command that makes it.
+        view = tmux.view_argv("rub_demo_api")
+        made = view.index("new-session")
+        steps = " ".join(view[made:]).split(" ; ")
+        assert "set-option mouse on" in steps
+    finally:  # the partner server goes even when an assertion fails
+        subprocess.run(["tmux", "-L", tmux.partner_socket(), "kill-server"], check=False,
+                       capture_output=True)  # fmt: skip
+
+
 def test_sessions_never_inherit_a_remote_control_id(
     tmux_socket: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -136,3 +181,71 @@ def test_sessions_never_inherit_a_remote_control_id(
     for out in seen.values():
         assert _wait(lambda out=out: out.exists() and out.read_text() != "")
         assert out.read_text() == "unset"
+
+
+def test_partner_shells_live_on_their_own_tmux_server(  # 007 review P1
+    tmux_socket: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locs: paths.Locations
+) -> None:
+    """A member's web terminal is a tmux client of the main server, so anyone it is shared with
+    could type ``Ctrl-b :`` then ``switch-client -t <partner>``. Partner shells run on a server
+    of their own: the main server never lists, finds or switches to them, and its kill and
+    list calls never see them; the partner's own calls reach only them."""
+    import os
+
+    from rubban.config import models as cfg
+    from rubban.launch import partner
+    from rubban.store import db
+
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    (tmp_path / "api").mkdir()
+    ws = cfg.Workspace.model_validate(
+        {"name": "demo", "root": str(tmp_path), "members": [{"name": "api",
+                                                            "path": str(tmp_path / "api")}]}
+    )  # fmt: skip
+    tmux.create_session(
+        name="rub_demo_api", workspace="demo", member="api", cwd=tmp_path / "api",
+        window="claude", argv=["sleep", "30"],
+    )  # fmt: skip
+    conn = db.connect(locs.database)
+    opened = partner.open_shell(locs, conn, ws, ws.members[0])
+    name = partner.session_name("demo", "api")
+    main = ["tmux", "-L", tmux_socket, "-f", os.devnull]
+    # What a member terminal's client could reach: only the main server's sessions.
+    listed = subprocess.run([*main, "list-sessions", "-F", "#{session_name}"],
+                            capture_output=True, text=True, check=True).stdout.split()  # fmt: skip
+    assert listed == ["rub_demo_api"]
+    own = ["tmux", "-L", tmux.partner_socket(), "-f", os.devnull]
+    assert tmux.partner_socket() != tmux_socket
+    r = subprocess.run([*main, "has-session", "-t", f"={name}"], capture_output=True, text=True)
+    assert r.returncode != 0 and "can't find session" in r.stderr, r.stderr
+    # A client attached to the member's session (as its web terminal is) types the commands.
+    typed = f"switch-client -t ={name}\nlist-sessions -F '#{{session_name}}'\n"
+    r = subprocess.run([*main, "-C", "attach-session", "-t", "=rub_demo_api"], input=typed,
+                       capture_output=True, text=True, timeout=10)  # fmt: skip
+    assert f"can't find session: {name}" in r.stdout, r.stdout
+    assert name not in r.stdout.replace(f"can't find session: {name}", ""), r.stdout
+    assert subprocess.run([*own, "has-session", "-t", f"={name}"]).returncode == 0
+    assert [s.name for s in tmux.list_sessions()] == ["rub_demo_api"]
+    assert tmux.find(name) is None
+    # The partner terminal's viewer is on the partner server; a member's on the main one.
+    from rubban.store import repo
+
+    launch = repo.get_launch(conn, opened.card)
+    assert launch is not None
+    view = partner.view_argv(launch)
+    assert view[view.index("-L") + 1] == tmux.partner_socket()
+    assert tmux.view_argv("rub_demo_api")[tmux.view_argv("rub_demo_api").index("-L") + 1] == (
+        tmux_socket)  # fmt: skip
+    assert partner.open_shell(locs, conn, ws, ws.members[0]).reused  # found where it lives
+    # kill_owned (project stop) covers both servers; the member's kill never the partner's.
+    assert not tmux.kill_session(name, "demo")
+    assert subprocess.run([*own, "has-session", "-t", f"={name}"]).returncode == 0
+    # ``rub down`` and project Stop: an untagged viewer grouped with the shell (a web
+    # terminal's) shares its window, so it goes too, or the shell would outlive the stop.
+    subprocess.run([*own, "new-session", "-d", "-t", f"={name}"], check=True)
+    assert sorted(tmux.kill_owned("demo")) == sorted(["rub_demo_api", name])
+    assert subprocess.run([*own, "has-session", "-t", f"={name}"],
+                          capture_output=True).returncode != 0  # fmt: skip
+    left = subprocess.run([*own, "list-sessions", "-F", "#{session_name}"],
+                          capture_output=True, text=True).stdout.split()  # fmt: skip
+    assert left == []

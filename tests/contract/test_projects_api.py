@@ -4,6 +4,9 @@ the project-scoped reads and the live summary."""
 from __future__ import annotations
 
 import json
+import os
+import tomllib
+from datetime import datetime
 
 import pytest
 
@@ -181,7 +184,7 @@ def test_settings_are_the_owners(locs: paths.Locations, tmp_path) -> None:  # ty
 
     e = make_env(locs, tmp_path)
     csrf = e.login("brother")
-    for body in ({"start_conversations": False}, {"remote_control": True}):
+    for body in ({"start_conversations": False}, {"remote_control": True}, {"show_cost": True}):
         r = e.client.patch("/api/v1/projects/demo/settings", json=body,
                            headers={"x-rubban-csrf": csrf})  # fmt: skip
         assert r.status_code == 403
@@ -635,12 +638,108 @@ def test_sessions_list_every_session_lead_first_with_stopped_ones(client) -> Non
         "model",
         "terminal_state",
         "remote_control_url",
+        "session_lock",
+        "retry_block_reason",
+        "rate_limit_resets_at",  # 008, as on the card
+        "permission_mode",  # 010 FR-021, as on the card
     }
     # Ended any other way (a dead window replaced, a refused start): not known to be stopped by
     # Rubban, so not a row (the board shows it as not running, from the workspace).
     repo.end_launch(board.conn, lead)
     rows = c.get("/api/v1/projects").json()["projects"][0]["sessions"]
     assert [r["name"] for r in rows] == ["api", "web"]
+
+
+def test_summary_rows_carry_the_lock_and_retry_as_the_cards_do(client) -> None:  # type: ignore[no-untyped-def]
+    """006: Home's queue shows lock marks and Retry for a project not viewed, so each session
+    row and needs-you item says what its card says (``session_lock``, ``retry_block_reason``)."""
+    c, board = client
+    board.service = cfg.Service.model_validate({"composer": {"enabled": True}})
+    api = _launch(board, "api", ("session_started", 3_000), ("prompt_submitted", 100))
+    repo.add_observation(board.conn, launch_id=api, source="hook:x", kind="turn_failed",
+                         received_at=_ago(50), prompt_id="p1",
+                         detail={"error": "rate_limit"})  # fmt: skip
+    web = _launch(board, "web", ("session_started", 3_000), ("prompt_submitted", 100))
+    repo.add_observation(board.conn, launch_id=web, source="hook:x", kind="turn_failed",
+                         received_at=_ago(50), prompt_id="p1",
+                         detail={"error": "rate_limit"})  # fmt: skip
+    cid = repo.create_conversation(board.conn, workspace="demo", member="web", folder="/w",
+                                   claude_session_id="s-web", bound_source="hook")  # fmt: skip
+    repo.link_launch(board.conn, web, cid, "s-web")
+    owner = board.conn.execute("SELECT id FROM board_user").fetchone()["id"]
+    repo.lock_conversation(board.conn, cid, owner)
+    cards = {x["id"]: x for x in c.get("/api/v1/cards", params={"project": "demo"}).json()["cards"]}
+    assert (cards[api]["retry_block_reason"], cards[web]["retry_block_reason"]) == (None, "locked")
+    project = c.get("/api/v1/projects").json()["projects"][0]
+    rows = {r["card"]: r for r in project["sessions"] if r["card"]}
+    items = {i["card"]: i for i in project["needs_you_items"]}
+    assert set(items) == {api, web}  # a failed turn needs you
+    for lid in (api, web):
+        for row in (rows[lid], items[lid]):
+            assert row["session_lock"] == cards[lid]["session_lock"], lid
+            assert row["retry_block_reason"] == cards[lid]["retry_block_reason"], lid
+    assert rows[web]["session_lock"]["by"] == "owner" and rows[api]["session_lock"] is None
+    board.service = cfg.Service()  # the composer off: Retry says so, as on the card
+    project = c.get("/api/v1/projects").json()["projects"][0]
+    assert {r["retry_block_reason"] for r in project["sessions"] if r["card"] == api} == {
+        "composer_disabled"
+    }
+
+
+def test_summary_rows_carry_the_permission_mode_as_the_cards_do(client) -> None:  # type: ignore[no-untyped-def]
+    """010 FR-021 (T061): Home's queue badges a mode set outside Rubban for every project, so
+    each needs-you item and session row carries the card's ``permission_mode`` object: the mode
+    the session's own hooks last reported, with source and age; unknown before any, and on a
+    row Rubban stopped."""
+    c, board = client
+    api = _launch(board, "api", ("session_started", 3_000), ("prompt_submitted", 100),
+                  ("permission_requested", 50))  # fmt: skip
+    web = _launch(board, "web", ("session_started", 3_000))
+    lead = _launch(board, None, ("session_started", 3_000))
+    repo.end_launch(board.conn, lead, ended_by="cli")
+    said = _ago(90)
+    repo.set_permission_mode(board.conn, api, "auto", said)
+    cards = {x["id"]: x for x in c.get("/api/v1/cards", params={"project": "demo"}).json()["cards"]}
+    project = c.get("/api/v1/projects").json()["projects"][0]
+    rows = {r["name"]: r for r in project["sessions"]}
+    (item,) = [i for i in project["needs_you_items"] if i["card"] == api]
+    unknown = {"value": None, "source": None, "at": None, "age_seconds": None}
+    for got in (item["permission_mode"], rows["api"]["permission_mode"]):
+        assert (got["value"], got["source"], got["at"]) == ("auto", "hook", said)
+        assert 90 <= got["age_seconds"] < 120
+        assert got["value"] == cards[api]["permission_mode"]["value"]
+    assert rows["web"]["permission_mode"] == cards[web]["permission_mode"] == unknown
+    assert rows["lead"]["stopped"] is not None and rows["lead"]["permission_mode"] == unknown
+
+
+def test_a_summary_row_asks_for_the_pending_request_once(client, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Review: one session row reads its pending request once, for the tool and for Retry,
+    also while it waits on a question no request row stands for (a notification only)."""
+    from rubban.service import summary
+
+    c, board = client
+    _launch(board, "api", ("session_started", 3_000), ("prompt_submitted", 100),
+            ("permission_requested", 50))  # fmt: skip
+    _launch(board, "web", ("session_started", 3_000), ("prompt_submitted", 100),
+            ("notified:permission_prompt", 50))  # fmt: skip
+    _launch(board, None, ("session_started", 3_000))
+    calls = {"pending": 0, "rows": 0}
+    real_pending, real_state = repo.pending_request, summary.__dict__["_state"]
+
+    def pending(*a, **k):  # type: ignore[no-untyped-def]
+        calls["pending"] += 1
+        return real_pending(*a, **k)
+
+    def state(*a, **k):  # type: ignore[no-untyped-def]
+        calls["rows"] += 1
+        return real_state(*a, **k)
+
+    monkeypatch.setattr(summary.repo, "pending_request", pending)
+    monkeypatch.setattr(summary, "_state", state)
+    rows = c.get("/api/v1/projects").json()["projects"][0]["sessions"]
+    assert {r["name"]: r["lane"] for r in rows} == {
+        "lead": "idle", "api": "waiting_on_me", "web": "waiting_on_me"}  # fmt: skip
+    assert calls["rows"] > 0 and calls["pending"] == calls["rows"]
 
 
 def test_no_summary_carries_a_command_or_tool_input(client) -> None:  # type: ignore[no-untyped-def]
@@ -674,3 +773,1629 @@ def test_about_says_the_versions_and_nothing_else(client, monkeypatch, found, ve
     minimum = ".".join(str(n) for n in versioncheck.MINIMUMS["claude"])
     assert body == {"rubban": rubban.__version__,
                     "claude": {"version": version, "minimum": minimum, "meets": meets}}  # fmt: skip
+
+
+# --- 008: usage and status facts (T107-T109) ---------------------------------------------------
+
+
+def test_show_cost_is_off_until_the_owner_turns_it_on(client, locs: paths.Locations) -> None:  # type: ignore[no-untyped-def]
+    """T107: per project, off by default and dropped from the file while off; a strict bool."""
+    c, _ = client
+    saved = locs.workspaces / "demo.toml"
+    assert c.get("/api/v1/projects/demo").json()["show_cost"] is False
+    import tomllib
+
+    def keys() -> set[str]:
+        return set(tomllib.loads(saved.read_text()))
+
+    assert "show_cost" not in keys()
+    for v in (1, "true", None, "yes"):
+        r = c.patch("/api/v1/projects/demo/settings", json={"show_cost": v})
+        assert r.status_code == 400, v
+    r = c.patch("/api/v1/projects/demo/settings", json={"show_cost": True})
+    assert r.status_code == 200 and r.json()["show_cost"] is True
+    assert cfg.load_workspace(saved).show_cost is True and "show_cost" in keys()
+    assert c.get("/api/v1/projects/demo").json()["show_cost"] is True
+    # Other settings are left as they were, and a board change merges into the board section.
+    c.patch("/api/v1/projects/demo/settings", json={"start_conversations": False})
+    w = cfg.load_workspace(saved)
+    assert (w.show_cost, w.board.start_conversations) == (True, False)
+    c.patch("/api/v1/projects/demo/settings", json={"show_cost": False})
+    assert "show_cost" not in keys()
+
+
+USID = "0a7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3"
+
+
+def _iso(sec: float) -> str:
+    """``sec`` seconds from now (negative: ago), as ingest stores times."""
+    from datetime import UTC, datetime, timedelta
+
+    return (datetime.now(UTC) + timedelta(seconds=sec)).isoformat(timespec="milliseconds")
+
+
+def _epoch(sec: float) -> int:
+    import time
+
+    return int(time.time() + sec)
+
+
+def _usage_session(  # type: ignore[no-untyped-def]
+    board,
+    member: str = "api",
+    *obs: tuple[str, int],
+    statusline: str | None = "installed",
+    session: str = USID,
+) -> str:
+    """A running session bound to its own conversation, with its status-line outcome."""
+    lid = _launch(board, member, *obs)
+    board.conn.execute("UPDATE launch_record SET statusline = ? WHERE id = ?", (statusline, lid))
+    cid = repo.create_conversation(board.conn, workspace="demo", member=member, folder="/f",
+                                   claude_session_id=session, bound_source="hook")  # fmt: skip
+    repo.link_launch(board.conn, lid, cid, session)
+    return lid
+
+
+def _card(c, lid: str) -> dict[str, object]:  # type: ignore[no-untyped-def]
+    cards = c.get("/api/v1/cards", params={"project": "demo"}).json()["cards"]
+    return next(x for x in cards if x["id"] == lid)
+
+
+SAMPLE = {"model": "claude-opus-5-5", "effort": "high", "cost": 3.12, "lines_added": 412,
+          "lines_removed": 96, "context_size": 200_000, "context_tokens": 122_000,
+          "context_pct": 61}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("state", "missing"),
+    [(None, "started_before"), ("too_old", "too_old"), ("owner_off", "owner_off"),
+     ("owner_unsupported", "owner_unsupported"), ("managed", "managed"),
+     ("installed", "not_reported")],
+)  # fmt: skip
+def test_a_card_without_a_sample_says_why(client, state: str | None, missing: str) -> None:  # type: ignore[no-untyped-def]
+    """T108 (research U6): every missing reason, from what its launch decided."""
+    c, board = client
+    card = _card(c, _usage_session(board, statusline=state))
+    assert (card["usage"], card["usage_missing"]) == (None, missing)
+    assert card["effort"] is None and card["rate_limit_resets_at"] is None
+    assert card["cost_shown"] is False
+
+
+def test_a_card_carries_its_sessions_newest_sample(client, locs: paths.Locations) -> None:  # type: ignore[no-untyped-def]
+    c, board = client
+    lid = _usage_session(board, "api", ("session_started", 300), ("turn_ended", 100))
+    other = "0b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3"  # an earlier session of the launch: not shown
+    repo.record_usage(board.conn, lid, other, SAMPLE | {"cost": 9.0}, _iso(-20), branch_first=False)
+    repo.record_usage(board.conn, lid, USID, SAMPLE, _iso(-90), branch_first=False)
+    card = _card(c, lid)
+    u = card["usage"]
+    assert isinstance(u, dict) and card["usage_missing"] is None
+    assert {k: u[k] for k in ("source", "model", "effort", "context_pct", "context_tokens",
+                              "context_size", "lines_added", "lines_removed", "stale")} == {
+        "source": "statusline", "model": "claude-opus-5-5", "effort": "high", "context_pct": 61,
+        "context_tokens": 122_000, "context_size": 200_000, "lines_added": 412,
+        "lines_removed": 96, "stale": False}  # fmt: skip
+    assert 85 <= u["age_seconds"] <= 120 and u["at"]  # type: ignore[operator]
+    assert u["cost_usd"] is None and card["cost_shown"] is False  # the project hides cost
+    assert card["effort"] == "high"
+    c.patch("/api/v1/projects/demo/settings", json={"show_cost": True})
+    card = _card(c, lid)
+    assert card["usage"]["cost_usd"] == 3.12 and card["cost_shown"] is True  # type: ignore[index]
+
+
+def test_a_sample_behind_the_sessions_hooks_is_stale(client) -> None:  # type: ignore[no-untyped-def]
+    """U8a: older than the card's latest hook by over 60 s, or over 30 min old while Working."""
+    c, board = client
+    behind = _usage_session(board, "api", ("session_started", 600), ("turn_ended", 100))
+    repo.record_usage(board.conn, behind, USID, SAMPLE, _iso(-200), branch_first=False)
+    assert _card(c, behind)["usage"]["stale"] is True  # type: ignore[index]
+    near = "0b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3"
+    fresh = _usage_session(board, "web", ("session_started", 600), ("turn_ended", 100),
+                           session=near)  # fmt: skip
+    repo.record_usage(board.conn, fresh, near, SAMPLE, _iso(-130), branch_first=False)
+    assert _card(c, fresh)["usage"]["stale"] is False  # type: ignore[index]
+    long = "1b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3"
+    working = _usage_session(board, "web", ("session_started", 4_000), ("prompt_submitted", 60),
+                             session=long)  # fmt: skip
+    repo.record_usage(board.conn, working, long, SAMPLE, _iso(-31 * 60), branch_first=False)
+    card = _card(c, working)
+    assert card["lane"] == "working" and card["usage"]["stale"] is True  # type: ignore[index]
+
+
+def _rate_limited(board, member: str = "api", session: str = USID) -> str:  # type: ignore[no-untyped-def]
+    lid = _usage_session(board, member, session=session)
+    repo.add_observation(board.conn, launch_id=lid, source="hook:x", kind="session_started",
+                         received_at=_ago(600))  # fmt: skip
+    repo.add_observation(board.conn, launch_id=lid, source="hook:x", kind="prompt_submitted",
+                         received_at=_ago(300), prompt_id="p1")  # fmt: skip
+    repo.add_observation(board.conn, launch_id=lid, source="hook:StopFailure", kind="turn_failed",
+                         received_at=_ago(200), prompt_id="p1",
+                         detail={"error": "rate_limit"})  # fmt: skip
+    return lid
+
+
+def test_rate_limited_shows_a_reset_only_from_a_full_window_in_the_future(client) -> None:  # type: ignore[no-untyped-def]
+    """FR-006, U6: the session's own windows, else the account's (at most 6 h old); a window at
+    100% whose reset is still ahead, the later one if both; never a past time."""
+    from datetime import UTC, datetime
+
+    c, board = client
+    lid = _rate_limited(board)
+    card = _card(c, lid)
+    assert card["reason"] == "rate_limit" and card["rate_limit_resets_at"] is None  # no reading
+    soon, later = _epoch(3_600), _epoch(3 * 86_400)
+
+    def reading(**kw: object) -> None:
+        repo.record_usage(board.conn, lid, USID, {"model": "m"} | kw, _iso(-1), branch_first=False)
+
+    reading(five_pct=100, five_resets_at=soon, week_pct=40, week_resets_at=later)
+    got = _card(c, lid)["rate_limit_resets_at"]
+    assert isinstance(got, str) and datetime.fromisoformat(got) == datetime.fromtimestamp(soon, UTC)
+    reading(five_pct=100, five_resets_at=soon, week_pct=100, week_resets_at=later)
+    got = _card(c, lid)["rate_limit_resets_at"]
+    assert datetime.fromisoformat(got) == datetime.fromtimestamp(later, UTC)  # type: ignore[arg-type]
+    reading(five_pct=99, five_resets_at=soon)
+    assert _card(c, lid)["rate_limit_resets_at"] is None  # not full
+    reading(five_pct=100, five_resets_at=_epoch(-60))
+    assert _card(c, lid)["rate_limit_resets_at"] is None  # already past
+
+
+def test_rate_limited_falls_back_to_a_fresh_account_reading(client) -> None:  # type: ignore[no-untyped-def]
+    c, board = client
+    lid = _rate_limited(board)
+    repo.record_usage(board.conn, lid, USID, {"model": "m", "cost": 1.0}, _iso(-5),
+                      branch_first=False)  # its own reading has no plan windows  # fmt: skip
+    other = _usage_session(board, "web", session="0b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3")
+    soon = _epoch(1_800)
+    repo.record_usage(board.conn, other, "0b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2c3",
+                      {"five_pct": 100, "five_resets_at": soon}, _iso(-3_600),
+                      branch_first=False)  # fmt: skip
+    assert _card(c, lid)["rate_limit_resets_at"] is not None
+    board.conn.execute("UPDATE plan_usage SET at = ?", (_iso(-6 * 3_600 - 60),))
+    assert _card(c, lid)["rate_limit_resets_at"] is None  # older than 6 h
+    assert _card(c, other)["rate_limit_resets_at"] is None  # not rate-limited: no reset shown
+
+
+def test_the_plan_route_and_the_live_plan_message(client) -> None:  # type: ignore[no-untyped-def]
+    """GET /api/v1/usage/plan and the live ``plan_usage`` message: on connect and on change;
+    null once the reading is older than 6 h."""
+    from datetime import UTC, datetime
+
+    c, board = client
+    assert c.get("/api/v1/usage/plan").json() is None
+    lid = _usage_session(board)
+    reset = _epoch(3_600)
+    windows = {"five_pct": 41, "five_resets_at": reset, "week_pct": 12}
+    repo.record_usage(board.conn, lid, USID, windows, _iso(-30), branch_first=False)
+    plan = c.get("/api/v1/usage/plan").json()
+    assert plan["five"]["pct"] == 41 and plan["five"]["source"] == "statusline"
+    assert plan["week"] == {"pct": 12, "resets_at": None, "source": "statusline"}  # V: its source
+    assert datetime.fromisoformat(plan["five"]["resets_at"]) == datetime.fromtimestamp(reset, UTC)
+    assert 25 <= plan["age_seconds"] <= 90 and plan["at"]
+    with c.websocket_connect("/api/v1/live", headers={"origin": "http://testserver"}) as live:
+        first = [live.receive_json() for _ in range(5)]
+        sent = [m for m in first if m["type"] == "plan_usage"]
+        assert sent and sent[0]["plan"]["five"]["pct"] == 41
+        repo.record_usage(board.conn, lid, USID, {"five_pct": 55}, _iso(-1), branch_first=False)
+        c.post(f"/api/v1/cards/{lid}/opened")  # any change broadcasts
+        for _ in range(10):
+            m = live.receive_json()
+            if m["type"] == "plan_usage":
+                break
+        assert m["plan"]["five"]["pct"] == 55 and m["plan"]["week"] is None
+    board.conn.execute("UPDATE plan_usage SET at = ?", (_iso(-6 * 3_600 - 1),))
+    assert c.get("/api/v1/usage/plan").json() is None
+
+
+def test_the_usage_routes_need_a_sign_in(locs: paths.Locations, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from tests.contract.conftest import make_env
+
+    e = make_env(locs, tmp_path)
+    for path in ("/api/v1/usage", "/api/v1/usage/plan"):
+        assert e.client.get(path).status_code == 401
+    e.login("brother")
+    assert e.client.get("/api/v1/usage/plan").status_code == 200
+    assert e.client.get("/api/v1/usage").status_code == 200
+
+
+# --- T109: GET /api/v1/usage (research U5) -----------------------------------------------------
+
+
+def _local(days_ago: int, hour: int = 12, minute: int = 0) -> str:
+    """An instant ``days_ago`` host-local days back, at that local time (the day a reading is
+    attributed to is the host's local date, U5)."""
+    from datetime import date, datetime, time, timedelta
+
+    day = date.today() - timedelta(days=days_ago)
+    return datetime.combine(day, time(hour, minute)).astimezone().isoformat()
+
+
+def _day(days_ago: int) -> str:
+    from datetime import date, timedelta
+
+    return (date.today() - timedelta(days=days_ago)).isoformat()
+
+
+S = [f"{n:08x}-3f40-4a5b-9c6d-7e8f90a1b2c3" for n in range(1, 10)]
+
+
+def _read(board, lid: str, sid: str, at: str, *, branch: bool = False, **kw: object) -> None:  # type: ignore[no-untyped-def]
+    repo.record_usage(board.conn, lid, sid, {"model": "opus"} | kw, at, branch_first=branch)
+
+
+def _conv(board, member: str, sid: str, title: str = "") -> tuple[str, str]:  # type: ignore[no-untyped-def]
+    lid = _launch(board, member)
+    cid = repo.create_conversation(board.conn, workspace="demo", member=member, folder="/f",
+                                   claude_session_id=sid, bound_source="hook", title=title,
+                                   title_source="user")  # fmt: skip
+    repo.link_launch(board.conn, lid, cid, sid, at=_local(20))
+    return lid, cid
+
+
+def _usage(c, **params: str) -> dict[str, object]:  # type: ignore[no-untyped-def]
+    r = c.get("/api/v1/usage", params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _by(rows: object, key: str) -> dict[object, dict[str, object]]:
+    assert isinstance(rows, list)
+    return {r[key]: r for r in rows}  # type: ignore[index]
+
+
+def test_usage_sums_a_resume_a_clear_a_reset_a_model_switch_and_midnight(client) -> None:  # type: ignore[no-untyped-def]
+    c, board = client
+    c.patch("/api/v1/projects/demo/settings", json={"show_cost": True})
+    # Resume: the same session over two launches continues its counters (U1).
+    l1, x = _conv(board, "api", S[0], "Resumed work")
+    _read(board, l1, S[0], _local(3), cost=1.0, lines_added=10, duration_ms=60_000)
+    _read(board, l1, S[0], _local(2), cost=1.5, lines_added=15, duration_ms=90_000)
+    l2 = _launch(board, "api")
+    repo.link_launch(board.conn, l2, x, S[0])
+    _read(board, l2, S[0], _local(1), cost=2.0, lines_added=20, duration_ms=120_000)
+    # /clear: a new session id, from zero, in its own conversation.
+    y = repo.create_conversation(board.conn, workspace="demo", member="api", folder="/f",
+                                 claude_session_id=S[1], bound_source="hook")  # fmt: skip
+    repo.link_launch(board.conn, l2, y, S[1])
+    _read(board, l2, S[1], _local(1, 13), cost=0.5)
+    # A counter that goes down is a new epoch: 3 then 1 is 4.
+    l3, z = _conv(board, "web", S[2])
+    _read(board, l3, S[2], _local(2), cost=3.0)
+    _read(board, l3, S[2], _local(1), cost=1.0)
+    # A -> B -> A the same day: each model keeps only its own increases.
+    l4, w = _conv(board, "web", S[3])
+    _read(board, l4, S[3], _local(1, 9), cost=1.0)
+    _read(board, l4, S[3], _local(1, 10), model="sonnet", cost=1.6)
+    _read(board, l4, S[3], _local(1, 11), cost=2.0)
+    # Midnight: the amount after it belongs to the next day.
+    l5, v = _conv(board, "web", S[4])
+    _read(board, l5, S[4], _local(2, 23, 59), cost=0.4)
+    _read(board, l5, S[4], _local(1, 0, 1), cost=0.5)
+    u = _usage(c, range="7d")
+    assert (u["source"], u["turns_source"], u["cost_shown"]) == ("statusline", "rubban", True)
+    assert (u["from"], u["to"]) == (_day(6), _day(0))
+    convs = _by(u["conversations"], "id")
+    assert convs[x]["cost"] == pytest.approx(2.0) and convs[x]["lines_added"] == 20
+    assert convs[y]["cost"] == pytest.approx(0.5)
+    assert convs[z]["cost"] == pytest.approx(4.0)
+    assert convs[w]["cost"] == pytest.approx(2.0)
+    assert convs[v]["cost"] == pytest.approx(0.5)
+    assert convs[x]["title"] == "Resumed work" and convs[x]["member"] == "api"
+    models = _by(u["models"], "model")
+    assert models["sonnet"]["cost"] == pytest.approx(0.6)
+    assert models["opus"]["cost"] == pytest.approx(2.0 + 0.5 + 4.0 + 1.4 + 0.5)
+    days = _by(u["days"], "day")
+    assert days[_day(2)]["cost"] == pytest.approx(0.5 + 3.0 + 0.4)
+    assert days[_day(1)]["cost"] == pytest.approx(0.5 + 0.5 + 1.0 + 2.0 + 0.1)
+    assert days[_day(1)]["active_ms"] == 30_000
+    h = u["headline"]
+    assert h["cost"] == pytest.approx(9.0) and h["last7"] == pytest.approx(9.0)  # type: ignore[index]
+    assert h["prev7"] is None and h["change_pct"] is None  # nothing reported the week before  # type: ignore[index]
+    assert h["lines"] == 20 and h["lines_change_pct"] is None  # type: ignore[index]
+    members = {(m["project"], m["member"]): m for m in u["members"]}  # type: ignore[union-attr, index]
+    assert members[("demo", "api")]["cost"] == pytest.approx(2.5)
+    assert members[("demo", "web")]["conversations"] == 3
+    assert _by(u["projects"], "project")["demo"]["conversations"] == 5
+    # Filters: member, model, title search.
+    assert {r["id"] for r in _usage(c, member="api")["conversations"]} == {x, y}  # type: ignore[union-attr, index]
+    assert {r["id"] for r in _usage(c, model="sonnet")["conversations"]} == {w}  # type: ignore[union-attr, index]
+    # The model filter never makes a conversation "without usage": it has readings (review).
+    assert _usage(c, model="sonnet")["without_usage"] == 0
+    assert {r["id"] for r in _usage(c, q="resumed")["conversations"]} == {x}  # type: ignore[union-attr, index]
+    assert c.get("/api/v1/usage", params={"range": "1y"}).status_code == 400
+    assert c.get("/api/v1/usage", params={"project": "nope"}).status_code == 404
+    assert c.get("/api/v1/usage", params={"space": "nope"}).status_code == 404
+
+
+def test_usage_starts_a_branch_from_its_baseline_and_a_range_from_earlier_readings(client) -> None:  # type: ignore[no-untyped-def]
+    c, board = client
+    c.patch("/api/v1/projects/demo/settings", json={"show_cost": True})
+    lb, branch = _conv(board, "api", S[0])
+    _read(board, lb, S[0], _local(2), branch=True, cost=10.0)  # the parent's total
+    _read(board, lb, S[0], _local(1), branch=True, cost=12.0)
+    lo, old = _conv(board, "web", S[1])
+    _read(board, lo, S[1], _local(40), cost=10.0, lines_added=100)
+    _read(board, lo, S[1], _local(10), cost=11.0, lines_added=110)
+    _read(board, lo, S[1], _local(2), cost=12.0, lines_added=130)
+    month = _by(_usage(c)["conversations"], "id")  # 30d by default
+    assert month[branch]["cost"] == pytest.approx(2.0)
+    assert month[old]["cost"] == pytest.approx(2.0) and month[old]["lines_added"] == 30
+    week = _usage(c, range="7d")
+    assert _by(week["conversations"], "id")[old]["cost"] == pytest.approx(1.0)
+    everything = _usage(c, range="all")
+    assert everything["from"] == _day(40)
+    assert _by(everything["conversations"], "id")[old]["cost"] == pytest.approx(12.0)
+    h = _usage(c, range="30d")["headline"]
+    # Last 7 days: the branch's 2 and 1 of the other; the 7 before: day 10's 1.
+    assert h["last7"] == pytest.approx(3.0) and h["prev7"] == pytest.approx(1.0)  # type: ignore[index]
+    assert h["change_pct"] == 200  # type: ignore[index]
+
+
+def test_usage_hides_cost_per_project(client, locs: paths.Locations, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    c, board = client
+    other_root = tmp_path / "other"
+    (other_root / "app").mkdir(parents=True)
+    cfg.save_workspace(locs, cfg.Workspace.model_validate({
+        "name": "other", "root": str(other_root), "show_cost": True,
+        "members": [{"name": "app", "path": str(other_root / "app")}]}))  # fmt: skip
+    ld, mine = _conv(board, "api", S[0])
+    _read(board, ld, S[0], _local(1), cost=5.0, lines_added=7)
+    lo = repo.record_launch(board.conn, workspace="other", member="app", kind="member_session",
+                            tmux_session="rub_other_app", tmux_window="claude", argv=["claude"],
+                            settings_path=None)  # fmt: skip
+    theirs = repo.create_conversation(board.conn, workspace="other", member="app", folder="/f",
+                                      claude_session_id=S[1], bound_source="hook")  # fmt: skip
+    repo.link_launch(board.conn, lo, theirs, S[1])
+    _read(board, lo, S[1], _local(1), cost=2.0, lines_added=3)
+    u = _usage(c)
+    assert u["cost_shown"] is True and u["headline"]["cost"] == pytest.approx(2.0)  # type: ignore[index]
+    convs = _by(u["conversations"], "id")
+    assert convs[mine]["cost"] is None and convs[mine]["lines_added"] == 7
+    assert convs[theirs]["cost"] == pytest.approx(2.0)
+    projects = _by(u["projects"], "project")
+    assert projects["demo"]["cost"] is None and projects["other"]["cost"] == pytest.approx(2.0)
+    only = _usage(c, project="demo")
+    assert only["cost_shown"] is False and only["headline"]["cost"] is None  # type: ignore[index]
+    assert all(d["cost"] is None for d in only["days"])  # type: ignore[union-attr, index]
+    assert all(m["cost"] is None for m in only["models"])  # type: ignore[union-attr, index]
+    assert only["headline"]["lines"] == 7  # type: ignore[index]
+
+
+def test_usage_counts_turns_and_conversations_without_usage(client) -> None:  # type: ignore[no-untyped-def]
+    c, board = client
+    lid, cid = _conv(board, "api", S[0])
+    _read(board, lid, S[0], _local(1), cost=1.0)
+    for i, ago in enumerate((3_600, 1_800, 60)):
+        repo.add_observation(board.conn, launch_id=lid, source="hook:Stop", kind="turn_ended",
+                             received_at=_ago(ago), prompt_id=f"p{i}",
+                             claude_session_id=S[0])  # fmt: skip
+    repo.add_observation(
+        board.conn, launch_id=lid, source="hook:StopFailure", kind="turn_failed",
+        received_at=_ago(30), claude_session_id=S[0],
+    )  # fmt: skip
+    repo.add_observation(  # before the range
+        board.conn, launch_id=lid, source="hook:Stop", kind="turn_ended",
+        received_at=_local(40), claude_session_id=S[0],
+    )  # fmt: skip
+    _silent_lid, silent = _conv(board, "web", S[1])  # ran in range, never reported usage
+    u = _usage(c)
+    assert _by(u["conversations"], "id")[cid]["turns"] == 3
+    assert silent not in _by(u["conversations"], "id") and u["without_usage"] == 1
+    assert _usage(c, member="api")["without_usage"] == 0
+    assert _usage(c, range="all")["conversations"][0]["turns"] == 4  # type: ignore[index]
+
+
+def test_usage_cost_is_null_where_claude_code_reported_none(client) -> None:  # type: ignore[no-untyped-def]
+    """A cost Claude Code did not report is null, never $0 (contracts/service-api.md), in every
+    sum; a reported zero stays zero."""
+    c, board = client
+    c.patch("/api/v1/projects/demo/settings", json={"show_cost": True})
+    lid, silent = _conv(board, "api", S[0])
+    _read(board, lid, S[0], _local(1), lines_added=5)
+    u = _usage(c, range="7d")
+    assert u["cost_shown"] is True
+    assert _by(u["conversations"], "id")[silent]["cost"] is None
+    assert [d["cost"] for d in u["days"]] == [None]  # type: ignore[union-attr, index]
+    assert [m["cost"] for m in u["models"]] == [None]  # type: ignore[union-attr, index]
+    assert [p["cost"] for p in u["projects"]] == [None]  # type: ignore[union-attr, index]
+    assert [m["cost"] for m in u["members"]] == [None]  # type: ignore[union-attr, index]
+    h = u["headline"]
+    assert (h["cost"], h["last7"], h["prev7"], h["change_pct"]) == (None, None, None, None)  # type: ignore[index]
+    assert h["lines"] == 5  # type: ignore[index]
+    l2, zero = _conv(board, "web", S[1])
+    _read(board, l2, S[1], _local(1), cost=0.0)
+    u = _usage(c, range="7d")
+    convs = _by(u["conversations"], "id")
+    assert convs[zero]["cost"] == 0 and convs[silent]["cost"] is None
+    assert u["headline"]["cost"] == 0 and [d["cost"] for d in u["days"]] == [0]  # type: ignore[index, union-attr]
+    assert _by(u["members"], "member")["api"]["cost"] is None
+    assert _by(u["members"], "member")["web"]["cost"] == 0
+
+
+def test_usage_lines_and_time_are_null_where_claude_code_reported_none(client) -> None:  # type: ignore[no-untyped-def]
+    """Lines and active time stay null in every sum until a reading reported them, as cost does
+    (never 0 for none); a reported value then counts."""
+    c, board = client
+    lid, cid = _conv(board, "api", S[0])
+    _read(board, lid, S[0], _local(1), cost=1.0)
+    u = _usage(c, range="7d")
+    for d in u["days"]:  # type: ignore[union-attr]
+        assert (d["lines_added"], d["lines_removed"], d["active_ms"]) == (None, None, None)  # type: ignore[index]
+    assert [m["active_ms"] for m in u["models"]] == [None]  # type: ignore[union-attr, index]
+    assert [p["lines_added"] for p in u["projects"]] == [None]  # type: ignore[union-attr, index]
+    assert [m["lines_added"] for m in u["members"]] == [None]  # type: ignore[union-attr, index]
+    conv = _by(u["conversations"], "id")[cid]
+    assert (conv["lines_added"], conv["lines_removed"]) == (None, None)
+    h = u["headline"]
+    assert (h["lines"], h["lines_last7"], h["lines_change_pct"]) == (None, None, None)  # type: ignore[index]
+    _read(board, lid, S[0], _local(1, 13), cost=1.0, lines_added=4, duration_ms=0)
+    u = _usage(c, range="7d")
+    assert [(d["lines_added"], d["lines_removed"], d["active_ms"]) for d in u["days"]] == [  # type: ignore[union-attr, index]
+        (4, None, 0)
+    ]
+    assert u["headline"]["lines"] == 4  # type: ignore[index]
+
+
+def test_usage_latest_call_figures_follow_the_model_filter(client) -> None:  # type: ignore[no-untyped-def]
+    """Model, context and cache share come from the newest reading of the filtered model; with
+    none kept for it they are null, never another model's (review)."""
+    c, board = client
+    lid, switched = _conv(board, "api", S[0])
+    _read(board, lid, S[0], _local(1, 9), model="sonnet", lines_added=1, context_tokens=1_000)
+    _read(board, lid, S[0], _local(1, 10), lines_added=2, context_tokens=9_000, cur_input=10,
+          cur_cache_read=90)  # fmt: skip
+    l2, two = _conv(board, "web", S[1])
+    _read(board, l2, S[1], _local(1, 9), model="sonnet", lines_added=1, context_tokens=5_000,
+          cur_input=30, cur_cache_read=10)  # fmt: skip
+    l3 = _launch(board, "web")
+    repo.link_launch(board.conn, l3, two, S[2])
+    _read(board, l3, S[2], _local(1, 11), lines_added=1, context_tokens=7_000, cur_input=0,
+          cur_cache_read=100)  # fmt: skip
+    every = _by(_usage(c)["conversations"], "id")
+    assert (every[switched]["model"], every[switched]["context_tokens"]) == ("opus", 9_000)
+    assert (every[two]["model"], every[two]["context_tokens"]) == ("opus", 7_000)
+    u = _usage(c, model="sonnet")
+    convs = _by(u["conversations"], "id")
+    assert (convs[switched]["model"], convs[switched]["context_tokens"]) == (None, None)
+    assert (convs[two]["model"], convs[two]["context_tokens"]) == ("sonnet", 5_000)
+    assert u["headline"]["cache_ratio"] == pytest.approx(0.25)  # type: ignore[index]
+    lone = _usage(c, model="sonnet", member="api")
+    assert lone["headline"]["cache_ratio"] is None  # type: ignore[index]
+
+
+def test_a_week_with_nothing_before_it_has_no_change(client) -> None:  # type: ignore[no-untyped-def]
+    c, board = client
+    u = _usage(c)
+    assert u["conversations"] == [] and u["days"] == [] and u["headline"]["cache_ratio"] is None  # type: ignore[index]
+    assert u["headline"]["change_pct"] is None and u["cost_shown"] is False  # type: ignore[index]
+    lid, _cid = _conv(board, "api", S[0])
+    _read(board, lid, S[0], _local(10), lines_added=10)
+    _read(board, lid, S[0], _local(1), lines_added=15, cur_input=10, cur_cache_read=60,
+          cur_cache_write=30)  # fmt: skip
+    h = _usage(c)["headline"]
+    assert (h["lines_last7"], h["lines_prev7"], h["lines_change_pct"]) == (5, 10, -50)  # type: ignore[index]
+    assert h["cache_ratio"] == pytest.approx(0.6)  # type: ignore[index]
+
+
+# --- 007: workbench tool switches (research W1, W9.12, W9.13; SC-002) ---------------------------
+
+TOOLS = ("files", "notes", "prs", "memory", "partner")
+
+
+def _tools_env(locs: paths.Locations, tmp_path):  # type: ignore[no-untyped-def]
+    from tests.contract.conftest import make_env
+
+    e = make_env(locs, tmp_path)
+    return e, {"x-rubban-csrf": e.login()}
+
+
+def _set_tools(locs: paths.Locations, **on: bool) -> None:
+    """Write the project's switches straight into its config (as a hand edit would)."""
+    ws = cfg.load_workspace(locs.workspaces / "demo.toml")
+    data = ws.model_dump(by_alias=True)
+    data["board"] = data["board"] | {"tools": {t: on.get(t, False) for t in TOOLS}}
+    cfg.save_workspace(locs, cfg.Workspace.model_validate(data))
+
+
+def test_tools_are_off_until_the_owner_turns_them_on(locs: paths.Locations, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    e, h = _tools_env(locs, tmp_path)
+    detail = e.client.get("/api/v1/projects/demo").json()
+    assert detail["tools"] == dict.fromkeys(TOOLS, False)
+    saved = tomllib.loads((locs.workspaces / "demo.toml").read_text())
+    assert "tools" not in saved.get("board", {})  # all off: not written
+    r = e.client.patch("/api/v1/projects/demo/settings", json={"tools": {"files": True}}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["tools"] == dict.fromkeys(TOOLS, False) | {"files": True}
+    assert cfg.load_workspace(locs.workspaces / "demo.toml").board.tools.files is True
+    r = e.client.patch("/api/v1/projects/demo/settings", json={"tools": {"notes": True}}, headers=h)
+    assert r.json()["tools"]["notes"] is True and r.json()["tools"]["files"] is True  # merged
+    assert e.client.get("/api/v1/projects/demo").json()["tools"]["notes"] is True
+
+
+def test_notes_need_files(locs: paths.Locations, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """W9.13: notes are pinned on files, so the switch is refused without them, whichever
+    request leaves them off; nothing is saved."""
+    e, h = _tools_env(locs, tmp_path)
+    for body in ({"notes": True}, {"notes": True, "files": False}):
+        r = e.client.patch("/api/v1/projects/demo/settings", json={"tools": body}, headers=h)
+        assert (r.status_code, r.json()["error"]["code"]) == (400, "needs_files")
+    e.client.patch("/api/v1/projects/demo/settings",
+                   json={"tools": {"files": True, "notes": True}}, headers=h)  # fmt: skip
+    r = e.client.patch(
+        "/api/v1/projects/demo/settings", json={"tools": {"files": False}}, headers=h
+    )
+    assert (r.status_code, r.json()["error"]["code"]) == (400, "needs_files")
+    tools = cfg.load_workspace(locs.workspaces / "demo.toml").board.tools
+    assert (tools.files, tools.notes) == (True, True)
+
+
+def test_tool_switches_take_only_known_names_and_real_booleans(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path
+) -> None:
+    e, h = _tools_env(locs, tmp_path)
+    for tools in ({"files": 1}, {"files": "true"}, {"ask_rubban": True}, {"browser": False},
+                  [], "files", None):  # fmt: skip
+        r = e.client.patch("/api/v1/projects/demo/settings", json={"tools": tools}, headers=h)
+        assert r.status_code == 400, tools
+    assert e.client.get("/api/v1/projects/demo").json()["tools"] == dict.fromkeys(TOOLS, False)
+    csrf = e.login("brother")
+    r = e.client.patch("/api/v1/projects/demo/settings", json={"tools": {"files": True}},
+                       headers={"x-rubban-csrf": csrf})  # fmt: skip
+    assert r.status_code == 403  # the owner's
+
+
+def test_a_start_conversations_edit_keeps_the_tools(locs: paths.Locations, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """W9.12: the PATCH merges the board section, so one board setting never resets another."""
+    e, h = _tools_env(locs, tmp_path)
+    e.client.patch("/api/v1/projects/demo/settings",
+                   json={"tools": {"files": True, "prs": True}}, headers=h)  # fmt: skip
+    r = e.client.patch("/api/v1/projects/demo/settings", json={"start_conversations": False},
+                       headers=h)  # fmt: skip
+    assert r.status_code == 200 and r.json()["board"]["start_conversations"] is False
+    board = cfg.load_workspace(locs.workspaces / "demo.toml").board
+    assert (board.start_conversations, board.tools.files, board.tools.prs) == (False, True, True)
+    r = e.client.patch("/api/v1/projects/demo/settings", json={"tools": {"prs": False}}, headers=h)
+    assert cfg.load_workspace(locs.workspaces / "demo.toml").board.start_conversations is False
+
+
+def test_settings_changes_are_recorded_and_listed_to_the_owner(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path
+) -> None:
+    """W1: who changed which setting to what, and when; a value left as it was is no change."""
+    e, h = _tools_env(locs, tmp_path)
+    e.client.patch("/api/v1/projects/demo/settings", json={"tools": {"files": True}}, headers=h)
+    e.client.patch("/api/v1/projects/demo/settings",
+                   json={"tools": {"files": True, "prs": True}, "show_cost": True,
+                         "history": {"max_age_days": 30}}, headers=h)  # fmt: skip
+    r = e.client.get("/api/v1/projects/demo/settings/history")
+    assert r.status_code == 200
+    changes = r.json()["changes"]
+    assert [(c["key"], c["value"]) for c in changes][-1] == ("tools.files", True)
+    assert {(c["key"], c["value"]) for c in changes} == {
+        ("tools.files", True), ("tools.prs", True), ("show_cost", True),
+        ("history.max_age_days", 30),
+    }  # fmt: skip
+    assert all(
+        c["user"] == e.owner.display_name and c["user_removed"] is False and c["at"]
+        for c in changes
+    )
+    assert set(changes[0]) == {"key", "value", "user", "user_removed", "at"}
+    assert e.client.get("/api/v1/projects/nope/settings/history").status_code == 404
+    e.login("brother")
+    assert e.client.get("/api/v1/projects/demo/settings/history").status_code == 403
+
+
+def test_the_card_lists_the_enabled_tools(locs: paths.Locations, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    e, h = _tools_env(locs, tmp_path)
+
+    def card_tools() -> object:
+        cards = e.client.get("/api/v1/cards", params={"project": "demo"}).json()["cards"]
+        return next(c for c in cards if c["id"] == e.launch_id)["tools"]
+
+    assert card_tools() == []
+    e.client.patch("/api/v1/projects/demo/settings",
+                   json={"tools": dict.fromkeys(("files", "notes", "memory"), True)},
+                   headers=h)  # fmt: skip
+    assert card_tools() == ["files", "notes", "memory"]
+    _set_tools(locs, notes=True)  # a hand edit with notes but no files: notes are off too
+    assert card_tools() == []
+
+
+def _sc002_routes() -> list[tuple[str, str, str, dict[str, object] | None]]:
+    """Every 007 route with the tool that gates it. Add each new route here (SC-002)."""
+    return [
+        ("files", "GET", "/api/v1/conversations/{cid}/files", None),
+        ("notes", "GET", "/api/v1/conversations/{cid}/notes", None),
+        ("notes", "POST", "/api/v1/conversations/{cid}/notes",
+         {"version_id": "{vid}", "kind": "image", "x_pct": 1, "y_pct": 1, "text": "t"}),
+        ("notes", "PATCH", "/api/v1/notes/{nid}", {"text": "changed"}),
+        ("notes", "DELETE", "/api/v1/notes/{nid}", None),
+        ("notes", "POST", "/api/v1/conversations/{cid}/notes/send", {"version_id": "{vid}"}),
+        ("notes", "PUT", "/api/v1/conversations/{cid}/marks",
+         {"version_id": "{vid}", "mark": "approved"}),
+        ("prs", "GET", "/api/v1/projects/demo/members/api/prs", None),
+        ("memory", "GET", "/api/v1/projects/demo/members/api/memory", None),
+        ("memory", "GET", "/api/v1/projects/demo/members/api/memory/claude-md", None),
+        ("partner", "POST", "/api/v1/projects/demo/members/api/partner", None),
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(("tool", "method", "path", "body"), _sc002_routes())
+def test_every_workbench_route_is_not_found_with_its_tool_off(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, tool: str, method: str, path: str,
+    body: dict[str, object] | None,
+) -> None:  # fmt: skip
+    """SC-002: with its tool off a route answers 404 ``not_found`` before anything else, with
+    every other tool on, and changes nothing."""
+    e, h = _tools_env(locs, tmp_path)
+    (tmp_path / "ws" / "api").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "ws" / "api" / "CLAUDE.md").write_text("# rules\n")  # memory's content route
+    cid = repo.create_conversation(e.board.conn, workspace="demo", member="api",
+                                   folder=str(tmp_path / "ws" / "api"))  # fmt: skip
+    repo.link_launch(e.board.conn, e.launch_id, cid, "s-tools")
+    vid = repo.record_file_version(e.board.conn, cid, "a.png", 1, 1)
+    assert vid
+    note = repo.add_file_note(e.board.conn, version_id=vid, kind="image", x_pct=1, y_pct=1,
+                              t_ms=None, page=None, text="kept", author=e.owner.id)  # fmt: skip
+    ids = {"cid": cid, "vid": vid, "nid": note.id}
+    url = path.format(**ids)
+    sent = json.loads(json.dumps(body).replace("{vid}", vid)) if body is not None else None
+    for off in (dict.fromkeys(TOOLS, False), {t: t != tool for t in TOOLS}):
+        _set_tools(locs, **off)
+        r = e.client.request(method, url, json=sent, headers=h)
+        assert (r.status_code, r.json()["error"]["code"]) == (404, "not_found"), off
+    assert repo.get_file_note(e.board.conn, note.id) == note
+    assert repo.file_marks(e.board.conn, cid) == {}
+    # The route exists: with its tool on it answers (partner then needs the terminal: 409).
+    _set_tools(locs, **dict.fromkeys(TOOLS, True))
+    r = e.client.request(method, url, json=sent, headers=h)
+    assert r.status_code != 404 and r.status_code < 500, (r.status_code, r.text)
+
+
+# --- 007 US2: PRs & CI through the owner's own gh (research W4, W9.5, W9.13) -------------------
+
+GH_PR_JSON = "number,title,url,headRefName,updatedAt,reviewDecision,statusCheckRollup"
+GH_ARGVS = [
+    ["repo", "view", "--json", "url"],
+    ["pr", "list", "--state", "open", "--json", GH_PR_JSON, "--limit", "20"],
+]
+GH_SCRIPT = """
+import json, os, sys, time
+spec = json.loads({spec!r})
+with open(spec["log"], "a", encoding="utf-8") as f:
+    f.write(json.dumps({{"argv": sys.argv[1:], "env": dict(os.environ), "cwd": os.getcwd(),
+                         "stdin": sys.stdin.read()}}) + "\\n")
+code, out, err = spec[sys.argv[1]]
+time.sleep(spec["sleep"])
+sys.stdout.write(out)
+sys.stderr.write(err)
+sys.exit(code)
+"""
+GH_VIEW_OK = (0, '{"url": "https://github.com/example/demo"}', "")
+SECRET_STDERR = "stderr-detail-that-must-never-leave-gh"
+
+
+def _fake_gh(tmp_path, *, view=GH_VIEW_OK, pr=(0, "[]", ""), sleep=0.0):  # type: ignore[no-untyped-def]
+    """A stand-in ``gh`` that logs its argv, environment, folder and stdin. Its behaviour is in
+    the script itself: the environment it gets is filtered, so it could not read a variable."""
+    import sys
+
+    log = tmp_path / "gh.jsonl"
+    exe = tmp_path / "ghbin" / "gh"
+    exe.parent.mkdir(exist_ok=True)
+    spec = json.dumps({"log": str(log), "repo": view, "pr": pr, "sleep": sleep})
+    exe.write_text(f"#!{sys.executable}\n" + GH_SCRIPT.format(spec=spec))
+    exe.chmod(0o755)
+    return exe, log
+
+
+def _gh_calls(log) -> list[dict[str, object]]:  # type: ignore[no-untyped-def]
+    if not log.exists():
+        return []
+    return [json.loads(line) for line in log.read_text().splitlines()]
+
+
+def _prs_env(locs: paths.Locations, tmp_path, exe=None):  # type: ignore[no-untyped-def]
+    from rubban.service import prs
+
+    e, h = _tools_env(locs, tmp_path)
+    (tmp_path / "ws" / "api").mkdir(parents=True, exist_ok=True)
+    _set_tools(locs, prs=True)
+    e.board.prs = prs.Prs(str(exe) if exe is not None else None)
+    return e, h
+
+
+PRS_URL = "/api/v1/projects/demo/members/api/prs"
+
+
+def test_prs_run_only_the_canonical_argv_with_a_filtered_environment(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """W9.5: the two fixed argv lists, in the member folder, stdin closed, and an environment
+    of the allow-listed names only: a hostile token, host or repo in the service's own
+    environment never reaches gh."""
+    hostile = {"GH_TOKEN": "t1", "GITHUB_TOKEN": "t2", "GH_HOST": "evil.test",
+               "GH_REPO": "evil/repo", "GH_DEBUG": "api", "GH_ENTERPRISE_TOKEN": "t3",
+               "HOME": str(tmp_path / "home"), "LANG": "en_US.UTF-8"}  # fmt: skip
+    for name, value in hostile.items():
+        monkeypatch.setenv(name, value)
+    exe, log = _fake_gh(tmp_path)
+    e, _h = _prs_env(locs, tmp_path, exe)
+    r = e.client.get(PRS_URL)
+    assert r.status_code == 200, r.text
+    assert r.json()["prs"] == [] and r.json()["at"]
+    calls = _gh_calls(log)
+    assert [c["argv"] for c in calls] == GH_ARGVS
+    allowed = {"HOME", "PATH", "USER", "LANG", "LC_ALL", "TMPDIR", "XDG_CONFIG_HOME",
+               "GH_CONFIG_DIR", "GH_PROMPT_DISABLED", "NO_COLOR",
+               "GH_NO_UPDATE_NOTIFIER"}  # fmt: skip
+    for c in calls:
+        env = cast_env(c["env"])
+        assert {k for k in env if not k.startswith("__CF")} <= allowed, env
+        assert (env["GH_PROMPT_DISABLED"], env["NO_COLOR"], env["GH_NO_UPDATE_NOTIFIER"]) == (
+            "1", "1", "1")  # fmt: skip
+        assert env["HOME"] == str(tmp_path / "home") and env["LANG"] == "en_US.UTF-8"
+        assert c["cwd"] == str((tmp_path / "ws" / "api").resolve()) and c["stdin"] == ""
+
+
+def cast_env(raw: object) -> dict[str, str]:
+    assert isinstance(raw, dict)
+    return {str(k): str(v) for k, v in raw.items()}  # type: ignore[misc]
+
+
+def test_prs_parse_check_runs_status_contexts_and_unknown_states(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path
+) -> None:
+    rows = [
+        {"number": 7, "title": "Fix login", "url": "https://github.com/example/demo/pull/7",
+         "headRefName": "fix-login", "updatedAt": "2026-10-20T09:00:00Z",
+         "reviewDecision": "APPROVED", "statusCheckRollup": [
+             {"__typename": "CheckRun", "name": "test", "status": "COMPLETED",
+              "conclusion": "SUCCESS"},
+             {"__typename": "StatusContext", "context": "ci/lint", "state": "SUCCESS"}]},
+        {"number": 8, "title": "Break it", "url": "https://github.com/example/demo/pull/8",
+         "headRefName": "b", "updatedAt": "2026-10-20T10:00:00Z",
+         "reviewDecision": "CHANGES_REQUESTED", "statusCheckRollup": [
+             {"name": "test", "status": "COMPLETED", "conclusion": "FAILURE"},
+             {"context": "ci/deploy", "state": "ERROR"},
+             {"name": "build", "status": "IN_PROGRESS", "conclusion": ""}]},
+        {"number": 9, "title": "Waiting", "url": "https://github.com/example/demo/pull/9",
+         "headRefName": "w", "updatedAt": "2026-10-20T11:00:00Z", "reviewDecision": "",
+         "statusCheckRollup": [{"name": "build", "status": "QUEUED", "conclusion": ""},
+                               {"context": "ci/x", "state": "PENDING"}]},
+        {"number": 10, "title": "None", "url": "https://github.com/example/demo/pull/10",
+         "headRefName": "n", "updatedAt": "2026-10-20T12:00:00Z",
+         "reviewDecision": "REVIEW_REQUIRED", "statusCheckRollup": []},
+        {"number": 11, "title": "Odd", "url": "javascript:alert(1)", "headRefName": 5,
+         "updatedAt": None, "reviewDecision": "SOMETHING_NEW",
+         "statusCheckRollup": [{"name": "x", "status": "COMPLETED", "conclusion": "NEW_THING"},
+                               "not-an-object"]},
+        {"number": "12"},  # no number: dropped
+        "not-an-object",
+    ]  # fmt: skip
+    exe, _log = _fake_gh(tmp_path, pr=(0, json.dumps(rows), ""))
+    e, _h = _prs_env(locs, tmp_path, exe)
+    body = e.client.get(PRS_URL).json()
+    got = {p["number"]: p for p in body["prs"]}
+    assert sorted(got) == [7, 8, 9, 10, 11]
+    assert got[7] == {"number": 7, "title": "Fix login",
+                      "url": "https://github.com/example/demo/pull/7", "branch": "fix-login",
+                      "updated_at": "2026-10-20T09:00:00Z", "review": "approved",
+                      "checks": {"state": "passing", "failing": []}}  # fmt: skip
+    assert got[8]["review"] == "changes_requested"
+    assert got[8]["checks"] == {"state": "failing", "failing": ["test", "ci/deploy"]}
+    assert got[9]["review"] is None and got[9]["checks"] == {"state": "pending", "failing": []}
+    assert got[10]["review"] == "review_required"
+    assert got[10]["checks"] == {"state": "none", "failing": []}
+    # Never a link the board would follow anywhere but GitHub's https; unknown values unknown.
+    assert got[11]["url"] is None and got[11]["branch"] is None and got[11]["review"] is None
+    assert got[11]["checks"] == {"state": "unknown", "failing": []}
+    assert body["repo"] == "https://github.com/example/demo"
+
+
+@pytest.mark.parametrize(
+    ("view", "pr", "code"),
+    [
+        (
+            (1, "", f"To get started with GitHub CLI, please run:  gh auth login\n{SECRET_STDERR}"),
+            (0, "[]", ""),
+            "gh_signed_out",
+        ),
+        (
+            (0, GH_VIEW_OK[1], ""),
+            (1, "", f"HTTP 401: Bad credentials (auth)\n{SECRET_STDERR}"),
+            "gh_signed_out",
+        ),
+        ((1, "", f"no git remotes found\n{SECRET_STDERR}"), (0, "[]", ""), "no_github_remote"),
+        (
+            (1, "", f"none of the git remotes point to a known GitHub host {SECRET_STDERR}"),
+            (0, "[]", ""),
+            "no_github_remote",
+        ),
+        (GH_VIEW_OK, (1, "", f"something else {SECRET_STDERR}"), "gh_failed"),
+        # "auth" or "login" inside another word is not gh saying it is signed out.
+        (
+            GH_VIEW_OK,
+            (1, "", f"failed to run author-tools: bad blogin {SECRET_STDERR}"),
+            "gh_failed",
+        ),
+        (
+            GH_VIEW_OK,
+            (1, "", f"You are not logged into any GitHub hosts {SECRET_STDERR}"),
+            "gh_signed_out",
+        ),
+        (GH_VIEW_OK, (1, "", f"error: authentication required {SECRET_STDERR}"), "gh_signed_out"),
+        # gh's own exit status for "authentication required" (measured: 4), whatever it says.
+        ((4, "", SECRET_STDERR), (0, "[]", ""), "gh_signed_out"),
+        (GH_VIEW_OK, (4, "", SECRET_STDERR), "gh_signed_out"),
+        # "authentication" alone is not gh saying it is signed out.
+        (
+            GH_VIEW_OK,
+            (1, "", f"proxy authentication scheme not supported {SECRET_STDERR}"),
+            "gh_failed",
+        ),
+        # As measured (gh 2.102.0), its spaces as printed.
+        (
+            (
+                1,
+                "",
+                "HTTP 401: Bad credentials (https://api.github.com/graphql)\n"
+                "Try authenticating with:  gh auth login -h github.com\n",
+            ),
+            (0, "[]", ""),
+            "gh_signed_out",
+        ),
+        (GH_VIEW_OK, (0, "not json", SECRET_STDERR), "gh_failed"),
+        (GH_VIEW_OK, (0, '{"not": "a list"}', ""), "gh_failed"),
+    ],
+)
+def test_prs_error_outcomes_never_return_or_log_stderr(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, caplog: pytest.LogCaptureFixture, view, pr, code: str
+) -> None:
+    import logging
+
+    caplog.set_level(logging.DEBUG)
+    exe, _log = _fake_gh(tmp_path, view=view, pr=pr)
+    e, _h = _prs_env(locs, tmp_path, exe)
+    r = e.client.get(PRS_URL)
+    assert r.status_code == 200 and r.json()["error"] == code, r.text
+    assert set(r.json()) == {"error", "at"}
+    assert SECRET_STDERR not in r.text and SECRET_STDERR not in caplog.text
+
+
+def test_prs_gh_missing_and_timeout(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rubban.service import prs
+
+    e, _h = _prs_env(locs, tmp_path, None)
+    assert e.client.get(PRS_URL).json()["error"] == "gh_missing"  # not found at service start
+    e.board.prs = prs.Prs(str(tmp_path / "gone" / "gh"))  # found then, removed since
+    assert e.client.get(PRS_URL).json()["error"] == "gh_missing"
+    monkeypatch.setattr(prs, "TIMEOUT", 0.5)
+    exe, _log = _fake_gh(tmp_path, sleep=5)
+    e.board.prs = prs.Prs(str(exe))
+    assert e.client.get(PRS_URL).json()["error"] == "gh_timeout"
+
+
+def test_prs_are_cached_per_member_for_a_minute(locs: paths.Locations, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    exe, log = _fake_gh(tmp_path)
+    e, _h = _prs_env(locs, tmp_path, exe)
+    now = [1000.0]
+    e.board.prs.clock = lambda: now[0]
+    first = e.client.get(PRS_URL).json()
+    assert e.client.get(PRS_URL).json() == first and len(_gh_calls(log)) == 2
+    now[0] += 61
+    e.client.get(PRS_URL)
+    assert len(_gh_calls(log)) == 4  # stale after 60 s: asked again
+    assert e.client.get("/api/v1/projects/demo/members/nope/prs").status_code == 404
+
+
+def test_prs_run_refuses_any_argv_but_the_canonical_ones(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from rubban.service import prs
+
+    exe, log = _fake_gh(tmp_path)
+    for argv in (("pr", "merge", "1"), ("api", "user"), ("repo", "view"),
+                 ("auth", "token"), ("pr", "list")):  # fmt: skip
+        with pytest.raises(ValueError, match="not allowed"):
+            prs.run(str(exe), argv, tmp_path)
+    assert _gh_calls(log) == []
+    assert [list(a) for a in prs.ALLOWED] == GH_ARGVS[::-1]
+
+
+# --- 007 US3: Memory, read-only and allow-listed (research W5, W9.1, W9.2) ---------------------
+
+MEMORY_URL = "/api/v1/projects/demo/members/api/memory"
+
+
+def _memory_env(locs: paths.Locations, tmp_path):  # type: ignore[no-untyped-def]
+    """The member folder with its instruction files, and Claude Code's config folder (the test's
+    own, CLAUDE_CONFIG_DIR) with the member's auto-memory, a credential file and settings."""
+    import os
+
+    from rubban.launch import resumable
+
+    e, h = _tools_env(locs, tmp_path)
+    _set_tools(locs, memory=True)
+    member = tmp_path / "ws" / "api"
+    (member / ".claude").mkdir(parents=True)
+    (member / "CLAUDE.md").write_text("# member rules\n")
+    (member / "CLAUDE.local.md").write_text("local\n")
+    (member / ".claude" / "CLAUDE.md").write_text("dot claude\n")
+    (member / "AGENTS.md").write_text("agents\n")
+    (member / "README.md").write_text("not an instruction file\n")
+    config = tmp_path / "claude-config"
+    memory = config / "projects" / resumable.encoded(member) / "memory"
+    memory.mkdir(parents=True)
+    (memory / "MEMORY.md").write_text("- [Role](role.md)\n")
+    (memory / "role.md").write_text("the user is a maintainer\n")
+    (memory / "notes.txt").write_text("not markdown\n")
+    (memory / ".hidden.md").write_text("hidden\n")
+    (config / ".credentials.json").write_text('{"token": "planted-credential"}')
+    (config / "settings.json").write_text('{"planted": "settings"}')
+    old = (memory / "role.md").stat().st_mtime - 40 * 86400
+    os.utime(memory / "role.md", (old, old))
+    return e, h, member, memory
+
+
+def _memory_ids(e) -> dict[str, dict[str, object]]:  # type: ignore[no-untyped-def]
+    r = e.client.get(MEMORY_URL)
+    assert r.status_code == 200, r.text
+    return {f["label"]: f for f in r.json()["files"]}
+
+
+def test_memory_lists_the_allow_listed_files_and_the_encoded_memory_folder(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path
+) -> None:
+    e, _h, _member, _memory = _memory_env(locs, tmp_path)
+    body = e.client.get(MEMORY_URL).json()
+    assert body["memory_ambiguous"] is False
+    assert set(body) == {"files", "memory_ambiguous", "at"}  # the service's time: "Checked ..."
+    assert datetime.fromisoformat(body["at"]).tzinfo is not None
+    files = body["files"]
+    assert [(f["label"], f["kind"]) for f in files] == [
+        ("CLAUDE.md", "instructions"), ("CLAUDE.local.md", "instructions"),
+        (".claude/CLAUDE.md", "instructions"), ("AGENTS.md", "instructions"),
+        ("MEMORY.md", "memory"), ("role.md", "memory"),
+    ]  # fmt: skip
+    assert all(set(f) == {"id", "label", "kind", "size", "mtime", "stale", "refused"}
+               for f in files)  # fmt: skip
+    assert all(f["refused"] is None for f in files)
+    by = {f["label"]: f for f in files}
+    assert by["role.md"]["stale"] is True and by["MEMORY.md"]["stale"] is False
+    assert by["CLAUDE.md"]["size"] == len("# member rules\n")
+    for f in files:
+        r = e.client.get(f"{MEMORY_URL}/{f['id']}")
+        assert r.status_code == 200, (f, r.text)
+        assert r.json()["truncated"] is False and r.json()["size"] == f["size"]
+    assert e.client.get(f"{MEMORY_URL}/{by['role.md']['id']}").json()["text"] == (
+        "the user is a maintainer\n")  # fmt: skip
+    assert "planted" not in json.dumps(body)
+
+
+def test_memory_content_is_capped_at_256_kb(locs: paths.Locations, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    e, _h, member, _memory = _memory_env(locs, tmp_path)
+    (member / "AGENTS.md").write_text("a" * (300 * 1024))
+    fid = _memory_ids(e)["AGENTS.md"]["id"]
+    body = e.client.get(f"{MEMORY_URL}/{fid}").json()
+    assert body["truncated"] is True and body["size"] == 300 * 1024
+    assert len(body["text"]) == 256 * 1024
+
+
+def test_memory_refuses_links_and_never_serves_a_credential(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """W9.2: symlinks and hard links are refused, so the identity of a credential file is never
+    served, whatever name it is given; nothing outside the allow-list is ever opened."""
+    import os
+
+    from rubban.service import memory as memory_mod
+
+    e, _h, member, memory = _memory_env(locs, tmp_path)
+    config = tmp_path / "claude-config"
+    creds, outside = config / ".credentials.json", tmp_path / "outside.md"
+    outside.write_text("outside\n")
+    (member / "CLAUDE.md").unlink()
+    os.link(creds, member / "CLAUDE.md")  # a hard link to the credential, under a listed name
+    (member / "AGENTS.md").unlink()
+    (member / "AGENTS.md").symlink_to(outside)
+    os.link(creds, memory / "linked.md")
+    os.link(memory / "MEMORY.md", tmp_path / "second-name")  # a memory file with two names
+    (memory / "symlinked.md").symlink_to(creds)
+    (memory / "renamed.json").write_text(creds.read_text())  # a renamed copy: never .md
+    os.link(creds, tmp_path / "x")
+    os.rename(tmp_path / "x", memory / "z.md")  # a hard link renamed into the folder
+    opened: list[str] = []
+    real_open = os.open
+
+    def spy(path, flags, mode=0o777, *, dir_fd=None):  # type: ignore[no-untyped-def]
+        opened.append(os.fsdecode(path))
+        return real_open(path, flags, mode, dir_fd=dir_fd)
+
+    monkeypatch.setattr(memory_mod.os, "open", spy)
+    listed = _memory_ids(e)
+    assert {k for k, f in listed.items() if f["refused"] is None} == {
+        "CLAUDE.local.md", ".claude/CLAUDE.md", "role.md"}  # fmt: skip
+    # Principle V: a file with another name is listed, with why it is not shown.
+    assert {k: f["refused"] for k, f in listed.items() if f["refused"] is not None} == {
+        "CLAUDE.md": "linked", "linked.md": "linked", "z.md": "linked",
+        "MEMORY.md": "linked", "AGENTS.md": "linked", "symlinked.md": "linked"}  # fmt: skip
+    # A symlink is listed with the link's own size and time, never its target's.
+    for label, link in (("AGENTS.md", member / "AGENTS.md"),
+                        ("symlinked.md", memory / "symlinked.md")):  # fmt: skip
+        own = link.lstat()
+        assert listed[label]["size"] == own.st_size != os.stat(link).st_size, label
+    for name in ("CLAUDE.md", "AGENTS.md", "linked.md", "symlinked.md", "z.md", "MEMORY.md"):
+        fid = "memory-" + name.encode().hex()
+        assert e.client.get(f"{MEMORY_URL}/{fid}").status_code == 404, name
+    for fid in ("claude-md", "agents-md", "memory-" + b"../.credentials.json".hex(),
+                "memory-" + b"..".hex(), "memory-zz", "nope"):  # fmt: skip
+        assert e.client.get(f"{MEMORY_URL}/{fid}").status_code == 404, fid
+    assert not {".credentials.json", "settings.json", "renamed.json"} & {
+        os.path.basename(p) for p in opened}  # fmt: skip
+
+
+CREDENTIAL_LOOKALIKES = {
+    "oauth": '{"claudeAiOauth": {"accessToken": "a", "refreshToken": "r", "expiresAt": 1}}',
+    "api-key": '{\n  "primaryApiKey": "x"\n}',
+    "escaped-key": '{"\\u0061ccessToken": "a"}',  # a key only parsing reveals
+    "nested": '[{"x": {"apiKey": 1}}]',
+    "prose-with-a-token": "remember: sk-ant-" + "A1b2_C3d4-" * 3 + " is the key\n",
+    "truncated-json": '{"refreshToken": "' + "r" * 70_000 + '"}',
+    # Past the 256 KB served: an escaped key only unescaping reveals, and JSON that cannot be
+    # read whole (fail closed: what it holds past the cut cannot be told).
+    "escaped-key-past-the-window": '{"\\u0061ccessToken": "' + "a" * 300_000 + '"}',
+    "escaped-key-in-a-cut-array": '[{"\\u0072efresh\\u0054oken": "' + "r" * 300_000,
+}
+
+
+@pytest.mark.parametrize("planted", sorted(CREDENTIAL_LOOKALIKES))
+def test_memory_refuses_what_looks_like_claude_credentials(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, planted: str
+) -> None:
+    """Principle I, 007 review P1: a credential file moved (one name, so no link to see) into
+    the memory folder or given an instruction file's name is listed as refused and never
+    served: 409 ``looks_like_credentials``. Its content is never returned."""
+    e, _h, member, memory = _memory_env(locs, tmp_path)
+    text = CREDENTIAL_LOOKALIKES[planted]
+    (memory / "leaked.md").write_text(text)
+    (member / "AGENTS.md").write_text(text)
+    listed = _memory_ids(e)
+    for label in ("leaked.md", "AGENTS.md"):
+        assert listed[label]["refused"] == "credentials", label
+        r = e.client.get(f"{MEMORY_URL}/{listed[label]['id']}")
+        assert (r.status_code, r.json()["error"]["code"]) == (409, "looks_like_credentials")
+        assert text[:20] not in r.text
+    assert listed["role.md"]["refused"] is None  # the rest is shown as before
+    for harmless in (
+        '{"accessTokens": 1}',
+        "accessToken is a word here",
+        "sk-ant-short",
+        "[Role](role.md) is a link\n",
+        '{"notes": "' + "n" * 100_000 + '"}',
+    ):
+        (memory / "leaked.md").write_text(harmless)
+        assert _memory_ids(e)["leaked.md"]["refused"] is None, harmless
+        assert e.client.get(f"{MEMORY_URL}/{listed['leaked.md']['id']}").status_code == 200
+
+
+def test_a_large_markdown_memory_file_is_not_called_credentials(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path
+) -> None:
+    """Review: a ``.md`` file that starts like JSON and runs past the 256 KB served is
+    Markdown, served as text: only what is checked is served, so it is shown truncated, never
+    listed as ``credentials``. The fail-closed JSON rule is for other files: ``too_large``."""
+    from rubban.service import memory as memory_mod
+
+    e, _h, member, memory = _memory_env(locs, tmp_path)
+    big = '  \n{"notes": "' + "n" * 300_000 + '"}'
+    (memory / "big.md").write_text(big)
+    (member / "AGENTS.md").write_text(big)
+    listed = _memory_ids(e)
+    for label in ("big.md", "AGENTS.md"):
+        assert listed[label]["refused"] is None, label
+        r = e.client.get(f"{MEMORY_URL}/{listed[label]['id']}")
+        assert r.status_code == 200 and r.json()["truncated"] is True, label
+    (tmp_path / "notes.json").write_text(big)
+    fd = os.open(tmp_path / "notes.json", os.O_RDONLY)
+    with pytest.raises(memory_mod.CredentialsError) as exc:
+        memory_mod.content(fd, "notes.json")
+    assert exc.value.code == "too_large"
+    data = big.encode()[: memory_mod.CONTENT_MAX]
+    assert not memory_mod.looks_like_credentials(data, complete=False, name="big.md")
+    assert memory_mod.looks_like_credentials(data, complete=False, name="notes.json")
+
+
+def test_memory_refuses_a_token_past_what_the_listing_scans(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path
+) -> None:
+    """The listing looks at the first 64 KB; the content route at everything it would serve."""
+    e, _h, _member, memory = _memory_env(locs, tmp_path)
+    (memory / "long.md").write_text("a" * 100_000 + " sk-ant-" + "x" * 30)
+    entry = _memory_ids(e)["long.md"]
+    assert entry["refused"] is None
+    r = e.client.get(f"{MEMORY_URL}/{entry['id']}")
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "looks_like_credentials")
+
+
+def test_memory_skips_an_instruction_name_that_is_a_folder(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path
+) -> None:
+    """007 review E1: a folder named AGENTS.md (or a protected folder on the way) is not a
+    file: not listed and 404, never a 500."""
+    e, _h, member, _memory = _memory_env(locs, tmp_path)
+    (member / "AGENTS.md").unlink()
+    (member / "AGENTS.md").mkdir()
+    (member / ".claude" / "CLAUDE.md").unlink()
+    (member / ".claude" / "CLAUDE.md").mkdir()
+    listed = _memory_ids(e)
+    assert "AGENTS.md" not in listed and ".claude/CLAUDE.md" not in listed
+    for fid in ("agents-md", "dot-claude-claude-md"):
+        assert e.client.get(f"{MEMORY_URL}/{fid}").status_code == 404, fid
+
+
+def test_memory_of_a_folder_another_folder_encodes_the_same_fails_closed(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path
+) -> None:
+    """W9.1: /w/a-b and /w/a_b both encode to -w-a-b, so whose memory it is cannot be told:
+    the instruction files only, flagged."""
+    from rubban.launch import resumable
+
+    e, _h = _tools_env(locs, tmp_path)
+    w = tmp_path / "w"
+    for name in ("a-b", "a_b"):
+        (w / name).mkdir(parents=True)
+        (w / name / "CLAUDE.md").write_text(f"{name}\n")
+    assert resumable.encoded(w / "a-b") == resumable.encoded(w / "a_b")
+    ws = cfg.load_workspace(locs.workspaces / "demo.toml")
+    data = ws.model_dump(by_alias=True)
+    data["members"] = [*data["members"], {"name": "ab", "path": str(w / "a-b")},
+                       {"name": "ab2", "path": str(w / "a_b")}]  # fmt: skip
+    cfg.save_workspace(locs, cfg.Workspace.model_validate(data))
+    _set_tools(locs, memory=True)
+    memory = tmp_path / "claude-config" / "projects" / resumable.encoded(w / "a-b") / "memory"
+    memory.mkdir(parents=True)
+    (memory / "MEMORY.md").write_text("whose?\n")
+    for m in ("ab", "ab2"):
+        body = e.client.get(f"/api/v1/projects/demo/members/{m}/memory").json()
+        assert body["memory_ambiguous"] is True
+        assert [f["label"] for f in body["files"]] == ["CLAUDE.md"], body
+        fid = "memory-" + b"MEMORY.md".hex()
+        assert e.client.get(f"/api/v1/projects/demo/members/{m}/memory/{fid}").status_code == 404
+
+
+def test_memory_ambiguity_counts_copies_and_lead_folders(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from rubban.service import memory as memory_mod
+
+    me = tmp_path / "a-b"
+    assert memory_mod.ambiguous(me, [tmp_path / "a_b"]) is True
+    assert memory_mod.ambiguous(me, [me, tmp_path / "a-b" / ".." / "a-b"]) is False  # itself
+    assert memory_mod.ambiguous(me, [tmp_path / "other"]) is False
+
+
+# --- 007 US4: the Partner shell (research W6, W9.3, W9.4) ---------------------------------------
+
+
+class FakeTmux:
+    """tmux for the partner tests: sessions with their tags and windows, every call logged."""
+
+    def __init__(self) -> None:
+        from rubban.launch import tmux
+
+        self.tmux = tmux
+        self.sessions: dict[str, dict[str, object]] = {}
+        self.calls: list[tuple[str, object]] = []
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> FakeTmux:
+        t = self.tmux
+        monkeypatch.setattr(t, "find", self.find)
+        monkeypatch.setattr(t, "list_sessions", self.list_sessions)
+        monkeypatch.setattr(t, "create_session", self.create_session)
+        monkeypatch.setattr(t, "kill_session", self.kill_session)
+        monkeypatch.setattr(t, "windows", self.windows)
+        for name in ("add_window", "add_window_argv", "paste", "press_enter", "press_escape",
+                     "press_up", "kill_window"):  # fmt: skip
+            monkeypatch.setattr(t, name, self.forbidden(name))
+        return self
+
+    def forbidden(self, name: str):  # type: ignore[no-untyped-def]
+        def call(*a: object, **k: object) -> None:
+            self.calls.append((name, (a, k)))
+            raise AssertionError(f"tmux.{name} must not be called")
+
+        return call
+
+    def list_sessions(self):  # type: ignore[no-untyped-def]
+        return [self.tmux.Session(n, str(s["ws"]), str(s["member"]))
+                for n, s in self.sessions.items()]  # fmt: skip
+
+    def find(self, name: str):  # type: ignore[no-untyped-def]
+        return next((s for s in self.list_sessions() if s.name == name), None)
+
+    def create_session(self, **kw: object) -> None:
+        self.calls.append(("create_session", kw))
+        self.sessions[str(kw["name"])] = {"ws": kw["workspace"], "member": kw["member"],
+                                          "window": kw["window"], "dead": False}  # fmt: skip
+
+    def kill_session(self, name: str, workspace: str) -> bool:
+        self.calls.append(("kill_session", name))
+        s = self.sessions.get(name)
+        if s is None or s["ws"] != workspace:
+            return False
+        del self.sessions[name]
+        return True
+
+    def windows(self, session: str):  # type: ignore[no-untyped-def]
+        s = self.sessions.get(session)
+        if s is None:
+            return []
+        return [self.tmux.Window(str(s["window"]), 0, 1, bool(s["dead"]), None)]
+
+    def created(self) -> list[dict[str, object]]:
+        return [k for n, k in self.calls if n == "create_session"]  # type: ignore[misc]
+
+
+PARTNER_URL = "/api/v1/projects/demo/members/api/partner"
+
+
+def _partner_env(locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch,  # type: ignore[no-untyped-def]
+                 *, terminal: bool = True, tool: bool = True):  # fmt: skip
+    from rubban.service.terminal import TerminalProxy
+    from tests.contract.conftest import make_env
+
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    fake = FakeTmux().install(monkeypatch)
+    e = make_env(locs, tmp_path, cfg.Service.model_validate({"terminal": {"enabled": terminal}}))
+    if terminal:  # mounted when the app is made, as the service does
+        from fastapi.testclient import TestClient
+
+        from rubban.service.app import create_app
+
+        e.board.terminal = TerminalProxy(locs.runtime, 15)
+        e.client = TestClient(create_app(e.board), base_url="http://testserver")
+    (tmp_path / "ws" / "api").mkdir(parents=True, exist_ok=True)
+    _set_tools(locs, partner=tool)
+    return e, {"x-rubban-csrf": e.login()}, fake
+
+
+def test_partner_opens_its_own_session_once_and_records_it(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    e, h, fake = _partner_env(locs, tmp_path, monkeypatch)
+    r = e.client.post(PARTNER_URL, headers=h)
+    assert r.status_code == 201, r.text
+    card = r.json()["card"]
+    (made,) = fake.created()
+    assert made["name"] == "rub_demo_api_partner" and made["name"] != "rub_demo_api"
+    assert (made["workspace"], made["member"]) == ("demo", "api")
+    assert made["argv"] == ["/bin/sh", "-l"] and made["cwd"] == tmp_path / "ws" / "api"
+    launch = repo.get_launch(e.board.conn, card)
+    assert launch is not None and launch.kind == "partner_shell"
+    assert launch.tmux_session == "rub_demo_api_partner" and launch.ended_at is None
+    again = e.client.post(PARTNER_URL, headers=h)
+    assert again.status_code == 201 and again.json()["card"] == card  # one per member
+    assert len(fake.created()) == 1
+    changes = repo.settings_changes(e.board.conn, "demo")
+    assert [(c.key, c.value, c.user_id) for c in changes] == [
+        ("partner_opened", "api", e.owner.id)] * 2  # fmt: skip
+    cards = e.client.get("/api/v1/cards", params={"project": "demo"}).json()["cards"]
+    assert card not in {c["id"] for c in cards}  # never a session card
+
+
+def test_partner_replaces_a_dead_pane(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    e, h, fake = _partner_env(locs, tmp_path, monkeypatch)
+    first = e.client.post(PARTNER_URL, headers=h).json()["card"]
+    fake.sessions["rub_demo_api_partner"]["dead"] = True  # the shell exited
+    second = e.client.post(PARTNER_URL, headers=h).json()["card"]
+    assert second != first and len(fake.created()) == 2
+    assert ("kill_session", "rub_demo_api_partner") in fake.calls
+    old = repo.get_launch(e.board.conn, first)
+    assert old is not None and old.ended_at is not None
+
+
+def test_partner_refuses_a_session_of_that_name_rubban_does_not_own(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    e, h, fake = _partner_env(locs, tmp_path, monkeypatch)
+    fake.sessions["rub_demo_api_partner"] = {"ws": "other", "member": "x", "window": "w",
+                                             "dead": False}  # fmt: skip
+    r = e.client.post(PARTNER_URL, headers=h)
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "name_clash")
+    assert fake.created() == [] and ("kill_session", "rub_demo_api_partner") not in fake.calls
+
+
+def test_partner_waits_for_its_creation_lock(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rubban.launch import lock
+
+    e, h, fake = _partner_env(locs, tmp_path, monkeypatch)
+    monkeypatch.setattr(lock, "LAUNCH_WAIT", 0.2)
+    with lock.launching(locs, "demo", "api_partner"):  # another open of the same shell
+        r = e.client.post(PARTNER_URL, headers=h)
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "launch_busy")
+    assert fake.created() == []
+
+
+def test_partner_is_the_owners_and_needs_the_terminal_and_the_tool(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rubban.service.authz import OWNER_ONLY, Action
+
+    assert Action.PARTNER_SHELL in OWNER_ONLY
+    e, _h, fake = _partner_env(locs, tmp_path, monkeypatch, terminal=False)
+    r = e.client.post(PARTNER_URL, headers={"x-rubban-csrf": e.login()})
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "terminal_off")
+    _set_tools(locs, partner=False)
+    r = e.client.post(PARTNER_URL, headers={"x-rubban-csrf": e.login()})
+    assert (r.status_code, r.json()["error"]["code"]) == (404, "not_found")
+    _set_tools(locs, partner=True)
+    r = e.client.post(PARTNER_URL, headers={"x-rubban-csrf": e.login("brother")})
+    assert (r.status_code, r.json()["error"]["code"]) == (403, "forbidden")
+    r = e.client.post("/api/v1/projects/demo/members/nope/partner",
+                      headers={"x-rubban-csrf": e.login()})  # fmt: skip
+    assert r.status_code == 404
+    assert fake.created() == []
+
+
+def test_the_terminal_serves_a_partner_only_to_the_owner_while_the_tool_is_on(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rubban.service import terminal as term_mod
+
+    e, h, _fake = _partner_env(locs, tmp_path, monkeypatch)
+    card = e.client.post(PARTNER_URL, headers=h).json()["card"]
+
+    def no_ttyd(*_a: object, **_k: object) -> object:
+        raise FileNotFoundError("ttyd")
+
+    monkeypatch.setattr(term_mod.subprocess, "Popen", no_ttyd)
+    assert e.client.get(f"/term/{card}/").status_code == 503  # served: it reached ttyd
+    _set_tools(locs, partner=False)
+    r = e.client.get(f"/term/{card}/")
+    assert (r.status_code, r.json()["error"]["code"]) == (404, "not_found")
+    _set_tools(locs, partner=True)
+    e.login("brother")
+    assert e.client.get(f"/term/{card}/").status_code == 403  # owner only, like the route
+    assert e.client.get(f"/term/{e.launch_id}/").status_code == 503  # a member's: theirs too
+
+
+def test_turning_partner_off_ends_the_shells_and_closes_their_sockets(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """W9.3: on → off with an open socket: the project's partner sessions are killed, their
+    launches end and their terminal sockets close with 4403."""
+    e, h, fake = _partner_env(locs, tmp_path, monkeypatch)
+    card = e.client.post(PARTNER_URL, headers=h).json()["card"]
+
+    closed: list[int] = []
+
+    class Socket:
+        async def close(self, code: int = 1000) -> None:
+            closed.append(code)
+
+    sock, member_sock = Socket(), Socket()
+    assert e.board.terminal is not None
+    e.board.terminal.sockets[card].add(sock)  # type: ignore[arg-type]
+    e.board.terminal.sockets[e.launch_id].add(member_sock)  # type: ignore[arg-type]
+    r = e.client.patch("/api/v1/projects/demo/settings", json={"tools": {"files": True}},
+                       headers=h)  # fmt: skip
+    assert r.status_code == 200 and closed == []  # another switch: nothing ends
+    r = e.client.patch("/api/v1/projects/demo/settings", json={"tools": {"partner": False}},
+                       headers=h)  # fmt: skip
+    assert r.status_code == 200, r.text
+    assert closed == [4403]  # the partner's socket only, never the member's
+    assert "rub_demo_api_partner" not in fake.sessions
+    launch = repo.get_launch(e.board.conn, card)
+    assert launch is not None and launch.ended_at is not None
+    member = repo.get_launch(e.board.conn, e.launch_id)
+    assert member is not None and member.ended_at is None
+
+
+def test_no_card_action_accepts_a_partner_shell(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing types into the partner shell (W6): every card action that could reach a session
+    refuses its launch, and tmux is never asked to paste or press a key."""
+    from starlette.routing import Route
+
+    e, h, fake = _partner_env(locs, tmp_path, monkeypatch)
+    card = e.client.post(PARTNER_URL, headers=h).json()["card"]
+    paths_ = [r.path for r in e.client.app.routes  # type: ignore[attr-defined]
+              if isinstance(r, Route) and "POST" in (r.methods or set())
+              and r.path.startswith("/api/v1/cards/{card_id}/")
+              and r.path != "/api/v1/cards/{card_id}/opened"]  # fmt: skip
+    assert "/api/v1/cards/{card_id}/compose" in paths_ and len(paths_) >= 8
+    for path in paths_:
+        r = e.client.post(path.replace("{card_id}", card), json={"text": "ls"}, headers=h)
+        assert r.status_code in (400, 404, 409), (path, r.status_code, r.text)
+    assert not [c for c in fake.calls if c[0] in ("paste", "press_enter", "press_escape",
+                                                    "press_up")]  # fmt: skip
+
+
+def test_reconcile_ends_partner_shells_of_removed_members_or_with_the_tool_off(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rubban.service.reconcile import Reconciler
+
+    e, h, fake = _partner_env(locs, tmp_path, monkeypatch)
+    card = e.client.post(PARTNER_URL, headers=h).json()["card"]
+    rec = Reconciler(e.board.conn, "*", locs=locs)
+    rec.tick()
+    launch = repo.get_launch(e.board.conn, card)
+    assert launch is not None and launch.ended_at is None and fake.sessions  # kept
+    Reconciler(e.board.conn, "demo", locs=locs, sweep=False).tick()  # a CLI read ends nothing
+    ws = cfg.load_workspace(locs.workspaces / "demo.toml")
+    data = ws.model_dump(by_alias=True)
+    data["members"] = [{"name": "web", "path": str(tmp_path / "ws" / "web")}]
+    cfg.save_workspace(locs, cfg.Workspace.model_validate(data))  # api removed from config
+    Reconciler(e.board.conn, "demo", locs=locs, sweep=False).tick()
+    assert "rub_demo_api_partner" in fake.sessions
+    rec.tick()
+    assert "rub_demo_api_partner" not in fake.sessions
+    launch = repo.get_launch(e.board.conn, card)
+    assert launch is not None and launch.ended_at is not None
+
+
+def test_reconcile_ends_a_partner_whose_shell_exited(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rubban.service.reconcile import Reconciler
+
+    e, h, fake = _partner_env(locs, tmp_path, monkeypatch)
+    card = e.client.post(PARTNER_URL, headers=h).json()["card"]
+    fake.sessions["rub_demo_api_partner"]["dead"] = True
+    Reconciler(e.board.conn, "*", locs=locs).tick()
+    launch = repo.get_launch(e.board.conn, card)
+    assert launch is not None and launch.ended_at is not None
+    assert "rub_demo_api_partner" not in fake.sessions  # its dead pane is not left behind
+
+
+def test_project_stop_ends_an_open_partner_shell(  # type: ignore[no-untyped-def]
+    client, locs: paths.Locations, ws: cfg.Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """007 review I2, on a real (private) tmux: stopping the project ends the partner shell on
+    its own server too, and its launch, as it does the members' sessions."""
+    import os
+    import subprocess
+
+    from rubban.launch import partner, tmux
+
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    c, board = client
+    assert c.post("/api/v1/projects/demo/start").status_code == 202
+    opened = partner.open_shell(locs, board.conn, ws, ws.members[0])
+    name = partner.session_name("demo", "api")
+    server = ["tmux", "-L", tmux.partner_socket(), "-f", os.devnull]
+    own = [*server, "has-session", "-t", f"={name}"]
+    assert subprocess.run(own, capture_output=True).returncode == 0
+    # A web terminal's viewer: an untagged session grouped with the shell's, sharing its window.
+    subprocess.run([*server, "new-session", "-d", "-t", f"={name}"], check=True)
+    listed = [*server, "list-sessions", "-F", "#{session_name}"]
+    assert len(subprocess.run(listed, capture_output=True, text=True).stdout.split()) == 2
+    from rubban.service.terminal import TerminalProxy
+
+    closed: list[int] = []
+
+    class Socket:
+        async def close(self, code: int = 1000) -> None:
+            closed.append(code)
+
+    board.terminal = TerminalProxy(locs.runtime, 15)
+    board.terminal.sockets[opened.card].add(Socket())  # type: ignore[arg-type]
+    stop = c.post("/api/v1/projects/demo/stop")
+    assert stop.status_code == 202, stop.text
+    assert name in stop.json()["stopped"]
+    assert subprocess.run(own, capture_output=True).returncode != 0
+    # The viewer went too, so no shell outlives the stop; its open socket closed (4403).
+    assert subprocess.run(listed, capture_output=True, text=True).stdout.split() == []
+    assert closed == [4403]
+    launch = repo.get_launch(board.conn, opened.card)
+    assert launch is not None and launch.ended_at is not None
+
+
+def _partner_threaded(e):  # type: ignore[no-untyped-def]
+    """One event loop for every request (the service has one), so requests sent from several
+    threads really run side by side on it, as they do in the service."""
+    from fastapi.testclient import TestClient
+
+    client = TestClient(e.client.app, base_url="http://testserver")
+    client.cookies = e.client.cookies
+    return client
+
+
+def test_a_partner_open_and_turning_partner_off_never_leave_a_shell_behind(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """007 review P2: an open that checked the switch, then a change turning it off before the
+    shell exists. The project's partner lock makes the change wait for the open, which it then
+    ends; never a shell running with its tool off."""
+    import threading
+
+    e, h, fake = _partner_env(locs, tmp_path, monkeypatch)
+    entered, release = threading.Event(), threading.Event()
+    create = fake.create_session
+
+    def slow_create(**kw: object) -> None:
+        entered.set()  # the open checked the switch and is making the shell now
+        assert release.wait(10)
+        create(**kw)
+
+    monkeypatch.setattr(fake.tmux, "create_session", slow_create)
+    results: dict[str, int] = {}
+    with _partner_threaded(e) as c:
+        opener = threading.Thread(target=lambda: results.update(
+            open=c.post(PARTNER_URL, headers=h).status_code))  # fmt: skip
+        opener.start()
+        assert entered.wait(10)
+        off = threading.Thread(target=lambda: results.update(off=c.patch(
+            "/api/v1/projects/demo/settings", json={"tools": {"partner": False}},
+            headers=h).status_code))  # fmt: skip
+        off.start()
+        off.join(0.5)
+        assert "off" not in results  # waits for the open under way
+        release.set()
+        opener.join(10)
+        off.join(10)
+    assert results == {"open": 201, "off": 200}
+    assert "rub_demo_api_partner" not in fake.sessions  # the change ended what the open made
+    assert not [lch for lch in repo.active_launches(e.board.conn, "demo")
+                if lch.kind == "partner_shell"]  # fmt: skip
+    r = e.client.post(PARTNER_URL, headers=h)  # and the next open reads the switch afresh
+    assert (r.status_code, r.json()["error"]["code"]) == (404, "not_found")
+
+
+def test_a_partner_terminal_that_registers_after_partner_was_turned_off_is_closed(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """007 review P2, the other order: the terminal passed its checks and is starting while the
+    change turns partner off and closes the sockets it knows of. The socket it then registers
+    is checked again under the same lock and closed with 4403, its ttyd stopped."""
+    import asyncio
+    import threading
+
+    from starlette.websockets import WebSocketDisconnect
+
+    from rubban.service import terminal as term_mod
+
+    e, h, _fake = _partner_env(locs, tmp_path, monkeypatch)
+    card = e.client.post(PARTNER_URL, headers=h).json()["card"]
+    entered, release = threading.Event(), threading.Event()
+    killed: list[str] = []
+    proxy = e.board.terminal
+    assert proxy is not None
+
+    async def slow_start(self, launch):  # type: ignore[no-untyped-def]
+        entered.set()
+        assert await asyncio.to_thread(release.wait, 10)
+        return term_mod._Ttyd(None, "/nonexistent.sock", 0.0)  # type: ignore[arg-type]
+
+    async def kill(self, launch_id: str) -> None:  # type: ignore[no-untyped-def]
+        killed.append(launch_id)
+
+    monkeypatch.setattr(term_mod.TerminalProxy, "_start", slow_start)
+    monkeypatch.setattr(term_mod.TerminalProxy, "_kill", kill)
+    codes: list[int] = []
+    with _partner_threaded(e) as c:
+
+        def connect() -> None:
+            try:
+                origin = {"origin": "http://testserver"}
+                with c.websocket_connect(f"/term/{card}/ws", headers=origin) as ws:
+                    ws.receive_bytes()
+            except WebSocketDisconnect as exc:
+                codes.append(exc.code)
+
+        t = threading.Thread(target=connect)
+        t.start()
+        assert entered.wait(10)
+        r = c.patch("/api/v1/projects/demo/settings", json={"tools": {"partner": False}},
+                    headers=h)  # fmt: skip
+        assert r.status_code == 200, r.text
+        release.set()
+        t.join(10)
+    assert codes == [4403]
+    assert card in killed  # its ttyd goes too
+    assert not proxy.sockets.get(card)

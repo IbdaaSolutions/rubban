@@ -432,6 +432,7 @@ def test_status_shows_each_members_brief_choice(env: paths.Locations, tmp_path: 
     assert "brief: on (this session got revision 1)" in out
     assert "brief: off (this session got revision -)" in out
     assert "separate copies: off" in out
+    assert out.count("    status line: ") == 2  # one per session, never the owner's command
     invoke("down")
 
 

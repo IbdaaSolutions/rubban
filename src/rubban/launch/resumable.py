@@ -33,9 +33,15 @@ def claude_home() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
+def encoded(folder: Path) -> str:
+    """The name Claude Code keeps a folder's conversations and auto-memory under, in
+    ``<config>/projects/``: its real path with every non-alphanumeric character as "-"
+    (measured S6; 007 research W5). Different folders can share one (``/w/a-b``, ``/w/a_b``)."""
+    return _MANGLE.sub("-", os.path.realpath(folder))  # the real path (measured S6)
+
+
 def transcript_path(folder: Path, session_id: str, home: Path | None = None) -> Path:
-    real = os.path.realpath(folder)  # Claude Code records the real path (measured S6)
-    return (home or claude_home()) / "projects" / _MANGLE.sub("-", real) / f"{session_id}.jsonl"
+    return (home or claude_home()) / "projects" / encoded(folder) / f"{session_id}.jsonl"
 
 
 def check(c: repo.Conversation, claude_version: tuple[int, ...] | None) -> Resumable:

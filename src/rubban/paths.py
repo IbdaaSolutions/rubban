@@ -89,6 +89,12 @@ class Locations:
         """Copies of captured plan documents, one folder per conversation (FR-045)."""
         return self.state / "plans" / "versions"
 
+    @property
+    def attachments(self) -> Path:
+        """Images attached to board messages, one folder per conversation (006 R6): named to
+        the session by absolute path, never copied into a member."""
+        return self.state / "attachments"
+
 
 def _default_runtime() -> Path:
     return Path("/tmp") / f"{APP}-{os.getuid()}"  # noqa: S108 — checked by ensure_private_dir

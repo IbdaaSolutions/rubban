@@ -29,6 +29,10 @@ def locs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[paths.Loca
     monkeypatch.setenv("RUBBAN_RUNTIME_DIR", str(loc.runtime))
     # Never the user's own ~/.claude: resumability checks (and the stand-in claude) use this.
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-config"))
+    # Nor the host's managed settings (008 research U2): a test names its own.
+    from rubban.launch import settings
+
+    monkeypatch.setattr(settings, "MANAGED_SETTINGS", tmp_path / "managed-settings.json")
     prepared = paths.prepare(loc)
     # A free port per test, so the service under test never clashes with a real board.
     import socket
@@ -62,7 +66,9 @@ def tmux_socket(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     monkeypatch.setenv("RUBBAN_TMUX_SOCKET", name)
     monkeypatch.setenv("RUBBAN_TMUX_CONF", os.devnull)  # never run the user's tmux.conf
     yield name
-    subprocess.run(["tmux", "-L", name, "kill-server"], capture_output=True)
+    # The partner shells' own server (007 review P1) is named after the private one.
+    for server in (name, f"{name}-partner"):
+        subprocess.run(["tmux", "-L", server, "kill-server"], capture_output=True)
 
 
 @pytest.fixture

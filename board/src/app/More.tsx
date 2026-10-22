@@ -1,13 +1,13 @@
 import { useTranslation } from "react-i18next";
 
 import { Icon, type IconName } from "../components/Icon";
-import { Connection, useAbout, Versions } from "./AppFooter";
+import { Connection, PlanWindows, useAbout, Versions } from "./AppFooter";
 import { openAccountMenu } from "./IconNav";
 import { useLive } from "./live";
 import { href } from "./router";
 
 // The phone's More screen (005 FR-025): the places the desktop's icon navigation reaches, and the
-// footer's facts (connection and versions).
+// footer's facts (connection, versions and, 008, the plan windows).
 export function More({ owner }: { owner: boolean }) {
   const { t } = useTranslation();
   const about = useAbout();
@@ -32,6 +32,7 @@ export function More({ owner }: { owner: boolean }) {
       <ul className="more-list">
         {row("home", t("inav.home"), "#/")}
         {row("search", t("inav.search"), "#/search")}
+        {row("usage", t("inav.usage"), "#/usage")}
         {owner && row("projects", t("inav.projects"), "#/spaces")}
         <li>
           <button type="button" className="more-row" onClick={openAccountMenu}>
@@ -46,6 +47,7 @@ export function More({ owner }: { owner: boolean }) {
       <p className="more-foot">
         <Connection />
         <Versions about={about} />
+        <PlanWindows />
       </p>
     </section>
   );

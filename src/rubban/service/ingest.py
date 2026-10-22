@@ -26,11 +26,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
-from rubban import hookfwd, paths
+from rubban import hookfwd, paths, statusfwd
 from rubban.config import models as cfg
 from rubban.launch import settings, tmux
 from rubban.launch.argv import copy_folder
-from rubban.service import plans
+from rubban.service import files, plans, workbench_files
 from rubban.service.remote import RemoteControl
 from rubban.store import db, repo
 
@@ -207,8 +207,14 @@ class Ingest:
         # PID_RETRY_SECONDS (a pane still starting, or tmux busy).
         self.pid_misses: dict[str, float] = {}
         self.clock: Callable[[], float] = time.monotonic
+        # Status-line readings arrive on every update (008 research U1): the board hears of a
+        # launch's usage at most once per USAGE_EVERY. launch id -> when it last heard, and the
+        # launches with a held change still to send (memory only).
+        self.usage_told: dict[str, float] = {}
+        self.usage_held: set[str] = set()
 
     PID_RETRY_SECONDS = 5.0
+    USAGE_EVERY = 5.0
 
     def _sender(self, launch_id: str | None, origin: str) -> str:
         """``message:<name>`` when the sender of a cross-session message is a session Rubban
@@ -481,20 +487,56 @@ class Ingest:
     def _conversation_reply(
         self, env: dict[str, object], launch_id: str, conversation_id: str
     ) -> None:
+        recorded = self._record_reply(env, launch_id, conversation_id)
+        if recorded is not None:
+            self._file_versions(conversation_id, *recorded)
+
+    def _file_versions(self, conversation_id: str, message_id: str, text: str) -> None:
+        """007 W9.7: the versions of the files a recorded reply names, seen now. The walk (at
+        most MAX_CANDIDATES files, from the conversation's own folder) runs on the worker
+        thread; the rows are written here, on the loop's connection. Outside an event loop
+        (tests, tools) both run here. A failure never drops the event."""
+        root = files.conversation_root(repo.get_conversation(self.conn, conversation_id))
+        if root is None:
+            return
+
+        def record(refs: list[files.FileRef]) -> None:
+            try:
+                workbench_files.record_found(self.conn, conversation_id, {message_id: refs})
+            except sqlite3.Error:
+                log.warning("ingest: file versions could not be recorded")
+
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            record(workbench_files.reply_files(root, text))
+            return
+
+        def work() -> None:
+            refs = workbench_files.reply_files(root, text)
+            if refs:
+                loop.call_soon_threadsafe(record, refs)
+
+        self.captures.submit(work)
+
+    def _record_reply(
+        self, env: dict[str, object], launch_id: str, conversation_id: str
+    ) -> tuple[str, str] | None:
         """The conversation exception (Constitution VI) for a v2 launch: the final reply goes to
-        the conversation of the Claude session that produced it, never another one (FR-003)."""
+        the conversation of the Claude session that produced it, never another one (FR-003).
+        Returns (message id, text) of the reply recorded, None when there was none."""
         launch = repo.get_launch(self.conn, launch_id)
         if launch is None or launch.kind not in ("lead_session", "member_session"):
-            return
+            return None
         reply, missed = env.get("reply"), env.get("reply_missed") is True
         if isinstance(reply, str) and reply.strip():
             text, truncated = reply[: hookfwd.REPLY_MAX], len(reply) > hookfwd.REPLY_MAX
         elif missed:
             text, truncated = "", False
         else:
-            return
+            return None
         limits = self.history(launch.workspace)
-        repo.add_conversation_message(
+        mid = repo.add_conversation_message(
             self.conn, conversation_id=conversation_id, launch_id=launch_id,
             author="lead" if launch.kind == "lead_session" else "agent", text=text,
             truncated=truncated or env.get("reply_truncated") is True, missed=missed and not text,
@@ -502,6 +544,7 @@ class Ingest:
             max_age_days=limits.max_age_days if limits else None,
             max_messages=limits.max_messages if limits else None,
         )  # fmt: skip
+        return (mid, text) if text else None
 
     def _capture_plan(self, launch_id: str, conversation_id: str) -> None:
         """A verified Stop: the plan this turn wrote, into the conversation its own session
@@ -573,11 +616,117 @@ class Ingest:
         ).fetchone()
         return row["origin"] if row is not None else None
 
+    def _statusline(self, env: dict[str, object], *, spooled: bool) -> bool:
+        """A status-line reading (008 research U3, U4): after the same secret check as a v2 hook,
+        the usage is validated again and recorded against the Claude session it names, bound to
+        a conversation through the launch's own binding (unbound: kept without one). It is never
+        an observation, so no lane moves (Principle V), and never taken from the spool."""
+        if spooled:
+            log.warning("ingest: dropped a spooled status-line reading")
+            return False
+        launch_id, token = env.get("launch"), env.get("token")
+        launch = repo.get_launch(self.conn, launch_id) if isinstance(launch_id, str) else None
+        if (
+            env.get("v") != 2
+            or launch is None
+            or launch.hook_token_hash is None
+            or launch.kind not in ("lead_session", "member_session")
+            or not isinstance(token, str)
+            or not hmac.compare_digest(settings.token_hash(token), launch.hook_token_hash)
+        ):
+            log.warning("ingest: dropped an unproven status-line reading")
+            return False
+        session_id = statusfwd.session_id(env.get("session_id"))
+        if session_id is None:
+            log.warning("ingest: dropped a status-line reading without a session id")
+            return False
+        received = _received_at(env)
+        at = (
+            datetime.fromisoformat(received).astimezone(UTC).isoformat(timespec="milliseconds")
+            if received
+            else db.now()
+        )
+        usage = statusfwd.clean(env.get("usage"))
+        repo.record_usage(
+            self.conn, launch.id, session_id, usage, at,
+            branch_first=self._branch_session(launch, session_id),
+        )  # fmt: skip
+        self._usage_changed(launch.id)
+        return True
+
+    def _branch_session(self, launch: repo.Launch, session_id: str) -> bool:
+        """Whether a session's first reading is a baseline (research U5, U9): a fork may carry
+        its parent's totals. Only the branch's own session is: on a branch launch, the session
+        its branch conversation was bound to, or any while that binding is not known yet
+        (``launch_mode`` is known before it arrives); else a conversation of origin ``branch``
+        and its own bound session. A ``/clear`` session on a branch launch starts at zero, so
+        its first reading is its own spend, never a baseline. ``record_usage`` applies it only
+        when the session has no earlier reading."""
+        if launch.launch_mode == "branch":
+            first = repo.first_launch_session(self.conn, launch.id)
+            if first is None or first[1] is None:
+                return launch.claude_session_id in (None, session_id)
+            return first[1] == session_id
+        cid = repo.session_conversation(self.conn, launch.id, session_id)
+        c = repo.get_conversation(self.conn, cid) if cid else None
+        return c is not None and c.origin == "branch" and c.claude_session_id == session_id
+
+    def keep_only_usage(self, live: set[str]) -> None:
+        """Forget the status-line state of every launch not in ``live`` (it has ended), as
+        Remote Control's link is forgotten: when its reading was last told and any reading
+        still held, and its pane's process id. Memory only, so it never grows with past
+        launches. The stored readings stay: the newest per session is the next amount's base
+        (008 research U9), and retention removes them (``repo.prune_usage``)."""
+        for launch_id in [k for k in self.usage_told if k not in live]:
+            del self.usage_told[launch_id]
+        self.usage_held &= live
+        for held in (self.pids, self.pid_misses):
+            for launch_id in [k for k in held if k not in live]:
+                del held[launch_id]
+
+    def _usage_changed(self, launch_id: str) -> None:
+        """Tell the board of a launch's new reading at most once per USAGE_EVERY. A reading in
+        between is held, and still told once the interval has passed: on the event loop by a
+        timer, elsewhere by ``flush_usage``. Hook-driven changes never come through here, so
+        nothing a hook says waits."""
+        now = self.clock()
+        last = self.usage_told.get(launch_id)
+        if last is None or now - last >= self.USAGE_EVERY:
+            self.usage_held.discard(launch_id)
+            self.usage_told[launch_id] = now
+            self.on_change(launch_id)
+            return
+        if launch_id in self.usage_held:
+            return
+        self.usage_held.add(launch_id)
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return  # outside the service: flush_usage() sends it
+        loop.call_later(self.USAGE_EVERY - (now - last), self._tell_held, launch_id)
+
+    def _tell_held(self, launch_id: str) -> None:
+        if launch_id in self.usage_held:
+            self.usage_held.discard(launch_id)
+            self.usage_told[launch_id] = self.clock()
+            self.on_change(launch_id)
+
+    def flush_usage(self) -> None:
+        """Send every held usage change whose interval has passed."""
+        now = self.clock()
+        for launch_id in sorted(self.usage_held):
+            if now - self.usage_told.get(launch_id, now) >= self.USAGE_EVERY:
+                self._tell_held(launch_id)
+
     def handle(self, raw: bytes | str, *, spooled: bool = False) -> bool:
         try:
-            env = _valid(json.loads(raw))
+            parsed: object = json.loads(raw)
         except ValueError:
-            env = None
+            parsed = None
+        obj = cast(dict[str, object], parsed) if isinstance(parsed, dict) else None
+        if obj is not None and obj.get("kind") == statusfwd.KIND:
+            return self._statusline(obj, spooled=spooled)
+        env = _valid(obj)
         if env is None:
             log.warning("ingest: dropped invalid envelope")
             return False
@@ -645,7 +794,11 @@ class Ingest:
                 repo.remember_command(self.conn, launch_id, recorded, command)
         mode = env.get("permission_mode")
         if launch_id and isinstance(mode, str) and mode:
-            repo.set_permission_mode(self.conn, launch_id, mode, _received_at(env))
+            event = env.get("event")
+            repo.set_permission_mode(
+                self.conn, launch_id, mode, _received_at(env),
+                event if isinstance(event, str) and event else None,
+            )  # fmt: skip
         if launch_id and not spooled:
             self._remote_control(env, launch_id)
         if launch_id and env.get("event") == "Stop":

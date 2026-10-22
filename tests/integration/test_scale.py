@@ -135,3 +135,93 @@ def test_list_home_and_search_under_a_second(locs: paths.Locations, tmp_path: Pa
     assert sum(len(r["sessions"]) for r in home) >= 20 * RUNNING_PER_PROJECT
     print("SC-004:", {k: f"{v:.3f}s" for k, v in results.items()})
     assert all(v < 1.0 for v in results.values()), results
+
+
+def seed_usage(locs: paths.Locations, tmp_path: Path) -> sqlite3.Connection:
+    """008: 20 projects, 5,000 conversations, each with its own session, kept reading and
+    Stop observations, and 50,000 daily amounts over 90 days across two models."""
+    conn = db.connect(locs.database)
+    for p in range(20):
+        name = f"proj-{p:02d}"
+        members = [{"name": f"m{m:02d}", "path": str(tmp_path / name / f"m{m:02d}")}
+                   for m in range(10)]  # fmt: skip
+        cfg.save_workspace(locs, cfg.Workspace.model_validate(
+            {"name": name, "root": str(tmp_path / name), "members": members,
+             "show_cost": True}))  # fmt: skip
+    today = datetime.now().astimezone()
+    with repo.transaction(conn):
+        launches = {
+            (p, m): repo.record_launch(
+                conn, workspace=f"proj-{p:02d}", member=f"m{m:02d}", kind="member_session",
+                tmux_session=f"rub-proj-{p:02d}-m{m:02d}", tmux_window="claude", argv=[],
+                settings_path=None,
+            )
+            for p in range(20) for m in range(10)
+        }  # fmt: skip
+        daily: list[tuple[object, ...]] = []
+        samples: list[tuple[object, ...]] = []
+        stops: list[tuple[object, ...]] = []
+        for i in range(5000):
+            p, m = i % 20, (i // 20) % 10
+            lid, sid = launches[(p, m)], f"{i:08x}-3f40-4a5b-9c6d-7e8f90a1b2c3"
+            cid = repo.create_conversation(
+                conn, workspace=f"proj-{p:02d}", member=f"m{m:02d}", folder=f"/w/{p}/{m}",
+                state="stopped", title=f"task {i}", title_source="user",
+                claude_session_id=sid, bound_source="hook",
+            )  # fmt: skip
+            repo.link_launch(conn, lid, cid, sid, at=(today - timedelta(days=90)).isoformat())
+            for k in range(10):
+                at = (today - timedelta(days=(i + k * 9) % 90)).isoformat()
+                daily.append((sid, at[:10], ("opus", "sonnet")[k % 2], 0, cid, lid,
+                              f"proj-{p:02d}", f"m{m:02d}", at, 0.1, 10, 2, 60_000))  # fmt: skip
+            samples.append((sid, lid, cid, today.isoformat(), "opus", 1.0, 100, 20, 600_000,
+                            40_000, 10, 5_000, 30_000))  # fmt: skip
+            for k in range(2):
+                stops.append((db.new_id(), lid, "hook:Stop", "turn_ended",
+                              (today - timedelta(hours=k)).isoformat(), sid))  # fmt: skip
+        conn.executemany(
+            "INSERT INTO usage_daily (session_id, day, model, utc_offset_min, conversation_id,"
+            " launch_id, workspace, member, at, cost_usd, lines_added, lines_removed,"
+            " duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            daily,
+        )
+        conn.executemany(
+            "INSERT INTO usage_sample (session_id, launch_id, conversation_id, at, model,"
+            " cost_usd, lines_added, lines_removed, duration_ms, context_tokens, cur_input,"
+            " cur_cache_write, cur_cache_read) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            samples,
+        )
+        conn.executemany(
+            "INSERT INTO observation (id, launch_id, source, kind, received_at,"
+            " claude_session_id) VALUES (?, ?, ?, ?, ?, ?)",
+            stops,
+        )
+    return conn
+
+
+def test_the_usage_page_answers_under_a_second(locs: paths.Locations, tmp_path: Path) -> None:
+    """008 (review): the usage page's batched reads at 20 projects, 5,000 conversations and
+    50,000 daily rows, for every range and with filters, each under 1 s."""
+    conn = seed_usage(locs, tmp_path)
+    assert conn.execute("SELECT COUNT(*) FROM usage_daily").fetchone()[0] == 50_000
+    auth.create_user(conn, "owner", PASSWORD)
+    c = TestClient(create_app(Board(conn=conn, locs=locs, service=cfg.Service())),
+                   base_url="http://testserver")  # fmt: skip
+    c.post("/api/v1/auth/login", json={"username": "owner", "password": PASSWORD})
+
+    def get(**params: str) -> float:
+        return timed(lambda: c.get("/api/v1/usage", params=params).raise_for_status())
+
+    results = {
+        "all": get(range="all"),
+        "30d": get(range="30d"),
+        "7d": get(range="7d"),
+        "all_model": get(range="all", model="sonnet"),
+        "all_search": get(range="all", q="task 4"),
+        "project_member": get(range="all", project="proj-03", member="m04"),
+    }
+    u = c.get("/api/v1/usage", params={"range": "all"}).json()
+    assert len(u["conversations"]) == 5000 and u["without_usage"] == 0
+    assert all(r["turns"] == 2 for r in u["conversations"])
+    print("SC-004 usage:", {k: f"{v:.3f}s" for k, v in results.items()})
+    assert all(v < 1.0 for v in results.values()), results

@@ -1,45 +1,105 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, type Me } from "../api";
+import { Icon } from "../components/Icon";
 import { Menu } from "../components/Menu";
+import { Modal } from "../components/Modal";
 import { countOptions, formatCount } from "../components/numbers";
 import { locales, setLanguage } from "../i18n";
+import { useLayout } from "./layout";
 import { needsYou, ROOM, useLive } from "./live";
+import { useNeedsYouCount } from "./needsCount";
 import { PaletteButton } from "./CommandPalette";
 import { ProjectSwitcher } from "./ProjectSwitcher";
-import { go, threadHref } from "./router";
-import { applyTheme, type Theme } from "./theme";
+import { prefWriter } from "./prefs";
+import { go, projectHref, threadHref } from "./router";
+import { applyPalette, applyTheme, knownPalette, PALETTES, type Palette, type Theme } from "./theme";
 
-// One compact row (FR-095, SC-011): the name (Home), the project switcher, how many sessions of
-// this project need you, the connection, and an account menu holding every setting.
+const ACCOUNT_EVENT = "rubban:account-menu"; // IconNav's and More's Settings (005)
+
+/** 010 FR-005: the palettes as swatch buttons. The chosen one is pressed (aria-pressed) and
+ *  carries a check, so it never reads by colour alone; the name is always written. */
+export function PaletteSwatches({ value, onChange }: { value: Palette; onChange: (p: Palette) => void }) {
+  const { t } = useTranslation();
+  return (
+    <fieldset className="swatches">
+      <legend>{t("settings.colours")}</legend>
+      <div className="swatch-row">
+        {PALETTES.map((p) => (
+          <button
+            key={p}
+            type="button"
+            className="swatch"
+            data-swatch={p}
+            aria-pressed={value === p}
+            onClick={() => onChange(p)}
+          >
+            <span className="swatch-chip" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+            <span className="swatch-name">{t(`settings.colours_${p}`)}</span>
+            <span className="swatch-check">
+              <Icon name="check" size={16} />
+            </span>
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+// One compact row (FR-095, SC-011): the name (Home), the project switcher, how many sessions
+// need you across every project (010 FR-014: the Needs you tab's count), the connection, and
+// an account menu holding every setting. On a phone the account menu opens as a bottom sheet
+// (010 FR-015).
 export function Header({ me }: { me: Me }) {
   const { t, i18n } = useTranslation();
   const { cards, online, project } = useLive();
+  const phone = useLayout() === "phone";
   const [theme, setTheme] = useState<Theme>(me.theme);
+  const [palette, setPalette] = useState<Palette>(() => knownPalette(me.palette));
+  const [sheet, setSheet] = useState(false);
+  const avatar = useRef<HTMLButtonElement>(null);
   // A choice that was not saved says so: it applies now, but would be lost on the next visit.
   const [unsaved, setUnsaved] = useState(false);
-  const save = (change: { theme?: Theme; locale?: string }) =>
-    api.updateMe(change).then(
-      () => setUnsaved(false),
-      () => setUnsaved(true),
-    );
+  // One write at a time, the newest choice last (010 review): see prefs.ts.
+  const [writer] = useState(() => prefWriter((change) => api.updateMe(change), (saved) => setUnsaved(!saved)));
+  const save = (change: { theme?: Theme; locale?: string; palette?: Palette }) => writer.write(change);
   // One count for the pill and the tab title. Offline, the cards are last known, not current,
   // so nothing is counted (akhiq T090 cycles 5-6).
   const waiting = online ? (cards ?? []).filter(needsYou) : [];
+  // The count is every project's, as the phone's Needs you tab counts (010 FR-014); the pill
+  // opens this project's first, else Home's queue.
+  const count = useNeedsYouCount();
 
   useEffect(() => {
     const name = t("app.name");
-    document.title = waiting.length
-      ? t("header.title_count", countOptions(waiting.length, i18n.language, { name }))
+    document.title = count
+      ? t("header.title_count", countOptions(count, i18n.language, { name }))
       : name;
-  }, [waiting.length, t, i18n.language]);
+  }, [count, t, i18n.language]);
 
   const changeTheme = (next: Theme) => {
     setTheme(next);
     applyTheme(next);
-    void save({ theme: next });
+    save({ theme: next });
   };
+  // Applies at once, without a reload, and is saved to the user like the theme (FR-004, FR-005).
+  const changePalette = (next: Palette) => {
+    setPalette(applyPalette(next));
+    save({ palette: next });
+  };
+
+  // On a phone, Settings elsewhere (IconNav, More) opens the sheet; the desktop Menu listens itself.
+  useEffect(() => {
+    if (!phone) return;
+    const open = () => setSheet(true);
+    window.addEventListener(ACCOUNT_EVENT, open);
+    return () => window.removeEventListener(ACCOUNT_EVENT, open);
+  }, [phone]);
   const changeLanguage = async (code: string) => {
     try {
       await setLanguage(code);
@@ -47,9 +107,101 @@ export function Header({ me }: { me: Me }) {
       setUnsaved(true); // the language could not load: it neither applies nor is saved
       return;
     }
-    void save({ locale: code });
+    save({ locale: code });
   };
   const first = waiting[0];
+  const initial = (
+    <span className="avatar" aria-hidden="true">
+      {(Array.from(me.display_name || me.username)[0] ?? "").toUpperCase()}
+    </span>
+  );
+  const accountBody = (close: () => void) => (
+    <>
+      {!phone && (
+        <p className="menu-title">
+          <bdi>{me.display_name || me.username}</bdi>
+        </p>
+      )}
+      <label className="field">
+        <span>{t("settings.language")}</span>
+        <select
+          id="lang"
+          className="select"
+          value={i18n.language}
+          onChange={(e) => void changeLanguage(e.target.value)}
+        >
+          {locales().map((l) => (
+            <option
+              key={l.code}
+              value={l.code}
+              lang={l.code}
+              dir={l.dir}
+            >
+              {l.native_name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <fieldset className="segmented">
+        <legend>{t("settings.theme")}</legend>
+        {(["system", "light", "dark"] as const).map((v) => (
+          <label key={v} className="segment">
+            <input
+              type="radio"
+              name="theme"
+              value={v}
+              checked={theme === v}
+              onChange={() => changeTheme(v)}
+            />
+            <span>{t(`settings.theme_${v}`)}</span>
+          </label>
+        ))}
+      </fieldset>
+      <PaletteSwatches value={palette} onChange={changePalette} />
+      {unsaved && (
+        <p className="menu-note" role="status">
+          {t("settings.not_saved")}
+        </p>
+      )}
+      {me.is_owner && (
+        <button
+          type="button"
+          className="menu-item"
+          onClick={() => {
+            close();
+            go({ name: "users" });
+          }}
+        >
+          {t("users.title")}
+        </button>
+      )}
+      {me.is_owner && (
+        <button
+          type="button"
+          className="menu-item"
+          onClick={() => {
+            close();
+            go({ name: "spaces" });
+          }}
+        >
+          {t("spaces.title")}
+        </button>
+      )}
+      <button
+        type="button"
+        className="menu-item"
+        onClick={() =>
+          api
+            .logout()
+            .finally(() =>
+              window.dispatchEvent(new Event("rubban:signed-out")),
+            )
+        }
+      >
+        {t("auth.sign_out")}
+      </button>
+    </>
+  );
 
   return (
     <header className="header">
@@ -64,117 +216,51 @@ export function Header({ me }: { me: Me }) {
             {t("header.reconnecting")}
           </span>
         )}
-        {!online ? null : waiting.length > 0 && first ? (
+        {!online || count === null ? null : count > 0 ? (
           <a
             className="pill pill-attention"
-            href={threadHref(project, first.kind === "lead_session" ? ROOM : first.name)}
+            href={first ? threadHref(project, first.kind === "lead_session" ? ROOM : first.name) : projectHref(null)}
           >
             {/* Phones show the count alone (room for the switcher); the sentence is always read. */}
             <span className="pill-count" aria-hidden="true">
-              {formatCount(waiting.length, i18n.language)}
+              {formatCount(count, i18n.language)}
             </span>
-            <span className="pill-text">{t("header.needs_you", countOptions(waiting.length, i18n.language))}</span>
+            <span className="pill-text">{t("header.needs_you", countOptions(count, i18n.language))}</span>
           </a>
         ) : (
-          cards && <span className="pill">{t("header.all_clear")}</span>
+          <span className="pill">{t("header.all_clear")}</span>
         )}
-        <Menu
-          openOn="rubban:account-menu"
-          label={t("account.menu")}
-          button={
-            <span className="avatar" aria-hidden="true">
-              {(
-                Array.from(me.display_name || me.username)[0] ?? ""
-              ).toUpperCase()}
-            </span>
-          }
-        >
-          {(close) => (
-            <>
-              <p className="menu-title">
-                <bdi>{me.display_name || me.username}</bdi>
-              </p>
-              <label className="field">
-                <span>{t("settings.language")}</span>
-                <select
-                  id="lang"
-                  className="select"
-                  value={i18n.language}
-                  onChange={(e) => void changeLanguage(e.target.value)}
-                >
-                  {locales().map((l) => (
-                    <option
-                      key={l.code}
-                      value={l.code}
-                      lang={l.code}
-                      dir={l.dir}
-                    >
-                      {l.native_name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <fieldset className="segmented">
-                <legend>{t("settings.theme")}</legend>
-                {(["system", "light", "dark"] as const).map((v) => (
-                  <label key={v} className="segment">
-                    <input
-                      type="radio"
-                      name="theme"
-                      value={v}
-                      checked={theme === v}
-                      onChange={() => changeTheme(v)}
-                    />
-                    <span>{t(`settings.theme_${v}`)}</span>
-                  </label>
-                ))}
-              </fieldset>
-              {unsaved && (
-                <p className="menu-note" role="status">
-                  {t("settings.not_saved")}
-                </p>
-              )}
-              {me.is_owner && (
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
-                    close();
-                    go({ name: "users" });
-                  }}
-                >
-                  {t("users.title")}
-                </button>
-              )}
-              {me.is_owner && (
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
-                    close();
-                    go({ name: "spaces" });
-                  }}
-                >
-                  {t("spaces.title")}
-                </button>
-              )}
-              <button
-                type="button"
-                className="menu-item"
-                onClick={() =>
-                  api
-                    .logout()
-                    .finally(() =>
-                      window.dispatchEvent(new Event("rubban:signed-out")),
-                    )
-                }
-              >
-                {t("auth.sign_out")}
-              </button>
-            </>
-          )}
-        </Menu>
+        {phone ? (
+          <button
+            ref={avatar}
+            type="button"
+            className="button button-quiet"
+            aria-label={t("account.menu")}
+            aria-haspopup="dialog"
+            aria-expanded={sheet}
+            onClick={() => setSheet(true)}
+          >
+            {initial}
+          </button>
+        ) : (
+          <Menu openOn={ACCOUNT_EVENT} label={t("account.menu")} button={initial}>
+            {accountBody}
+          </Menu>
+        )}
       </div>
+      {phone && sheet && (
+        <Modal
+          variant="sheet"
+          title={<bdi>{me.display_name || me.username}</bdi>}
+          className="account-sheet"
+          onClose={() => setSheet(false)}
+          returnFocus={avatar}
+        >
+          <div className="account-sheet-body" role="group" aria-label={t("account.menu")}>
+            {accountBody(() => setSheet(false))}
+          </div>
+        </Modal>
+      )}
     </header>
   );
 }

@@ -91,3 +91,42 @@ def test_the_sweep_reaches_conversations_nobody_opens(locs: paths.Locations, con
     assert sweep_retention(conn, locs) == 1
     assert [m.text for m in repo.conversation_messages(conn, cid).messages] == ["new"]
     assert len(repo.conversation_messages(conn, orphan).messages) == 1  # no config: untouched
+
+
+def test_the_sweep_prunes_usage_rows_by_age_only(locs: paths.Locations, conn) -> None:  # type: ignore[no-untyped-def]
+    """008 research U4, U9: daily amounts follow the project's age limit; they hold no text, so
+    the message count does not apply. Unbound daily rows of the project go by age too. The
+    newest sample per session is the next amount's base and is never pruned by age: it goes
+    with its conversation or launch, or the clear (review)."""
+    from rubban.service.reconcile import sweep_retention
+
+    w = cfg.Workspace.model_validate({"name": "demo", "root": "/tmp/r", "history": {
+        "max_age_days": 30, "max_messages": 50},
+        "members": [{"name": "api", "path": "/tmp/r/api"}]})  # fmt: skip
+    cfg.save_workspace(locs, w)
+    lid = repo.record_launch(conn, workspace="demo", member="api", kind="member_session",
+                             tmux_session="s", tmux_window="claude", argv=[],
+                             settings_path=None)  # fmt: skip
+    cid = _conv(conn)
+    sids = {age: f"0b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b2{age:02d}" for age in (1, 40, 41, 50)}
+    for age in (1, 40):
+        repo.link_launch(conn, lid, cid, sids[age])
+    for age, sid in sids.items():  # 41 and 50: never bound to a conversation
+        repo.record_usage(conn, lid, sid, {"cost": 1.0, "model": "m"}, ago(age),
+                          branch_first=False)  # fmt: skip
+    gone_lid = repo.record_launch(conn, workspace="gone", member="x", kind="member_session",
+                                  tmux_session="g", tmux_window="claude", argv=[],
+                                  settings_path=None)  # fmt: skip
+    orphan = "0b7c1d2e-3f40-4a5b-9c6d-7e8f90a1b299"
+    repo.record_usage(conn, gone_lid, orphan, {"cost": 1.0}, ago(4000), branch_first=False)
+    repo.create_conversation(conn, workspace="gone", member="x", folder="/w/x")
+    sweep_retention(conn, locs)
+    kept = {r["session_id"] for r in conn.execute("SELECT session_id FROM usage_daily")}
+    assert kept == {sids[1], orphan}  # no config for "gone": untouched
+    samples = {r["session_id"] for r in conn.execute("SELECT session_id FROM usage_sample")}
+    assert samples == {*sids.values(), orphan}
+    # A late resume of the 40-day-old session adds only its increase, never its whole total.
+    repo.record_usage(conn, lid, sids[40], {"cost": 1.5, "model": "m"}, ago(0),
+                      branch_first=False)  # fmt: skip
+    (added,) = conn.execute("SELECT cost_usd FROM usage_daily WHERE session_id = ?", (sids[40],))
+    assert added[0] == pytest.approx(0.5)

@@ -72,6 +72,10 @@
     "theme_system": "System",
     "theme_light": "Light",
     "theme_dark": "Dark",
+    "colours": "Colours",
+    "colours_ember": "Ember",
+    "colours_slate": "Slate",
+    "colours_tide": "Tide",
     "not_saved": "Not saved: this choice applies now but may be lost when you return."
   },
   "users": {
@@ -102,10 +106,24 @@
       "up": "↑",
       "down": "↓",
       "ctrl_c": "Ctrl+C",
-      "enter": "Enter"
+      "enter": "Enter",
+      "left": "←",
+      "right": "→"
     },
     "unavailable": "The terminal could not start on the host. Try again, or use the Claude app link or rub attach.",
-    "opening": "Opening the terminal…"
+    "opening": "Opening the terminal…",
+    "size": "Text size",
+    "size_down": "Smaller text",
+    "size_up": "Larger text",
+    "place": "Terminal position",
+    "place_docked": "Docked",
+    "place_overlay": "Overlay",
+    "key_name": {
+      "up": "Up arrow",
+      "down": "Down arrow",
+      "left": "Left arrow",
+      "right": "Right arrow"
+    }
   },
   "errors": {
     "signed_out": "Your sign-in ended. Sign in again.",
@@ -174,7 +192,9 @@
     "rc_name_empty": "The Remote Control name is empty.",
     "rc_name_too_long": "The Remote Control name is too long.",
     "rc_name_invalid": "The Remote Control name must be one line of visible text, not starting with \"-\".",
-    "rc_name_without_remote_control": "A Remote Control name turns it on, so it can't be used with Remote Control off."
+    "rc_name_without_remote_control": "A Remote Control name turns it on, so it can't be used with Remote Control off.",
+    "locked": "This session is locked from the board, so nothing was sent to it.",
+    "needs_files": "Notes need the Files tool: turn Files on first."
   },
   "composer": {
     "send": "Send",
@@ -204,7 +224,8 @@
       "tmux_failed": "The session couldn't be reached. Nothing was sent.",
       "empty_text": "Write something first.",
       "text_too_long": "That's too long for one message.",
-      "control_characters": "Control characters (such as Escape) can't be sent. Remove them and try again."
+      "control_characters": "Control characters (such as Escape) can't be sent. Remove them and try again.",
+      "slash_not_allowed": "{{command}} must be sent on its own, with nothing else in the message: no other text, images or mentions."
     },
     "to": "To",
     "mention": "@ Mention",
@@ -217,6 +238,67 @@
     "label_agent": "Message to {{name}}",
     "everyone_note_one": "The lead will pass this to the {{count}} agent.",
     "everyone_note_other": "The lead will pass this to all {{count}} agents."
+  },
+  "prompts": {
+    "title": "Saved prompts",
+    "new": "New",
+    "new_label": "New saved prompt",
+    "edit": "Edit or delete “{{label}}”",
+    "load_failed": "Saved prompts couldn't be loaded.",
+    "reload": "Try again",
+    "editor": {
+      "title_new": "New saved prompt",
+      "title_edit": "Edit saved prompt",
+      "label": "Label",
+      "label_hint": "Shown on the chip. Up to {{max}} characters.",
+      "text": "Text",
+      "text_hint": "Tapping the chip puts this text in the message box exactly as written. Nothing is sent until you press Send.",
+      "scope": "For",
+      "scope_member": "Only {{name}}",
+      "scope_lead": "Only the lead",
+      "scope_project": "Every session in this project",
+      "scope_fixed": "This can't be changed after saving.",
+      "saved_by": "Saved by {{user}}",
+      "save": "Save",
+      "delete": "Delete",
+      "delete_confirm": "Delete the saved prompt “{{label}}”? It goes for everyone who uses this board."
+    },
+    "errors": {
+      "bad_scope": "Choose who the prompt is for.",
+      "label_empty": "Give the prompt a label.",
+      "label_too_long": "The label is too long: up to {{max}} characters.",
+      "empty_text": "Write the prompt's text.",
+      "text_too_long": "The text is too long for one message: up to {{max}} characters.",
+      "control_characters": "Control characters (such as Escape) can't be saved. Remove them and try again.",
+      "slash_not_allowed": "Of the slash commands, only {{command}} can be saved, and only on its own.",
+      "prompt_limit": "There are already {{max}} saved prompts here. Delete one first."
+    }
+  },
+  "attach": {
+    "button": "Attach image",
+    "list_label": "Images to send",
+    "sent_label": "Images sent",
+    "remove": "Remove {{name}}",
+    "uploading": "Uploading, {{percent}}",
+    "progress_label": "Uploading {{name}}",
+    "wait": "Uploading… Send is available once every image is attached.",
+    "drop": "Drop images here to attach them",
+    "open": "Open {{name}} ({{size}}) in a new tab",
+    "blocked": {
+      "composer_disabled": "Writing from the board is turned off.",
+      "too_old": "Attaching images needs a newer Claude Code on the host.",
+      "no_conversation": "This session has no conversation to attach images to yet.",
+      "unknown": "Images can't be attached right now."
+    },
+    "errors": {
+      "attachment_too_large": "Not attached: an image can be at most {{max}}.",
+      "not_an_image": "Not attached: only PNG, JPEG, GIF and WebP images can be.",
+      "upload_quota": "Not attached: you have too many images waiting to be sent. Send or remove some first.",
+      "too_many_attachments": "A message can carry up to {{max}} images.",
+      "bad_attachment": "One of the images can't be sent any more. Remove it and attach it again.",
+      "no_conversation": "Not attached: this session has no conversation yet.",
+      "too_old": "Not attached: attaching images needs a newer Claude Code on the host."
+    }
   },
   "account": {
     "menu": "Account and settings"
@@ -325,7 +407,8 @@
       "pending_off": "Remote Control: asked to turn off, waiting for Claude Code"
     },
     "origin_you": "Reply to you",
-    "full_session": "Full session in the terminal"
+    "full_session": "Full session in the terminal",
+    "about": "About this record"
   },
   "action_card": {
     "wants": "{{name}} wants permission to use {{tool}}",
@@ -334,7 +417,9 @@
     "failed_body": "{{name}} stopped before finishing. You can send your last message again, or look in the terminal.",
     "send_again": "Send it again",
     "sent_again": "Sent again.",
-    "answer_elsewhere_no_app": "Answer it in the session: open the terminal."
+    "answer_elsewhere_no_app": "Answer it in the session: open the terminal.",
+    "images_not_resent": "Images aren't sent again; attach them anew.",
+    "text_only_resent": "Only the text is sent again; attach the images anew."
   },
   "answer": {
     "allow_once": "Allow once",
@@ -552,8 +637,12 @@
       "other": "Other event",
       "permission_answered": "Permission allowed from the board",
       "permission_denied_by_board": "Permission denied from the board",
-      "turn_interrupted_by_board": "Turn interrupted from the board"
-    }
+      "turn_interrupted_by_board": "Turn interrupted from the board",
+      "locked": "Locked",
+      "unlocked": "Unlocked"
+    },
+    "locked_by": "Locked by {{user}}",
+    "unlocked_by": "Unlocked by {{user}}"
   },
   "palette": {
     "title": "Commands",
@@ -609,7 +698,48 @@
     "member_rc_project_on": "As the project: on",
     "member_rc_project_off": "As the project: off",
     "member_rc_on": "On",
-    "member_rc_off": "Off"
+    "member_rc_off": "Off",
+    "show_cost": "Cost estimate",
+    "show_cost_label": "Show Claude Code's cost estimate for this project's sessions",
+    "show_cost_note": "Off unless you turn it on. The figure is Claude Code's own estimate at list price, not a bill. It shows in the status bar and on the Usage page.",
+    "tools": "Tools",
+    "tools_note": "Each tool is off until you turn it on, for this project only.",
+    "tool": {
+      "files": "Files",
+      "notes": "Notes",
+      "prs": "PRs & CI",
+      "memory": "Memory",
+      "partner": "Partner shell"
+    },
+    "tool_help": {
+      "files": "Lists the files each agent's replies named, with their versions, and opens the one on disk now. Turning Files off turns Notes off too.",
+      "notes": "Pin notes on a file version and send them to the agent in one message when you press Send. Mark versions Approved or Needs changes.",
+      "prs": "Shows each member's open pull requests and their checks, read through your own gh on this computer.",
+      "memory": "Shows Claude Code's memory and instruction files for each member, read-only.",
+      "partner": "Opens your own shell in a member's folder, beside its session. Needs the web terminal."
+    },
+    "notes_needs_files": "Turn on Files first: notes are pinned on files.",
+    "changes": "Recent changes",
+    "changes_empty": "No settings changes recorded yet.",
+    "change_setting": "Setting",
+    "change_value": "Changed to",
+    "change_by": "By",
+    "change_at": "When",
+    "change_on": "On",
+    "change_off": "Off",
+    "change_key": {
+      "history_max_age_days": "Days messages are kept",
+      "history_max_messages": "Messages kept per conversation",
+      "start_conversations": "Starting from the board",
+      "remote_control": "Remote Control",
+      "show_cost": "Cost estimate",
+      "tools_files": "Files tool",
+      "tools_notes": "Notes tool",
+      "tools_prs": "PRs & CI tool",
+      "tools_memory": "Memory tool",
+      "tools_partner": "Partner shell tool",
+      "partner_opened": "Partner shell opened"
+    }
   },
   "plan": {
     "title": "Plan",
@@ -662,8 +792,7 @@
         "start_failed": "Not started: the new conversation couldn't be started."
       },
       "open_member": "Open its message box",
-      "draft_note": "Nothing was sent. Read the plan in each message box, change it if you like, and send it yourself.",
-      "close": "Close"
+      "draft_note": "Nothing was sent. Read the plan in each message box, change it if you like, and send it yourself."
     },
     "member_of_lead": "Part of the lead's plan conversation: open it"
   },
@@ -757,7 +886,8 @@
       "board": "Stopped from the board"
     },
     "not_running": "Not running",
-    "rate_limited_detail": "Claude Code reported a usage limit"
+    "rate_limited_detail": "Claude Code reported a usage limit",
+    "rate_limited_resets": "Claude Code reported a usage limit · resets {{time}}"
   },
   "session": {
     "label": "Session of {{name}}",
@@ -827,16 +957,23 @@
     },
     "empty_title": "This project has no members yet.",
     "empty_body": "Add members in the project's settings, or in its configuration file on the host.",
-    "lead_disabled": "This project has no lead."
+    "lead_disabled": "This project has no lead.",
+    "roster_one": "{{count}} idle · waiting for its first instruction",
+    "roster_other": "{{count}} idle · waiting for their first instruction"
   },
   "tabs": {
     "label": "Open conversations",
     "close": "Close {{name}}",
-    "tab": "{{name}}, {{state}}"
+    "tab": "{{name}}, {{state}}",
+    "tab_locked": "{{name}}, {{state}}, locked"
   },
   "toolbar": {
     "label": "Tools for {{name}}",
-    "record": "Record"
+    "record": "Record",
+    "files": "Files",
+    "prs": "PRs & CI",
+    "memory": "Memory",
+    "partner": "Partner"
   },
   "statusbar": {
     "label": "Session facts",
@@ -845,7 +982,38 @@
     "model_unknown": "Started without a model choice: Claude Code's default",
     "conversation": "Conversation",
     "conversation_source": "Rubban's record · started {{time}}",
-    "conversation_unknown": "No conversation recorded for this session yet"
+    "conversation_unknown": "No conversation recorded for this session yet",
+    "compact": "Compact",
+    "compact_hint": "Sends {{command}} to {{name}}: Claude Code summarises the conversation so far to free context.",
+    "compact_confirm": "Send {{command}} to {{name}}? Claude Code summarises the conversation so far to free context.",
+    "compact_go": "Send {{command}}",
+    "compact_sent": "Compact sent to {{name}}.",
+    "compact_blocked": {
+      "too_old": "Compact needs a newer Claude Code on the host.",
+      "working": "The session is busy: Compact is available once it has finished."
+    },
+    "compact_errors": {
+      "too_old": "Not sent: Compact needs a newer Claude Code on the host.",
+      "not_submitted_draft": "Something was already typed in {{name}}'s input box, so {{command}} was not sent. It is waiting there after that text.",
+      "not_submitted_dialog": "A question appeared in the session, so {{command}} was not sent. It is waiting in the session's input box.",
+      "not_submitted_state_changed": "The session started working, so {{command}} was not sent. It is waiting in the session's input box."
+    },
+    "restart": "Restart",
+    "restart_hint": "Stops {{name}}'s conversation and resumes it with the same settings.",
+    "restart_confirm": "Restart {{name}}? Rubban stops this conversation and resumes it with the same settings.",
+    "restart_cut": "The current turn will be cut off.",
+    "restart_go": "Restart",
+    "restart_unknown_confirm": "Restart {{name}} anyway? If Claude Code no longer has this conversation, it stays stopped and Rubban says so.",
+    "restart_anyway": "Restart anyway",
+    "restart_done": "{{name}} restarted: Rubban stopped the conversation and resumed it.",
+    "restart_blocked": {
+      "waiting_on_me": "Answer the session's question first: restarting now would cut it off.",
+      "not_resumable": "Can't be restarted: Claude Code can't resume this conversation."
+    },
+    "restart_errors": {
+      "restart_failed": "Rubban stopped {{name}}'s conversation but couldn't start it again. It can still be resumed from its record.",
+      "waiting_on_me": "{{name}} is waiting for your answer, so nothing was stopped. Answer it first."
+    }
   },
   "footer": {
     "connected": "Board connected",
@@ -861,7 +1029,8 @@
     "search": "Search",
     "projects": "Projects and spaces",
     "settings": "Settings",
-    "users": "Users"
+    "users": "Users",
+    "usage": "Usage"
   },
   "bottom": {
     "label": "Sections",
@@ -873,5 +1042,336 @@
   "keys": {
     "alt": "Alt+{{n}}",
     "option": "⌥{{n}}"
+  },
+  "lock": {
+    "mark": "Locked",
+    "by": "Locked from the board by {{user}} at {{time}}",
+    "lock": "Lock",
+    "unlock": "Unlock",
+    "hint": "Lock {{name}}'s session so nothing can be typed into it from the board until it is unlocked. The terminal and the Claude app still work.",
+    "result": {
+      "locked": "{{name}}'s session is locked: nothing can be typed into it from the board until it is unlocked.",
+      "unlocked": "{{name}}'s session is unlocked."
+    },
+    "errors": {
+      "already_locked": "This conversation was already locked.",
+      "not_locked": "This conversation wasn't locked.",
+      "no_conversation": "This session has no conversation to lock yet."
+    },
+    "locking": "Locking {{name}}'s session…",
+    "unlocking": "Unlocking {{name}}'s session…"
+  },
+  "retry": {
+    "button": "Retry",
+    "button_named": "Retry {{name}}",
+    "pending": "Sending “continue”…",
+    "note": "Retry sends “continue” to {{name}} when you press it. Rubban never retries on its own.",
+    "limit": "The limit may still apply.",
+    "tag": "Retry",
+    "result": {
+      "delivered": "“continue” sent to {{name}}."
+    },
+    "errors": {
+      "not_rate_limited": "The session isn't rate-limited any more, so nothing was sent."
+    }
+  },
+  "usage": {
+    "title": "Usage",
+    "subtitle": "Claude Code's own figures, from its status line",
+    "filters": "Usage filters",
+    "range": {
+      "label": "Range",
+      "7d": "7 days",
+      "30d": "30 days",
+      "all": "All"
+    },
+    "all_models": "All models",
+    "search": "Search titles",
+    "search_placeholder": "Conversation title",
+    "empty": "No usage reported in this range.",
+    "context": "Context",
+    "context_value": "{{pct}} · {{used}} of {{size}}",
+    "context_title": "How full the context window is. {{source}}.",
+    "source": "From Claude Code's status line, {{age}}",
+    "source_no_age": "From Claude Code's status line",
+    "as_of": "as of {{time}}",
+    "stale_term": "Last reported",
+    "effort": "Effort",
+    "lines": "Lines",
+    "lines_title": "Claude Code's count of this session's edits. {{source}}.",
+    "lines_sr": "Added: {{added}}, removed: {{removed}}",
+    "lines_hint": "Claude Code's own count of the edits",
+    "lines_added_note": "Lines added, by Claude Code's own count",
+    "estimate": "Claude Code's estimate",
+    "cost_value": "≈ {{amount}}",
+    "cost_title": "Claude Code's estimate at list price, not a bill. {{source}}.",
+    "cost_none": "No cost reported, or this project doesn't show cost",
+    "why_unknown": "Why usage is unknown",
+    "missing": {
+      "too_old": "Rubban can't read context use from this Claude Code version.",
+      "started_before": "This session started before Rubban could read usage. Its figures show after a restart.",
+      "owner_off": "The status line is turned off in this member's Claude Code settings, so Rubban can't read usage.",
+      "owner_unsupported": "This member's own status line setting is of a kind Rubban leaves alone, so Rubban can't read usage.",
+      "managed": "Managed settings decide the status line, so Rubban can't read usage.",
+      "not_reported": "Claude Code hasn't reported usage for this session yet.",
+      "field": "Not reported by Claude Code",
+      "unknown": "Rubban has no usage reading for this session."
+    },
+    "resets": "resets {{time}}",
+    "plan": {
+      "label": "Plan usage",
+      "five": "5-hour",
+      "week": "Week",
+      "source": "Account-wide, from Claude Code's status line, {{age}}",
+      "reset_passed": "This window has reset since Claude Code last reported it"
+    },
+    "headline": {
+      "cost": "Cost to date",
+      "lines": "Lines changed",
+      "last7": "Last 7 days",
+      "last7_lines": "Lines changed, last 7 days",
+      "change": "{{pct}} against the 7 days before",
+      "change_none": "No change figure: nothing in the 7 days before",
+      "change_unreported": "No change figure: a week has no reported cost",
+      "cache": "Cache efficiency",
+      "cache_sub": "Share of input read from cache, in each conversation's latest call",
+      "cache_none": "No calls reported yet"
+    },
+    "conversation_count_one": "{{count}} conversation",
+    "conversation_count_other": "{{count}} conversations",
+    "without_one": "{{count}} conversation without usage data: an older Claude Code, a session started before Rubban read usage, or a status line turned off.",
+    "without_other": "{{count}} conversations without usage data: an older Claude Code, a session started before Rubban read usage, or a status line turned off.",
+    "footnote": "Days are the days Claude Code reported the figures. Turns are the ones Rubban saw. Money is Claude Code's own estimate at list price, shown only for projects that turn it on.",
+    "show_table": "Show as table",
+    "day": {
+      "cost": "Cost per day",
+      "lines": "Lines changed per day",
+      "active": "Active time per day",
+      "table": "Figures per day",
+      "show": "Show",
+      "pick": {
+        "cost": "Cost",
+        "lines": "Lines",
+        "active": "Active time"
+      }
+    },
+    "by_day_note": "By the day Claude Code reported them",
+    "chart": {
+      "max": "Highest: {{value}}",
+      "summary": "{{title}}, {{from}} to {{to}}, highest {{max}}. Show as table gives every day's figure.",
+      "bar": "{{day}}: {{value}}"
+    },
+    "col": {
+      "day": "Day",
+      "cost": "Cost (Claude Code's estimate)",
+      "lines": "Lines",
+      "lines_added": "Lines added",
+      "active": "Active time",
+      "conversations": "Conversations",
+      "title": "Title",
+      "context": "Context",
+      "turns": "Turns Rubban saw"
+    },
+    "model_unknown": "Model not reported",
+    "by_model": "By model",
+    "by_model_active": "Active time, by Claude Code's own count",
+    "by_project": "By project",
+    "by_member": "By member",
+    "conversations": "Conversations"
+  },
+  "message": {
+    "copy": "Copy",
+    "copied": "Copied",
+    "copy_failed": "Couldn't copy"
+  },
+  "progress": {
+    "last_one": "Last: {{tool}} · {{count}} tool · {{elapsed}}",
+    "last_other": "Last: {{tool}} · {{count}} tools · {{elapsed}}",
+    "no_tool_one": "{{count}} tool · {{elapsed}}",
+    "no_tool_other": "{{count}} tools · {{elapsed}}"
+  },
+  "file": {
+    "chips_label": "Files in this reply",
+    "kind": {
+      "video": "Video",
+      "audio": "Audio",
+      "image": "Image",
+      "pdf": "PDF",
+      "text": "Text",
+      "other": "File"
+    },
+    "download": "Download",
+    "new_tab": "Open in new tab",
+    "open_local": "Open on this computer",
+    "opened_local": "Opened on this computer.",
+    "close_pane": "Back to live session",
+    "no_preview": "This file can't be shown here. Download it or open it in a new tab.",
+    "pdf_hint": "PDFs open in a new tab.",
+    "truncated": "Only the start of this file is shown.",
+    "text_label": "Contents of {{name}}",
+    "error": {
+      "not_found": "This file is no longer there.",
+      "not_local": "Open on this computer works only on the computer that runs Rubban.",
+      "not_openable": "This kind of file can't be opened on this computer from the board.",
+      "not_previewable": "This file can't be shown as text.",
+      "range_not_satisfiable": "This file could not be read from that point.",
+      "open_failed": "The computer could not open this file.",
+      "bad_request": "The board asked for this file in a way the service did not accept."
+    }
+  },
+  "markdown": {
+    "footnotes": "Footnotes",
+    "back_to_reference": "Back to reference {{n}}",
+    "task_done": "Done",
+    "task_open": "Not done"
+  },
+  "workbench": {
+    "files": {
+      "title": "Files · {{name}}",
+      "no_conversation": "{{name}} has no conversation yet, so there are no files to list.",
+      "checked": "Checked {{time}}",
+      "refresh": "Refresh",
+      "empty": "{{name}}'s replies haven't named any files yet.",
+      "version_size": "v{{n}} of {{of}} · {{size}}",
+      "version": "v{{n}} of {{of}}",
+      "missing": "missing",
+      "more": "Only the most recent files are listed.",
+      "footnote": "Rubban never copies files: only the version that is on disk now can be opened.",
+      "stale": "This version changed since; showing nothing.",
+      "errors": {
+        "not_found": "The Files tool is off for this project."
+      }
+    },
+    "mark": {
+      "approved": "Approved",
+      "changes": "Needs changes",
+      "by_approved": "Approved by {{user}}",
+      "by_changes": "Marked as needing changes by {{user}}",
+      "mine_approved": "You approved this version.",
+      "mine_changes": "You marked this version as needing changes."
+    },
+    "notes": {
+      "title": "Notes",
+      "add": "Add a note",
+      "add_page": "Add a page note",
+      "hint_place": "Tap where the note goes, or move the pin with the arrow keys.",
+      "hint_text": "Tap the line the note is about, or move the pin with the arrow keys.",
+      "hint_pdf": "Type the page number and your note.",
+      "pin_place": "Note position: {{x}} from the left, {{y}} from the top",
+      "pin_line": "Note position: {{y}} from the top",
+      "place": "{{x}} from the left, {{y}} from the top",
+      "place_line": "Line at {{y}} from the top",
+      "at_time": "At {{time}}",
+      "page": "Page {{page}}",
+      "page_label": "Page",
+      "text_label": "Note",
+      "save": "Save note",
+      "edit": "Edit",
+      "delete": "Delete",
+      "added": "Note added. It is sent only when you press Send.",
+      "saved": "Note saved.",
+      "deleted": "Note deleted.",
+      "empty": "No notes on this version yet.",
+      "state": {
+        "unsent": "Not sent",
+        "sending": "Sending",
+        "sent": "Sent"
+      },
+      "send_one": "Send {{count}} note to {{name}}",
+      "send_other": "Send {{count}} notes to {{name}}",
+      "sent_one": "Sent {{count}} note to {{name}}.",
+      "sent_other": "Sent {{count}} notes to {{name}}.",
+      "none_unsent": "There are no unsent notes on this version.",
+      "never_sent": "Nothing is sent to {{name}} until you press Send. Approved and Needs changes are never sent.",
+      "errors": {
+        "notes_too_long_one": "Too many notes for one message: only the first {{count}} would fit. Delete or shorten some, then send again.",
+        "notes_too_long_other": "Too many notes for one message: only the first {{count}} would fit. Delete or shorten some, then send again.",
+        "no_notes": "There are no unsent notes to send (they may have just been sent).",
+        "too_many_notes": "A file version can have at most {{max}} unsent notes. Send or delete some first.",
+        "note_too_long": "A note can be at most {{max}} characters.",
+        "note_sent": "That note was already sent, so it can't be changed.",
+        "not_found": "This note or version is no longer there, or the Notes tool was turned off."
+      }
+    },
+    "prs": {
+      "title": "PRs & CI · {{name}}",
+      "checked": "Read through gh {{time}}",
+      "repo": "Open the repository on GitHub",
+      "empty": "{{name}} has no open pull requests.",
+      "footnote": "Read through your own gh on this computer. Nothing is sent anywhere new.",
+      "number": "#{{number}}",
+      "updated": "Updated {{age}}",
+      "failing": "Failing checks:",
+      "new_tab": "(opens in a new tab)",
+      "checks": {
+        "passing": "Checks passing",
+        "failing": "Checks failing",
+        "pending": "Checks running",
+        "none": "No checks",
+        "unknown": "Checks unknown"
+      },
+      "review": {
+        "approved": "Approved",
+        "changes_requested": "Changes requested",
+        "review_required": "Review required",
+        "none": "No review decision"
+      },
+      "errors": {
+        "gh_missing": "The GitHub CLI (gh) isn't installed on the host. Install it on the computer Rubban runs on, sign in, then refresh.",
+        "gh_signed_out": "gh isn't signed in on the host. Run {{command}} on the computer Rubban runs on, then refresh.",
+        "no_github_remote": "{{name}}'s folder has no GitHub remote, so there are no pull requests to show.",
+        "gh_timeout": "gh took too long to answer. Check the host's network, then refresh.",
+        "gh_failed": "gh couldn't list the pull requests for this folder. Try again later, or check gh on the host.",
+        "not_found": "PRs & CI is off for this project, or this agent is no longer in it."
+      }
+    },
+    "memory": {
+      "title": "Memory · {{name}}",
+      "checked": "Read from the host {{time}}",
+      "ambiguous": "Memory for this folder can't be told apart from another folder's, so only the instruction files are listed.",
+      "empty": "{{name}} has no instruction or memory files.",
+      "shared": "These are the owner's own files, shown read-only to everyone signed in to this project.",
+      "back": "Back to the list",
+      "truncated": "Showing the first {{shown}} of {{size}}.",
+      "changed": "Changed {{age}}",
+      "kind": {
+        "instructions": "Instructions",
+        "memory": "Memory"
+      },
+      "errors": {
+        "not_found": "This file isn't there any more, or Memory is off for this project.",
+        "not_text": "This file isn't text, so it isn't shown.",
+        "looks_like_credentials": "This file looks like it holds sign-in credentials, so it isn't shown.",
+        "too_large": "This file is too large, so it isn't shown."
+      },
+      "stale": "Not changed in 30 days",
+      "refused": {
+        "linked": "Linked from elsewhere, so not shown",
+        "credentials": "Looks like sign-in credentials, so not shown",
+        "too_large": "Too large, so not shown"
+      }
+    },
+    "partner": {
+      "title": "Your shell, not the agent's",
+      "intro": "A shell of your own in {{name}}'s folder. What you type runs as you on this computer; the agent doesn't see it and Rubban never types into it.",
+      "open": "Open your shell",
+      "frame_title": "Your shell in {{name}}'s folder",
+      "errors": {
+        "forbidden": "Only the owner can open a shell here.",
+        "terminal_off": "The web terminal is off. Turn it on in Rubban's settings to open a shell here.",
+        "no_shell": "No login shell was found for your account on the host.",
+        "name_clash": "Another tmux session already uses the shell's name. Close it on the host, then try again.",
+        "not_found": "Partner is off for this project, or this agent is no longer in it."
+      }
+    },
+    "errors": {
+      "missing_path": "{{name}}'s folder isn't on the host any more."
+    }
+  },
+  "permission_mode": {
+    "label": "Permission mode",
+    "other": "A mode other than the default",
+    "hint": "Set in Claude Code itself. Rubban never changes it.",
+    "note": "{{mode}} ({{observed}}). Set in Claude Code itself: Rubban never changes it."
   }
 }
