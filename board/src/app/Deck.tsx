@@ -6,7 +6,12 @@ import { Ltr } from "../components/Ltr";
 import { countOptions, formatCount } from "../components/numbers";
 import { PermissionCard } from "../components/PermissionCard";
 import { StateBadge } from "../components/StateBadge";
+import { StateIcon } from "../components/LaneIcon";
+import { stateClass } from "../components/displayState";
+import { sourceText } from "../components/ConversationState";
 import { useStateText } from "../components/stateText";
+import { Identity } from "../components/Identity";
+import { deckLayout } from "./deckOrder";
 import type { Layout } from "./layout";
 import { cardFor, needsYou, ROOM, shownFor, useLive } from "./live";
 import { href, threadHref } from "./router";
@@ -17,6 +22,8 @@ import { FILTER_KEY, FILTERS, type Filter } from "./filters";
 // column where you talk; every agent is a tile; what needs you is an amber band above them, with
 // a permission answerable in place. Past nine agents, filters narrow the deck. Phones show the
 // tiles in two columns (the Team tab); the Lead has its own tab.
+// 010 FR-018 (US6): agents that need you come first, then working ones, then the rest; three or
+// more idle agents with nothing to show yet fold into one roster row of names, each a link.
 
 export function Deck({ layout, owner }: { layout: Layout; owner: boolean }) {
   const { t, i18n } = useTranslation();
@@ -29,10 +36,25 @@ export function Deck({ layout, owner }: { layout: Layout; owner: boolean }) {
   const leadCard = cardFor(cards, ROOM);
   const leadNeeds = needsYou(leadCard);
   const shownTiles = members
-    .map((m, index) => ({ m, index, card: cardFor(cards, m.name), shown: shownFor(cards, workspace, m.name) }))
+    .map((m, index) => ({
+      m,
+      index,
+      name: m.name,
+      card: cardFor(cards, m.name),
+      shown: shownFor(cards, workspace, m.name),
+      messages: threads[m.name],
+    }))
     .filter(({ card, shown }) =>
       filter === "all" ? true : filter === "working" ? shown.state === "working" : needsYou(card),
     );
+  const { tiles, roster } = deckLayout(shownTiles);
+  // The roster's source and age (V): each said once in its heading when every agent in it has the
+  // same, else beside each name. Never dropped, never repeated eight times.
+  const rosterSrc = roster.map(({ shown }) => (shown.source === null ? null : sourceText(t, shown.source)));
+  const rosterAge = roster.map(({ shown }) => text.age(shown));
+  const shared = <T,>(xs: T[]): T | undefined => (xs.every((x) => x === xs[0]) ? xs[0] : undefined);
+  const sharedSrc = shared(rosterSrc);
+  const sharedAge = shared(rosterAge);
 
   const band = (leadNeeds || waiting.length > 0) && (
     <section className="band" aria-labelledby="band-title">
@@ -99,21 +121,49 @@ export function Deck({ layout, owner }: { layout: Layout; owner: boolean }) {
           )}
         </div>
       ) : (
-        <ul className="deck-grid">
-          {shownTiles.map(({ m, index, card, shown }) => (
-            <AgentTile
-              key={m.name}
-              project={project}
-              name={m.name}
-              role={m.role}
-              index={index}
-              card={card}
-              shown={shown}
-              last={(threads[m.name] ?? []).at(-1)}
-              mini={layout === "phone"}
-            />
-          ))}
-        </ul>
+        <>
+          {tiles.length > 0 && (
+            <ul className="deck-grid">
+              {tiles.map(({ m, index, card, shown, messages }) => (
+                <AgentTile
+                  key={m.name}
+                  project={project}
+                  name={m.name}
+                  role={m.role}
+                  index={index}
+                  card={card}
+                  shown={shown}
+                  messages={messages}
+                  mini={layout === "phone"}
+                />
+              ))}
+            </ul>
+          )}
+          {roster.length > 0 && (
+            <section className="deck-roster" aria-labelledby="deck-roster-title">
+              <h3 className="roster-h" id="deck-roster-title">
+                <span className={`state ${stateClass("idle")}`} aria-hidden="true">
+                  <StateIcon state="idle" />
+                </span>
+                <span>{t("deck.roster", countOptions(roster.length, i18n.language))}</span>
+                {sharedAge && <span className="roster-age">{sharedAge}</span>}
+                {sharedSrc && <span className="roster-src">{sharedSrc}</span>}
+              </h3>
+              <ul className="roster-names">
+                {roster.map(({ m, index }, i) => (
+                  <li key={m.name}>
+                    <a className="roster-name touch-target" href={threadHref(project, m.name)}>
+                      <Identity index={index} />
+                      <Ltr value={m.name} />
+                      {sharedAge === undefined && rosterAge[i] && <span className="roster-age">{rosterAge[i]}</span>}
+                      {sharedSrc === undefined && rosterSrc[i] && <span className="roster-src">{rosterSrc[i]}</span>}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
       )}
     </section>
   );

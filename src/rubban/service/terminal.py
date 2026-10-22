@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import websockets
 from fastapi import FastAPI, Request, WebSocket
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from starlette.websockets import WebSocketDisconnect
 
 from rubban import paths
@@ -37,6 +37,8 @@ if TYPE_CHECKING:
     from rubban.service.app import Board
 
 PREFIX = "/term"
+# xterm.js renderer ttyd's client uses: "dom" draws text at every device pixel ratio (010 T033).
+TERMINAL_RENDERER = "dom"
 # ttyd's own colours, from the board's --terminal-* tokens (kept equal by a test, XII).
 TERMINAL_THEME = '{"background": "#0b1218", "foreground": "#d9e4ea", "cursor": "#5cc3be"}'
 SESSION_CHECK_SECONDS = 2.0
@@ -93,6 +95,9 @@ class TerminalProxy:
             "-b", f"{PREFIX}/{launch.id}",
             # The board's terminal colours and a readable size (client options, not the session).
             "-t", f"theme={TERMINAL_THEME}", "-t", "fontSize=14",
+            # ttyd's default WebGL renderer draws no text at a device pixel ratio above 1 (phones,
+            # HiDPI); the DOM renderer draws at every ratio (010 plan.md, T033, MEASURED).
+            "-t", f"rendererType={TERMINAL_RENDERER}",
             *self._view(launch),
         ]  # fmt: skip
         proc = subprocess.Popen(  # noqa: S603 — fixed argv, no shell
@@ -159,6 +164,7 @@ class TerminalProxy:
     def mount(self, app: FastAPI, board: Board) -> None:
         from rubban.service.app import (  # local: avoid import cycle
             COOKIE,
+            CSRF_HEADER,
             WS_CLOSE_FORBIDDEN,
             error,
             tool_on,
@@ -182,6 +188,37 @@ class TerminalProxy:
             if is_partner and not tool_on(board.workspace(launch.workspace), "partner"):
                 return "not_found"  # only while the project's partner tool is on (W9.3)
             return session, launch
+
+        @app.post("/api/v1/cards/{card_id}/terminal/leave-scroll")
+        async def term_leave_scroll(card_id: str, request: Request) -> Response:
+            """010 FR-020: the terminal's next key after a wheel goes to the program, not tmux
+            copy mode. The board holds that key, calls this, then sends the same key (and only
+            it). Same sign-in and authorisation as the terminal, plus the CSRF header; only a
+            pane of this launch's own Rubban session, and only while in copy mode."""
+            cookie = request.cookies.get(COOKIE)
+            signed_in = auth.session_for(board.conn, cookie)
+            if signed_in is None:
+                return error(401, "signed_out")
+            if not auth.csrf_ok(signed_in, request.headers.get(CSRF_HEADER)):
+                return error(403, "csrf")
+            found = session_launch(cookie, card_id)
+            if isinstance(found, str):
+                return error(
+                    401 if found == "signed_out" else (404 if found == "not_found" else 403), found
+                )
+            _session, launch = found
+            del _session
+            # No card action reaches a partner shell (007 W6): there the key goes on as pressed.
+            if launch.kind == partner.KIND:
+                return error(404, "not_found")
+            window = launch.tmux_window or tmux.CLAUDE_WINDOW
+            try:
+                left = await asyncio.to_thread(
+                    tmux.leave_copy_mode, launch.tmux_session, launch.workspace, window
+                )
+            except OSError, tmux.TmuxError:
+                return error(503, "terminal_unavailable")
+            return JSONResponse({"left": left})
 
         @app.websocket(PREFIX + "/{card_id}/ws")
         async def term_ws(ws: WebSocket, card_id: str) -> None:

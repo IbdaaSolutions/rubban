@@ -795,7 +795,12 @@ test("an empty conversation says so, and how to start: write below, or how writi
   const { rerender } = render(threadAt(card()));
   expect(screen.getByText("No messages yet.")).toBeTruthy();
   expect(screen.getByText("Write below to start.")).toBeTruthy();
-  expect(screen.getByText(/as Claude Code reports them/)).toBeTruthy(); // the record line stays
+  // The record's notice is behind the head's ⓘ on every layout (010 FR-017), and says it there.
+  expect(screen.queryByText(/as Claude Code reports them/)).toBeNull();
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+  fireEvent.click(screen.getByRole("button", { name: i18next.t("thread.about") }));
+  expect(screen.getByText(/as Claude Code reports them/)).toBeTruthy();
+  fireEvent.keyDown(document.querySelector("dialog.bottom-sheet") as HTMLDialogElement, { key: "Escape" });
   expect(screen.getByLabelText(`Message to ${"⁨app⁩"}`)).toBeTruthy();
   // Waiting on you: empty, but no invitation the box would refuse.
   rerender(threadAt(card({ lane: "waiting_on_me", composer_available: false, composer_block_reason: "waiting_on_me" })));
@@ -1438,6 +1443,10 @@ test("counts and positions use the locale's digits; a phone's deck has its page 
       </LiveContext.Provider>,
     );
     expect(screen.getByText(/^\p{Cf}*٢\p{Cf}* of \p{Cf}*٣\p{Cf}*$/u)).toBeTruthy();
+    // 010 review (FR-011): at either end there is no dead arrow, only none.
+    expect(screen.queryByRole("link", { name: i18next.t("queue.previous") })).toBeNull();
+    expect(screen.queryByRole("link", { name: i18next.t("queue.next") })).toBeNull();
+    expect(document.querySelectorAll(".queue-pager [aria-disabled]")).toHaveLength(0);
   } finally {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -1455,7 +1464,9 @@ test("phone: the ⋯ menu's Interrupt is off while the session asks, and says wh
   expect(item.disabled).toBe(true);
   const why = document.getElementById(item.getAttribute("aria-describedby") ?? "");
   expect(why?.textContent).toMatch(/Esc would answer its question/);
-  expect(item.closest(".menu-panel")?.contains(why)).toBe(true); // visible beside it, in the menu
+  // 010 FR-015: on a phone ⋯ is a bottom sheet; the reason is beside it there, on screen.
+  expect(item.closest(".thread-sheet-menu")?.contains(why)).toBe(true);
+  expect(item.closest("dialog.bottom-sheet")).toBeTruthy();
   vi.unstubAllGlobals();
 });
 
@@ -1994,14 +2005,14 @@ test("status bar and tile: no sample shows a dash with the reason, never a numbe
   render(
     <LiveContext.Provider value={live({ cards: [c] })}>
       <ul>
-        <AgentTile project="harbour" name="app" role="" index={0} card={c} shown={displayState(c, null)} last={undefined} />
+        <AgentTile project="harbour" name="app" role="" index={0} card={c} shown={displayState(c, null)} messages={undefined} />
       </ul>
     </LiveContext.Provider>,
   );
-  const unknown = document.querySelector(".tile-ctx .ctx-unknown");
-  expect(unknown?.textContent).toContain("Context");
-  expect(unknown?.textContent).toContain("—");
-  expect(unknown?.getAttribute("title")).toBe("Claude Code hasn't reported usage for this session yet.");
+  // 010 FR-018: a tile with no reading leaves its readings line out ("Context —" was noise there);
+  // the status bar still says the dash with its reason.
+  expect(document.querySelector(".tile-readings")).toBeNull();
+  expect(document.querySelector(".tile .ctx-unknown")).toBeNull();
   cleanup();
   // A sample with a null field: that field only, "not reported by Claude Code".
   render(threadAt(card({ usage: { ...USAGE, lines_added: null }, usage_missing: null })));
@@ -2056,11 +2067,11 @@ test("status bar and tile: model and effort from the sample, with its age; launc
   render(
     <LiveContext.Provider value={live({ cards: [c] })}>
       <ul>
-        <AgentTile project="harbour" name="app" role="" index={0} card={c} shown={displayState(c, null)} last={undefined} />
+        <AgentTile project="harbour" name="app" role="" index={0} card={c} shown={displayState(c, null)} messages={undefined} />
       </ul>
     </LiveContext.Provider>,
   );
-  const effort = [...document.querySelectorAll(".tile-model")].find((e) => e.textContent?.includes("high"));
+  const effort = [...document.querySelectorAll(".tile-reading")].find((e) => e.textContent?.includes("high"));
   expect(effort?.getAttribute("title")).toMatch(/^From Claude Code's status line, .+/);
   expect(effort?.getAttribute("title")).not.toBe("From Claude Code's status line");
 });
@@ -2232,4 +2243,647 @@ test("Modal: portalled to the body, labelled and modal, focus in, Tab trapped, E
   fireEvent.keyDown(last, { key: "Escape" });
   expect(document.querySelector("dialog")).toBeNull();
   expect(document.activeElement).toBe(opener); // back to what opened it
+});
+
+// 010: the phone board (spec US3 to US5). ``phone()`` makes every media query false: a phone.
+import { applyFontSize, FONT_MAX, frameSeeThrough, sendTerminalKey, storedFontSize, storedPlace, TERMINAL_KEYS, termOf } from "../../src/app/TerminalHost";
+import { keyboardOpen, useKeyboardAside } from "../../src/app/keyboard";
+import { needsYouCount } from "../../src/app/needsCount";
+import { BottomTabs } from "../../src/app/BottomTabs";
+import { hideWhy, WhyNote } from "../../src/components/WhyNote";
+import { SessionControl, cardTarget } from "../../src/components/SessionControl";
+import { useRef } from "react";
+
+const sheetStub = () => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
+};
+
+test("phone: the status line folds to one line that shows a stale or unknown reading (Constitution V)", () => {
+  phone();
+  sheetStub();
+  try {
+    const { rerender } = render(threadAt(card({ usage: { ...USAGE, stale: true }, usage_missing: null })));
+    const fold = document.querySelector<HTMLButtonElement>(".status-fold");
+    expect(fold).toBeTruthy();
+    expect(document.querySelector(".statusbar-facts")).toBeNull(); // folded: no full list on the page
+    expect(fold?.querySelector(".status-fold-flag")?.textContent).toBe(i18next.t("display.stale"));
+    expect(fold?.textContent).toContain("claude-opus-4");
+    // No reading at all: said as unknown on the line, never a bare meter.
+    rerender(threadAt(card({ usage: null, usage_missing: null })));
+    expect(document.querySelector(".status-fold-flag")?.textContent).toBe(i18next.t("display.unknown"));
+    // A fresh reading: no flag.
+    rerender(threadAt(card({ usage: USAGE, usage_missing: null })));
+    expect(document.querySelector(".status-fold-flag")).toBeNull();
+    // Pressed: a sheet with every reading, each with its source and age on screen, and the actions.
+    fireEvent.click(document.querySelector(".status-fold") as HTMLButtonElement);
+    const sheet = document.querySelector("dialog.statusbar-sheet") as HTMLDialogElement;
+    expect(sheet.getAttribute("aria-labelledby")).toBeTruthy();
+    const whys = Array.from(sheet.querySelectorAll(".fact-why")).map((e) => e.textContent ?? "");
+    expect(whys.length).toBeGreaterThanOrEqual(4); // model, effort, context, lines, conversation
+    expect(whys.some((w) => w.includes("status line") && w.includes("ago"))).toBe(true);
+    expect(sheet.querySelectorAll(".statusbar-facts .visually-hidden.fact-why")).toHaveLength(0);
+    fireEvent.click(within(sheet).getByRole("button", { name: i18next.t("context.close") }));
+    expect(document.querySelector("dialog.statusbar-sheet")).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("phone: the head shows the name and state only; ⋯ and ⓘ open sheets with the rest", () => {
+  phone();
+  sheetStub();
+  try {
+    render(threadAt(card({ lane: "idle" })));
+    expect(document.querySelector(".thread-sub")).toBeNull();
+    expect(document.querySelector(".thread-record-note")).toBeNull(); // folded into ⓘ
+    fireEvent.click(screen.getByRole("button", { name: i18next.t("thread.about") }));
+    const about = document.querySelector("dialog.bottom-sheet") as HTMLDialogElement;
+    expect(about.textContent).toContain("as Claude Code reports them");
+    fireEvent.keyDown(about, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", MORE));
+    const more = document.querySelector("dialog.thread-sheet") as HTMLDialogElement;
+    // The subtitle's items: where the state came from and how old it is (V).
+    expect(more.querySelector(".thread-sheet-facts")?.textContent).toMatch(/Claude Code \(Stop\)/);
+    expect(more.querySelector(".thread-sheet-facts")?.textContent).toMatch(/ago/);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("phone: the box is one row, its reason above it; a pending permission keeps it off (Constitution IV)", () => {
+  phone();
+  sheetStub();
+  try {
+    const asking = card({ lane: "waiting_on_me", composer_available: false, composer_block_reason: "waiting_on_me" });
+    render(threadAt(asking));
+    const form = document.querySelector("form.composer") as HTMLFormElement;
+    expect(form.classList.contains("is-phone")).toBe(true);
+    const box = screen.getByLabelText(`Message to ${"⁨app⁩"}`) as HTMLTextAreaElement;
+    expect(box.disabled).toBe(true);
+    expect((form.querySelector("button[type=submit]") as HTMLButtonElement).disabled).toBe(true);
+    // The reason, on screen above the box; no keyboard hint on a phone.
+    expect(form.querySelector(".composer-status")?.textContent).toBe(i18next.t("composer.blocked.waiting_on_me"));
+    expect(form.querySelector(".composer-hint")).toBeNull();
+    // Attach says why on a press; Send cannot be pressed at all.
+    fireEvent.click(within(form).getByRole("button", { name: i18next.t("attach.button") }));
+    // Saved prompts open as a sheet, every prompt off there too, with the reason.
+    fireEvent.click(within(form).getByRole("button", { name: i18next.t("prompts.title") }));
+    const sheet = document.querySelector("dialog.saved-prompts-sheet") as HTMLDialogElement;
+    expect(sheet.textContent).toContain(i18next.t("composer.blocked.waiting_on_me"));
+    for (const b of Array.from(sheet.querySelectorAll<HTMLButtonElement>(".saved-prompts-use"))) expect(b.disabled).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("phone: an unavailable Terminal says why on a press, not only in a title (FR-011)", () => {
+  act(() => hideWhy()); // one note for the whole board: none left from an earlier press
+  render(
+    <>
+      <SessionControl target={cardTarget("harbour", "app", "app", card({ terminal_state: "off" }))} variant="icon" />
+      <WhyNote />
+    </>,
+  );
+  const terminal = screen.getByRole("button", { name: /Terminal of/ });
+  expect(terminal.getAttribute("aria-disabled")).toBe("true");
+  expect(document.querySelector(".why-note")).toBeNull();
+  fireEvent.click(terminal);
+  expect(document.querySelector(".why-note-text")?.textContent).toBe(i18next.t("terminal.off"));
+  expect(document.querySelector(".why-note")?.closest("[role=status]")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: i18next.t("context.close") }));
+  expect(document.querySelector(".why-note")).toBeNull();
+  act(() => hideWhy());
+});
+
+test("terminal keys: each press sends exactly its one sequence into this terminal, and nothing without xterm", () => {
+  // The plan's key map (T020): Esc, Tab, arrows, Ctrl-C and Enter, in that order.
+  expect(TERMINAL_KEYS.map(([k, d]) => [k, d])).toEqual([
+    ["esc", "\x1b"], ["tab", "\t"], ["left", "\x1b[D"], ["up", "\x1b[A"], ["down", "\x1b[B"], ["right", "\x1b[C"], ["ctrl_c", "\x03"], ["enter", "\r"],
+  ]);
+  const input = vi.fn();
+  const win = { term: { input, focus: vi.fn(), options: { fontSize: 14 } }, dispatchEvent: vi.fn() } as unknown as Window;
+  expect(sendTerminalKey(win, "\x1b[A")).toBe(true);
+  expect(input).toHaveBeenCalledTimes(1);
+  expect(input).toHaveBeenCalledWith("\x1b[A", true);
+  // Another ttyd build without ``term``: nothing is sent, and the bars are not offered.
+  expect(termOf({} as Window)).toBeNull();
+  expect(sendTerminalKey({} as Window, "\r")).toBe(false);
+  // Text size: xterm's option, then a resize so ttyd refits the terminal.
+  expect(applyFontSize(win, FONT_MAX)).toBe(true);
+  expect((win as unknown as { term: { options: { fontSize: number } } }).term.options.fontSize).toBe(FONT_MAX);
+  expect((win.dispatchEvent as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]?.type).toBe("resize");
+  // Remembered per device; storage that throws (a private window) is no size, never an error.
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied"); });
+  expect(storedFontSize()).toBeNull();
+  vi.restoreAllMocks();
+});
+
+// 010 FR-019: Docked or Overlay, this device's choice; Overlay clears only the frame's backdrop.
+test("terminal place: Docked by default, Overlay remembered, storage that throws is Docked; see-through only the backdrop", () => {
+  localStorage.removeItem("rubban.terminal.place");
+  expect(storedPlace()).toBe("docked");
+  localStorage.setItem("rubban.terminal.place", "overlay");
+  expect(storedPlace()).toBe("overlay");
+  localStorage.setItem("rubban.terminal.place", "floating"); // unknown: the default
+  expect(storedPlace()).toBe("docked");
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied"); });
+  expect(storedPlace()).toBe("docked");
+  vi.restoreAllMocks();
+  localStorage.removeItem("rubban.terminal.place");
+  const frame = document.createElement("iframe");
+  document.body.appendChild(frame);
+  try {
+    const doc = frame.contentDocument as Document;
+    frameSeeThrough(frame, true);
+    frameSeeThrough(frame, true); // once, however often
+    const styles = doc.head.querySelectorAll("style");
+    expect(styles).toHaveLength(1);
+    expect(styles[0]?.textContent).toContain(".xterm-viewport");
+    expect(styles[0]?.textContent).not.toMatch(/(^|[\s;{])color\s*:|opacity/); // the text keeps its colours
+    frameSeeThrough(frame, false);
+    expect(doc.head.querySelectorAll("style")).toHaveLength(0);
+  } finally {
+    frame.remove();
+  }
+});
+
+function KeyboardProbe() {
+  const box = useRef<HTMLTextAreaElement>(null);
+  useKeyboardAside(box, true);
+  return <textarea ref={box} aria-label="box" />;
+}
+
+test("keyboard open: the header and tabs step aside only while the box has focus and the view shrank", () => {
+  expect(keyboardOpen(500, 844)).toBe(true);
+  expect(keyboardOpen(800, 844)).toBe(false);
+  const vv = Object.assign(new EventTarget(), { height: 844, offsetTop: 0 });
+  vi.stubGlobal("visualViewport", vv);
+  vi.stubGlobal("innerHeight", 844);
+  try {
+    render(<KeyboardProbe />);
+    const box = screen.getByLabelText("box");
+    act(() => box.focus());
+    expect(document.documentElement.dataset.keyboard).toBeUndefined(); // focus alone: no keyboard yet
+    act(() => {
+      vv.height = 480;
+      vv.dispatchEvent(new Event("resize"));
+    });
+    expect(document.documentElement.dataset.keyboard).toBe("open");
+    act(() => box.blur());
+    expect(document.documentElement.dataset.keyboard).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("the header and the Needs you tab count the same set (FR-014)", () => {
+  phone();
+  try {
+    const projects = [
+      { project: "harbour", needs_you: 4, needs_you_items: [], sessions: [] },
+      { project: "atlas", needs_you: 2, needs_you_items: [], sessions: [] },
+    ] as unknown as NonNullable<Live["projects"]>;
+    const waiting = card({ lane: "waiting_on_me" });
+    expect(needsYouCount(projects, true)).toBe(6);
+    // Before the summaries: unknown, never this project's count first and the total later.
+    expect(needsYouCount(null, true)).toBeNull();
+    expect(needsYouCount(projects, false)).toBeNull(); // offline: nothing counted (V)
+    render(
+      <LiveContext.Provider value={live({ projects, cards: [waiting] })}>
+        <BottomTabs route={{ name: "home" } as Parameters<typeof BottomTabs>[0]["route"]} />
+      </LiveContext.Provider>,
+    );
+    expect(document.querySelector(".bottom-tab .count")?.textContent).toBe("6");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("phone: Home's queue rows are text only; Terminal and the Claude app are in the opened item", () => {
+  render(queueAt(2));
+  expect(document.querySelectorAll("li.queue-item .session-control")).toHaveLength(2);
+  cleanup();
+  phone();
+  try {
+    render(queueAt(2));
+    expect(document.querySelectorAll("li.queue-item")).toHaveLength(2);
+    expect(document.querySelectorAll("li.queue-item .session-control")).toHaveLength(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("Modal sheet: a Close button, the title names it, a press on the backdrop closes it", () => {
+  sheetStub();
+  const onClose = vi.fn();
+  render(
+    <Modal variant="sheet" title="Sheet title" onClose={onClose}>
+      <button type="button">inside</button>
+    </Modal>,
+  );
+  const dialog = document.querySelector("dialog.bottom-sheet") as HTMLDialogElement;
+  expect(document.getElementById(dialog.getAttribute("aria-labelledby") ?? "")?.textContent).toBe("Sheet title");
+  expect(document.activeElement?.textContent).toBe("inside"); // its body's first control, not Close
+  fireEvent.click(within(dialog).getByRole("button", { name: i18next.t("context.close") }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  fireEvent.click(dialog); // the backdrop is the dialog element itself
+  expect(onClose).toHaveBeenCalledTimes(2);
+});
+
+test("touch at a split width: the status line and the box are compact, the head keeps its actions (010 FR-017)", () => {
+  // A coarse pointer (an unfolded foldable, a tablet), 768 px and up: split, but touch.
+  vi.stubGlobal("matchMedia", (q: string) => ({
+    matches: q.includes("pointer: coarse") || q === "(min-width: 48rem)",
+    media: q, addEventListener: () => undefined, removeEventListener: () => undefined,
+  }));
+  sheetStub();
+  try {
+    render(threadAt(card({ usage: USAGE, usage_missing: null })));
+    expect(document.querySelector(".status-fold")).toBeTruthy();
+    expect(document.querySelector("form.composer.is-phone")).toBeTruthy();
+    expect(document.querySelector(".thread-sub")).toBeTruthy(); // not a phone: the subtitle stays
+    expect(screen.queryByRole("toolbar", { name: /Tools for/ })).toBeNull(); // its tools are in ⋯
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  // A desktop with a fine pointer and enough height: the full bar and box.
+  cleanup();
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("min-width"), media: q, addEventListener: () => undefined, removeEventListener: () => undefined }));
+  try {
+    render(threadAt(card({ usage: USAGE, usage_missing: null })));
+    expect(document.querySelector(".status-fold")).toBeNull();
+    expect(document.querySelector(".statusbar-facts")).toBeTruthy();
+    expect(document.querySelector("form.composer.is-phone")).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+// 010 review (Codex P2): a reason for a control inside an open sheet shows in that sheet's top layer.
+test("a press inside an open sheet shows the reason in that sheet, its Close in reach", () => {
+  sheetStub();
+  act(() => hideWhy());
+  render(
+    <>
+      <Modal variant="sheet" title="Live session" onClose={() => undefined}>
+        <SessionControl target={cardTarget("harbour", "app", "app", card({ terminal_state: "off" }))} variant="icon" />
+      </Modal>
+      <WhyNote />
+    </>,
+  );
+  const dialog = document.querySelector("dialog.bottom-sheet") as HTMLDialogElement;
+  fireEvent.click(within(dialog).getByRole("button", { name: /Terminal of/ }));
+  const note = document.querySelector(".why-note") as HTMLElement;
+  expect(note.textContent).toContain(i18next.t("terminal.off"));
+  expect(dialog.contains(note)).toBe(true); // in the top layer with it, never behind it
+  // In the Modal's own slot, not mixed into the children React renders into the <dialog>.
+  expect(note.parentElement?.parentElement).toBe(dialog.querySelector(":scope > .why-note-slot"));
+  expect(note.closest("[role=status]")).toBeTruthy();
+  const close = within(note).getByRole("button", { name: i18next.t("context.close") });
+  close.focus();
+  expect(document.activeElement).toBe(close);
+  // It goes with the dialog.
+  act(() => {
+    dialog.dispatchEvent(new Event("close"));
+  });
+  expect(document.querySelector(".why-note")).toBeNull();
+});
+
+// 010 review (Codex P2): preference writes go one at a time, the newest last.
+import { prefWriter } from "../../src/app/prefs";
+
+test("palette writes: Slate then Tide quickly saves Tide, whichever answer comes first", async () => {
+  const answers: (() => void)[] = [];
+  const sent: unknown[] = [];
+  const settled = vi.fn();
+  const w = prefWriter(
+    (change) => {
+      sent.push(change);
+      return new Promise<void>((resolve) => answers.push(resolve));
+    },
+    settled,
+  );
+  w.write({ palette: "slate" });
+  w.write({ palette: "tide" });
+  expect(sent).toEqual([{ palette: "slate" }]); // never two in flight
+  w.write({ theme: "dark" }); // merged into the next request
+  answers[0]?.();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(sent).toEqual([{ palette: "slate" }, { palette: "tide", theme: "dark" }]);
+  expect(settled).not.toHaveBeenCalled();
+  answers[1]?.();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(settled).toHaveBeenCalledWith(true);
+  expect(sent).toHaveLength(2);
+});
+
+test("palette writes: a later theme save never clears an earlier palette failure", async () => {
+  const answers: { ok: () => void; fail: () => void }[] = [];
+  const settled = vi.fn();
+  const w = prefWriter(
+    () => new Promise<void>((resolve, reject) => answers.push({ ok: resolve, fail: () => reject(new Error("x")) })),
+    settled,
+  );
+  const tick = async () => {
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+  };
+  w.write({ palette: "slate" });
+  w.write({ theme: "dark" }); // waits while the palette saves
+  answers[0]?.fail();
+  await tick();
+  answers[1]?.ok();
+  await tick();
+  expect(settled).toHaveBeenLastCalledWith(false); // the palette was never saved
+  w.write({ palette: "slate" }); // pressed again, and this time saved
+  answers[2]?.ok();
+  await tick();
+  expect(settled).toHaveBeenLastCalledWith(true);
+});
+
+// 010 FR-018 (T062): the deck tile is one link, says its age once, leaves the readings line out
+// when there is no reading; needs-you then working come first; three or more idle agents with
+// nothing to show fold into one roster row. FR-021 (T061): a reported mode beyond default or plan
+// is a badge with its source and age on the tile, the thread head and the queue row.
+import { deckLayout, ROSTER_MIN } from "../../src/app/deckOrder";
+
+const tileOf = (c: CardData | null, over: { messages?: RoomMessage[]; name?: string } = {}) => {
+  const name = over.name ?? c?.name ?? "app";
+  return (
+    <LiveContext.Provider value={live({ cards: c ? [c] : [], workspace: { workspace: "harbour", members: [{ name, role: "", path: "" }] } })}>
+      <ul>
+        <AgentTile project="harbour" name={name} role="builds the app" index={0} card={c} shown={displayState(c, null)} messages={over.messages} />
+      </ul>
+    </LiveContext.Provider>
+  );
+};
+const replyMsg = (text: string): RoomMessage => ({ ...msg("r1"), author: "agent", mine: false, text });
+const plain = (s: string | null | undefined) => (s ?? "").replace(/[\u2066-\u2069]/g, ""); // isolates off
+const INTERACTIVE = "a[href], button, input, select, textarea, [tabindex], [role=button]";
+
+test("010 tile: one link to the thread with nothing interactive inside; Terminal and app beside it", () => {
+  const c = card({ age_seconds: 120 });
+  const { container } = render(tileOf(c, { messages: [replyMsg("Done: tests pass.\nDetails follow.")] }));
+  const li = container.querySelector("li.tile");
+  const links = li?.querySelectorAll("a[href]") ?? [];
+  const inner = [...links].filter((a) => a.classList.contains("tile-link"));
+  expect(inner).toHaveLength(1);
+  const link = inner[0] as HTMLAnchorElement;
+  expect(link.getAttribute("href")).toBe("#/p/harbour/t/app");
+  expect(link.querySelectorAll(INTERACTIVE)).toHaveLength(0); // no nested control
+  const tools = li?.querySelector(".tile-tools");
+  expect(tools && link.contains(tools)).toBe(false);
+  expect(tools?.querySelectorAll("button, a[href]").length).toBe(2); // Terminal, the Claude app
+  // Its accessible name is the agent and its state line; the reply's first line is the main text.
+  expect(screen.getByRole("link", { name: /^app Idle/ })).toBe(link);
+  expect(link.querySelector(".tile-last")?.textContent).toBe("Done: tests pass.");
+  expect(container.textContent).not.toContain("Open thread");
+});
+
+test("010 tile: one state line with the age once and the source in small type", () => {
+  const c = card({ age_seconds: 120, source: "hook:Stop" });
+  const { container } = render(tileOf(c));
+  const age = "2 minutes ago";
+  const all = container.querySelector("li.tile")?.textContent ?? "";
+  expect(all.split(age).length - 1).toBe(1);
+  const line = container.querySelector(".tile-state");
+  expect(line?.querySelector(".state[data-state=idle] .state-word")?.textContent).toBe("Idle");
+  expect(line?.querySelector(".tile-age")?.textContent).toBe(age);
+  expect(plain(line?.querySelector(".tile-src")?.textContent)).toBe("Claude Code (Stop)");
+});
+
+test("010 tile: the readings line only with a reading, labelled", () => {
+  const { container, unmount } = render(tileOf(card({ usage: null, usage_missing: "not_reported", model: null, effort: null })));
+  expect(container.querySelector(".tile-readings")).toBeNull();
+  expect(container.textContent).not.toContain("Context");
+  unmount();
+  const r = render(tileOf(card({ usage: { ...USAGE, context_pct: 32 }, usage_missing: null, model: "opus", effort: "medium" })));
+  const line = r.container.querySelector(".tile-readings");
+  expect(line).not.toBeNull();
+  const text = line?.textContent ?? "";
+  expect(text).toContain("opus");
+  expect(text).toMatch(/Effort.*medium/);
+  expect(text).toMatch(/Context.*32%/);
+});
+
+const deckWith = (cards: CardData[], threads: Record<string, RoomMessage[]> = {}) => {
+  const members = cards.map((c) => ({ name: c.name, role: "", path: "" }));
+  return (
+    <LiveContext.Provider value={live({ cards, threads, workspace: { workspace: "harbour", members } })}>
+      <Deck layout="phone" owner={false} />
+    </LiveContext.Provider>
+  );
+};
+const fresh = (name: string, i: number) => card({ id: `k${i}`, name, lane: "idle", reason: "no_turn_yet", source: "hook:SessionStart" });
+
+test("010 deck: needs you, then working, then the rest, in workspace order inside each", () => {
+  phone();
+  const cards = [
+    card({ id: "k1", name: "a", lane: "idle" }),
+    card({ id: "k2", name: "b", lane: "working", source: "hook:PreToolUse" }),
+    card({ id: "k3", name: "c", lane: "waiting_on_me", source: "hook:PermissionRequest" }),
+    card({ id: "k4", name: "d", lane: "ready_to_review" }),
+    card({ id: "k5", name: "e", lane: "offline", source: "tmux" }),
+  ];
+  const { container } = render(deckWith(cards, { a: [replyMsg("hi")] }));
+  const names = [...container.querySelectorAll(".deck-grid .tile-name")].map((h) => h.textContent);
+  expect(names).toEqual(["c", "d", "b", "a", "e"]);
+  vi.unstubAllGlobals();
+});
+
+test("010 deck: three or more idle agents with nothing to show fold into one roster row of links", () => {
+  phone();
+  const four = ["w", "x", "y", "z"].map(fresh);
+  const { container, unmount } = render(deckWith(four));
+  expect(container.querySelector(".deck-grid")).toBeNull();
+  const roster = container.querySelector(".deck-roster");
+  expect(plain(roster?.querySelector(".roster-h")?.textContent)).toContain("4 idle · waiting for their first instruction");
+  const links = [...(roster?.querySelectorAll("a.roster-name") ?? [])];
+  expect(links.map((a) => a.textContent)).toEqual(["w", "x", "y", "z"].map((n) => expect.stringContaining(n)));
+  expect(links.map((a) => a.getAttribute("href"))).toEqual(["w", "x", "y", "z"].map((n) => `#/p/harbour/t/${n}`));
+  // Their source and age, said once for all (they agree), never dropped (V).
+  expect(plain(roster?.querySelector(".roster-h .roster-src")?.textContent)).toBe("Claude Code (SessionStart)");
+  expect(roster?.querySelector(".roster-h .roster-age")?.textContent).toBe("5 seconds ago");
+  expect(roster?.querySelectorAll(".roster-name .roster-src, .roster-name .roster-age")).toHaveLength(0); // once, not per name
+  unmount();
+  // Below the minimum, or with a reply in the thread, they stay ordinary tiles.
+  expect(ROSTER_MIN).toBe(3);
+  const two = render(deckWith([fresh("w", 1), fresh("x", 2), card({ id: "k9", name: "v", lane: "working" })]));
+  expect(two.container.querySelector(".deck-roster")).toBeNull();
+  expect(two.container.querySelectorAll(".deck-grid li.tile")).toHaveLength(3);
+  two.unmount();
+  const replied = deckLayout(["w", "x", "y"].map((n, i) => ({ name: n, card: fresh(n, i), shown: displayState(fresh(n, i), null), messages: n === "y" ? [replyMsg("hi")] : [] })));
+  expect(replied.roster).toHaveLength(0);
+  vi.unstubAllGlobals();
+});
+
+const MODE_AT = new Date(Date.now() - 180_000).toISOString();
+const mode = (value: string | null) => ({ value, source: value === null ? null : "hook", at: value === null ? null : MODE_AT, age_seconds: value === null ? null : 180 });
+
+test("010 deck: an idle agent with a badge-worthy permission mode never folds into the roster", () => {
+  phone();
+  const cards = ["w", "x", "y"].map(fresh);
+  for (const v of ["auto", "acceptEdits", "dontAsk", "bypassPermissions"]) {
+    const withMode = [...cards, { ...fresh("m", 9), permission_mode: mode(v) }];
+    const laid = deckLayout(withMode.map((c) => ({ name: c.name, card: c, shown: displayState(c, null), messages: [] })));
+    expect(laid.roster.map((e) => e.name)).toEqual(["w", "x", "y"]);
+    expect(laid.tiles.map((e) => e.name)).toEqual(["m"]);
+  }
+  // default and plan are not badges: those agents still fold.
+  const plain4 = [...cards, { ...fresh("m", 9), permission_mode: mode("default") }, { ...fresh("p", 8), permission_mode: mode("plan") }];
+  expect(deckLayout(plain4.map((c) => ({ name: c.name, card: c, shown: displayState(c, null), messages: [] }))).tiles).toHaveLength(0);
+  // Rendered: the badge is on m's full tile.
+  const { container } = render(deckWith([...cards, { ...fresh("m", 9), permission_mode: mode("auto") }]));
+  const tile = [...container.querySelectorAll(".deck-grid li.tile")].find((li) => li.querySelector(".tile-name")?.textContent === "m");
+  expect(tile?.textContent).toContain("Auto");
+  const rostered = [...container.querySelectorAll(".deck-roster a.roster-name")].map((a) => a.getAttribute("href"));
+  expect(rostered).toEqual(["w", "x", "y"].map((n) => `#/p/harbour/t/${n}`));
+  expect(tile?.querySelector(".tile-link")?.textContent).toContain("Auto mode");
+  vi.unstubAllGlobals();
+});
+
+test("010 permission mode: a badge for auto (and any non-default mode) with source and age; none for default, plan or unknown", () => {
+  const { container, rerender } = render(tileOf(card({ permission_mode: mode("auto") })));
+  const flag = () => container.querySelector(".tile-link .mode-flag");
+  expect(flag()?.querySelector(".mode-flag-word")?.textContent).toBe("Auto mode");
+  expect(flag()?.querySelector(".mode-flag-src")?.textContent).toMatch(/^⁨Claude Code⁩, ⁨3 minutes ago⁩$/);
+  // The hook event that reported it, when the service kept it (schema v17): named like any state.
+  rerender(tileOf(card({ permission_mode: { ...mode("auto"), source: "hook:Stop" } })));
+  expect(plain(flag()?.querySelector(".mode-flag-src")?.textContent)).toBe("Claude Code (Stop), 3 minutes ago");
+  rerender(tileOf(card({ permission_mode: mode("acceptEdits") })));
+  expect(flag()?.querySelector(".mode-flag-word")?.textContent).toBe("Accepting edits");
+  rerender(tileOf(card({ permission_mode: mode("someNewMode") })));
+  expect(flag()?.textContent).toContain("A mode other than the default");
+  expect(flag()?.textContent).not.toContain("someNewMode"); // never the raw code
+  for (const v of ["default", "plan", null]) {
+    rerender(tileOf(card({ permission_mode: mode(v) })));
+    expect(flag(), String(v)).toBeNull();
+  }
+  rerender(tileOf(card({ permission_mode: undefined })));
+  expect(flag()).toBeNull();
+});
+
+test("010 permission mode: on the thread head and the queue row too", () => {
+  const { container, unmount } = render(threadAt(card({ permission_mode: mode("dontAsk") })));
+  expect(container.querySelector(".thread-head .mode-flag-word")?.textContent).toBe("Not asking for permission");
+  unmount();
+  const items = needsItems(1).map((i) => ({ ...i, permission_mode: mode("auto") }));
+  const projects = [{ project: "harbour", needs_you: 1, needs_you_items: items, sessions: [] }] as unknown as NonNullable<Live["projects"]>;
+  const q = render(
+    <LiveContext.Provider value={live({ projects })}>
+      <Queue entries={queueOf(projects)} shown={projects} selected={null} />
+    </LiveContext.Provider>,
+  );
+  expect(q.container.querySelector("a.queue-link .mode-flag-word")?.textContent).toBe("Auto mode");
+});
+
+// 010 FR-020: the first key after a scroll waits for the pane to leave tmux copy mode, then the
+// very same key (and only it) is typed; keys without a scroll go straight through.
+import { keyData, LEAVE_KEYS, scrollGate } from "../../src/app/scrollKeys";
+
+const keyEv = (key: string, over: Partial<KeyboardEventInit> & { keyCode?: number } = {}) => {
+  const { keyCode, ...init } = over;
+  const ev = new KeyboardEvent("keydown", { key, cancelable: true, ...init });
+  if (keyCode !== undefined) Object.defineProperty(ev, "keyCode", { value: keyCode });
+  return ev;
+};
+
+test("010 scroll gate: after a scroll the pressed key is held, the pane leaves copy mode, then that key is typed", async () => {
+  const typed: string[] = [];
+  let answer: () => void = () => undefined;
+  const leave = vi.fn(() => new Promise<void>((resolve) => (answer = resolve)));
+  const gate = scrollGate({ input: (d) => typed.push(d) }, leave);
+  // No scroll: xterm handles the key itself, nothing is asked.
+  expect(gate.onKey(keyEv("a"))).toBe(true);
+  expect(leave).not.toHaveBeenCalled();
+  gate.scrolled();
+  expect(gate.onKey(keyEv("Shift"))).toBe(true); // a modifier alone is not a key press
+  const x = keyEv("x");
+  expect(gate.onKey(x)).toBe(false); // held: xterm does nothing with it
+  expect(x.defaultPrevented).toBe(true); // and no keypress or text input follows
+  expect(gate.onKey(keyEv("Enter"))).toBe(false); // typed while waiting: kept in order
+  expect(leave).toHaveBeenCalledTimes(1);
+  expect(typed).toEqual([]); // nothing reaches the session before the pane left copy mode
+  answer();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(typed).toEqual(["x", "\r"]); // exactly what was pressed, once
+  // Disarmed again: the next key is xterm's own.
+  expect(gate.onKey(keyEv("y"))).toBe(true);
+  expect(leave).toHaveBeenCalledTimes(1);
+});
+
+test("010 scroll gate: a failed request still types the held key; an unreproducible key is never guessed", async () => {
+  const typed: string[] = [];
+  const leave = vi.fn(() => Promise.reject(new Error("offline")));
+  const gate = scrollGate({ input: (d) => typed.push(d) }, leave);
+  gate.scrolled();
+  expect(gate.onKey(keyEv("q"))).toBe(false);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(typed).toEqual(["q"]);
+  gate.scrolled();
+  // An input method's key (229) or a dead key: passed on as pressed, never re-made here.
+  expect(gate.onKey(keyEv("Unidentified", { keyCode: 229 }))).toBe(true);
+  expect(leave).toHaveBeenCalledTimes(2); // the pane is still taken out of copy mode
+  await Promise.resolve();
+  expect(typed).toEqual(["q"]);
+  // The key bar goes through the gate too.
+  gate.scrolled();
+  gate.send("\x1b");
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(typed).toEqual(["q", "\x1b"]);
+  gate.send("\t"); // not armed: straight in
+  expect(typed).toEqual(["q", "\x1b", "\t"]);
+});
+
+test("010 scroll gate: key bytes are xterm's own for the keys it reproduces, none for the rest", () => {
+  expect(keyData(keyEv("a"))).toBe("a");
+  expect(keyData(keyEv("A", { shiftKey: true }))).toBe("A");
+  expect(keyData(keyEv("ب"))).toBe("ب"); // any script, as the layout produced it
+  expect(keyData(keyEv(" "))).toBe(" ");
+  expect(keyData(keyEv("Enter"))).toBe("\r");
+  expect(keyData(keyEv("Backspace"))).toBe("\x7f");
+  expect(keyData(keyEv("Tab"))).toBe("\t");
+  expect(keyData(keyEv("Tab", { shiftKey: true }))).toBe("\x1b[Z");
+  expect(keyData(keyEv("Escape"))).toBe("\x1b");
+  expect(keyData(keyEv("ArrowUp"))).toBe("\x1b[A");
+  expect(keyData(keyEv("ArrowUp"), true)).toBe("\x1bOA");
+  expect(keyData(keyEv("c", { ctrlKey: true }))).toBe("\x03");
+  for (const ev of [keyEv("a", { altKey: true }), keyEv("a", { metaKey: true }), keyEv("Dead"), keyEv("F5"), keyEv("Unidentified", { keyCode: 229 }), keyEv("]", { ctrlKey: true })])
+    expect(keyData(ev)).toBeNull();
+});
+
+test("010 scroll gate: when the pane did leave copy mode, Enter, Escape, q and Ctrl-C are dropped, as copy mode would", async () => {
+  const flush = async () => {
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+  };
+  expect([...LEAVE_KEYS].sort()).toEqual(["\x03", "\x1b", "\r", "q"].sort());
+  const cases: [KeyboardEvent, string][] = [
+    [keyEv("Enter"), "\r"],
+    [keyEv("Escape"), "\x1b"],
+    [keyEv("q"), "q"],
+    [keyEv("c", { ctrlKey: true }), "\x03"],
+  ];
+  for (const [ev, data] of cases) {
+    for (const left of [true, false]) {
+      const typed: string[] = [];
+      const gate = scrollGate({ input: (d) => typed.push(d) }, () => Promise.resolve({ left }));
+      gate.scrolled();
+      expect(gate.onKey(ev)).toBe(false);
+      gate.onKey(keyEv("x")); // an ordinary key behind it
+      await flush();
+      expect(typed).toEqual(left ? ["x"] : [data, "x"]);
+      // The key bar, the same way.
+      const bar: string[] = [];
+      const g2 = scrollGate({ input: (d) => bar.push(d) }, () => Promise.resolve({ left }));
+      g2.scrolled();
+      g2.send(data);
+      await flush();
+      expect(bar).toEqual(left ? [] : [data]);
+    }
+  }
 });

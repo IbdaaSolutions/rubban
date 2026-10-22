@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { api, type Prompt } from "../api";
 import { Icon } from "../components/Icon";
+import { Modal } from "../components/Modal";
 import { PromptEditor } from "./PromptEditor";
 
 // Saved prompts (006 US1, FR-002, FR-010): short texts the owner sends often, shared by every
@@ -60,13 +61,17 @@ export function usePrompts(project: string | null) {
 }
 
 /** The chip row above the message box. ``disabled`` (with ``reasonId``, the element saying why)
- * while the box takes no text; editing stays open, since it types nothing to a session. */
+ * while the box takes no text; editing stays open, since it types nothing to a session.
+ * ``variant="sheet"`` (010 FR-008, a phone): one button in the box's row that opens the prompts
+ * as a bottom sheet; a prompt pressed there goes into the box and the sheet closes. */
 export function SavedPrompts({
   project,
   scope,
   name,
   disabled,
   reasonId,
+  reason = null,
+  variant = "row",
   onInsert,
 }: {
   project: string;
@@ -75,6 +80,9 @@ export function SavedPrompts({
   name: string;
   disabled: boolean;
   reasonId?: string;
+  /** Why the prompts are off, in words: shown in the sheet, where the box's own line is hidden. */
+  reason?: string | null;
+  variant?: "row" | "sheet";
   onInsert: (text: string) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -84,6 +92,101 @@ export function SavedPrompts({
   const add = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLElement | null>(null); // where focus goes once the editor has closed
   const shown = prompts === null ? [] : orderPrompts(prompts, scope, i18n.language);
+  const [open, setOpen] = useState(false);
+  const fold = useRef<HTMLButtonElement>(null);
+  const sheet = variant === "sheet";
+
+  const editor = editing && (
+    <PromptEditor
+      project={project}
+      scope={scope}
+      name={name}
+      prompt={editing.prompt}
+      onSaved={reload}
+      returnFocus={back}
+      onClose={(deleted) => {
+        // Back where the editor was opened from; a deleted chip's button goes, so the row's "+ New".
+        back.current = sheet ? fold.current : deleted ? add.current : editing.opener;
+        setEditing(null);
+        back.current?.focus();
+      }}
+    />
+  );
+  const failedNote = failed && (
+    <p className="saved-prompts-note" role="status">
+      <span>{t("prompts.load_failed")}</span>
+      <button type="button" className="link-button" onClick={reload}>
+        {t("prompts.reload")}
+      </button>
+    </p>
+  );
+
+  if (sheet)
+    return (
+      <>
+        <button
+          ref={fold}
+          type="button"
+          className="button button-quiet icon-button composer-tool saved-prompts-fold touch-target"
+          aria-label={t("prompts.title")}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => setOpen(true)}
+        >
+          <Icon name="bolt" size={20} />
+        </button>
+        {open && (
+          <Modal variant="sheet" title={t("prompts.title")} className="saved-prompts-sheet" onClose={() => setOpen(false)} returnFocus={fold}>
+            {disabled && reason && <p className="saved-prompts-why">{reason}</p>}
+            <ul className="saved-prompts-list">
+              {shown.map((p) => (
+                <li key={p.id} className="saved-prompts-item">
+                  <button
+                    type="button"
+                    className="saved-prompts-use touch-target"
+                    disabled={disabled}
+                    aria-describedby={[`${id}-text-${p.id}`, disabled ? reasonId : undefined].filter(Boolean).join(" ")}
+                    onClick={() => {
+                      setOpen(false);
+                      onInsert(p.text);
+                    }}
+                  >
+                    <bdi className="saved-prompts-label">{p.label}</bdi>
+                    <span id={`${id}-text-${p.id}`} className="saved-prompts-text" dir="auto">
+                      {p.text}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-quiet icon-button touch-target"
+                    aria-label={t("prompts.edit", { label: p.label })}
+                    onClick={(e) => {
+                      setOpen(false);
+                      setEditing({ prompt: p, opener: e.currentTarget });
+                    }}
+                  >
+                    <Icon name="more" size={18} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {failedNote}
+            <button
+              type="button"
+              className="button saved-prompts-new touch-target"
+              onClick={(e) => {
+                setOpen(false);
+                setEditing({ prompt: null, opener: e.currentTarget });
+              }}
+            >
+              <Icon name="new" size={18} />
+              <span>{t("prompts.new_label")}</span>
+            </button>
+          </Modal>
+        )}
+        {editor}
+      </>
+    );
 
   return (
     <div className="saved-prompts" role="group" aria-labelledby={`${id}-title`}>
@@ -129,30 +232,8 @@ export function SavedPrompts({
           </button>
         </li>
       </ul>
-      {failed && (
-        <p className="saved-prompts-note" role="status">
-          <span>{t("prompts.load_failed")}</span>
-          <button type="button" className="link-button" onClick={reload}>
-            {t("prompts.reload")}
-          </button>
-        </p>
-      )}
-      {editing && (
-        <PromptEditor
-          project={project}
-          scope={scope}
-          name={name}
-          prompt={editing.prompt}
-          onSaved={reload}
-          returnFocus={back}
-          onClose={(deleted) => {
-            // Back where the editor was opened from; a deleted chip's button goes, so the row's "+ New".
-            back.current = deleted ? add.current : editing.opener;
-            setEditing(null);
-            back.current?.focus();
-          }}
-        />
-      )}
+      {failedNote}
+      {editor}
     </div>
   );
 }

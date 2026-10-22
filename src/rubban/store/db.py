@@ -19,7 +19,7 @@ from pathlib import Path
 
 from rubban import paths
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 17
 
 # launch_conversation.claude_session_id while a launch has not reported its session yet (part of
 # the primary key, so it cannot be NULL). Never a real session id; ingest replaces it on binding.
@@ -701,6 +701,17 @@ _MIGRATIONS: dict[int, str] = {
         at TEXT NOT NULL,
         PRIMARY KEY (conversation_id, version_id)
     );
+    """,
+    # 16 (010): each user's board palette. SQLite adds a column with a constant default and a
+    # CHECK in place, so every existing row keeps its data and reads 'ember'; no rebuild.
+    16: """
+    ALTER TABLE board_user ADD COLUMN palette TEXT NOT NULL DEFAULT 'ember'
+        CHECK (palette IN ('ember', 'slate', 'tide'));
+    """,
+    # 17 (010 review): the hook event that last reported a launch's permission mode, so the badge
+    # names its source as every other state does ("hook:Stop"). NULL for a mode recorded before.
+    17: """
+    ALTER TABLE launch_record ADD COLUMN permission_mode_event TEXT;
     """,
 }
 

@@ -72,6 +72,10 @@
     "theme_system": "System",
     "theme_light": "Light",
     "theme_dark": "Dark",
+    "colours": "Colours",
+    "colours_ember": "Ember",
+    "colours_slate": "Slate",
+    "colours_tide": "Tide",
     "not_saved": "Not saved: this choice applies now but may be lost when you return."
   },
   "users": {
@@ -102,10 +106,24 @@
       "up": "↑",
       "down": "↓",
       "ctrl_c": "Ctrl+C",
-      "enter": "Enter"
+      "enter": "Enter",
+      "left": "←",
+      "right": "→"
     },
     "unavailable": "The terminal could not start on the host. Try again, or use the Claude app link or rub attach.",
-    "opening": "Opening the terminal…"
+    "opening": "Opening the terminal…",
+    "size": "Text size",
+    "size_down": "Smaller text",
+    "size_up": "Larger text",
+    "place": "Terminal position",
+    "place_docked": "Docked",
+    "place_overlay": "Overlay",
+    "key_name": {
+      "up": "Up arrow",
+      "down": "Down arrow",
+      "left": "Left arrow",
+      "right": "Right arrow"
+    }
   },
   "errors": {
     "signed_out": "Your sign-in ended. Sign in again.",
@@ -389,7 +407,8 @@
       "pending_off": "Remote Control: asked to turn off, waiting for Claude Code"
     },
     "origin_you": "Reply to you",
-    "full_session": "Full session in the terminal"
+    "full_session": "Full session in the terminal",
+    "about": "About this record"
   },
   "action_card": {
     "wants": "{{name}} wants permission to use {{tool}}",
@@ -938,7 +957,9 @@
     },
     "empty_title": "This project has no members yet.",
     "empty_body": "Add members in the project's settings, or in its configuration file on the host.",
-    "lead_disabled": "This project has no lead."
+    "lead_disabled": "This project has no lead.",
+    "roster_one": "{{count}} idle · waiting for its first instruction",
+    "roster_other": "{{count}} idle · waiting for their first instruction"
   },
   "tabs": {
     "label": "Open conversations",
@@ -1346,5 +1367,11 @@
     "errors": {
       "missing_path": "{{name}}'s folder isn't on the host any more."
     }
+  },
+  "permission_mode": {
+    "label": "Permission mode",
+    "other": "A mode other than the default",
+    "hint": "Set in Claude Code itself. Rubban never changes it.",
+    "note": "{{mode}} ({{observed}}). Set in Claude Code itself: Rubban never changes it."
   }
 }

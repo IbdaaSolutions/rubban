@@ -6750,6 +6750,170 @@
         "en": "The conversation was not cleared. Try again.",
         "note": "Changed in the 006 whole-branch review: حاول مرة أخرى -> حاول مجددًا (one term for 'try again'); unconfirmed."
       }
+    ],
+    "010": [
+      {
+        "key": "board:terminal.place",
+        "ar": "موضع الطرفية",
+        "en": "Terminal position",
+        "note": "New (010 FR-019). aria-label of the two-button group in the terminal's bar (split and wide layouts) that chooses where the terminal sits. موضع: where it is placed; الطرفية as in terminal.title. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.place_docked",
+        "ar": "ثابتة",
+        "en": "Docked",
+        "note": "New (010 FR-019). Button in that group: the terminal in its fixed place (the pane beside the thread, or the box over the board). Feminine, agreeing with الطرفية under the group label; ثابتة/عائمة is the fixed/floating pair. Changed in the 010 i18n review from مثبّتة, which the catalogue already uses for pinned conversations (المثبّتة) and for installed software. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.place_overlay",
+        "ar": "عائمة",
+        "en": "Overlay",
+        "note": "New (010 FR-019). Button in that group: the terminal floats over the thread and its live-session pane, the board faintly visible behind it. عائمة as in نافذة عائمة (floating window). Unconfirmed."
+      },
+      {
+        "key": "board:thread.about",
+        "ar": "عن هذا السجلّ",
+        "en": "About this record",
+        "note": "New (010 phone). The ⓘ button in a thread's head (aria-label) and the title of the sheet it opens, which explains that the thread is a record of your messages and the session's replies. Uses the open term سجلّ; unconfirmed."
+      },
+      {
+        "key": "board:terminal.size",
+        "ar": "حجم النص",
+        "en": "Text size",
+        "note": "New (010 phone). Group label (aria-label) of the terminal's text-size buttons in its top bar. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.size_down",
+        "ar": "تصغير النص",
+        "en": "Smaller text",
+        "note": "New (010 phone). Icon button (aria-label) that makes the terminal's text smaller. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.size_up",
+        "ar": "تكبير النص",
+        "en": "Larger text",
+        "note": "New (010 phone). Icon button (aria-label) that makes the terminal's text larger. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.key.left",
+        "ar": "←",
+        "en": "←",
+        "note": "New (010 phone). Key bar glyph for the left arrow key; the same arrow in every locale (the terminal's key keeps its meaning in RTL)."
+      },
+      {
+        "key": "board:terminal.key.right",
+        "ar": "→",
+        "en": "→",
+        "note": "New (010 phone). Key bar glyph for the right arrow key; the same arrow in every locale."
+      },
+      {
+        "key": "board:terminal.key_name.up",
+        "ar": "سهم لأعلى",
+        "en": "Up arrow",
+        "note": "New (010 phone). Accessible name of the key bar's ↑ key, which sends the Up arrow key to the terminal. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.key_name.down",
+        "ar": "سهم لأسفل",
+        "en": "Down arrow",
+        "note": "New (010 phone). Accessible name of the key bar's ↓ key. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.key_name.left",
+        "ar": "سهم لليسار",
+        "en": "Left arrow",
+        "note": "New (010 phone). Accessible name of the key bar's ← key; it means the terminal's left arrow even in RTL. Unconfirmed."
+      },
+      {
+        "key": "board:terminal.key_name.right",
+        "ar": "سهم لليمين",
+        "en": "Right arrow",
+        "note": "New (010 phone). Accessible name of the key bar's → key. Unconfirmed."
+      },
+      {
+        "key": "board:settings.colours",
+        "ar": "الألوان",
+        "en": "Colours",
+        "note": "New (010 palettes). Legend of the palette group (three swatch buttons) in the account menu/sheet, beside المظهر (light/dark). Concept: the board's colour palette, a second choice independent of light/dark. Not لوحة: board:palette.* already means the command palette. Unconfirmed."
+      },
+      {
+        "key": "board:settings.colours_ember",
+        "ar": "جمر",
+        "en": "Ember",
+        "note": "New (010 palettes). Name of the default palette on its swatch button: graphite planes with an orange accent; English 'Ember' (a glowing coal). A name, not a description. Unconfirmed."
+      },
+      {
+        "key": "board:settings.colours_slate",
+        "ar": "أردواز",
+        "en": "Slate",
+        "note": "New (010 palettes). Name of the cool blue-grey palette on its swatch button; English 'Slate' (the stone). أردواز is the stone's name; إردواز is also attested. Unconfirmed."
+      },
+      {
+        "key": "board:settings.colours_tide",
+        "ar": "مدّ",
+        "en": "Tide",
+        "note": "New (010 palettes). Name of the sea-teal palette (the 006 colours) on its swatch button; English 'Tide'. مدّ is the rising tide. Unconfirmed."
+      },
+      {
+        "key": "board:deck.roster_zero",
+        "ar": "لا وكلاء خاملين",
+        "en": "{{count}} idle · waiting for their first instruction",
+        "note": "New (010 FR-018). The deck's roster row of idle agents with no turn yet (shown only from three up; every Arabic plural form composed). لا النافية للجنس: its adjective is accusative (خاملين), fixed in the 010 i18n review from خاملون. خامل for an agent (masculine, الوكيل), as خاملة is for a session (state.idle); بانتظار أول تعليمات reuses reasons.no_turn_yet. Unconfirmed."
+      },
+      {
+        "key": "board:deck.roster_one",
+        "ar": "وكيل واحد خامل · بانتظار أول تعليمات",
+        "en": "{{count}} idle · waiting for its first instruction",
+        "note": "New (010 FR-018). Roster row, one agent. Unconfirmed."
+      },
+      {
+        "key": "board:deck.roster_two",
+        "ar": "وكيلان خاملان · بانتظار أول تعليمات",
+        "en": "{{count}} idle · waiting for their first instruction",
+        "note": "New (010 FR-018). Roster row, dual. Unconfirmed."
+      },
+      {
+        "key": "board:deck.roster_few",
+        "ar": "{{count}} وكلاء خاملين · بانتظار أول تعليمات",
+        "en": "{{count}} idle · waiting for their first instruction",
+        "note": "New (010 FR-018). Roster row, 3–10 (the usual case). The counted noun after 3–10 is genitive plural and its adjective follows it (وكلاء خاملين), fixed in the 010 i18n review from خاملون. Unconfirmed."
+      },
+      {
+        "key": "board:deck.roster_many",
+        "ar": "{{count}} وكيلًا خاملًا · بانتظار أول تعليمات",
+        "en": "{{count}} idle · waiting for their first instruction",
+        "note": "New (010 FR-018). Roster row, 11–99 (tamyiz: وكيلًا خاملًا). Unconfirmed."
+      },
+      {
+        "key": "board:deck.roster_other",
+        "ar": "{{count}} وكيل خامل · بانتظار أول تعليمات",
+        "en": "{{count}} idle · waiting for their first instruction",
+        "note": "New (010 FR-018). Roster row, 100 and up. Unconfirmed."
+      },
+      {
+        "key": "board:permission_mode.label",
+        "ar": "وضع الأذونات",
+        "en": "Permission mode",
+        "note": "New (010 FR-021). Screen-reader prefix of the badge that names a session's permission mode when Claude Code reports one beyond default or plan (tile, thread head, queue row). أذونات as in plan.mode.value.bypassPermissions. Unconfirmed."
+      },
+      {
+        "key": "board:permission_mode.other",
+        "ar": "وضع غير الوضع الافتراضي",
+        "en": "A mode other than the default",
+        "note": "New (010 FR-021). The badge's word for a reported mode the catalogue has no name for (never the raw code). Unconfirmed."
+      },
+      {
+        "key": "board:permission_mode.hint",
+        "ar": "ضُبط في Claude Code نفسه، ولا يغيّره ربّان أبدًا.",
+        "en": "Set in Claude Code itself. Rubban never changes it.",
+        "note": "New (010 FR-021). Screen-reader description of the badge: the mode was set in Claude Code (settings or Shift+Tab), never by Rubban (Constitution IV). Unconfirmed."
+      },
+      {
+        "key": "board:permission_mode.note",
+        "ar": "{{mode}} ({{observed}}). ضُبط في Claude Code نفسه، ولا يغيّره ربّان أبدًا.",
+        "en": "{{mode}} ({{observed}}). Set in Claude Code itself: Rubban never changes it.",
+        "note": "New (010 FR-021). On-screen note when the phone's thread-head badge is pressed: the mode's word, then its source and age (card.observed), then the same sentence as permission_mode.hint. Unconfirmed."
+      }
     ]
   },
   "carried_from_001": {

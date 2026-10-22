@@ -794,7 +794,11 @@ class Ingest:
                 repo.remember_command(self.conn, launch_id, recorded, command)
         mode = env.get("permission_mode")
         if launch_id and isinstance(mode, str) and mode:
-            repo.set_permission_mode(self.conn, launch_id, mode, _received_at(env))
+            event = env.get("event")
+            repo.set_permission_mode(
+                self.conn, launch_id, mode, _received_at(env),
+                event if isinstance(event, str) and event else None,
+            )  # fmt: skip
         if launch_id and not spooled:
             self._remote_control(env, launch_id)
         if launch_id and env.get("event") == "Stop":

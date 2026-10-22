@@ -1,5 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
+
+import { Icon } from "./Icon";
 
 // The board's one modal dialog (a sheet on phones, a drawer from the end side, a centred box):
 // every dialog is this, so each behaves the same way (Constitution XII: keyboard operable).
@@ -13,6 +16,11 @@ import { createPortal } from "react-dom";
 // - Focus returns to what opened it when it closes, unless that has gone, focus was already put
 //   somewhere else, or ``returnFocus`` is false (a caller that returns focus itself).
 // role="dialog" and aria-modal appear nowhere else in the board (tests/unit/modal.test.tsx).
+// - ``variant="sheet"`` (010 FR-015): a bottom sheet on a phone (a centred box from 48rem), at
+//   most 85dvh tall, its body scrolling on its own, with a Close button in its head (and the
+//   title, when given as ``title``). A press on the backdrop closes it. Focus handling is the same.
+// - An empty ``.why-note-slot`` is its last child: WhyNote portals a reason shown from inside it
+//   there (010 review), never into the <dialog> React renders.
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
@@ -21,7 +29,11 @@ function focusables(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => !el.closest("[inert]") && el.getAttribute("aria-hidden") !== "true");
 }
 
-type Name = { labelledBy: string; label?: never } | { label: string; labelledBy?: never };
+type Name =
+  | { labelledBy: string; label?: never; title?: never }
+  | { label: string; labelledBy?: never; title?: never }
+  /** A sheet's heading, shown in its head and naming the dialog. */
+  | { title: ReactNode; labelledBy?: never; label?: never };
 
 export type ModalProps = Name & {
   className?: string;
@@ -34,10 +46,16 @@ export type ModalProps = Name & {
   returnFocus?: RefObject<HTMLElement | null> | false;
   /** A click on the backdrop closes it (the drawers and sheets over the board). */
   backdropClose?: boolean;
+  /** "sheet": a bottom sheet with its own Close button (default on for ``backdropClose``). */
+  variant?: "dialog" | "sheet";
   children: ReactNode;
 };
 
-export function Modal({ labelledBy, label, className, onClose, initialFocus, returnFocus, backdropClose = false, children }: ModalProps) {
+export function Modal({ labelledBy, label, title, className, onClose, initialFocus, returnFocus, backdropClose, variant = "dialog", children }: ModalProps) {
+  const { t } = useTranslation();
+  const titleId = useId();
+  const sheet = variant === "sheet";
+  const closeOnBackdrop = backdropClose ?? sheet;
   const dialog = useRef<HTMLDialogElement>(null);
   // Read while rendering, before any autoFocus inside has moved focus in.
   const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
@@ -56,7 +74,9 @@ export function Modal({ labelledBy, label, className, onClose, initialFocus, ret
     if (!d.open) d.showModal?.();
     if (d.contains(document.activeElement)) return; // autoFocus already took it
     const asked = typeof initialFocus === "string" ? d.querySelector<HTMLElement>(initialFocus) : (initialFocus?.current ?? null);
-    const first = asked ?? d.querySelector<HTMLElement>("[autofocus]") ?? focusables(d)[0] ?? d;
+    // A sheet starts on the first control of its body, not on its own Close.
+    const body = d.querySelector<HTMLElement>(":scope > .bottom-sheet-body");
+    const first = asked ?? d.querySelector<HTMLElement>("[autofocus]") ?? (body ? focusables(body)[0] : undefined) ?? focusables(d)[0] ?? d;
     first.focus();
   }, [initialFocus]); // a ref or a selector: once, when it opens
 
@@ -103,9 +123,9 @@ export function Modal({ labelledBy, label, className, onClose, initialFocus, ret
   return createPortal(
     <dialog
       ref={dialog}
-      className={className}
+      className={sheet ? `bottom-sheet${className ? ` ${className}` : ""}` : className}
       aria-modal="true"
-      aria-labelledby={labelledBy}
+      aria-labelledby={labelledBy ?? (title !== undefined ? titleId : undefined)}
       aria-label={label}
       tabIndex={-1}
       onCancel={(e) => {
@@ -116,10 +136,36 @@ export function Modal({ labelledBy, label, className, onClose, initialFocus, ret
       onSubmit={(e) => e.stopPropagation()}
       onClick={(e) => {
         e.stopPropagation();
-        if (backdropClose && e.target === dialog.current) close.current(); // the backdrop itself
+        if (closeOnBackdrop && e.target === dialog.current) close.current(); // the backdrop itself
       }}
     >
-      {children}
+      {sheet ? (
+        <>
+          <div className="bottom-sheet-head">
+            {title !== undefined ? (
+              <h2 id={titleId} className="bottom-sheet-title">
+                {title}
+              </h2>
+            ) : (
+              <span className="bottom-sheet-grip" aria-hidden="true" />
+            )}
+            <button
+              type="button"
+              className="button button-quiet icon-button bottom-sheet-close touch-target"
+              aria-label={t("context.close")}
+              onClick={() => close.current()}
+            >
+              <Icon name="close" size={18} />
+            </button>
+          </div>
+          <div className="bottom-sheet-body">{children}</div>
+        </>
+      ) : (
+        children
+      )}
+      {/* Where WhyNote puts a reason shown from inside this dialog (its top layer): an element of
+          its own, so React's children of the dialog are never mixed with a portal's. */}
+      <div className="why-note-slot" />
     </dialog>,
     document.body,
   );

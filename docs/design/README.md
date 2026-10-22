@@ -5,8 +5,9 @@ The layout chosen is the mix recommended in [directions.md](directions.md): **A'
 for threads, B's deck as the project view, C's cross-project queue as Home and the phone's
 first tab.**
 
-- [`tokens.json`](tokens.json): tokens, the board's `board/src/theme/tokens.css` values plus
-  three proposed terminal colours. `tokens.css` stays the source the board reads.
+- [`tokens.json`](tokens.json): the 005 reference tokens, the board's `board/src/theme/tokens.css`
+  values of that time plus three proposed terminal colours. Superseded for colour by `tokens.css`
+  (spec 010, see **Palettes**), which stays the source the board reads.
 - [`directions.md`](directions.md): the three directions, their trade-offs, the recommendation.
 - [`screens/`](screens/): each direction as a desktop screen at 1440 and 2000 wide, and four phone
   screens in English and Arabic. Project "harbour" and its agents are invented. The intended
@@ -60,10 +61,74 @@ Rubban's board is a pilot's instrument panel for a small team of Claude Code ses
 
 - Use `bg` behind panes and `surface` for panes, threads and cards. Use `raised` for your own messages and strips, and `sunk` for code and disabled controls.
 - Set text in `ink` and meta (source, age, role) in `ink-soft`. Dividers are `line`. Control borders are `control-line` (3:1).
-- `accent` (sea-teal) marks one primary action per view, the selected row and the SessionControl.
-- `attention` (amber) means **needs you** and nothing else: permission cards, Needs you counts and bands. `error` (coral) means failure and nothing else.
+- `accent` marks one primary action per view, the selected row and the SessionControl. Its hue depends on the palette (see **Palettes**).
+- `attention` means **needs you** and nothing else: permission cards, Needs you counts and bands. Its hue depends on the palette (gold in Ember, orange in Slate, amber in Tide). `error` (coral) means failure and nothing else.
 - State colours are `lane-working`, `lane-waiting`, `lane-ready`, `lane-idle`, `lane-offline` and `lane-unknown`. Always place them beside their glyph and word.
 - Terminals, command blocks and the video stage use `terminal-bg` / `terminal-ink` in both themes. `terminal-dim`, `terminal-warn` and `terminal-track` are additions this system proposes.
+
+### Palettes (010)
+
+Three palettes, each in light and dark, on one token contract in `board/src/theme/tokens.css`
+(the source of truth for every value). `data-palette` on `<html>` picks the palette and
+`data-theme` picks light or dark; they are independent. Each user chooses a palette from the
+account menu (and Settings); it is stored with the user and returned by `/api/v1/me` as `palette`.
+
+- **Ember** (default): neutral graphite and paper planes with no hue, so colour that appears
+  means something. Orange `accent` marks the brand, the primary action, the active and selected
+  item, links and the context meter. **Gold is needs you** (with its flag). Orange never marks state.
+- **Slate**: blue-grey planes and a blue accent. **Orange is needs you**, and violet is working, so
+  working never collides with the accent.
+- **Tide**: the 006 teal palette, adjusted so working is blue and the planes separate.
+
+Planes form one ladder, from the frame in: `chrome` (header, icon navigation, footer, tabs) <
+`bg` (reading canvas) < `rail` (rail and side pane) < `surface` (cards) < `raised` (raised
+controls). `panel` (the message box) and `strip` (the tool strip under it) sit beside the ladder.
+The contrast rules (spec FR-002): each plane step is at least 1.12:1, `line` is at least 1.6:1 on
+every plane, and text is AA on all planes. State is still shape + word, and each lane has its own
+hue, none in the accent's (except Slate, where the accent is a different hue from needs-you orange).
+`board/tests/unit/palettes.test.tsx` reads `tokens.css` and enforces these for every palette and
+mode. `prefers-contrast: more` raises `line` to `line-strong` in every palette.
+
+## Deck and team (010)
+
+005 drew the deck in workspace order. 010 (FR-018) orders it by need; the full design is in
+`specs/010-palettes-and-phone/plan.md` (**Design: deck**).
+
+- The order is needs-you first, then working, then the rest. Workspace order holds inside each
+  group. The team rail keeps workspace order.
+- Idle agents with no turn yet fold into one roster row when there are 3 or more. An agent that
+  shows a permission-mode badge never folds.
+- Each tile is one link to its thread. The terminal and app icons sit outside the link, so a tile
+  holds no nested interactive element.
+- The header's needs-you count now counts every project's needs-you items, the same set as the
+  bottom tab's badge. This changes 005's per-project count.
+- The permission-mode badge (FR-021, `PermissionModeBadge`) shows any mode other than `default`
+  or `plan`, with its source and age. It is display only: nothing in Rubban reads it to press a
+  key or switch a mode.
+- The terminal has a Docked/Overlay switch (FR-019) on split and wide layouts. Overlay floats the
+  terminal over the thread and context pane on a background about 92% opaque with a slight blur,
+  while the text stays opaque. The choice is per device; the phone is unchanged.
+- The wheel, trackpad or a swipe scrolls the terminal back through its output (FR-020); details in
+  `specs/010-palettes-and-phone/plan.md`.
+
+## Phone and touch (010)
+
+The compact thread (`useCompactThread`) is on for the phone layout, for a coarse pointer at any
+width, and for a short viewport. The styling uses media queries and the structure uses the hook.
+
+- The status bar folds to one line (context meter, model, a stale or unknown flag). A press opens a
+  sheet with every reading, its source and age, and Compact and Restart.
+- The record notice sits behind an ⓘ button on every layout.
+- The composer is one row: saved prompts, attach, an auto-growing box, Send. The reason line shows
+  only when there is one.
+- The header and bottom tabs step aside while the box has focus and the keyboard is open
+  (`visualViewport` height well below the window's).
+- The ⋯ menu and the account menu are bottom sheets (`Modal` `variant="sheet"`).
+- The terminal gets a key bar (Esc, Tab, arrows, Ctrl-C, Enter) pinned above the keyboard and a
+  text size control (A−, A+). Each key sends one sequence into the terminal the user opened.
+- `WhyNote`: on `(hover: none)`, a press on an `aria-disabled` control shows its reason on screen.
+- The terminal renders with ttyd's DOM renderer, because the default WebGL one drew no text at
+  device pixel ratio 2 (MEASURED 2026-10-21, ttyd 1.7.7; see `specs/010-palettes-and-phone/plan.md`, T033).
 
 ## Type
 

@@ -641,6 +641,7 @@ def test_sessions_list_every_session_lead_first_with_stopped_ones(client) -> Non
         "session_lock",
         "retry_block_reason",
         "rate_limit_resets_at",  # 008, as on the card
+        "permission_mode",  # 010 FR-021, as on the card
     }
     # Ended any other way (a dead window replaced, a refused start): not known to be stopped by
     # Rubban, so not a row (the board shows it as not running, from the workspace).
@@ -683,6 +684,32 @@ def test_summary_rows_carry_the_lock_and_retry_as_the_cards_do(client) -> None: 
     assert {r["retry_block_reason"] for r in project["sessions"] if r["card"] == api} == {
         "composer_disabled"
     }
+
+
+def test_summary_rows_carry_the_permission_mode_as_the_cards_do(client) -> None:  # type: ignore[no-untyped-def]
+    """010 FR-021 (T061): Home's queue badges a mode set outside Rubban for every project, so
+    each needs-you item and session row carries the card's ``permission_mode`` object: the mode
+    the session's own hooks last reported, with source and age; unknown before any, and on a
+    row Rubban stopped."""
+    c, board = client
+    api = _launch(board, "api", ("session_started", 3_000), ("prompt_submitted", 100),
+                  ("permission_requested", 50))  # fmt: skip
+    web = _launch(board, "web", ("session_started", 3_000))
+    lead = _launch(board, None, ("session_started", 3_000))
+    repo.end_launch(board.conn, lead, ended_by="cli")
+    said = _ago(90)
+    repo.set_permission_mode(board.conn, api, "auto", said)
+    cards = {x["id"]: x for x in c.get("/api/v1/cards", params={"project": "demo"}).json()["cards"]}
+    project = c.get("/api/v1/projects").json()["projects"][0]
+    rows = {r["name"]: r for r in project["sessions"]}
+    (item,) = [i for i in project["needs_you_items"] if i["card"] == api]
+    unknown = {"value": None, "source": None, "at": None, "age_seconds": None}
+    for got in (item["permission_mode"], rows["api"]["permission_mode"]):
+        assert (got["value"], got["source"], got["at"]) == ("auto", "hook", said)
+        assert 90 <= got["age_seconds"] < 120
+        assert got["value"] == cards[api]["permission_mode"]["value"]
+    assert rows["web"]["permission_mode"] == cards[web]["permission_mode"] == unknown
+    assert rows["lead"]["stopped"] is not None and rows["lead"]["permission_mode"] == unknown
 
 
 def test_a_summary_row_asks_for_the_pending_request_once(client, monkeypatch) -> None:  # type: ignore[no-untyped-def]

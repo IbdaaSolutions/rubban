@@ -183,6 +183,9 @@ def create_session(
         # resolves exactly anyway.
         ";", "set-option", "-t", name, TAG_WS, workspace,
         ";", "set-option", "-t", name, TAG_MEMBER, member,
+        # 010 FR-020: a wheel, trackpad or swipe scrolls back through the output. This session
+        # only (never -g), so the user's own sessions and tmux.conf stay as they are.
+        ";", "set-option", "-t", name, "mouse", "on",
         ";", "set-option", "-w", "-t", f"={name}:={window}", "window-size", "latest",
         # Claude Code's tmux advice (docs: terminal-config): its notifications and progress bar
         # reach whoever attaches. This window only: the user's tmux settings stay as they are.
@@ -351,6 +354,24 @@ def press_up(session: str, window: str = CLAUDE_WINDOW) -> None:
     _run("send-keys", "-t", f"={session}:={window}", "Up")
 
 
+def leave_copy_mode(session: str, workspace: str, window: str = CLAUDE_WINDOW) -> bool:
+    """Take a window of a session Rubban started for ``workspace`` out of tmux copy mode, so the
+    next key reaches the program again (010 FR-020: a wheel enters copy mode, typing returns to
+    the prompt). Only when its pane is in copy mode now (``#{pane_mode}``); a session that is not
+    Rubban's, or a pane in no mode or another mode, is left alone. ``send-keys -X`` gives copy
+    mode a command and never types into the program; out of a mode it is refused ("not in a
+    mode") and sends nothing (MEASURED, plan.md). No key binding or option is changed: tmux's
+    key tables are the whole server's, and the server is the user's own. True when it left."""
+    s = find(session)
+    if s is None or s.workspace != workspace:
+        return False
+    target = f"={session}:={window}"
+    r = _run("display-message", "-p", "-t", target, "#{pane_mode}", check=False)
+    if r.returncode != 0 or r.stdout.strip() != "copy-mode":
+        return False
+    return _run("send-keys", "-t", target, "-X", "cancel", check=False).returncode == 0
+
+
 def view_argv(session: str, window: str = CLAUDE_WINDOW) -> list[str]:
     """Open one viewer on one window of ``session`` (002 research R3).
 
@@ -361,6 +382,9 @@ def view_argv(session: str, window: str = CLAUDE_WINDOW) -> list[str]:
     return [
         *_base(), "new-session", "-t", f"={session}",
         ";", "set-option", "destroy-unattached", "on",
+        # The attached client follows ITS session's options, so the viewer's own turns the mouse
+        # on too (010 FR-020): scrolling reaches the window's history, never the global options.
+        ";", "set-option", "mouse", "on",
         ";", "select-window", "-t", f":={window}",
     ]  # fmt: skip
 

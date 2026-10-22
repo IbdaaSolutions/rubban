@@ -2,14 +2,16 @@ import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type CardData, type ThreadMeta } from "../api";
-import { UsageFacts, useUsageAge } from "../components/ContextMeter";
+import { ContextMeter, Fact, UsageFacts, useUsageAge } from "../components/ContextMeter";
 import { Icon } from "../components/Icon";
 import { useLockLine } from "../components/LockMark";
 import { Ltr } from "../components/Ltr";
 import { Modal } from "../components/Modal";
+import { showWhy } from "../components/WhyNote";
 import { duration, messageTime } from "../components/time";
 import { Confirm, refusalText } from "./ConversationActions";
 import { errorText } from "./ConversationList";
+import { useCompactThread } from "./layout";
 import { useLive } from "./live";
 
 // A session's facts (005 FR-019): its model and how long this conversation has run, each with
@@ -22,6 +24,9 @@ const COMPACT = "/compact"; // Claude Code's own command: a code island in every
 export function StatusBar({ card, meta, name }: { card: CardData | null; meta: ThreadMeta | undefined; name: string }) {
   const { t, i18n } = useTranslation();
   const { serviceNow } = useLive();
+  const phone = useCompactThread(); // a phone, or a short screen (landscape)
+  const [open, setOpen] = useState(false);
+  const fold = useRef<HTMLButtonElement>(null);
   const started = meta?.started_at ? Date.parse(meta.started_at) : NaN;
   const age = Number.isNaN(started) ? null : duration((serviceNow().getTime() - started) / 1000, i18n.language);
   // The model Claude Code reports (its status line, with the sample's age) wins over the one the
@@ -40,22 +45,58 @@ export function StatusBar({ card, meta, name }: { card: CardData | null; meta: T
     meta?.started_at && age
       ? t("statusbar.conversation_source", { time: messageTime(meta.started_at, i18n.language) })
       : t("statusbar.conversation_unknown");
+  const facts = (shown: boolean) => (
+    <dl className="statusbar-facts" aria-label={t("statusbar.label")}>
+      <Fact term={t("statusbar.model")} why={modelWhy} stale={reported !== null && card?.usage?.stale === true} shown={shown}>
+        {model ? <Ltr value={model} /> : t("context.unknown")}
+      </Fact>
+      {card && <UsageFacts card={card} shown={shown} />}
+      <Fact term={t("statusbar.conversation")} why={ageWhy} stale={false} shown={shown}>
+        {age ?? t("context.unknown")}
+      </Fact>
+    </dl>
+  );
+  if (!phone)
+    return (
+      <div className="statusbar">
+        {facts(false)}
+        <SessionActions card={card} name={name} />
+      </div>
+    );
+  // 010 FR-006: on a phone, one line (the context meter, the model, and a stale or unknown flag:
+  // never hidden by the fold, Constitution V). A press opens every reading, each with its source
+  // and age on screen, with Compact and Restart.
+  const usage = card?.usage ?? null;
+  const flag = usage?.stale ? "stale" : usage === null || usage.context_pct === null ? "unknown" : null;
   return (
-    <div className="statusbar">
-      <dl className="statusbar-facts" aria-label={t("statusbar.label")}>
-        <div title={modelWhy} className={reported && card?.usage?.stale ? "is-stale" : undefined}>
-          <dt>{t("statusbar.model")}</dt>
-          <dd>{model ? <Ltr value={model} /> : t("context.unknown")}</dd>
-          <dd className="visually-hidden">{modelWhy}</dd>
-        </div>
-        {card && <UsageFacts card={card} />}
-        <div title={ageWhy}>
-          <dt>{t("statusbar.conversation")}</dt>
-          <dd>{age ?? t("context.unknown")}</dd>
-          <dd className="visually-hidden">{ageWhy}</dd>
-        </div>
-      </dl>
-      <SessionActions card={card} name={name} />
+    <div className="statusbar statusbar-fold">
+      <button
+        ref={fold}
+        type="button"
+        className="status-fold touch-target"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+      >
+        <span className="visually-hidden">{t("statusbar.label")}</span>
+        <ContextMeter usage={usage} missing={card?.usage_missing ?? null} compact />
+        <span className="status-fold-model">{model ? <Ltr value={model} /> : t("context.unknown")}</span>
+        {flag && (
+          <span className={`status-fold-flag is-${flag}`}>
+            <Icon name={flag === "stale" ? "check_pending" : "check_unknown"} size={14} />
+            <span>{t(`display.${flag}`)}</span>
+          </span>
+        )}
+        <span className="status-fold-more" aria-hidden="true">
+          <Icon name="more" size={16} />
+        </span>
+      </button>
+      {open && (
+        <Modal variant="sheet" title={t("statusbar.label")} className="statusbar-sheet" onClose={() => setOpen(false)} returnFocus={fold}>
+          {facts(true)}
+          <SessionActions card={card} name={name} />
+        </Modal>
+      )}
     </div>
   );
 }
@@ -138,8 +179,11 @@ function SessionActions({ card, name }: { card: CardData | null; name: string })
 
   // An unavailable action stays focusable (aria-disabled), so its reason can be read and shown;
   // a press says the reason instead of acting.
-  const press = (block: string | null, why: string, ask: Asking) => {
-    if (busy) return;
+  const press = (block: string | null, why: string, ask: Asking, from: Element) => {
+    if (busy) {
+      showWhy(t("composer.sending"), from); // one request at a time: said, never silent (FR-011)
+      return;
+    }
     if (block !== null) {
       setSaid({ lines: [why], failed: true });
       return;
@@ -161,7 +205,7 @@ function SessionActions({ card, name }: { card: CardData | null; name: string })
               aria-busy={busy && asking === null}
               aria-describedby={compactBlock !== null ? `${id}-compact-why` : undefined}
               title={compactBlock !== null ? compactWhy(compactBlock) : t("statusbar.compact_hint", params)}
-              onClick={() => press(compactBlock, compactBlock !== null ? compactWhy(compactBlock) : "", "compact")}
+              onClick={(e) => press(compactBlock, compactBlock !== null ? compactWhy(compactBlock) : "", "compact", e.currentTarget)}
             >
               <Icon name="compact" size={16} />
               <span>{t("statusbar.compact")}</span>
@@ -181,7 +225,7 @@ function SessionActions({ card, name }: { card: CardData | null; name: string })
               aria-busy={busy && asking === null}
               aria-describedby={restartBlock !== null ? `${id}-restart-why` : undefined}
               title={restartBlock !== null ? restartWhy(restartBlock) : t("statusbar.restart_hint", { name })}
-              onClick={() => press(restartBlock, restartBlock !== null ? restartWhy(restartBlock) : "", "restart")}
+              onClick={(e) => press(restartBlock, restartBlock !== null ? restartWhy(restartBlock) : "", "restart", e.currentTarget)}
             >
               <Icon name="restart" size={16} />
               <span>{t("statusbar.restart")}</span>

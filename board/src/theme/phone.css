@@ -1,0 +1,632 @@
+/* 010: the phone board (spec US3 to US5). Layout only: every colour is a token from tokens.css,
+   and every side is a logical property, so right-to-left mirrors by itself (Constitution XI, XII).
+   Phone means below 48rem, the same width as layout.ts. */
+
+/* --- bottom sheet: Modal variant="sheet" (FR-015) ----------------------------------------- */
+
+.bottom-sheet {
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  inline-size: min(30rem, 94vw);
+  max-inline-size: 100vw;
+  max-block-size: 85dvh;
+  background: var(--raised, var(--surface));
+  color: var(--ink);
+  box-shadow: var(--panel-shadow, var(--shadow));
+  overflow: hidden;
+}
+
+.bottom-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.bottom-sheet::backdrop {
+  background: var(--backdrop);
+}
+
+.bottom-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+  padding-inline: var(--space-4) var(--space-1);
+  border-block-end: 1px solid var(--line);
+  flex: none;
+}
+
+.bottom-sheet-title {
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.bottom-sheet-grip {
+  flex: 1;
+}
+
+.bottom-sheet-close {
+  flex: none;
+  min-inline-size: var(--touch);
+  min-block-size: var(--touch);
+}
+
+.bottom-sheet-body {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+@media (max-width: 47.99rem) {
+  .bottom-sheet {
+    inline-size: 100vw;
+    margin-block: auto 0;
+    margin-inline: 0;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+    border-block-end: 0;
+  }
+}
+
+/* menu items inside a sheet: full-width rows, each a touch target */
+.bottom-sheet .menu-item {
+  inline-size: 100%;
+  min-block-size: var(--touch);
+}
+
+.bottom-sheet .menu-note {
+  margin: 0;
+}
+
+/* --- the status line, folded (FR-006) ----------------------------------------------------- */
+
+/* The head first, the folded line right under it, wherever the status line folds (FR-017). */
+.thread > .thread-head {
+  order: -2;
+}
+
+.thread > .statusbar-fold {
+  order: -1;
+  padding: 0;
+  gap: 0;
+  border-block-end: 1px solid var(--line);
+}
+
+.status-fold {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-block-size: var(--touch);
+  padding-inline: var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: var(--text-xs);
+  text-align: start;
+  cursor: pointer;
+}
+
+.status-fold .ctx {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.status-fold .ctx-asof {
+  display: none; /* the flag says stale; the sheet says as of when */
+}
+
+.status-fold-model {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.status-fold-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  padding-inline: var(--space-2);
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: var(--radius-pill);
+  color: var(--ink);
+}
+
+.status-fold-more {
+  margin-inline-start: auto;
+  display: inline-flex;
+  flex: none;
+}
+
+.statusbar-sheet .statusbar-facts {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+/* one reading per block: its name, its value, then where it comes from and how old it is */
+.statusbar-sheet .statusbar-facts > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.statusbar-sheet .statusbar-facts dt {
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+}
+
+.statusbar-sheet .statusbar-facts dd {
+  margin: 0;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.statusbar-sheet .fact-why {
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.statusbar-sheet .statusbar-actions {
+  margin-inline-start: 0;
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--line);
+}
+
+.statusbar-sheet .statusbar-act {
+  min-block-size: var(--touch);
+  font-size: var(--text-sm);
+}
+
+.statusbar-sheet .statusbar-result {
+  font-size: var(--text-sm);
+}
+
+/* --- the thread head, folded (a phone, or a very short screen): the name and its state (FR-007) */
+
+.thread.is-folded > .thread-head {
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+  padding-block: var(--space-1);
+  padding-inline: var(--space-1);
+}
+
+/* History, New conversation, Interrupt and the live session are in ⋯ when the head folds
+   (a phone in landscape is "split" by width): never twice. */
+.thread.is-folded .thread-actions .thread-act {
+  display: none;
+}
+
+.thread.is-folded .thread-title-block {
+  min-inline-size: 4.5rem;
+}
+
+.thread.is-folded .thread-title-row {
+  flex-wrap: wrap;
+  row-gap: 0;
+  column-gap: var(--space-2);
+}
+
+.thread.is-folded .thread-title-row .thread-title {
+  font-size: var(--text-lg);
+}
+
+.thread.is-folded .thread-title-row .state {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+}
+
+.thread.is-folded .thread-actions {
+  gap: 0;
+}
+
+.thread-about,
+.thread-more {
+  min-inline-size: var(--touch);
+  min-block-size: var(--touch);
+  padding: 0;
+  justify-content: center;
+}
+
+/* nothing said: the activity line takes no room (it stays in the page, a live region) */
+.thread > .thread-activity:empty {
+  min-block-size: 0;
+}
+
+/* the Lead's team, one row that scrolls on its own (FR US3-2) */
+.thread > .team-strip ul {
+  padding-block: 0;
+  padding-inline: var(--space-2);
+}
+
+.thread > .team-strip .team-chip {
+  min-block-size: var(--touch);
+  border-color: transparent;
+  padding-inline: var(--space-2);
+}
+
+.thread > .team-strip .team-chip.is-attention {
+  border-color: var(--attention);
+}
+
+.thread-sheet-facts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding-block-end: var(--space-2);
+  border-block-end: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.thread-sheet-facts > :not(.visually-hidden) {
+  max-inline-size: 100%;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.thread-sheet-facts .thread-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.thread-sheet-menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.thread-about-text {
+  margin: 0;
+  color: var(--ink);
+}
+
+/* --- why a control is unavailable, on a press (FR-011) ------------------------------------ */
+
+.why-note-host {
+  position: fixed;
+  inset-inline: var(--space-3);
+  inset-block-end: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.shell[data-layout="phone"] > .why-note-host {
+  inset-block-end: calc(3.5rem + var(--space-3) + env(safe-area-inset-bottom, 0px)); /* above the tabs */
+}
+
+.why-note {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-inline-size: 36rem;
+  margin: 0;
+  padding-block: var(--space-1);
+  padding-inline: var(--space-3) var(--space-1);
+  border: 1px solid var(--line-strong, var(--line));
+  border-inline-start: var(--rule, 4px) solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--raised, var(--surface));
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  font-size: var(--text-sm);
+}
+
+.why-note > .icon {
+  flex: none;
+  color: var(--ink-soft);
+}
+
+.why-note-text {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.why-note-close {
+  flex: none;
+}
+
+/* --- the phone's message box: one row (FR-008) -------------------------------------------- */
+
+.composer.is-phone {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "line line line line"
+    "recip recip recip recip"
+    "lock lock lock lock"
+    "prompts attach box send";
+  align-items: end;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2) var(--space-2);
+}
+
+.composer.is-phone > .composer-status {
+  grid-area: line;
+  min-block-size: 0;
+  padding-inline: var(--space-1);
+  font-size: var(--text-xs);
+}
+
+.composer.is-phone > .recipients {
+  grid-area: recip;
+  gap: var(--space-1);
+}
+
+/* the lead's own thread says who it goes to in its title: only the mentions and @ here */
+.composer.is-phone .recipients-label,
+.composer.is-phone .recipients > .chip-static {
+  display: none;
+}
+
+.composer.is-phone .recipients .chip {
+  min-block-size: var(--touch);
+}
+
+.composer.is-phone > .composer-locked {
+  grid-area: lock;
+}
+
+.composer.is-phone > .saved-prompts-fold {
+  grid-area: prompts;
+}
+
+.composer.is-phone > .composer-box {
+  grid-area: box;
+}
+
+.composer.is-phone > .composer-foot {
+  display: contents;
+}
+
+.composer.is-phone .attach-compact {
+  grid-area: attach;
+}
+
+.composer.is-phone .composer-send {
+  grid-area: send;
+  margin: 0;
+  min-inline-size: var(--touch);
+  min-block-size: var(--touch);
+  padding: 0;
+  justify-content: center;
+}
+
+.composer.is-phone .composer-box textarea {
+  resize: none;
+  min-block-size: var(--touch);
+  max-block-size: 40dvh;
+  padding-block: var(--space-2);
+  overflow-y: auto;
+}
+
+.composer-tool {
+  min-inline-size: var(--touch);
+  min-block-size: var(--touch);
+  padding: 0;
+  justify-content: center;
+}
+
+.composer-tool[aria-disabled="true"] {
+  opacity: 0.6;
+}
+
+
+/* the saved prompts sheet */
+.saved-prompts-why {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.saved-prompts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.saved-prompts-item {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-1);
+  border-block-end: 1px solid var(--line);
+}
+
+.saved-prompts-use {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  padding: var(--space-2) var(--space-1);
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.saved-prompts-use:disabled {
+  color: var(--ink-soft);
+  cursor: not-allowed;
+}
+
+.saved-prompts-label {
+  font-weight: 600;
+}
+
+.saved-prompts-text {
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.saved-prompts-new {
+  align-self: flex-start;
+  gap: var(--space-2);
+}
+
+/* --- the keyboard is open: the header and tabs step aside (FR-009, keyboard.ts) ---------- */
+
+html[data-keyboard="open"] .shell {
+  block-size: var(--vv-h, 100dvh);
+  grid-template-rows: 0 minmax(0, 1fr) 0;
+}
+
+html[data-keyboard="open"] .shell > .header,
+html[data-keyboard="open"] .shell > .bottom-tabs {
+  display: none;
+}
+
+.composer.is-phone .message-box::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --- the terminal on a phone: a slim bar and a key bar (FR-012) -------------------------- */
+
+@media (max-width: 47.99rem) {
+  .terminal-sheet {
+    margin: 0;
+    inset-block-start: var(--term-top, 0px);
+    block-size: var(--term-h, 100dvh);
+    max-block-size: var(--term-h, 100dvh);
+  }
+
+  .terminal-head {
+    gap: var(--space-1);
+    padding-block: 0;
+    padding-inline: var(--space-2) var(--space-1);
+    min-block-size: var(--touch);
+  }
+
+  .terminal-title {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--text-sm);
+  }
+}
+
+.terminal-close {
+  gap: var(--space-1);
+}
+
+.terminal-size {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.terminal-size-now {
+  min-inline-size: 1.5rem;
+  text-align: center;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.terminal-keys {
+  flex: none;
+  align-items: stretch;
+  gap: 0;
+  padding-block: var(--space-1);
+  padding-inline: var(--space-1);
+  padding-block-end: calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
+  scrollbar-width: none;
+}
+
+/* eight equal keys across the width (each at least a touch target: 8 × 44 fits 360) */
+.terminal-keys-group {
+  display: flex;
+  min-inline-size: 0;
+}
+
+.terminal-keys-group:nth-child(1),
+.terminal-keys-group:nth-child(3) {
+  flex: 2 1 0;
+}
+
+.terminal-keys-group:nth-child(2) {
+  flex: 4 1 0;
+}
+
+.terminal-key {
+  flex: 1 1 0;
+  min-inline-size: var(--touch);
+  padding-inline: 0;
+  justify-content: center;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs); /* "Ctrl+C" whole in a 44px key at 360 (checked in e2e) */
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.terminal-keys-group:nth-child(2) .terminal-key {
+  font-size: var(--text-lg); /* the arrows: big enough to aim at */
+}
+
+
+/* --- Home's queue rows on a phone: full-width text, Retry on its own line (FR-013) -------- */
+
+@media (max-width: 47.99rem) {
+  .queue-item {
+    flex-wrap: wrap;
+  }
+
+  .queue-item > .retry {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding-block-end: var(--space-2);
+    padding-inline: calc(var(--space-3) + 1.5rem + var(--space-3)) var(--space-3); /* under the text */
+  }
+}
+
+/* the queue pager's place for an arrow at either end (none is drawn there) */
+.queue-step-blank {
+  display: inline-block;
+  inline-size: var(--touch);
+}

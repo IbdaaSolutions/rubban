@@ -39,6 +39,7 @@ class Launch:
     launch_mode: str | None = None  # "new" | "resume" | "branch"; None before 002
     permission_mode: str | None = None  # latest reported by a hook, with when
     permission_mode_at: str | None = None
+    permission_mode_event: str | None = None  # the hook event that reported it (v17)
     brief_revision: int | None = None
     board_origin: bool = False
     # 008: what its status line was decided to be (installed, too_old, owner_off,
@@ -99,6 +100,7 @@ def _launch(r: sqlite3.Row) -> Launch:
         launch_mode=r["launch_mode"],
         permission_mode=r["permission_mode"],
         permission_mode_at=r["permission_mode_at"],
+        permission_mode_event=r["permission_mode_event"],
         brief_revision=r["brief_revision"],
         board_origin=bool(r["board_origin"]),
         statusline=r["statusline"],
@@ -133,12 +135,17 @@ def record_launch(
 
 
 def set_permission_mode(
-    conn: sqlite3.Connection, launch_id: str, mode: str | None, at: str | None = None
+    conn: sqlite3.Connection,
+    launch_id: str,
+    mode: str | None,
+    at: str | None = None,
+    event: str | None = None,
 ) -> None:
-    """The permission mode a hook last reported for this launch (FR-040)."""
+    """The permission mode a hook last reported for this launch (FR-040), and which hook event."""
     conn.execute(
-        "UPDATE launch_record SET permission_mode = ?, permission_mode_at = ? WHERE id = ?",
-        (mode, at or now(), launch_id),
+        "UPDATE launch_record SET permission_mode = ?, permission_mode_at = ?,"
+        " permission_mode_event = ? WHERE id = ?",
+        (mode, at or now(), event, launch_id),
     )
 
 

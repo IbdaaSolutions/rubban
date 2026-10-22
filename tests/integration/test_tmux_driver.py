@@ -108,6 +108,50 @@ def test_claude_windows_pass_terminal_signals_through(tmux_socket: str, tmp_path
     assert opt("=rub_demo_api:=claude", "-gw") == "off"  # never changed globally
 
 
+def test_rubban_sessions_and_their_viewers_scroll_with_the_mouse(  # 010 T064, FR-020
+    tmux_socket: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A wheel, trackpad or swipe over a session's terminal scrolls back through its output:
+    tmux's ``mouse`` is on as a SESSION option of every session Rubban creates (the partner
+    server's too) and of each viewer's grouped session, whose own options are what an attached
+    client uses. Never global: the user's other sessions keep tmux's default."""
+    import os
+
+    tmux.create_session(
+        name="rub_demo_api", workspace="demo", member="api", cwd=tmp_path,
+        window="claude", argv=["sleep", "30"],
+    )  # fmt: skip
+    subprocess.run(["tmux", "-L", tmux_socket, "new-session", "-d", "-s", "theirs", "sleep 30"],
+                   check=True)  # fmt: skip
+
+    def mouse(sock: str, *where: str) -> str:
+        out = subprocess.run(
+            ["tmux", "-L", sock, "-f", os.devnull, "show-options", *where, "-v", "mouse"],
+            capture_output=True, text=True, check=True,
+        )  # fmt: skip
+        return out.stdout.strip()
+
+    assert mouse(tmux_socket, "-t", "rub_demo_api") == "on"
+    assert mouse(tmux_socket, "-t", "theirs") == ""  # the user's session: untouched
+    assert mouse(tmux_socket, "-g") == "off"  # never set globally
+    try:
+        with tmux.partner_server():
+            tmux.create_session(
+                name="rub_demo_api_sh", workspace="demo", member="api", cwd=tmp_path,
+                window="sh", argv=["sleep", "30"],
+            )  # fmt: skip
+        assert mouse(tmux.partner_socket(), "-t", "rub_demo_api_sh") == "on"
+        assert mouse(tmux.partner_socket(), "-g") == "off"
+        # A viewer's grouped session turns it on for itself, in the same command that makes it.
+        view = tmux.view_argv("rub_demo_api")
+        made = view.index("new-session")
+        steps = " ".join(view[made:]).split(" ; ")
+        assert "set-option mouse on" in steps
+    finally:  # the partner server goes even when an assertion fails
+        subprocess.run(["tmux", "-L", tmux.partner_socket(), "kill-server"], check=False,
+                       capture_output=True)  # fmt: skip
+
+
 def test_sessions_never_inherit_a_remote_control_id(
     tmux_socket: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

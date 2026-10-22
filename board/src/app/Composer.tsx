@@ -19,6 +19,8 @@ import { LockLine, useLockLine } from "../components/LockMark";
 import { countOptions, formatCount } from "../components/numbers";
 import { AttachButton, AttachmentChips, filesOf, readyIds, sendState, useAttachments } from "./Attachments";
 import { errorText } from "./ConversationList";
+import { useKeyboardAside } from "./keyboard";
+import { useCompactThread } from "./layout";
 import { ROOM, shownFor, useLive } from "./live";
 import { insertAtCaret, SavedPrompts } from "./SavedPrompts";
 
@@ -31,6 +33,10 @@ import { insertAtCaret, SavedPrompts } from "./SavedPrompts";
 // images (Attach, paste or drop) upload at once; Send waits for them and may carry images alone.
 // While the conversation is locked from the board, the box, its chips, Attach and Send are off,
 // with a line that says who locked it and when, and offers Unlock.
+// 010 FR-008: on a phone the box is one row (saved prompts as a sheet, Attach as an icon, the box
+// growing with its text, Send), with the reason above it only when there is one; while the
+// keyboard is open the header and tabs step aside (keyboard.ts). A pending permission keeps the
+// box off with its reason here as everywhere (Constitution IV).
 const EVERYONE = "all";
 const AT_TOKEN = /(^|\s)@([a-z0-9-]*)$/;
 const MAX_CHARS = 8000; // the service's limit (composer.MAX_CHARS)
@@ -61,6 +67,18 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
   const lock = card?.session_lock ?? null;
   const lockLine = useLockLine(lock);
   const [unlocking, setUnlocking] = useState(false);
+  const phone = useCompactThread(); // a phone, or a short screen (landscape)
+  useKeyboardAside(box, phone);
+
+  // The phone's box grows with its text, up to 40% of the screen (its CSS max-block-size).
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.blockSize = "";
+    if (!phone || text === "") return; // empty: one line, never the placeholder's height
+    el.style.blockSize = "auto";
+    el.style.blockSize = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+  }, [text, phone]);
 
   useEffect(() => {
     drafts.set(thread, { text, mentions });
@@ -251,12 +269,15 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
             : readiness === "uploading" && !boxOff
               ? t("attach.wait")
               : null;
+  // A phone shows the box's reason above it (its placeholder is one short line there), and no
+  // keyboard hint; elsewhere the hint fills the line when there is nothing to say.
+  const line = status ?? (phone && boxOff && !lockedOff ? reason : null);
   const label = (m: string) => (m === EVERYONE ? t("room.everyone") : `@${m}`);
   // The same state words as everywhere else (005 display state), Stopped and Stale included.
   const stateOf = (m: string) => t(`display.${shownFor(cards, workspace, m).state}`);
 
   return (
-    <form className="composer" onSubmit={send}>
+    <form className={phone ? "composer is-phone" : "composer"} onSubmit={send}>
       {room && (
         <div className="recipients">
           <span className="recipients-label">{t("composer.to")}</span>
@@ -316,6 +337,8 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
           name={name}
           disabled={boxOff || lockedOff || state.kind === "sending"}
           reasonId={offId ?? (state.kind === "sending" ? `${id}-status` : undefined)}
+          reason={lockedOff ? (lockLine?.text ?? null) : state.kind === "sending" ? t("composer.sending") : reason}
+          variant={phone ? "sheet" : "row"}
           onInsert={insert}
         />
       )}
@@ -354,7 +377,7 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
           className="message-box"
           ref={box}
           dir="auto"
-          rows={2}
+          rows={phone ? 1 : 2}
           value={text}
           readOnly={state.kind === "sending"}
           disabled={boxOff || lockedOff}
@@ -384,6 +407,8 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
           disabled={attachOff || state.kind === "sending"}
           reason={attachReason ? t(`attach.blocked.${attachReason}`, { defaultValue: t("attach.blocked.unknown") }) : null}
           describedBy={offId}
+          compact={phone}
+          why={lockedOff ? (lockLine?.text ?? null) : state.kind === "sending" ? t("composer.sending") : (reason ?? t("composer.blocked.unknown"))}
         />
         <button
           type="submit"
@@ -391,12 +416,12 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
           disabled={blocked !== null || lockedOff || state.kind === "sending" || readiness !== "ready"}
           aria-describedby={offId ?? (readiness === "uploading" ? `${id}-status` : undefined)}
         >
-          <Icon name="send" size={18} />
-          <span>{room ? t("room.send") : t("composer.send")}</span>
+          <Icon name="send" size={phone ? 20 : 18} />
+          <span className={phone ? "visually-hidden" : undefined}>{room ? t("room.send") : t("composer.send")}</span>
         </button>
       </div>
       <p id={`${id}-status`} className={`composer-status${state.kind === "failed" ? " is-error" : ""}`} role="status">
-        {status ?? <span className="composer-hint">{t("composer.hint")}</span>}
+        {line ?? (!phone && <span className="composer-hint">{t("composer.hint")}</span>)}
       </p>
     </form>
   );

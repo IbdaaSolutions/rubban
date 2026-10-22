@@ -110,21 +110,22 @@ export function ContextMeter({
   );
 }
 
-/** One fact of the status bar's list: its term, its value and, for assistive tech and the pointer,
- * why (its source and age, or why it is unknown). */
-function Fact({ term, why, stale, children }: { term: string; why: string; stale: boolean; children: ReactNode }) {
+/** One fact of the status bar's list: its term, its value and why (its source and age, or why it
+ * is unknown): for assistive tech and the pointer, or on screen where ``shown`` (the phone's
+ * status sheet, 010 FR-006, where no pointer can hover). */
+export function Fact({ term, why, stale, shown = false, children }: { term: string; why: string; stale: boolean; shown?: boolean; children: ReactNode }) {
   return (
-    <div title={why} className={stale ? "is-stale" : undefined}>
+    <div title={shown ? undefined : why} className={stale ? "is-stale" : undefined}>
       <dt>{term}</dt>
       <dd>{children}</dd>
-      <dd className="visually-hidden">{why}</dd>
+      <dd className={shown ? "fact-why" : "visually-hidden"}>{why}</dd>
     </div>
   );
 }
 
 /** The status bar's usage facts (008 US1, US3): effort, context with its meter, lines changed, and
  * cost where the project shows it (card.cost_shown). For a running session only. */
-export function UsageFacts({ card }: { card: CardData }) {
+export function UsageFacts({ card, shown = false }: { card: CardData; /** Each source on screen. */ shown?: boolean }) {
   const { t, i18n } = useTranslation();
   const usage = card.usage ?? null;
   const missing = card.usage_missing ?? null;
@@ -146,13 +147,13 @@ export function UsageFacts({ card }: { card: CardData }) {
   const cost = usage?.cost_usd ?? null;
   return (
     <>
-      <Fact term={t("usage.effort")} why={whyOf(effort, source)} stale={stale}>
+      <Fact term={t("usage.effort")} why={whyOf(effort, source)} stale={stale} shown={shown}>
         {effort ? <Ltr value={effort} /> : dash}
       </Fact>
-      <Fact term={t("usage.context")} why={whyOf(ctx, t("usage.context_title", { source }))} stale={stale}>
+      <Fact term={t("usage.context")} why={whyOf(ctx, t("usage.context_title", { source }))} stale={stale} shown={shown}>
         {ctx ? <ContextMeter usage={usage} missing={missing} /> : dash}
       </Fact>
-      <Fact term={t("usage.lines")} why={whyOf(lines, t("usage.lines_title", { source }))} stale={stale}>
+      <Fact term={t("usage.lines")} why={whyOf(lines, t("usage.lines_title", { source }))} stale={stale} shown={shown}>
         {lines ? (
           <span className="usage-lines">
             <span aria-hidden="true">
@@ -169,7 +170,7 @@ export function UsageFacts({ card }: { card: CardData }) {
       {/* Only where the project shows cost: then a cost Claude Code did not report is "—" with
           why, never hidden and never 0. */}
       {card.cost_shown === true && (
-        <Fact term={t("usage.estimate")} why={whyOf(cost, t("usage.cost_title", { source }))} stale={stale}>
+        <Fact term={t("usage.estimate")} why={whyOf(cost, t("usage.cost_title", { source }))} stale={stale} shown={shown}>
           <Cost usd={cost} />
         </Fact>
       )}
