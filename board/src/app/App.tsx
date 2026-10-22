@@ -32,9 +32,10 @@ import { setContextHidden, useContextHidden } from "./contextHidden";
 import { Thread } from "./Thread";
 import { ThreadList } from "./ThreadList";
 import { useLayout } from "./layout";
-import { applyTheme } from "./theme";
+import { applyPalette, applyTheme } from "./theme";
 import { Usage } from "./Usage";
 import { Users } from "./Users";
+import { WhyNote } from "../components/WhyNote";
 
 export function App() {
   const { t } = useTranslation();
@@ -45,6 +46,7 @@ export function App() {
       async (m) => {
         setCsrf(m.csrf);
         applyTheme(m.theme);
+        applyPalette(m.palette);
         await setLanguage(pickLocale(m.locale));
         setMe(m);
       },
@@ -233,6 +235,7 @@ function Shell({ me }: { me: Me }) {
       </div>
       {layout === "wide" && <AppFooter />}
       {layout === "phone" && <BottomTabs route={route} />}
+      <WhyNote />
     </div>
   );
 }

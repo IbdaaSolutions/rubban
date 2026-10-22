@@ -45,6 +45,10 @@ const PATHS = {
   check_none: "M12 3.5 A8.5 8.5 0 1 1 11.99 3.5 Z M8.5 12 H15.5",
   check_unknown: "M12 3.5 A8.5 8.5 0 1 1 11.99 3.5 Z M9.5 9.5 A2.5 2.5 0 1 1 12 12 V13.5 M12 16.5 H12.01",
   usage: "M4 20 H20 M7 16.5 V11 M12 16.5 V5 M17 16.5 V8.5",
+  text_down: "M3 19 L8 6 L13 19 M4.8 14.5 H11.2 M15.5 12.5 H21",
+  text_up: "M3 19 L8 6 L13 19 M4.8 14.5 H11.2 M15.5 12.5 H21 M18.25 9.75 V15.25",
+  info: "M12 3.5 A8.5 8.5 0 1 1 11.99 3.5 Z M12 11 V16.5 M12 7.5 H12.01",
+  check: "M5 12.5 L10 17.5 L19 7.5", // 010: the chosen palette swatch
 } as const;
 
 export type IconName = keyof typeof PATHS;

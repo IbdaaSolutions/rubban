@@ -3,15 +3,16 @@ import { useTranslation } from "react-i18next";
 import { Icon, type IconName } from "../components/Icon";
 import { countOptions, formatCount } from "../components/numbers";
 import { ROOM, useLive } from "./live";
+import { useNeedsYouCount } from "./needsCount";
 import { href, type Route } from "./router";
 
 // The phone's sections (005 FR-001, FR-025): Needs you (across projects, with its count), Team
 // (the project's deck), Lead (its room) and More. Each at least 44px tall.
 export function BottomTabs({ route }: { route: Route }) {
   const { t, i18n } = useTranslation();
-  const { projects, project, online } = useLive();
+  const { projects, project } = useLive();
   const here = project ?? projects?.[0]?.project ?? null;
-  const count = online ? (projects ?? []).reduce((n, p) => n + p.needs_you, 0) : 0;
+  const count = useNeedsYouCount() ?? 0; // the header's count too (010 FR-014); none until known
   const tab = (name: IconName, label: string, to: string, current: boolean, badge?: number) => (
     <a className="bottom-tab" href={to} aria-current={current ? "page" : undefined}>
       <span className="bottom-icon">

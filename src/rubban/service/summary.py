@@ -92,6 +92,33 @@ def _when(at: datetime | None) -> str | None:
     return at.isoformat() if at else None
 
 
+UNKNOWN_MODE: dict[str, object] = {"value": None, "source": None, "at": None, "age_seconds": None}
+
+
+def launch_permission_mode(launch: repo.Launch, now: datetime) -> dict[str, object]:
+    """A launch's mode as its own hooks last reported it (``permission_mode``: every hook but
+    SessionStart and SessionEnd, 010 T060 MEASURED), with when; unknown before one. Shown only:
+    nothing reads it to press a key or switch a mode (Constitution IV)."""
+    if not launch.permission_mode or not launch.permission_mode_at:
+        return dict(UNKNOWN_MODE)
+    at = datetime.fromisoformat(launch.permission_mode_at)
+    age = max(0, int((now - at).total_seconds()))
+    # Named like every other state's source ("hook:Stop"); "hook" alone for a mode recorded
+    # before the event was kept (schema v17).
+    event = launch.permission_mode_event
+    source = f"hook:{event}" if event else "hook"
+    return {"value": launch.permission_mode, "source": source, "at": launch.permission_mode_at,
+            "age_seconds": age}  # fmt: skip
+
+
+def card_permission_mode(launch: repo.Launch, card: Card, now: datetime) -> dict[str, object]:
+    """As a card, the queue and a project's sessions show it (010 FR-021): unknown once the
+    session is not running, since nothing then vouches for any mode (Constitution V)."""
+    if card.lane.value == "offline":
+        return dict(UNKNOWN_MODE)
+    return launch_permission_mode(launch, now)
+
+
 def _state(
     conn: sqlite3.Connection,
     launch: repo.Launch,
@@ -125,6 +152,8 @@ def _state(
         "session_lock": lock, "retry_block_reason": retry,
         # 008, as on the card: when a Rate-limited session's full plan window resets.
         "rate_limit_resets_at": usage.session_reset(conn, launch, card),
+        # 010 FR-021, as on the card: the mode its own hooks last reported, with source and age.
+        "permission_mode": card_permission_mode(launch, card, now),
     }  # fmt: skip
 
 
@@ -201,7 +230,7 @@ def project_summary(
                     "model": None, "terminal_state": None, "remote_control_url": None,
                     # Not running: nothing to lock against typing, nothing to retry.
                     "session_lock": None, "retry_block_reason": "not_rate_limited",
-                    "rate_limit_resets_at": None,
+                    "rate_limit_resets_at": None, "permission_mode": dict(UNKNOWN_MODE),
                 })  # fmt: skip
         sessions += [r for other in sorted(rows) for r in rows[other]]  # removed, still running
     last = conn.execute(

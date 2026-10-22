@@ -94,12 +94,18 @@ test("the switcher names the project and counts what needs you elsewhere; switch
   await expect(agentNames(page)).toHaveText(["mobile", "backend"]); // atlas's, and nothing of harbour's
   await expect(page.getByRole("button", { name: /^Project: ⁨atlas⁩\. / })).toBeVisible();
   await page.goto("/#/p/harbour");
-  await expect(agentNames(page)).toHaveText(["app", "site", "infra", "studio", "docs", "billing"]);
-  // Home and the header count by one rule: they say the same for the project being viewed.
-  const header = page.locator("header .pill-attention .pill-text");
+  // 010 FR-018: the deck orders by need, so compare the team, not its order.
+  await expect.poll(async () => (await agentNames(page).allTextContents()).sort()).toEqual(["app", "billing", "docs", "infra", "site", "studio"]);
+  // Home and the header count by one rule: the header counts what Home's queue lists, every
+  // project's (010 FR-014: the phone's Needs you tab counts the same set); the project card, its own.
+  const header = page.locator("header .pill-attention .pill-count");
   await page.goto("/#/");
+  const total = (await summaries(page)).reduce((n, s) => n + s.needs_you, 0);
+  await expect(header).toHaveText(String(total));
+  await expect(page.locator("#queue-needs .count")).toHaveText(String(total));
+  const harbour = (await summaries(page)).find((s) => s.project === "harbour")?.needs_you ?? 0;
   await expect(page.locator("li.project-card", { has: page.locator("#project-harbour") }).locator(".pill-attention")).toHaveText(
-    (await header.textContent()) ?? "",
+    sayCount("en", "header.needs_you", harbour),
   );
 });
 
@@ -245,11 +251,15 @@ test("the queue: permissions first, oldest first, each with its project; then ru
   await expect(queueItem(page, "harbour", "infra").locator(".queue-kind")).toHaveText("Stale");
   const running = page.locator(".queue section", { has: page.locator("#queue-running") });
   await expect(running.locator("a.queue-link[data-thread=app] .state[data-state=working]")).toBeVisible();
-  // Each row reaches its real session (FR-020): app's Terminal, beside its link.
+  // Each row reaches its real session (FR-020): app's Terminal, beside its link; on a phone the
+  // row is text only and its session control is in the opened item (010 FR-013).
   const appRow = running.locator("li.queue-item", { has: page.locator("a.queue-link[data-thread=app]") });
   const appTerminal = appRow.getByRole("group", { name: `Session of ${iso("app")}` }).getByRole("button", { name: `Terminal of ${iso("app")}` });
-  await expect(appTerminal).toBeVisible();
-  await expect(appTerminal).not.toHaveAttribute("aria-disabled", "true");
+  if (layoutOf(page) === "phone") await expect(appTerminal).toHaveCount(0);
+  else {
+    await expect(appTerminal).toBeVisible();
+    await expect(appTerminal).not.toHaveAttribute("aria-disabled", "true");
+  }
   const quiet = page.locator(".queue section", { has: page.locator("#queue-quiet") });
   const docs = quiet.locator("a.queue-link[data-thread=docs]");
   await expect(docs.locator(".state[data-state=stopped]")).toContainText("Stopped");
@@ -258,7 +268,8 @@ test("the queue: permissions first, oldest first, each with its project; then ru
   await expect(docs.locator(".visually-hidden")).toHaveText(/^\u2068rub command\u2069, \u2068\d+ minutes ago\u2069$/);
   // A stopped session's control says why each part cannot open.
   const docsRow = quiet.locator("li.queue-item", { has: page.locator("a.queue-link[data-thread=docs]") });
-  await expect(docsRow.locator(".session-control button")).toHaveCount(2);
+  // (A phone's row is text only: its control is in the thread it opens, 010 FR-013.)
+  await expect(docsRow.locator(".session-control button")).toHaveCount(layoutOf(page) === "phone" ? 0 : 2);
   for (const part of await docsRow.locator(".session-control button").all()) {
     await expect(part).toHaveAttribute("aria-disabled", "true");
     await expect(part).toHaveAccessibleDescription("The session isn't running.");
@@ -334,8 +345,11 @@ test("a queue item from another project opens its own terminal, by its launch id
   const atlas = ((await (await page.request.get("/api/v1/cards?project=atlas")).json()) as { cards: { id: string; name: string }[] }).cards;
   expect(card).toBe(atlas.find((c) => c.name === "mobile")?.id);
   const terminalAt = new RegExp(`#/p/atlas/t/mobile/terminal\\?card=${card}$`);
-  // Its session control, beside the link.
-  await queueRow(page, "atlas", "mobile").getByRole("button", { name: `Terminal of ${iso("mobile")}` }).click();
+  // Its session control, beside the link; on a phone, in the item it opens (010 FR-013).
+  if (layoutOf(page) === "phone") {
+    await mobile.click();
+    await page.locator(".queue-detail").getByRole("button", { name: /^Terminal/ }).first().click();
+  } else await queueRow(page, "atlas", "mobile").getByRole("button", { name: `Terminal of ${iso("mobile")}` }).click();
   await expect(page).toHaveURL(terminalAt);
   await expect(page.locator("iframe.terminal-frame")).toHaveAttribute("src", new RegExp(`/term/${card}/`));
   await page.getByRole("button", { name: "Close terminal" }).click();

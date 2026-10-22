@@ -234,6 +234,8 @@ def test_a_stopped_member_is_not_derived_as_anything(tmp_path: Path) -> None:
         "terminal_state": None, "remote_control_url": None,
         "session_lock": None, "retry_block_reason": "not_rate_limited",
         "rate_limit_resets_at": None,
+        # 010 FR-021: not running, so no mode is vouched for.
+        "permission_mode": {"value": None, "source": None, "at": None, "age_seconds": None},
     }]  # fmt: skip
 
 

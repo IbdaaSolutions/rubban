@@ -5,6 +5,7 @@ import type { CardData, NeedsYouItem, ProjectSummary, SessionLock, SessionRow } 
 import { displayState, stateClass, type DisplayState } from "../components/displayState";
 import { typing } from "../components/keys";
 import { LockMark } from "../components/LockMark";
+import { PermissionModeBadge } from "../components/PermissionModeBadge";
 import { Ltr } from "../components/Ltr";
 import { RetryButton } from "../components/RetryButton";
 import { StateIcon } from "../components/LaneIcon";
@@ -214,6 +215,8 @@ export function Queue({
             </span>
             <span className="queue-title">{title}</span>
             {seen && <span className="visually-hidden">{seen}</span>}
+            {/* 010 FR-021: a mode beyond default or plan, from the live card or the summary. */}
+            <PermissionModeBadge mode={cardNow?.permission_mode ?? e.item.permission_mode} />
             {many && (
               <span className="queue-project">
                 <Ltr value={e.project} />
@@ -222,7 +225,8 @@ export function Queue({
           </span>
         </a>
         {retry && <RetryButton card={e.item.card} name={name} compact />}
-        <SessionControl target={targetOf(e.project, e.item, name)} variant="icon" />
+        {/* 010 FR-013: a phone row is text only; Terminal and the Claude app are in the opened item. */}
+        {layout !== "phone" && <SessionControl target={targetOf(e.project, e.item, name)} variant="icon" />}
       </li>
     );
   };
@@ -257,6 +261,7 @@ export function Queue({
               {line && <span className="queue-snippet">{line}</span>}
               {seen && <span className="visually-hidden">{seen}</span>}
             </span>
+            <PermissionModeBadge mode={(row.card === null ? undefined : liveCard(project, row.card)?.permission_mode) ?? row.permission_mode} />
             {many && (
               <span className="queue-project">
                 <Ltr value={project} />
@@ -264,7 +269,7 @@ export function Queue({
             )}
           </span>
         </a>
-        <SessionControl target={targetOf(project, row, name)} variant="icon" />
+        {layout !== "phone" && <SessionControl target={targetOf(project, row, name)} variant="icon" />}
       </li>
     );
   };

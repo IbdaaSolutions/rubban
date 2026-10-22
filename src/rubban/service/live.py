@@ -34,7 +34,12 @@ from rubban.service.composer import (
 )
 from rubban.service.remote import RcState
 from rubban.service.state import TURN_END, Card, Obs, derive
-from rubban.service.summary import public_origin
+from rubban.service.summary import (
+    UNKNOWN_MODE,
+    card_permission_mode,
+    launch_permission_mode,
+    public_origin,
+)
 from rubban.store import db, repo
 
 if TYPE_CHECKING:
@@ -213,6 +218,9 @@ def card_json(
         "age_seconds": card.age_seconds(now),
         "remote_control": {"url": rc.url, "kind": "session"} if rc_on else None,
         "remote_control_state": rc.state,
+        # 010 FR-021: the mode the session's own hooks last reported, with source and age;
+        # unknown before any and once the session is not running (never what it started with).
+        "permission_mode": card_permission_mode(launch, card, now),
         "remote_control_name": board.remote.title(launch.id) if rc_on else None,
         # Which hook said it ("hook:<event>") and when; null before any hook.
         "remote_control_source": rc.source,
@@ -420,9 +428,6 @@ def conversation_json(
     }  # fmt: skip
 
 
-UNKNOWN_MODE: dict[str, object] = {"value": None, "source": None, "at": None, "age_seconds": None}
-
-
 def permission_mode(board: Board, conversation_id: str) -> dict[str, object]:
     """The mode the running session itself last reported in a hook, with when (FR-040,
     Constitution V); unknown until a hook reports one (SessionStart carries none, F8), and
@@ -430,12 +435,7 @@ def permission_mode(board: Board, conversation_id: str) -> dict[str, object]:
     from rubban.launch import conversation as launch_conv
 
     launch = launch_conv.live_launch(board.conn, conversation_id)
-    if launch is None or not launch.permission_mode or not launch.permission_mode_at:
-        return UNKNOWN_MODE
-    at = datetime.fromisoformat(launch.permission_mode_at)
-    age = max(0, int((datetime.now(UTC) - at).total_seconds()))
-    return {"value": launch.permission_mode, "source": "hook", "at": launch.permission_mode_at,
-            "age_seconds": age}  # fmt: skip
+    return launch_permission_mode(launch, datetime.now(UTC)) if launch else UNKNOWN_MODE
 
 
 def observed_alive(board: Board, conversation_id: str) -> bool:

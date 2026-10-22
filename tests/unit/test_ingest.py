@@ -271,6 +271,7 @@ def test_v2_binds_by_launch_and_token_and_keeps_the_mode(locs: paths.Locations) 
     ing.handle(v2("Stop", lid, reply="the plan is ready", permission_mode="plan"))
     launch = repo.get_launch(ing.conn, lid)
     assert launch is not None and launch.permission_mode == "plan"
+    assert launch.permission_mode_event == "Stop"  # the event that said it last (010 review)
     assert _replies(ing, cid) == ["the plan is ready"]
     rows = ing.conn.execute("SELECT launch_id, claude_session_id FROM observation").fetchall()
     assert {(r["launch_id"], r["claude_session_id"]) for r in rows} == {(lid, SID)}

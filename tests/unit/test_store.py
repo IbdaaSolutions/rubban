@@ -715,9 +715,21 @@ def test_last_stop_needs_no_active_launch(conn: sqlite3.Connection) -> None:
 # --- 006: saved prompts, attachments, session locks (schema v13, T003, T005) ------------------
 
 
+def undo_v17(conn: sqlite3.Connection) -> None:
+    """Back to a v16 database, so a test can run migration 17 again."""
+    conn.execute("ALTER TABLE launch_record DROP COLUMN permission_mode_event")
+
+
+def undo_v16(conn: sqlite3.Connection) -> None:
+    """Back to a v15 database, so a test can run migration 16 again."""
+    undo_v17(conn)
+    conn.execute("ALTER TABLE board_user DROP COLUMN palette")
+
+
 def undo_v15(conn: sqlite3.Connection) -> None:
     """Back to a v14 database, so a test can run migration 15 again: the 007 tables go and
     launch_record is rebuilt with its v14 kind CHECK (foreign keys off, as the migration does)."""
+    undo_v16(conn)
     for table in ("file_mark", "file_note", "file_version", "settings_change"):
         conn.execute(f"DROP TABLE {table}")
     sql = conn.execute(
@@ -1680,7 +1692,7 @@ def test_v15_checks_launch_record_and_its_child_tables_only(tmp_path: Path) -> N
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 14  # rolled back whole
     conn.execute("DELETE FROM observation WHERE id = 'o1'")
     db.migrate(conn)  # the dangling lifecycle_event row is not launch_record's business
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 15
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
 
 
 def test_v15_migrates_a_v14_database_with_its_data(tmp_path: Path) -> None:
@@ -1709,7 +1721,7 @@ def test_v15_migrates_a_v14_database_with_its_data(tmp_path: Path) -> None:
     undo_v15(conn)
     conn.execute("PRAGMA user_version=14")
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 15
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     after = conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone()
     assert dict(after) == dict(before)
@@ -1987,3 +1999,74 @@ def test_retention_never_deletes_a_note_being_sent(conn: sqlite3.Connection) -> 
     repo.release_file_notes(conn, [note.id])
     repo.prune_conversation(conn, cid, max_age_days=30, max_messages=100)
     assert repo.file_notes(conn, cid) == [] and repo.file_versions(conn, cid) == []
+
+
+# --- 010: schema v16, the user's palette (plan.md) --------------------------------------------
+
+
+def test_v16_migrates_a_v15_database_keeping_every_user(tmp_path: Path) -> None:
+    """Every user row survives with its data and reads Ember; only the three palettes fit."""
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    _user(conn, "ana")
+    conn.execute("UPDATE board_user SET theme = 'dark', locale = 'ar' WHERE id = 'ana'")
+    _user(conn, "bo")
+    before = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM board_user")}
+    undo_v16(conn)
+    conn.execute("PRAGMA user_version=15")
+    assert "palette" not in {r["name"] for r in conn.execute("PRAGMA table_info(board_user)")}
+    db.migrate(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    after = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM board_user")}
+    assert after == before
+    assert {r["palette"] for r in after.values()} == {"ember"}
+    col = next(r for r in conn.execute("PRAGMA table_info(board_user)") if r["name"] == "palette")
+    assert col["notnull"] == 1 and col["dflt_value"] == "'ember'"
+    for ok in ("ember", "slate", "tide"):
+        conn.execute("UPDATE board_user SET palette = ? WHERE id = 'ana'", (ok,))
+    for bad in ("Ember", "", "neon", None):
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("UPDATE board_user SET palette = ? WHERE id = 'ana'", (bad,))
+    assert conn.execute("SELECT palette FROM board_user WHERE id = 'ana'").fetchone()[0] == "tide"
+
+
+def test_a_broken_v16_rolls_back_and_keeps_every_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A v16 that fails part way (here: a planted bad statement after the column is added)
+    leaves the database at v15, with no palette column and every user row as it was."""
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    _user(conn, "ana")
+    undo_v16(conn)
+    conn.execute("PRAGMA user_version=15")
+    before = [dict(r) for r in conn.execute("SELECT * FROM board_user")]
+    good = db._MIGRATIONS[16]  # pyright: ignore[reportPrivateUsage]
+    broken = good + "\n    UPDATE board_user SET palette = 'neon';\n"
+    monkeypatch.setitem(db._MIGRATIONS, 16, broken)  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(sqlite3.IntegrityError):
+        db.migrate(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 15
+    assert "palette" not in {r["name"] for r in conn.execute("PRAGMA table_info(board_user)")}
+    assert [dict(r) for r in conn.execute("SELECT * FROM board_user")] == before
+
+
+def test_v17_keeps_every_launch_and_adds_the_mode_event(tmp_path: Path) -> None:
+    """010 review: the hook event that reported a permission mode is kept; a v16 launch keeps
+    its mode and reads no event (its badge then says "hook", as before)."""
+    from rubban.store import repo
+
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    lid = repo.record_launch(
+        conn, workspace="demo", member="api", kind="member_session", tmux_session="rub_demo_api",
+        tmux_window="claude", argv=["claude"], settings_path=None,
+    )  # fmt: skip
+    repo.set_permission_mode(conn, lid, "auto", "2026-10-21T10:00:00.000+00:00")
+    undo_v17(conn)
+    conn.execute("PRAGMA user_version=16")
+    before = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
+    db.migrate(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 17
+    after = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
+    assert after.pop("permission_mode_event") is None and after == before
+    repo.set_permission_mode(conn, lid, "auto", None, "PreToolUse")
+    got = repo.get_launch(conn, lid)
+    assert got is not None and got.permission_mode_event == "PreToolUse"

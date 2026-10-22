@@ -157,23 +157,23 @@ export function QueueDetail({
               <Icon name="back" />
             </a>
             {position && <span className="queue-position">{position}</span>}
+            {/* At either end the arrow is not there (010 review, FR-011: never a dead control);
+                a blank keeps the other arrow in its place. */}
             <span className="queue-steps">
-              <a
-                className="button button-quiet icon-button"
-                href={previous ? queueHref(previous) : undefined}
-                aria-disabled={!previous || undefined}
-                aria-label={t("queue.previous")}
-              >
-                <Icon name="back" />
-              </a>
-              <a
-                className="button button-quiet icon-button"
-                href={next ? queueHref(next) : undefined}
-                aria-disabled={!next || undefined}
-                aria-label={t("queue.next")}
-              >
-                <Icon name="forward" />
-              </a>
+              {previous ? (
+                <a className="button button-quiet icon-button" href={queueHref(previous)} aria-label={t("queue.previous")}>
+                  <Icon name="back" />
+                </a>
+              ) : (
+                <span className="queue-step-blank" aria-hidden="true" />
+              )}
+              {next ? (
+                <a className="button button-quiet icon-button" href={queueHref(next)} aria-label={t("queue.next")}>
+                  <Icon name="forward" />
+                </a>
+              ) : (
+                <span className="queue-step-blank" aria-hidden="true" />
+              )}
             </span>
           </nav>
         )}

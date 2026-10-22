@@ -59,6 +59,29 @@ export function paneText(member: string): string {
   });
 }
 
+/** Where a demo session's cursor is now (tmux's own report): proves how many keys reached it. */
+export function paneCursor(member: string): number {
+  return Number(
+    execFileSync("tmux", ["-L", info().tmux, "display-message", "-p", "-t", `=rub_harbour_${member}:=claude`, "#{cursor_x}"], {
+      encoding: "utf-8",
+    }).trim(),
+  );
+}
+
+/** Whether a demo session's pane is in tmux copy mode now (``#{pane_in_mode}``, 010 FR-020). */
+export function paneInMode(member: string): boolean {
+  return (
+    execFileSync("tmux", ["-L", info().tmux, "display-message", "-p", "-t", `=rub_harbour_${member}:=claude`, "#{pane_in_mode}"], {
+      encoding: "utf-8",
+    }).trim() === "1"
+  );
+}
+
+/** Leave copy mode, if the pane is in it (so later tests see the prompt). */
+export function leaveCopyMode(member: string): void {
+  if (paneInMode(member)) execFileSync("tmux", ["-L", info().tmux, "send-keys", "-t", `=rub_harbour_${member}:=claude`, "-X", "cancel"]);
+}
+
 /** Send one hook event through the real rub-hook forwarder, as Claude Code would. */
 export function hook(member: string, payload: Record<string, unknown>): void {
   const { socket, spool, tokens } = info();
@@ -96,7 +119,7 @@ export async function prefer(page: Page, locale: string, user = "owner"): Promis
   await page.goto("/");
   const r = await page.request.post("/api/v1/auth/login", { data: { username: user, password: PASSWORD } });
   const { csrf } = (await r.json()) as { csrf: string };
-  await page.request.patch("/api/v1/me", { data: { locale, theme: "system" }, headers: { "x-rubban-csrf": csrf } });
+  await page.request.patch("/api/v1/me", { data: { locale, theme: "system", palette: "ember" }, headers: { "x-rubban-csrf": csrf } });
   await page.request.post("/api/v1/auth/logout", { headers: { "x-rubban-csrf": csrf } });
 }
 
@@ -107,8 +130,9 @@ export async function noOverflow(page: Page): Promise<void> {
 }
 
 /** No WCAG 2.1 AA violations on the page as it stands. */
-export async function axeClean(page: Page): Promise<void> {
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+export async function axeClean(page: Page, exclude?: string): Promise<void> {
+  const builder = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]);
+  const results = await (exclude ? builder.exclude(exclude) : builder).analyze();
   expect(results.violations, JSON.stringify(results.violations.map((v) => [v.id, v.nodes[0]?.target]))).toEqual([]);
 }
 

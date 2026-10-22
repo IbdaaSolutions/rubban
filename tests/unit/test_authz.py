@@ -10,7 +10,13 @@ from rubban.service.authz import OWNER_ONLY, Action, authorize
 
 def user(*, owner: bool) -> auth.User:
     return auth.User(
-        id="u", username="u", display_name="u", is_owner=owner, locale=None, theme="system"
+        id="u",
+        username="u",
+        display_name="u",
+        is_owner=owner,
+        locale=None,
+        theme="system",
+        palette="ember",
     )
 
 

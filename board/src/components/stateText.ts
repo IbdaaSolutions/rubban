@@ -28,7 +28,7 @@ export function useStateText() {
   const { serviceNow } = useLive();
   const ageOf = useStateAge();
   const observed = useCallback(
-    (shown: Shown): string | null => {
+    (shown: Pick<Shown, "source" | "ageSeconds" | "at">): string | null => {
       if (shown.source === null) return null;
       const seconds = ageOf(shown);
       const source = sourceText(t, shown.source);

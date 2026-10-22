@@ -29,8 +29,8 @@ test("Arabic mirrors the layout; English does not", async ({ page }) => {
     if (!b) throw new Error(`not laid out: ${sel}`);
     return b;
   };
-  // On a tile the state glyph comes first in reading order: left in LTR, right in RTL.
-  const glyphLeftOfName = async () => (await box("li.tile .tile-glyph")).x < (await box("li.tile .tile-name")).x;
+  // On a tile's state line the glyph comes first in reading order: left in LTR, right in RTL.
+  const glyphLeftOfName = async () => (await box("li.tile .tile-state .state svg")).x < (await box("li.tile .tile-state .state-word")).x;
   await expect(page.locator("li.tile").first()).toBeVisible();
   expect(await glyphLeftOfName()).toBe(true);
   const rail = layoutOf(page) !== "phone"; // below 768, one screen at a time
@@ -180,7 +180,7 @@ test("Arabic at 390: queue, deck, thread and bottom tabs right to left, with no 
   await tabs.nth(1).click();
   await expect(page).toHaveURL(/#\/p\/harbour$/);
   await expect(page.locator(".deck-grid li.tile")).toHaveCount(6);
-  expect((await box("li.tile .tile-glyph")).x).toBeGreaterThan((await box("li.tile .tile-name")).x);
+  expect((await box("li.tile .tile-state .state svg")).x).toBeGreaterThan((await box("li.tile .tile-state .state-word")).x);
   await noOverflow(page);
   await axeClean(page);
   // A thread: the back arrow and "open in the app" mirror; the terminal glyph and the command stay
@@ -210,23 +210,28 @@ test("Arabic at 390: saved prompts and the lock line, right to left, 44px, axe c
   await prefer(page, "ar");
   await signIn(page, "/#/p/harbour/t/studio");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  const chips = page.getByRole("group", { name: say("ar", "prompts.title") });
-  const use = chips.getByRole("button", { name: "Run the tests", exact: true });
+  // 010 FR-008: on a phone the prompts are behind one button in the box's row, as a bottom sheet.
+  const fold = page.getByRole("button", { name: say("ar", "prompts.title") });
+  expect((await fold.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await fold.click();
+  const sheet = page.locator("dialog.saved-prompts-sheet");
+  const use = sheet.getByRole("button", { name: /^Run the tests/ });
   await expect(use).toBeVisible();
-  // The label is the owner's own text, as saved: an isolate in the Arabic row.
+  // The label is the owner's own text, as saved: an isolate in the Arabic sheet.
   await expect(use.locator("bdi")).toHaveText("Run the tests");
-  for (const b of await page.locator(".saved-prompts button").all()) {
+  for (const b of await sheet.getByRole("button").all()) {
     expect((await b.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
-  // The row starts at the reading start: its title right of its first chip.
-  const title = await page.locator(".saved-prompts-title").boundingBox();
-  const first = await page.locator(".prompt-chip").first().boundingBox();
-  expect((title?.x ?? 0) > (first?.x ?? 0)).toBe(true);
+  // The sheet reads from the right: its title right of its Close button.
+  const title = await sheet.locator(".bottom-sheet-title").boundingBox();
+  const close = await sheet.getByRole("button", { name: say("ar", "context.close") }).boundingBox();
+  expect((title?.x ?? 0) > (close?.x ?? 0)).toBe(true);
   await noOverflow(page);
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await axeClean(page);
   }
+  await page.keyboard.press("Escape");
   // infra is locked: the box is off and the lock line says who and when, the name an LTR island.
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/#/p/harbour/t/infra");
@@ -269,9 +274,13 @@ test("Arabic: the usage page right to left at 1440 and 390, figures as LTR islan
   // studio's status bar in Arabic: the cost fact keeps its label, the figure an LTR island in the
   // locale's own digits.
   await page.goto("/#/p/harbour/t/studio");
-  const cost = page.locator(".statusbar div", { has: page.locator("dt", { hasText: say("ar", "usage.estimate") }) });
+  // On a phone the facts are in the sheet the folded status line opens (010 FR-006).
+  const phone = info.project.name === "phone-390";
+  if (phone) await page.locator(".status-fold").click();
+  const bar = page.locator(phone ? "dialog.statusbar-sheet" : ".statusbar");
+  const cost = bar.locator(".statusbar-facts > div", { has: page.locator("dt", { hasText: say("ar", "usage.estimate") }) });
   await expect(cost.locator("dd bdi[dir=ltr]").first()).toHaveText(/\S/);
-  await expect(page.locator(".statusbar").getByRole("meter", { name: say("ar", "usage.context") })).toHaveAttribute("aria-valuenow", "61");
+  await expect(bar.getByRole("meter", { name: say("ar", "usage.context") })).toHaveAttribute("aria-valuenow", "61");
   await noOverflow(page);
 });
 

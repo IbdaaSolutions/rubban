@@ -29,3 +29,7 @@ run/
 
 # OS
 .DS_Store
+
+# Planted by tests/safety/test_gates_fail_on_bad_input.py while it runs; never commit
+board/src/__gate_probe__.ts
+board/tests/unit/__gate_probe__.test.ts

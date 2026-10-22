@@ -910,6 +910,35 @@ def test_the_composer_reads_its_connection_on_the_loop_thread_only(  # type: ign
     assert fake.events and len(noted.threads) == 1
 
 
+# --- 010 FR-021: the permission mode the session's hooks report (T060, measured 2.1.306) ------
+
+
+def test_the_card_carries_the_hook_reported_permission_mode_and_acts_on_none(  # type: ignore[no-untyped-def]
+    locs, tmp_path, monkeypatch
+) -> None:
+    """Every hook but SessionStart and SessionEnd carries ``permission_mode`` (T060). The card
+    shows the latest with its source and age, unknown before any and once the session is
+    offline. A mode set outside Rubban ("auto", from the user's own settings) changes no
+    action's availability and nothing is pressed (Constitution IV)."""
+    e, fake, _csrf = env_with(locs, tmp_path, monkeypatch)
+    make_idle(e)
+    unknown = {"value": None, "source": None, "at": None, "age_seconds": None}
+    before = card_of(e)
+    assert before["permission_mode"] == unknown  # no hook has reported one yet
+    said = (datetime.now(UTC) - timedelta(seconds=90)).isoformat(timespec="milliseconds")
+    repo.set_permission_mode(e.board.conn, e.launch_id, "auto", said)
+    card = card_of(e)
+    mode = card["permission_mode"]
+    assert (mode["value"], mode["source"], mode["at"]) == ("auto", "hook", said)
+    assert 90 <= mode["age_seconds"] < 120
+    blocks = [k for k in card if k.endswith("_block_reason")]
+    assert blocks and all(card[k] == before[k] for k in blocks)  # shown, never acted on
+    assert fake.events == []
+    observe(e, "pane_dead", source="tmux")
+    assert card_of(e)["lane"] == "offline"
+    assert card_of(e)["permission_mode"] == unknown  # not running: nothing to vouch for
+
+
 # --- Remote Control from Claude Code's hook signal (002 research F-rc, measured 2026-10-20) -----
 
 
@@ -2266,7 +2295,22 @@ def test_a_send_queued_behind_the_launch_mutex_never_follows_a_rebind(  # type: 
             settling.set()
             await release.wait()
 
+        in_line = asyncio.Event()
+
+        class LaunchMutex(asyncio.Lock):
+            """Says when a second action starts waiting for it. That happens after the action
+            has chosen its conversation, so the rebind below lands while it waits. A wall-clock
+            sleep here made this test flaky: under load the sleep could end before the queued
+            request had read its conversation. That request then read the new one and was
+            delivered there, which is correct for a press made after a rebind."""
+
+            async def acquire(self) -> bool:
+                if self.locked():
+                    in_line.set()
+                return await super().acquire()
+
         e.board.composer = comp.Composer(e.board.conn, enabled=True, sleep=gated)
+        e.board.composer.launch_locks[e.launch_id] = LaunchMutex()
         transport = httpx.ASGITransport(app=e.client.app)
         headers = {"x-rubban-csrf": csrf}
         async with httpx.AsyncClient(
@@ -2277,7 +2321,8 @@ def test_a_send_queued_behind_the_launch_mutex_never_follows_a_rebind(  # type: 
             await settling.wait()  # holds both mutexes while its paste settles
             queued = asyncio.create_task(c.post(compose_path, json={"text": "queued"},
                                                 headers=headers))  # fmt: skip
-            await asyncio.sleep(0.05)  # waiting in line for the launch's mutex
+            # Waiting in line for the launch's mutex, its conversation already chosen.
+            await asyncio.wait_for(in_line.wait(), 10)
             assert not queued.done()
             _rebound(e)
             release.set()

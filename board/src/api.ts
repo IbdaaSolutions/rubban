@@ -82,6 +82,10 @@ export interface CardData {
   progress?: CardProgress | null;
   // 007: the project's workbench tools that are on (research W1); absent or empty: none.
   tools?: string[];
+  // 010 FR-021 (T060 MEASURED): the mode the session's own hooks last reported, with its source
+  // and age; every field null before any hook reports one and while the card is offline. Shown
+  // only: nothing on the board acts on it (Constitution IV). Absent from an older service.
+  permission_mode?: CardPermissionMode | null;
 }
 
 /** What the open turn has done so far (004 US3): tool names only, never input or output. */
@@ -308,6 +312,11 @@ export interface PermissionMode {
   at: string | null;
 }
 
+/** The same on a card (010 FR-021), with its age on the service clock when the card was sent. */
+export interface CardPermissionMode extends PermissionMode {
+  age_seconds: number | null;
+}
+
 export type StartMode = "normal" | "plan";
 
 /** Who marked a plan reviewed, and when (FR-042). */
@@ -523,6 +532,9 @@ export interface Me {
   display_name: string;
   locale: string | null;
   theme: "system" | "light" | "dark";
+  // 010: the colour palette (ember, slate or tide; default ember). Typed loosely: a value saved by
+  // a newer board is a string this board may not know, and falls back to the default (theme.ts).
+  palette?: string;
   is_owner: boolean;
   csrf: string;
   // 004 US4 (research P5.2): this browser is on the board's own computer and the owner turned
@@ -569,6 +581,7 @@ export interface SessionFacts {
   session_lock?: SessionLock | null;
   retry_block_reason?: string | null;
   rate_limit_resets_at?: string | null; // 008, as on the card, when the summary carries it
+  permission_mode?: CardPermissionMode | null; // 010, as on the card, when the summary carries it
 }
 
 export interface NeedsYouItem extends SessionFacts {
@@ -873,7 +886,7 @@ export const api = {
   // ``v``: the version shown (007), so a file changed since is refused (409 stale_version).
   fileOpen: (conversation: string, rel: string, v: string | null = null) =>
     call<{ outcome: "opened" }>("POST", "/api/v1/files/open", v === null ? { conversation, path: rel } : { conversation, path: rel, v }),
-  updateMe: (patch: { locale?: string; theme?: string }) => call<{ ok: boolean }>("PATCH", "/api/v1/me", patch),
+  updateMe: (patch: { locale?: string; theme?: string; palette?: string }) => call<{ ok: boolean }>("PATCH", "/api/v1/me", patch),
   locales: () => call<{ locales: LocaleInfo[]; source: string }>("GET", "/api/v1/locales"),
   workspace: () => call<WorkspaceInfo>("GET", "/api/v1/workspace"),
   cards: (project?: string) =>
@@ -890,6 +903,9 @@ export const api = {
     call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/permission`, { request, digest, decision }),
   interrupt: (id: string) =>
     call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/interrupt`),
+  // 010 FR-020: take this session's terminal pane out of tmux copy mode (only if it is in it).
+  leaveScroll: (id: string) =>
+    call<{ left: boolean }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/terminal/leave-scroll`),
   // "requested", or "confirm_in_session": Claude Code asks once, and that is answered in the session.
   // name titles the session on claude.ai and in the Claude app.
   remoteControlOn: (id: string, name: string) =>

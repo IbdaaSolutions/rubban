@@ -27,3 +27,44 @@ function subscribe(notify: () => void): () => void {
 export function useLayout(): Layout {
   return useSyncExternalStore(subscribe, current, () => "wide");
 }
+
+// 010 FR-017: the compact thread chrome (the folded status line, the one-row message box, the
+// header and tabs stepping aside for the keyboard) applies on a phone, wherever the primary
+// pointer is coarse (touch, at any width: an unfolded foldable, a tablet), and wherever the screen
+// is shorter than 50rem. A desktop with a fine pointer and enough height keeps the full status
+// bar and box. The same conditions are phone.css's media queries.
+export const COMPACT_QUERY = "(pointer: coarse), (max-height: 50rem)";
+// The thread head folds further (its subtitle and ⋯ into a sheet, the toolbar into ⋯) on a phone
+// and on a very short screen (a phone in landscape, 844 × 390, is "split" by width).
+export const FOLDED_HEAD_QUERY = "(max-height: 30rem)";
+
+function matches(query: string): boolean {
+  return typeof window !== "undefined" && !!window.matchMedia && window.matchMedia(query).matches;
+}
+
+function useQuery(query: string): boolean {
+  return useSyncExternalStore(
+    (notify) => {
+      if (typeof window === "undefined" || !window.matchMedia) return () => undefined;
+      const q = window.matchMedia(query);
+      q.addEventListener("change", notify);
+      return () => q.removeEventListener("change", notify);
+    },
+    () => matches(query),
+    () => false,
+  );
+}
+
+/** Whether a thread's status line and message box are compact (FR-017). */
+export function useCompactThread(): boolean {
+  const layout = useLayout();
+  const compact = useQuery(COMPACT_QUERY);
+  return layout === "phone" || compact;
+}
+
+/** Whether a thread's head folds its subtitle and actions into ⋯ (FR-007). */
+export function useFoldedHead(): boolean {
+  const layout = useLayout();
+  const short = useQuery(FOLDED_HEAD_QUERY);
+  return layout === "phone" || short;
+}

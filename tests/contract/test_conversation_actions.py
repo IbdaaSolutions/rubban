@@ -308,8 +308,12 @@ def test_the_mode_badge_is_what_the_session_reported(client) -> None:  # type: i
     )  # started in plan mode, but no session has said so yet
     repo.set_permission_mode(board.conn, lid, "plan", "2026-01-02T10:00:00.000+00:00")
     badge = c.get(f"/api/v1/conversations/{cid}").json()["conversation"]["permission_mode"]
-    assert badge["value"] == "plan" and badge["source"] == "hook"
+    assert badge["value"] == "plan" and badge["source"] == "hook"  # no event kept: "hook"
     assert badge["at"] == "2026-01-02T10:00:00.000+00:00" and badge["age_seconds"] > 0
+    # The hook event that said it is its source, as for every other state (010 review).
+    repo.set_permission_mode(board.conn, lid, "plan", "2026-01-02T10:00:00.000+00:00", "Stop")
+    badge = c.get(f"/api/v1/conversations/{cid}").json()["conversation"]["permission_mode"]
+    assert badge["source"] == "hook:Stop"
     repo.set_permission_mode(board.conn, lid, "default")  # the user switched in the session
     listed = c.get("/api/v1/projects/demo/conversations").json()["items"]
     assert next(i for i in listed if i["id"] == cid)["permission_mode"]["value"] == "default"

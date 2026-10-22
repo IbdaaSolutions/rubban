@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { CardData } from "../api";
+import { api, type CardData } from "../api";
 import { Icon } from "../components/Icon";
 import { Ltr } from "../components/Ltr";
 import { Modal } from "../components/Modal";
@@ -14,6 +14,7 @@ import { ToolPane } from "./WorkbenchPanes";
 import type { OpenTool } from "./workbench";
 import { ROOM } from "./live";
 import { leaveWithCtrlBracket } from "./TerminalHost";
+import { installScrollGate } from "./scrollKeys";
 
 // The live session beside a thread or a queue item (005 FR-008): what this turn answers, when it
 // began, the session's name and folder, the session control, and the terminal itself once the
@@ -132,6 +133,8 @@ export function PaneTerminal({ cardId, title, onLeave }: { cardId: string; title
   const frame = useRef<HTMLIFrameElement>(null);
   const src = `/term/${encodeURIComponent(cardId)}/`;
   const [state, setState] = useState<{ src: string; ok: boolean } | null>(null);
+  const stopGateLook = useRef<() => void>(() => undefined);
+  useEffect(() => () => stopGateLook.current(), []);
   useEffect(() => {
     let live = true;
     fetch(src, { credentials: "same-origin" }).then(
@@ -153,7 +156,12 @@ export function PaneTerminal({ cardId, title, onLeave }: { cardId: string; title
         src={src}
         title={title}
         dir="ltr"
-        onLoad={() => leaveWithCtrlBracket(frame.current, onLeave)}
+        onLoad={() => {
+          leaveWithCtrlBracket(frame.current, onLeave);
+          // 010 FR-020: the first key after a scroll leaves tmux copy mode first (scrollKeys.ts).
+          stopGateLook.current();
+          stopGateLook.current = installScrollGate(frame.current, () => api.leaveScroll(cardId));
+        }}
       />
     </>
   );

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { ApiError, attachmentUrl, removeAttachment, uploadAttachment, type Attachment } from "../api";
 import { Icon } from "../components/Icon";
+import { showWhy } from "../components/WhyNote";
 import { Ltr } from "../components/Ltr";
 import { formatCount, sizeText } from "../components/numbers";
 import { errorText } from "./ConversationList";
@@ -239,32 +240,66 @@ export function AttachButton({
   disabled,
   reason,
   describedBy,
+  compact = false,
+  why = null,
 }: {
   onFiles: (files: File[]) => void;
   disabled: boolean;
   reason: string | null;
   describedBy?: string;
+  /** 010 (a phone's one-row box): the icon alone, named; off, it stays pressable and a press shows
+   *  why (``reason``, else ``why``) on screen (FR-011). */
+  compact?: boolean;
+  why?: string | null;
 }) {
   const { t } = useTranslation();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const described = [reason ? `${id}-reason` : undefined, disabled ? describedBy : undefined].filter(Boolean).join(" ");
+  // The file picker both forms open (never focusable itself: the button is).
+  const picker = (
+    <input
+      ref={input}
+      type="file"
+      className="visually-hidden"
+      accept={ACCEPT}
+      multiple
+      tabIndex={-1}
+      aria-hidden="true"
+      disabled={disabled}
+      onChange={(e) => {
+        onFiles(filesOf(e.target.files));
+        e.target.value = ""; // the same file can be picked again after a removal
+      }}
+    />
+  );
+  if (compact)
+    return (
+      <span className="attach attach-compact">
+        {picker}
+        <button
+          type="button"
+          className="button button-quiet icon-button composer-tool attach-button touch-target"
+          aria-label={t("attach.button")}
+          aria-disabled={disabled || undefined}
+          aria-describedby={described || undefined}
+          onClick={(e) => {
+            if (!disabled) input.current?.click();
+            else if (reason ?? why) showWhy(reason ?? why ?? "", e.currentTarget);
+          }}
+        >
+          <Icon name="image" size={20} />
+        </button>
+        {reason && (
+          <span id={`${id}-reason`} className="visually-hidden">
+            {reason}
+          </span>
+        )}
+      </span>
+    );
   return (
     <span className="attach">
-      <input
-        ref={input}
-        type="file"
-        className="visually-hidden"
-        accept={ACCEPT}
-        multiple
-        tabIndex={-1}
-        aria-hidden="true"
-        disabled={disabled}
-        onChange={(e) => {
-          onFiles(filesOf(e.target.files));
-          e.target.value = ""; // the same file can be picked again after a removal
-        }}
-      />
+      {picker}
       <button
         type="button"
         className="button button-quiet attach-button"

@@ -259,3 +259,68 @@ def test_a_frame_that_is_not_the_live_protocol_closes_1003(env: Env) -> None:
             while True:
                 ws.receive_json()
     assert exc.value.code == 1003
+
+
+def test_terminal_leave_scroll_cancels_only_rubbans_own_pane_in_copy_mode(
+    locs: paths.Locations, tmp_path: Path, tmux_socket: str
+) -> None:
+    """010 FR-020: after a wheel, the board's held key reaches the program because this route
+    takes the launch's pane out of tmux copy mode first. Signed in, CSRF, the terminal's own
+    authorisation; it cancels only a pane in copy mode, only in the launch's own Rubban session,
+    and never types anything into the program."""
+    import subprocess
+
+    from fastapi.testclient import TestClient
+
+    from rubban.launch import tmux
+    from rubban.service.app import create_app
+    from rubban.store import repo
+
+    e = make_env(locs, tmp_path, cfg.Service.model_validate({"terminal": {"enabled": True}}))
+    e.board.terminal = TerminalProxy(locs.runtime, 15)
+    client = TestClient(create_app(e.board), base_url=BOARD)
+    url = f"/api/v1/cards/{e.launch_id}/terminal/leave-scroll"
+    sock = ["tmux", "-L", tmux_socket, "-f", "/dev/null"]
+    cwd = tmp_path / "ws" / "api"
+    cwd.mkdir(parents=True, exist_ok=True)
+    tmux.create_session(name="rub_demo_api", workspace="demo", member="api", cwd=cwd,
+                        window="claude", argv=["cat"])  # fmt: skip
+    # The user's own session, in copy mode, which a launch row wrongly names (never touched).
+    subprocess.run([*sock, "new-session", "-d", "-s", "mine", "-n", "claude", "cat"], check=True)
+
+    def mode(session: str) -> str:
+        return subprocess.run(
+            [*sock, "display-message", "-p", "-t", f"={session}:=claude", "#{pane_in_mode}"],
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()  # fmt: skip
+
+    def screen(session: str) -> str:
+        return subprocess.run([*sock, "capture-pane", "-p", "-t", f"={session}:=claude"],
+                              capture_output=True, text=True, check=True).stdout  # fmt: skip
+
+    for s in ("rub_demo_api", "mine"):
+        subprocess.run([*sock, "copy-mode", "-t", f"={s}:=claude"], check=True)
+    assert client.post(url).status_code == 401  # signed out
+    csrf = e.login("owner", client=client)
+    r = client.post(url)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "csrf"
+    assert mode("rub_demo_api") == "1"  # nothing done for a refused request
+    r = client.post(url, headers={"x-rubban-csrf": csrf})
+    assert r.status_code == 200 and r.json() == {"left": True}
+    assert mode("rub_demo_api") == "0"
+    # Not in a mode: nothing to do, and nothing typed into the program.
+    before = screen("rub_demo_api")
+    r = client.post(url, headers={"x-rubban-csrf": csrf})
+    assert r.status_code == 200 and r.json() == {"left": False}
+    assert screen("rub_demo_api") == before and mode("rub_demo_api") == "0"
+    # A launch that names a session Rubban did not start: refused by the session's own tags.
+    other = repo.record_launch(
+        e.board.conn, workspace="demo", member="api", kind="member_session", tmux_session="mine",
+        tmux_window="claude", argv=["claude"], settings_path=None, cwd=str(cwd),
+    )  # fmt: skip
+    r = client.post(f"/api/v1/cards/{other}/terminal/leave-scroll", headers={"x-rubban-csrf": csrf})
+    assert r.status_code == 200 and r.json() == {"left": False}
+    assert mode("mine") == "1"
+    # An unknown card is not found.
+    r = client.post("/api/v1/cards/nope/terminal/leave-scroll", headers={"x-rubban-csrf": csrf})
+    assert r.status_code == 404
