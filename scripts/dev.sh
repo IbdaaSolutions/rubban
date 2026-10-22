@@ -7,7 +7,7 @@
 #   scripts/dev.sh down [-w NAME]  stop the real workspace
 #
 # Options: --build forces a board rebuild (it is built automatically when missing).
-# Demo extras are passed through: --composer, --answer, --terminal, --host private.
+# Demo extras are passed through: --composer, --answer, --terminal, --console, --host private.
 # Settings come from .env (ignored by git; copy .env.example), e.g. UV_PROJECT_ENVIRONMENT.
 set -euo pipefail
 

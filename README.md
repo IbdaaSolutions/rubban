@@ -197,6 +197,15 @@ folder, on a separate tmux server: "Your shell, not the agent's". Rubban never t
 
 Browser preview and Ask Rubban are waiting for a maintainer decision.
 
+**rub console.** Owner only, and needs both `[console] enabled` and `[terminal] enabled` in the
+service config. The footer (on a phone, More; between phone and wide, the account menu; anywhere, the command
+palette) opens a terminal at a `rub>` prompt for the project
+you are viewing: type rub commands without `rub` (`status`, `member set web --brief on`), with
+Tab completion and `help`. It is not a shell: pipes, `;`, `$`, globs and anything that is not a rub
+command are refused before they run. `use PROJECT` switches project, `use -` clears it. Each line
+is recorded without its output: `rub console log`. It ends after the terminal's idle time, when
+you sign out, when the service stops or restarts, or with `exit`.
+
 ## Usage and status
 
 (Added by the 008 branch. Platform facts, each labelled MEASURED / INFERRED / GUESSED:
@@ -303,7 +312,7 @@ In short:
 uv sync                                     # Python deps (uses UV_PROJECT_ENVIRONMENT if set)
 uv run pytest -q                            # unit, contract, integration, safety
 cd board && npm ci && npm run build         # builds into src/rubban/service/static
-RUBBAN_PYTHON="uv run python" npx playwright test
+RUBBAN_PYTHON="uv run python" npm run e2e   # every screen size at once, each on its own demo
 ```
 
 See [CLAUDE.md](CLAUDE.md) for contributor rules.

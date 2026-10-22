@@ -279,6 +279,13 @@ class TerminalCfg(_Strict):
     idle_minutes: int = Field(default=15, ge=1, le=24 * 60)
 
 
+class ConsoleCfg(_Strict):
+    # 009 FR-004: the rub console is off unless the owner turns it on (it also needs [terminal]).
+    enabled: bool = False
+    # 009 FR-006: how long the console record keeps each line, in days.
+    keep_days: int = Field(default=90, ge=1, le=3650)
+
+
 class ComposerCfg(_Strict):
     # Off until the maintainer decides (G002): typing into sessions from the board is guarded
     # (research E16) but the residual race is a judgement call (research R7).
@@ -304,6 +311,7 @@ class Service(_Strict):
     session: SessionCfg = SessionCfg()
     auth: AuthCfg = AuthCfg()
     terminal: TerminalCfg = TerminalCfg()
+    console: ConsoleCfg = ConsoleCfg()
     composer: ComposerCfg = ComposerCfg()
     board: ServiceBoardCfg = ServiceBoardCfg()
 

@@ -3,6 +3,12 @@
 Decisions made with the maintainer that the plan must honour. Specs stay
 technology-neutral, so the plan and tasks read this file. Newest first.
 
+## 2026-10-22
+
+| # | Decision | Why / notes |
+|---|----------|-------------|
+| D-28 | **The rub console.** A board terminal that runs `rub` commands only, for the owner, off unless `[console] enabled` and `[terminal] enabled` (read at service start). Each line is split with quoting rules and run as `rub <args>` (our interpreter, `-P -m rubban.cli`, an argument list, never a shell); shell syntax is refused before anything runs, and so are `attach`, `conv attach`, `serve` and a console inside a console. One console per board sign-in, on a tmux server of its own whose configuration (`console.tmux.conf`) leaves no key that reaches a shell; its line editor's own escape keys are bound away. Each line run or refused is recorded without its output (`rub console log`, kept `[console] keep_days`, default 90). Commands that run other programs (`up`, `brief edit`) run as on the host: the owner's choice, as with the partner shell. Platform facts: [specs/009-rub-console/research.md](../specs/009-rub-console/research.md) (C1, C2, C13 measured). | Maintainer request, 2026-10-20 ("a button that opens … a high level terminal … ready for rub commands", as Rancher or Portainer do for kubectl). Clarified with Codex, 2026-10-22. |
+
 ## 2026-10-20
 
 User-facing description of D-23 to D-27: [README](../README.md#projects-conversations-and-history)

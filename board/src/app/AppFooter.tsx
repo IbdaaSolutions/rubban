@@ -6,7 +6,9 @@ import { Ltr } from "../components/Ltr";
 import { useTicker } from "../components/ticker";
 import { relativeAge } from "../components/time";
 import { percentText, PLAN_MAX_AGE_S, planAge, planView, resetText, type PlanWindowView } from "../components/usage";
+import { openConsole, useConsoleOffered, useConsoleUnavailable } from "./consoleStore";
 import { useLive } from "./live";
+import { Icon } from "../components/Icon";
 
 // The app footer (005 FR-024): whether the board is connected, Rubban's version, and Claude
 // Code's with whether it meets the recorded minimum (the existing version check). 008 US4: the
@@ -134,11 +136,20 @@ export function PlanWindows() {
 export function AppFooter() {
   const { t } = useTranslation();
   const about = useAbout();
+  const offered = useConsoleOffered();
+  const missing = useConsoleUnavailable();
   return (
     <footer className="app-footer" aria-label={t("footer.versions")}>
       <Connection />
       <Versions about={about} />
       <PlanWindows />
+      {offered && (
+        <button type="button" className="button button-quiet footer-console" onClick={() => openConsole()}>
+          <Icon name="shell" size={16} />
+          <span>{t("console.title")}</span>
+          {missing && <span className="entry-note">{t("console.unavailable_short")}</span>}
+        </button>
+      )}
     </footer>
   );
 }

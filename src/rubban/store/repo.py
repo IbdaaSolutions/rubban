@@ -3068,3 +3068,81 @@ def copy_folders(conn: sqlite3.Connection) -> list[tuple[str, str]]:
         " WHERE folder IS NOT NULL AND worktree IS NOT NULL"
     ).fetchall()
     return [(r["folder"], r["worktree"]) for r in rows]
+
+
+# --- 009: the rub console's record (FR-006) -----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ConsoleLine:
+    id: str
+    at: str
+    user_id: str | None
+    address: str
+    workspace: str | None
+    target: str | None
+    outcome: Literal["ran", "refused"]
+    argv: list[str] | None
+    exit_code: int | None
+    reason: str | None
+    command: str | None
+
+
+def record_console_line(
+    conn: sqlite3.Connection,
+    *,
+    user_id: str | None,
+    address: str,
+    workspace: str | None,
+    target: str | None = None,
+    argv: Sequence[str] | None = None,
+    reason: str | None = None,
+    command: str | None = None,
+) -> str:
+    """One console line, never its output. With ``argv`` a run (written before the command
+    starts; ``finish_console_line`` adds its exit status), otherwise a refusal with ``reason``,
+    which keeps no text of the line but the rub command word."""
+    if (argv is None) == (reason is None):
+        raise ValueError("a console line is either run (argv) or refused (reason)")
+    lid = new_id()
+    conn.execute(
+        "INSERT INTO console_line (id, at, user_id, address, workspace, target, outcome, argv,"
+        " reason, command) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (lid, now(), user_id, address, workspace, target,
+         "ran" if argv is not None else "refused",
+         json.dumps(list(argv), ensure_ascii=False) if argv is not None else None,
+         reason, command),
+    )  # fmt: skip
+    return lid
+
+
+def finish_console_line(conn: sqlite3.Connection, line_id: str, exit_code: int) -> None:
+    conn.execute(
+        "UPDATE console_line SET exit_code = ? WHERE id = ? AND outcome = 'ran'",
+        (exit_code, line_id),
+    )
+
+
+def console_lines(conn: sqlite3.Connection, limit: int = 50) -> list[ConsoleLine]:
+    """The record, newest first."""
+    rows = conn.execute(
+        "SELECT * FROM console_line ORDER BY at DESC, id DESC LIMIT ?", (limit,)
+    ).fetchall()
+    return [_console_line(r) for r in rows]
+
+
+def _console_line(r: sqlite3.Row) -> ConsoleLine:
+    return ConsoleLine(
+        id=r["id"], at=r["at"], user_id=r["user_id"], address=r["address"],
+        workspace=r["workspace"], target=r["target"], outcome=r["outcome"],
+        argv=json.loads(r["argv"]) if r["argv"] is not None else None,
+        exit_code=r["exit_code"], reason=r["reason"], command=r["command"],
+    )  # fmt: skip
+
+
+def prune_console_lines(conn: sqlite3.Connection, keep_days: int) -> int:
+    """Retention (``[console] keep_days``): lines older than that go. Returns how many."""
+    cutoff = (datetime.fromisoformat(now()) - timedelta(days=keep_days)).isoformat()
+    return conn.execute(
+        "DELETE FROM console_line WHERE julianday(at) < julianday(?)", (cutoff,)
+    ).rowcount

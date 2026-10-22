@@ -172,6 +172,12 @@ about an hour of hands-on evaluation before committing to build.
 | 11.4 | ttyd is not installed. tmux 3.7c is. | MEASURED | `which ttyd`, `tmux -V` |
 | 11.5 | spec-kit: this repo uses 1.2.2.dev0 (installed CLI). tawaasal-app uses 1.1.3.dev0. Both have the `git` and `agent-context` extensions. | MEASURED | `.specify/init-options.json`, `specify extension list` |
 
+## 12. Feature research elsewhere
+
+- 009 rub console: tmux running a program without a shell, a console-only tmux server with no
+  key to a shell, editline's escape keys —
+  [specs/009-rub-console/research.md](../specs/009-rub-console/research.md) (MEASURED 2026-10-22).
+
 ## Open items to verify before /speckit.plan
 
 Update 2026-10-19: items 1 and 3 (partly) were measured in

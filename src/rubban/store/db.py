@@ -19,7 +19,7 @@ from pathlib import Path
 
 from rubban import paths
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 # launch_conversation.claude_session_id while a launch has not reported its session yet (part of
 # the primary key, so it cannot be NULL). Never a real session id; ingest replaces it on binding.
@@ -712,6 +712,29 @@ _MIGRATIONS: dict[int, str] = {
     # names its source as every other state does ("hook:Stop"). NULL for a mode recorded before.
     17: """
     ALTER TABLE launch_record ADD COLUMN permission_mode_event TEXT;
+    """,
+    # 18 (009): one line typed in a rub console (FR-006), never its output. A run line is written
+    # before its command starts (exit_code NULL until it ends, and NULL when no status was ever
+    # observed); a refused line keeps no text, only its reason and, when the first word is a rub
+    # command, that word. user_id is no reference: removing a user keeps the record.
+    18: """
+    CREATE TABLE console_line (
+        id TEXT PRIMARY KEY,
+        at TEXT NOT NULL,
+        user_id TEXT,
+        address TEXT NOT NULL,
+        workspace TEXT,
+        target TEXT,
+        outcome TEXT NOT NULL CHECK (outcome IN ('ran', 'refused')),
+        argv TEXT,
+        exit_code INTEGER,
+        reason TEXT,
+        command TEXT,
+        CHECK ((outcome = 'ran') = (argv IS NOT NULL)),
+        CHECK ((outcome = 'refused') = (reason IS NOT NULL)),
+        CHECK (outcome = 'ran' OR exit_code IS NULL)
+    );
+    CREATE INDEX console_line_at ON console_line (at);
     """,
 }
 

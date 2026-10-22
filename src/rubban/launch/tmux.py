@@ -9,10 +9,16 @@ Partner shells (007) run on a server of their own (``partner_server``, socket na
 ``PARTNER_SOCKET``, or ``<RUBBAN_TMUX_SOCKET>-partner`` under a private one): any client of the
 main server, such as a member's web terminal, could otherwise reach them with ``Ctrl-b :`` then
 ``switch-client`` (007 review P1). No session on the main server is ever a partner shell.
+
+Rub consoles (009) run on a third server (``console_server``, ``CONSOLE_SOCKET`` or
+``<RUBBAN_TMUX_SOCKET>-console``), always configured by Rubban's own ``console.tmux.conf`` and
+never the user's: it has no prefix key, menu or command prompt, so a console's viewer can reach
+neither a shell nor another server's sessions (research C2).
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shlex
 import shutil
@@ -32,8 +38,15 @@ TAG_MEMBER = "@rubban_member"
 CLAUDE_WINDOW = "claude"
 _SEP = "\x1f"  # unit separator: safe delimiter for tmux format output
 PARTNER_SOCKET = "rubban-partner"  # the partner shells' own server (``tmux -L``)
-# Which server this thread's (or task's) calls go to; ``partner_server`` switches it.
-_on_partner: ContextVar[bool] = ContextVar("rubban_tmux_partner", default=False)
+CONSOLE_SOCKET = "rubban-console"  # the rub consoles' own server (009)
+CONSOLE_WINDOW = "console"
+# A console session's workspace tag: never a project (slugs hold no "_"), so no project's
+# ``kill_owned`` or reconcile ever reads it as one of its own.
+CONSOLE_TAG = "_console"
+CONSOLE_CONF = Path(__file__).with_name("console.tmux.conf")
+# Which server this thread's (or task's) calls go to: "main", "partner" (``partner_server``) or
+# "console" (``console_server``).
+_server: ContextVar[str] = ContextVar("rubban_tmux_server", default="main")
 
 
 class TmuxError(RuntimeError):
@@ -72,25 +85,44 @@ def partner_socket() -> str:
     return f"{sock}-partner" if sock else PARTNER_SOCKET
 
 
+def console_socket() -> str:
+    """The rub consoles' server: never the main or partner one, and private when they are."""
+    sock = os.environ.get("RUBBAN_TMUX_SOCKET")
+    return f"{sock}-console" if sock else CONSOLE_SOCKET
+
+
 @contextmanager
-def partner_server() -> Generator[None]:
-    """Every tmux call inside goes to the partner shells' server (on this thread or task)."""
-    token = _on_partner.set(True)
+def _on(server: str) -> Generator[None]:
+    token = _server.set(server)
     try:
         yield
     finally:
-        _on_partner.reset(token)
+        _server.reset(token)
+
+
+def partner_server() -> contextlib.AbstractContextManager[None]:
+    """Every tmux call inside goes to the partner shells' server (on this thread or task)."""
+    return _on("partner")
+
+
+def console_server() -> contextlib.AbstractContextManager[None]:
+    """Every tmux call inside goes to the rub consoles' server (on this thread or task)."""
+    return _on("console")
 
 
 def on_partner_server() -> bool:
-    return _on_partner.get()
+    return _server.get() == "partner"
 
 
 def _base() -> list[str]:
     exe = shutil.which("tmux")
     if exe is None:
         raise TmuxError("tmux_missing")
-    sock = partner_socket() if _on_partner.get() else os.environ.get("RUBBAN_TMUX_SOCKET")
+    server = _server.get()
+    if server == "console":
+        # Never the user's configuration: only Rubban's own, which leaves no way to a shell.
+        return [exe, "-L", console_socket(), "-f", str(CONSOLE_CONF)]
+    sock = partner_socket() if server == "partner" else os.environ.get("RUBBAN_TMUX_SOCKET")
     # Tests and the demo set RUBBAN_TMUX_CONF=/dev/null so a private server never runs the
     # user's tmux configuration. Real use keeps the user's own server and configuration.
     conf = os.environ.get("RUBBAN_TMUX_CONF")
@@ -267,7 +299,7 @@ def _viewers(name: str) -> list[str]:
     terminal's viewers (``view_argv``). They share its window, so while one is left the shell
     outlives a kill of ``name`` alone. Every session there is Rubban's (never the user's
     server), and only those of that group are named."""
-    if not _on_partner.get():
+    if _server.get() == "main":
         return []
     fmt = _SEP.join(["#{session_name}", "#{session_group}", f"#{{{TAG_WS}}}"])
     r = _run("list-sessions", "-F", fmt, check=False)
@@ -300,7 +332,7 @@ def kill_owned(workspace: str) -> list[str]:
             killed.append(s.name)
 
     here()
-    if not _on_partner.get():
+    if _server.get() == "main":
         with partner_server():
             here()
     return killed
@@ -393,3 +425,70 @@ def claude_dead(session: str, window: str = CLAUDE_WINDOW) -> bool:
     """True when the session's claude window (or ``window``) is gone or its process exited."""
     w = next((w for w in windows(session) if w.name == window), None)
     return w is None or w.dead
+
+
+# --- 009: the rub consoles' server ---------------------------------------------------------------
+
+
+def create_console(*, name: str, cwd: Path, argv: list[str], env: dict[str, str]) -> None:
+    """Start a console: ``argv`` as separate arguments, so tmux runs the program itself with no
+    shell in between (MEASURED, research C1), in a window named ``CONSOLE_WINDOW``, on the console
+    server with Rubban's configuration read again first (``source-file``), so its keys are the
+    locked-down ones whoever started that server. ``env`` is set for the program alone."""
+    # tmux runs a command given as ONE word through ``default-shell -c`` (MEASURED 2026-10-22,
+    # tmux 3.7c: "cat" alone died under default-shell /usr/bin/false, "cat -" ran): only an
+    # argument list of two or more words is run with no shell.
+    if len(argv) < 2:
+        raise ValueError("a console program needs at least two words, or tmux runs a shell")
+    with console_server():
+        if find(name) is not None:
+            raise TmuxError("name_clash", name)
+        settings = [a for k, v in env.items() for a in ("-e", f"{k}={v}")]
+        command = [
+            *_base(), "start-server",
+            ";", "source-file", str(CONSOLE_CONF),
+            ";", "new-session", "-d", "-s", name, "-n", CONSOLE_WINDOW, "-c", str(cwd),
+            "-x", "200", "-y", "50", *settings, *argv,
+            ";", "set-option", "-t", name, TAG_WS, CONSOLE_TAG,
+            ";", "set-option", "-t", name, TAG_MEMBER, name,
+        ]  # fmt: skip
+        r = _exec(command)  # the program and its settings, never keys into a pane
+        if r.returncode != 0:
+            raise TmuxError("tmux_failed", r.stderr.strip())
+
+
+def console_sessions() -> list[str]:
+    """The consoles on the console server (tagged), by name."""
+    with console_server():
+        return [s.name for s in list_sessions() if s.workspace == CONSOLE_TAG]
+
+
+def console_pane(name: str) -> tuple[int, float] | None:
+    """A console's program (its pane's process id, which leads its own process group) and the
+    wall-clock time of its last output (``#{window_activity}``, epoch seconds), or None when it
+    is gone. TmuxError when tmux could not be read."""
+    with console_server():
+        r = _run(
+            "display-message", "-p", "-t", f"={name}:={CONSOLE_WINDOW}",
+            f"#{{pane_pid}}{_SEP}#{{window_activity}}", check=False,
+        )  # fmt: skip
+    if r.returncode != 0:
+        # Gone is "no server" or "can't find"; anything else (a timeout, a refused socket) is a
+        # failure to read, never a console that ended (Principle V).
+        if _no_server(r) or "can't find" in r.stderr:
+            return None
+        raise TmuxError("tmux_failed", r.stderr.strip())
+    pid, at = [*r.stdout.strip().split(_SEP), "", ""][:2]
+    try:
+        return int(pid), float(at)
+    except ValueError:
+        return None
+
+
+def kill_console(name: str) -> None:
+    """End one console session (with its viewers). Gone already: fine."""
+    with console_server():
+        s = find(name)
+        if s is not None and s.workspace == CONSOLE_TAG:
+            _kill_with_viewers(name)
+            _wait_gone(lambda: find(name) is not None)

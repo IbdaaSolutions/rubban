@@ -10,6 +10,7 @@ from rubban.cli import init as _init
 from rubban.cli import session as _session
 from rubban.cli.brief import brief_app
 from rubban.cli.common import JSON_OPTION, WORKSPACE_OPTION
+from rubban.cli.console import console_app
 from rubban.cli.conversation import conv_app
 from rubban.cli.member import config_app, member_app, workspace_app
 from rubban.cli.project import project_app
@@ -28,6 +29,7 @@ app.add_typer(conv_app, name="conv")
 app.add_typer(project_app, name="project")
 app.add_typer(brief_app, name="brief")
 app.add_typer(space_app, name="space")
+app.add_typer(console_app, name="console")
 lead_app = typer.Typer(context_settings=HELP, no_args_is_help=True, help=msg("cli:help.lead"))
 app.add_typer(lead_app, name="lead")
 user_app = typer.Typer(context_settings=HELP, no_args_is_help=True, help=msg("cli:help.user"))

@@ -107,7 +107,11 @@
     "option_remote_control_name": "Start this one with Remote Control on, titled NAME on claude.ai and in the Claude app. This launch only.",
     "option_member_remote_control": "on or off: Remote Control for this member's new sessions; project: follow the project's setting.",
     "option_project_remote_control": "on: the project's new sessions start with Claude Code's Remote Control, so claude.ai and the Claude app can open them; off: they don't (the default).",
-    "option_lead_remote_control": "on or off: Remote Control for the lead's new sessions; project: follow the project's setting."
+    "option_lead_remote_control": "on or off: Remote Control for the lead's new sessions; project: follow the project's setting.",
+    "console": "Open the rub console: a prompt that runs rub commands only, never a shell.",
+    "console_log": "List the commands run or refused in rub consoles (never their output).",
+    "option_console_project": "Project the console starts with (change it inside with: use PROJECT).",
+    "option_limit": "How many entries to list."
   },
   "errors": {
     "location": {
@@ -543,5 +547,40 @@
     "on_project": "{{name}}: new sessions start with Remote Control, as the project's do.",
     "off_project": "{{name}}: new sessions start without Remote Control, as the project's do.",
     "new_sessions_only": "Running sessions keep what they started with; the change applies from their next start."
+  },
+  "console": {
+    "welcome": "rub console: type rub commands without \"rub\" (for example: status). help lists them; Tab completes; exit or Ctrl-D leaves.",
+    "prompt": "rub> ",
+    "prompt_project": "rub ({{project}})> ",
+    "confirm_down": "This also stops the board and this console. Stop them? [y/N] ",
+    "not_done": "Nothing was stopped.",
+    "use_none": "No project chosen. Choose one with: use PROJECT",
+    "use_now": "Project: {{project}}",
+    "use_unknown": "No such project. Projects: {{names}}",
+    "could_not_run": "The command could not be started.",
+    "log_empty": "No console commands recorded.",
+    "log_host": "(on this computer)",
+    "log_no_project": "(no project)",
+    "log_no_status": "no status",
+    "log_no_command": "(not a rub command)",
+    "log_ran": "{{at}}  {{user}} from {{address}}  {{project}}  rub {{command}}  → {{status}}",
+    "log_refused": "{{at}}  {{user}} from {{address}}  {{project}}  refused ({{reason}}): {{command}}",
+    "refused": {
+      "not_rub": "Only rub commands run here (type them without \"rub\"). help lists them.",
+      "operator": "Not run: pipes, ;, &, redirection and brackets are shell syntax, and this is not a shell. Put text in quotes.",
+      "substitution": "Not run: $ and backticks are shell substitution, and this is not a shell. Put the text in single quotes.",
+      "glob": "Not run: *, ? and [ are shell patterns, and this is not a shell. Put the text in quotes.",
+      "tilde": "Not run: ~ is not expanded here. The console starts in your home folder, so give the path from there.",
+      "comment": "Not run: # starts a shell comment, and this is not a shell. Put the text in quotes.",
+      "assignment": "Not run: NAME=value before a command sets a shell variable, and this is not a shell.",
+      "control": "Not run: the line holds a control character.",
+      "quotes": "Not run: a quote or a final backslash is not closed.",
+      "too_long": "Not run: the line is longer than 4096 characters.",
+      "attach": "Not run: open a session from its Terminal button on the board instead.",
+      "serve": "Not run: the service is already running (it runs this console).",
+      "nested_console": "You are already in the console.",
+      "help_args": "help takes command names only, for example: help conv rename",
+      "group_args": "Not run: give the whole command first, then its options and arguments (for example: conv rename ID TITLE)."
+    }
   }
 }

@@ -540,6 +540,16 @@ export interface Me {
   // 004 US4 (research P5.2): this browser is on the board's own computer and the owner turned
   // "Open on this computer" on. Absent from a service without 004: not offered.
   local?: boolean;
+  // 009: the rub console, for the owner only: on, off (the service's switches), or unavailable
+  // (ttyd or tmux missing on the host). Absent for everyone else: no console entry is shown.
+  console?: "on" | "off" | "unavailable";
+}
+
+// 009 contracts/console-api.md: this sign-in's rub console.
+export interface ConsoleState {
+  state: "none" | "running" | "unavailable";
+  reason: "ttyd_missing" | "tmux_missing" | null;
+  project: string | null;
 }
 
 export interface LocaleInfo {
@@ -903,6 +913,12 @@ export const api = {
     call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/permission`, { request, digest, decision }),
   interrupt: (id: string) =>
     call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/interrupt`),
+  // 009: the rub console of this sign-in: its state, open (reuses a running one), end, and the
+  // 010 scroll gate for its pane.
+  console: () => call<ConsoleState>("GET", "/api/v1/console"),
+  openConsole: (project: string | null) => call<ConsoleState>("POST", "/api/v1/console", { project }),
+  endConsole: () => call<{ ok: boolean }>("DELETE", "/api/v1/console"),
+  consoleLeaveScroll: () => call<{ left: boolean }>("POST", "/api/v1/console/leave-scroll"),
   // 010 FR-020: take this session's terminal pane out of tmux copy mode (only if it is in it).
   leaveScroll: (id: string) =>
     call<{ left: boolean }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/terminal/leave-scroll`),

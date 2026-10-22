@@ -84,8 +84,10 @@ def _reap_stale_demos() -> None:
     """A demo killed by a signal never runs its cleanup: stop tmux servers of dead demos."""
     tmp = Path(os.environ.get("TMUX_TMPDIR", "/tmp")) / f"tmux-{os.getuid()}"
     for sock in tmp.glob("rubban-e2e-*"):
-        # The demo's own server and its 007 partner-shell server (``<socket>-partner``).
-        pid = sock.name.removeprefix("rubban-e2e-").removesuffix("-partner")
+        # The demo's own server, its 007 partner-shell server and its 009 console server.
+        pid = (
+            sock.name.removeprefix("rubban-e2e-").removesuffix("-partner").removesuffix("-console")
+        )
         if not pid.isdigit():
             continue
         try:
@@ -106,6 +108,9 @@ def main() -> None:
     ap.add_argument("--terminal", action="store_true", help="enable the web terminal (needs ttyd)")
     ap.add_argument("--composer", action="store_true", help="enable typing into sessions")
     ap.add_argument("--answer", action="store_true", help="allow answering permission requests")
+    ap.add_argument(
+        "--console", action="store_true", help="enable the rub console (needs --terminal)"
+    )
     args = ap.parse_args()
 
     base = Path(tempfile.mkdtemp(prefix="rubban-e2e-"))
@@ -134,7 +139,8 @@ def main() -> None:
     )  # fmt: skip
 
     def cleanup() -> None:
-        for server in (sock, f"{sock}-partner"):  # 007: partner shells have a server of their own
+        # 007 partner shells and 009 consoles have servers of their own.
+        for server in (sock, f"{sock}-partner", f"{sock}-console"):
             subprocess.run(["tmux", "-L", server, "kill-server"], capture_output=True, check=False)
         shutil.rmtree(base, ignore_errors=True)
         shutil.rmtree(os.environ["RUBBAN_RUNTIME_DIR"], ignore_errors=True)
@@ -155,6 +161,7 @@ def main() -> None:
         hosts = args.host.split(",")
         service += f"host = {json.dumps(hosts[0] if len(hosts) == 1 else hosts)}\n"
     service += f"[terminal]\nenabled = {str(args.terminal).lower()}\n"
+    service += f"[console]\nenabled = {str(args.console).lower()}\n"
     service += f"[composer]\nenabled = {str(args.composer).lower()}\n"
     service += f"answer_permissions = {str(args.answer).lower()}\n"
     paths.write_private_file(locs.service_config, service.encode())

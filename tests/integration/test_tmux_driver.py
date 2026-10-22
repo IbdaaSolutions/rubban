@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import time
 from collections.abc import Callable
@@ -249,3 +250,76 @@ def test_partner_shells_live_on_their_own_tmux_server(  # 007 review P1
     left = subprocess.run([*own, "list-sessions", "-F", "#{session_name}"],
                           capture_output=True, text=True).stdout.split()  # fmt: skip
     assert left == []
+
+
+# --- 009: the rub consoles' server (research C1, C2) ----------------------------------------------
+
+# The only key bindings a console's viewer has: scrolling back and leaving it (console.tmux.conf).
+CONSOLE_KEYS = {
+    ("root", "WheelUpPane"): "copy-mode -e",
+    ("copy-mode", "WheelUpPane"): "send-keys -X -N 5 scroll-up",
+    ("copy-mode", "WheelDownPane"): "send-keys -X -N 5 scroll-down",
+    ("copy-mode", "PPage"): "send-keys -X page-up",
+    ("copy-mode", "NPage"): "send-keys -X page-down",
+    ("copy-mode", "Up"): "send-keys -X scroll-up",
+    ("copy-mode", "Down"): "send-keys -X scroll-down",
+    ("copy-mode", "q"): "send-keys -X cancel",
+    ("copy-mode", "Escape"): "send-keys -X cancel",
+    ("copy-mode", "C-c"): "send-keys -X cancel",
+}
+
+
+def console_keys(server: list[str]) -> dict[tuple[str, str], str]:
+    out = subprocess.run([*server, "list-keys"], capture_output=True, text=True, check=True).stdout
+    keys: dict[tuple[str, str], str] = {}
+    for line in out.splitlines():
+        words = line.split(None, 4)  # bind-key -T <table> <key> <command…>
+        keys[(words[2], words[3])] = words[4].strip()
+    return keys
+
+
+def test_console_server_has_no_way_to_a_shell(tmux_socket: str, tmp_path: Path) -> None:
+    """009 C1/C2: a console's program runs with no shell above it, on a server of its own whose
+    only keys scroll back; the default shell exits at once and copy mode pipes to nothing. A user
+    tmux.conf (RUBBAN_TMUX_CONF) is never read there."""
+    tmux.create_console(name="rubcon_a", cwd=tmp_path, argv=["sleep", "30"],
+                        env={"EDITRC": os.devnull})  # fmt: skip
+    server = ["tmux", "-L", tmux.console_socket(), "-f", os.devnull]
+    assert tmux.console_socket() not in (tmux_socket, tmux.partner_socket())
+    pane = tmux.console_pane("rubcon_a")
+    assert pane is not None and pane[1] > 1_700_000_000  # wall-clock seconds (C16)
+    ps = subprocess.run(["ps", "-o", "ppid=,command=", "-p", str(pane[0])],
+                        capture_output=True, text=True, check=True)  # fmt: skip
+    parent = ps.stdout.split(None, 1)
+    assert parent[1].strip() == "sleep 30"
+    shown = subprocess.run(["ps", "-o", "command=", "-p", parent[0]],
+                           capture_output=True, text=True, check=True).stdout  # fmt: skip
+    assert "tmux" in shown, shown  # the server itself, not "sh -c"
+    assert console_keys(server) == CONSOLE_KEYS
+    show = lambda *a: subprocess.run([*server, "show-options", "-gv", *a],  # noqa: E731
+                                     capture_output=True, text=True).stdout.strip()  # fmt: skip
+    assert (show("default-shell"), show("copy-command"), show("prefix")) == (
+        "/usr/bin/false", "", "None")  # fmt: skip
+    env = subprocess.run([*server, "show-environment", "-t", "rubcon_a", "EDITRC"],
+                         capture_output=True, text=True).stdout.strip()  # fmt: skip
+    assert env == f"EDITRC={os.devnull}"
+    # A second console re-reads the configuration: still exactly the same keys.
+    tmux.create_console(name="rubcon_b", cwd=tmp_path, argv=["sleep", "30"], env={})
+    assert console_keys(server) == CONSOLE_KEYS
+    assert sorted(tmux.console_sessions()) == ["rubcon_a", "rubcon_b"]
+    assert tmux.list_sessions() == [] and tmux.kill_owned("_console") == []  # main untouched
+    with pytest.raises(tmux.TmuxError):
+        tmux.create_console(name="rubcon_a", cwd=tmp_path, argv=["sleep", "1"], env={})
+    with pytest.raises(ValueError):  # one word would run through the default shell
+        tmux.create_console(name="rubcon_c", cwd=tmp_path, argv=["cat"], env={})
+    tmux.kill_console("rubcon_a")
+    assert tmux.console_sessions() == ["rubcon_b"] and tmux.console_pane("rubcon_a") is None
+
+
+def test_console_keys_check_fails_on_a_planted_binding(tmux_socket: str, tmp_path: Path) -> None:
+    """Known-bad (Constitution workflow): one binding more than the scroll keys fails the check."""
+    del tmux_socket
+    tmux.create_console(name="rubcon_x", cwd=tmp_path, argv=["sleep", "30"], env={})
+    server = ["tmux", "-L", tmux.console_socket(), "-f", os.devnull]
+    subprocess.run([*server, "bind-key", "-T", "root", "F1", "new-window"], check=True)
+    assert console_keys(server) != CONSOLE_KEYS

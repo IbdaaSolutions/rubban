@@ -13,6 +13,8 @@ import { FileNotes } from "../../src/app/FileNotes";
 import { FilesPane } from "../../src/app/FilesPane";
 import { FileViewer } from "../../src/app/FileViewer";
 import { LockToggle } from "../../src/app/LockToggle";
+import { ConsoleHost } from "../../src/app/ConsoleHost";
+import { closeConsole, dropConsole, openConsole, setConsoleSwitch, useConsoleOpen } from "../../src/app/consoleStore";
 import { refusalText } from "../../src/app/ConversationActions";
 import { closeFile, useOpenFile } from "../../src/app/fileView";
 import { LiveContext, type Live } from "../../src/app/live";
@@ -710,4 +712,151 @@ test("Lock refused while the session is being started says what Restart says (la
   // Restart says a refusal it has no words of its own for through refusalText: the same sentence.
   expect(said).toHaveBeenCalledWith(refusalText(t, new ApiError(409, "launch_busy")));
   expect(said).toHaveBeenCalledWith(t("errors.launch_busy"));
+});
+
+// 009: the rub console's sheet. It opens this sign-in's console for the project being viewed,
+// shows the service's own state (never a guess), and is offered to the owner only.
+
+function ConsoleProbe() {
+  return <span data-testid="console-open">{String(useConsoleOpen())}</span>;
+}
+
+// The project comes from the address (App's ``wanted``), never the feed's last viewed one.
+const consoleAt = (project: string | null = live().project) =>
+  render(
+    <LiveContext.Provider value={live()}>
+      <ConsoleHost project={project} />
+      <ConsoleProbe />
+    </LiveContext.Provider>,
+  );
+
+afterEach(() => {
+  act(() => dropConsole()); // synchronous: no history step left to land in the next test
+  setConsoleSwitch(null);
+});
+
+test("it opens with the project it is given, none included, not the feed's (FR-005; App gives none on Home: e2e)", async () => {
+  const opened = vi.spyOn(api, "openConsole").mockResolvedValue({ state: "running", reason: null, project: null });
+  setConsoleSwitch("on");
+  consoleAt(null);
+  act(() => openConsole());
+  await waitFor(() => expect(opened).toHaveBeenCalledWith(null));
+  expect(live().project).not.toBeNull(); // the feed still names one
+});
+
+test("a reason the board does not know is a failure, never \"needs ttyd\" (review 3)", async () => {
+  vi.spyOn(api, "openConsole").mockResolvedValue({ state: "unavailable", reason: "something_new" as never, project: null });
+  setConsoleSwitch("on");
+  consoleAt();
+  act(() => openConsole());
+  await screen.findByText(t("console.failed"));
+  expect(screen.queryByText(t("console.unavailable_ttyd"))).toBeNull();
+});
+
+test("an answer to an old check never ends the console opened since (review 4)", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(api, "openConsole").mockResolvedValue({ state: "running", reason: null, project: null });
+    vi.spyOn(api, "endConsole").mockResolvedValue({ ok: true });
+    let answer: (s: { state: "none"; reason: null; project: null }) => void = () => undefined;
+    vi.spyOn(api, "console").mockImplementationOnce(() => new Promise((ok) => (answer = ok)));
+    setConsoleSwitch("on");
+    const { container } = consoleAt(null);
+    act(() => openConsole());
+    const frame = () => container.querySelector("iframe.terminal-frame")?.getAttribute("src");
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(frame()).toBe("/console/?n=0");
+    await act(() => vi.advanceTimersByTimeAsync(3000)); // a check goes out; its answer waits
+    fireEvent.click(screen.getByRole("button", { name: t("console.end") }));
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    fireEvent.click(screen.getByRole("button", { name: t("console.open_again") }));
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(frame()).toBe("/console/?n=1");
+    await act(async () => answer({ state: "none", reason: null, project: null })); // the old one: gone
+    expect(frame()).toBe("/console/?n=1");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("the console opens only where it is offered: never off, never for a non-owner (FR-003)", () => {
+  consoleAt();
+  for (const offered of [null, "off"] as const) {
+    setConsoleSwitch(offered);
+    act(() => openConsole());
+    expect(screen.getByTestId("console-open").textContent).toBe("false");
+  }
+});
+
+test("open: the project being viewed, then the console's frame; End says it ended and offers Open again", async () => {
+  const opened = vi.spyOn(api, "openConsole").mockResolvedValue({ state: "running", reason: null, project: "harbour" });
+  const ended = vi.spyOn(api, "endConsole").mockResolvedValue({ ok: true });
+  setConsoleSwitch("on");
+  const { container } = consoleAt();
+  act(() => openConsole());
+  await waitFor(() => expect(container.querySelector("iframe.terminal-frame")?.getAttribute("src")).toBe("/console/?n=0"));
+  expect(opened).toHaveBeenCalledWith(live().project);
+  fireEvent.click(screen.getByRole("button", { name: t("console.end") }));
+  await screen.findByText(t("console.ended"));
+  expect(ended).toHaveBeenCalledTimes(1);
+  expect(container.querySelector("iframe.terminal-frame")).toBeNull();
+  expect(screen.queryByRole("group", { name: t("terminal.size") })).toBeNull(); // no frame: no size
+  fireEvent.click(screen.getByRole("button", { name: t("console.open_again") }));
+  await waitFor(() => expect(container.querySelector("iframe.terminal-frame")?.getAttribute("src")).toBe("/console/?n=1"));
+  expect(opened).toHaveBeenCalledTimes(2);
+});
+
+test("the sheet says why it cannot open: tmux or ttyd missing, the host failing, or Rubban out of reach (FR-012)", async () => {
+  setConsoleSwitch("unavailable");
+  const open = vi.spyOn(api, "openConsole");
+  // The service's own answer to an open it cannot do (contracts/console-api.md): 503 with the reason.
+  const cases: [() => Promise<unknown>, string][] = [
+    [() => Promise.reject(new ApiError(503, "console_unavailable", { reason: "tmux_missing" })), "console.unavailable_tmux"],
+    [() => Promise.reject(new ApiError(503, "console_unavailable", { reason: "ttyd_missing" })), "console.unavailable_ttyd"],
+    [() => Promise.reject(new ApiError(503, "terminal_unavailable")), "console.failed"],
+    [() => Promise.reject(new ApiError(0, "network")), "console.unreachable"],
+  ];
+  for (const [answer, key] of cases) {
+    open.mockImplementationOnce(answer as () => ReturnType<typeof api.openConsole>);
+    consoleAt();
+    act(() => openConsole());
+    expect(await screen.findByText(t(key))).toBeTruthy();
+    act(() => closeConsole());
+    cleanup();
+  }
+});
+
+test("Back and Forward follow the console's history entry: never a Back that does nothing (review W4)", async () => {
+  vi.spyOn(api, "openConsole").mockResolvedValue({ state: "running", reason: null, project: "harbour" });
+  setConsoleSwitch("on");
+  consoleAt();
+  act(() => openConsole());
+  expect(screen.getByTestId("console-open").textContent).toBe("true");
+  const consoleEntry = window.history.state as object;
+  // Somewhere else (a rail link): the sheet closes; Back onto the console's entry opens it again.
+  act(() => {
+    window.history.pushState(null, "", "#/elsewhere");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+  });
+  expect(screen.getByTestId("console-open").textContent).toBe("false");
+  act(() => {
+    window.history.replaceState(consoleEntry, "", "#/");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: consoleEntry }));
+  });
+  expect(screen.getByTestId("console-open").textContent).toBe("true");
+  await screen.findByRole("button", { name: t("console.end") });
+});
+
+test("only the service's 'no console' ends it on the sheet: a refused End leaves it running (Codex review)", async () => {
+  vi.spyOn(api, "openConsole").mockResolvedValue({ state: "running", reason: null, project: "harbour" });
+  vi.spyOn(api, "endConsole").mockRejectedValue(new ApiError(403, "csrf"));
+  setConsoleSwitch("on");
+  const { container } = consoleAt();
+  act(() => openConsole());
+  await waitFor(() => expect(container.querySelector("iframe.terminal-frame")).not.toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: t("console.end") }));
+  await waitFor(() => expect(api.endConsole).toHaveBeenCalled());
+  await act(async () => undefined);
+  expect(screen.queryByText(t("console.ended"))).toBeNull();
+  expect(container.querySelector("iframe.terminal-frame")).not.toBeNull();
 });

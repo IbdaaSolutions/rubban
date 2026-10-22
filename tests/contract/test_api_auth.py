@@ -208,16 +208,22 @@ def test_denying_authorize_double_gives_403_everywhere(
     locs: paths.Locations, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Every authenticated HTTP and WebSocket route asks ``authorize`` exactly once and obeys a
-    refusal (T059, T062) — including the live feed and the terminal proxy."""
+    refusal (T059, T062) — including the live feed, the terminal proxy and (009) the rub
+    console, whose refusal is a 404 that says nothing about a console."""
     from starlette.websockets import WebSocketDisconnect
 
     import rubban.service.app as app_mod
+    from rubban.service import console as console_mod
     from rubban.service import terminal as term_mod
     from rubban.service.app import create_app
     from rubban.service.terminal import TerminalProxy
 
-    e = make_env(locs, tmp_path, cfg.Service.model_validate({"terminal": {"enabled": True}}))
+    service = cfg.Service.model_validate(
+        {"terminal": {"enabled": True}, "console": {"enabled": True}}
+    )
+    e = make_env(locs, tmp_path, service)
     e.board.terminal = TerminalProxy(locs.runtime, 15)
+    e.board.console = console_mod.ConsoleManager(15, e.board.terminal)
     client = TestClient(create_app(e.board), base_url="http://testserver")
     csrf = e.login("owner", client=client)
     calls: list[str] = []
@@ -228,17 +234,22 @@ def test_denying_authorize_double_gives_403_everywhere(
 
     monkeypatch.setattr(app_mod, "authorize", deny)
     monkeypatch.setattr(term_mod, "authorize", deny)
-    checked = 0
+    monkeypatch.setattr(console_mod, "authorize", deny)
+    checked = consoles = 0
     for method, path in routes(Env(e.board, client, e.owner, e.other, e.launch_id)):
         if (method, path) in PUBLIC:
             continue
         calls.clear()
         r = client.request(method, concrete(path, e), json={}, headers={"x-rubban-csrf": csrf})
-        assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden", (method, path)
+        if path.startswith(("/console", "/api/v1/console")):
+            assert r.status_code == 404 and r.json()["error"]["code"] == "not_found", (method, path)
+            consoles += 1
+        else:
+            assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden", (method, path)
         assert len(calls) == 1, (method, path, calls)
         checked += 1
-    assert checked >= 10
-    for ws_path in ("/api/v1/live", f"/term/{e.launch_id}/ws"):
+    assert checked >= 10 and consoles == 5
+    for ws_path in ("/api/v1/live", f"/term/{e.launch_id}/ws", "/console/ws"):
         calls.clear()
         with (
             pytest.raises(WebSocketDisconnect) as exc,
@@ -247,6 +258,7 @@ def test_denying_authorize_double_gives_403_everywhere(
             ws.receive_bytes()
         assert exc.value.code == 4403 and len(calls) == 1, (ws_path, calls)
     assert e.board.terminal.procs == {}  # nothing started for a refused request
+    assert e.board.console.consoles == {}
 
 
 @pytest.mark.parametrize("body", ["[]", "42", '"text"', "null", "{not json"])

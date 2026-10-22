@@ -32,6 +32,13 @@ backoff_seconds = 30
 enabled = false
 idle_minutes = 15
 
+[console]
+# The rub console: a board terminal that runs only `rub` commands, for the owner. It needs
+# [terminal] too, and ends after the terminal's idle_minutes. Off unless you turn it on.
+enabled = false
+# How many days the record of console commands (never their output) is kept.
+keep_days = 90
+
 [composer]
 # Type into sessions from the board (guarded: idle sessions only, never while a dialog shows).
 # Off until you decide to turn it on.

@@ -276,3 +276,17 @@ def test_002_dump_stays_tidy_and_round_trips(tmp_path: Path) -> None:
     assert back.history.max_age_days == 30
     assert back.presets[0].name == "r"
     assert back.members[0].brief is True
+
+
+def test_console_is_off_by_default_and_keep_days_is_bounded(tmp_path: Path) -> None:
+    """009 FR-004, FR-006: off unless turned on; the record keeps 1 to 3650 days, 90 by default."""
+    svc = cfg.load_service(tmp_path / "nope.toml")
+    assert (svc.console.enabled, svc.console.keep_days) == (False, 90)
+    p = tmp_path / "rubban.toml"
+    p.write_text("schema = 1\n[console]\nenabled = true\nkeep_days = 7\n", encoding="utf-8")
+    on = cfg.load_service(p)
+    assert (on.console.enabled, on.console.keep_days) == (True, 7)
+    for bad in ("keep_days = 0", "keep_days = 3651", "shell = true"):
+        p.write_text(f"schema = 1\n[console]\n{bad}\n", encoding="utf-8")
+        with pytest.raises(cfg.ConfigError):
+            cfg.load_service(p)

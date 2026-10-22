@@ -63,3 +63,10 @@ def test_007_the_partner_shell_is_the_owners() -> None:
     assert Action.PARTNER_SHELL in OWNER_ONLY
     assert not authorize(user(owner=False), Action.PARTNER_SHELL)
     assert authorize(user(owner=True), Action.PARTNER_SHELL)
+
+
+def test_the_rub_console_is_the_owners() -> None:
+    """009 FR-003: the console can change everything Rubban manages, so only the owner opens it."""
+    assert Action.CONSOLE in OWNER_ONLY
+    assert not authorize(user(owner=False), Action.CONSOLE)
+    assert authorize(user(owner=True), Action.CONSOLE)

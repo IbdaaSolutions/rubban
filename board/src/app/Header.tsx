@@ -11,6 +11,7 @@ import { useLayout } from "./layout";
 import { needsYou, ROOM, useLive } from "./live";
 import { useNeedsYouCount } from "./needsCount";
 import { PaletteButton } from "./CommandPalette";
+import { openConsole, useConsoleOffered, useConsoleUnavailable } from "./consoleStore";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import { prefWriter } from "./prefs";
 import { go, projectHref, threadHref } from "./router";
@@ -63,6 +64,7 @@ export function Header({ me }: { me: Me }) {
   const [palette, setPalette] = useState<Palette>(() => knownPalette(me.palette));
   const [sheet, setSheet] = useState(false);
   const avatar = useRef<HTMLButtonElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null); // the desktop menu's, for focus to return to
   // A choice that was not saved says so: it applies now, but would be lost on the next visit.
   const [unsaved, setUnsaved] = useState(false);
   // One write at a time, the newest choice last (010 review): see prefs.ts.
@@ -115,6 +117,8 @@ export function Header({ me }: { me: Me }) {
       {(Array.from(me.display_name || me.username)[0] ?? "").toUpperCase()}
     </span>
   );
+  const consoleOffered = useConsoleOffered();
+  const consoleMissing = useConsoleUnavailable();
   const accountBody = (close: () => void) => (
     <>
       {!phone && (
@@ -187,6 +191,21 @@ export function Header({ me }: { me: Me }) {
           {t("spaces.title")}
         </button>
       )}
+      {consoleOffered && (
+        <button
+          type="button"
+          className="menu-item"
+          onClick={() => {
+            close();
+            // After the menu has given focus back to its button, so the console's Close takes it.
+            const from = phone ? avatar.current : menuButton.current;
+            window.setTimeout(() => openConsole(from), 0);
+          }}
+        >
+          {t("console.title")}
+          {consoleMissing && <span className="entry-note">{t("console.unavailable_short")}</span>}
+        </button>
+      )}
       <button
         type="button"
         className="menu-item"
@@ -243,7 +262,7 @@ export function Header({ me }: { me: Me }) {
             {initial}
           </button>
         ) : (
-          <Menu openOn={ACCOUNT_EVENT} label={t("account.menu")} button={initial}>
+          <Menu openOn={ACCOUNT_EVENT} label={t("account.menu")} button={initial} triggerRef={menuButton}>
             {accountBody}
           </Menu>
         )}
