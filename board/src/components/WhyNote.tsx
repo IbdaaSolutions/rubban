@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
+import { onPlaceChange } from "../app/router";
 import { Icon } from "./Icon";
 
 // Why a control is unavailable, shown on a press (010 FR-011, SC-003). A control that cannot act
@@ -57,12 +58,12 @@ export function WhyNote() {
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onDown, true);
-    window.addEventListener("hashchange", hideWhy);
+    const offPlace = onPlaceChange(hideWhy);
     note.dialog?.addEventListener("close", hideWhy); // it goes with the dialog it was shown in
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointerdown", onDown, true);
-      window.removeEventListener("hashchange", hideWhy);
+      offPlace();
       note.dialog?.removeEventListener("close", hideWhy);
     };
   }, [note]);

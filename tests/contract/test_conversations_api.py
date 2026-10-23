@@ -1459,3 +1459,292 @@ def test_clear_removes_versions_notes_and_marks(locs: paths.Locations, tmp_path:
     for table in ("file_version", "file_note", "file_mark"):
         n = e.board.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
         assert n == 0, table
+
+
+# --- 011 contracts/api.md: tickets ---
+
+
+def _ticket(e: Env, *, agents: tuple[str, ...] = ("api",)) -> tuple[str, str]:
+    """A lead-started ticket with a stopped lead thread; ``agents`` join its roster."""
+    conn = e.board.conn
+    with repo.transaction(conn):
+        t = repo.create_ticket(conn, workspace="demo", prefix="DE", started_agent="")
+        lead = repo.create_conversation(conn, workspace="demo", member=None, folder="/w/lead",
+                                        state="stopped", ticket_id=t.id)  # fmt: skip
+        for a in agents:
+            repo.add_to_roster(conn, t.id, a, added_by="user", added_how="mention",
+                               source="board")  # fmt: skip
+    return t.id, lead
+
+
+def test_tickets_need_sign_in_and_list_with_their_roster(
+    locs: paths.Locations, tmp_path: Path
+) -> None:
+    e = make_env(locs, tmp_path)
+    tid, lead = _ticket(e)
+    for url in ("/api/v1/projects/demo/tickets", f"/api/v1/tickets/{tid}",
+                "/api/v1/projects/demo/refs/1"):  # fmt: skip
+        assert e.client.get(url).status_code == 401
+    e.login()
+    body = e.client.get("/api/v1/projects/demo/tickets").json()
+    [item] = body["items"]
+    assert (item["id"], item["ref"], item["state"]) == (tid, "DE-1", "open")
+    roster = {r["agent"]: r for r in item["roster"]}
+    assert roster[""]["state"] == "stopped" and roster[""]["conversation"] == lead
+    assert roster["api"]["state_source"] == "roster" and roster["api"]["state_at"]  # V
+    assert roster[""]["thread_id"] == "DE-1" and roster[""]["address"] == "DE-1"
+    assert roster["api"]["state"] == "not_started" and roster["api"]["conversation"] is None
+    assert roster["api"]["address"] == "DE-1-api"
+    assert e.client.get("/api/v1/projects/demo/tickets", params={"state": "x"}).status_code == 400
+    assert e.client.get("/api/v1/projects/nope/tickets").status_code == 404
+    detail = e.client.get(f"/api/v1/tickets/{tid}").json()
+    assert detail["lead_may_add"] is None and detail["lead_may_add_effective"] is False
+    assert [t["thread_id"] for t in detail["threads"]] == ["DE-1"]
+
+
+def test_a_typed_reference_resolves_to_its_ticket_and_thread(
+    locs: paths.Locations, tmp_path: Path
+) -> None:
+    e = make_env(locs, tmp_path)
+    tid, lead = _ticket(e)
+    api = repo.create_conversation(e.board.conn, workspace="demo", member="api", folder="/w/api",
+                                   state="stopped", ticket_id=tid, thread_ref="api")  # fmt: skip
+    e.login()
+
+    def ref(text: str) -> dict[str, object] | int:
+        r = e.client.get(f"/api/v1/projects/demo/refs/{text}")
+        return r.json() if r.status_code == 200 else r.status_code
+
+    assert ref("1") == {"ticket": tid, "ref": "DE-1", "conversation": None, "agent": None}
+    assert ref("de-1") == ref("DE-1") == ref("1")
+    assert ref("DE-1-api") == {"ticket": tid, "ref": "DE-1", "conversation": api, "agent": "api"}
+    assert ref("DE-1-web") == ref("DE-2") == ref("ZZ-1") == ref("x") == 404
+    with repo.transaction(e.board.conn):
+        repo.create_ticket(e.board.conn, workspace="other", prefix="OT", started_agent="")
+    assert ref("OT-1") == 404  # another project's reference never opens here
+    del lead
+
+
+def test_rename_and_the_lead_may_add_switch(locs: paths.Locations, tmp_path: Path) -> None:
+    e = make_env(locs, tmp_path)
+    tid, lead = _ticket(e)
+    url = f"/api/v1/tickets/{tid}"
+    csrf = e.login("brother")
+    assert e.client.patch(url, json={"title": "x"}).status_code == 403  # no CSRF header
+    h = {"x-rubban-csrf": csrf}
+    r = e.client.patch(url, json={"title": "  تخطيط الصفحة  "}, headers=h)
+    assert r.status_code == 200 and r.json()["title"] == "تخطيط الصفحة"
+    assert r.json()["title_source"] == "user" and r.json()["title_settled"] is True
+    c = repo.get_conversation(e.board.conn, lead)
+    assert c is not None and c.title == "تخطيط الصفحة"  # every thread at once (FR-034)
+    # Who may start sessions is the owner's: a member of the board may not flip it.
+    assert e.client.patch(url, json={"lead_may_add": True}, headers=h).status_code == 403
+    assert e.client.patch(url, json={"title": "x" * 201}, headers=h).status_code == 400
+    assert e.client.patch(url, json={"state": "closed"}, headers=h).status_code == 400
+    h = {"x-rubban-csrf": e.login("owner")}
+    r = e.client.patch(url, json={"lead_may_add": True}, headers=h)
+    assert r.status_code == 200 and r.json()["lead_may_add_effective"] is True
+    r = e.client.patch(url, json={"lead_may_add": None}, headers=h)
+    assert r.json()["lead_may_add"] is None and r.json()["lead_may_add_effective"] is False
+
+
+def test_removing_an_agent_keeps_its_record(locs: paths.Locations, tmp_path: Path) -> None:
+    e = make_env(locs, tmp_path)
+    tid, _lead = _ticket(e)
+    h = {"x-rubban-csrf": e.login()}
+    r = e.client.delete(f"/api/v1/tickets/{tid}/agents/api", headers=h)
+    assert r.status_code == 200
+    assert {x["agent"]: x["state"] for x in r.json()["roster"]}["api"] == "removed"
+    assert e.client.delete(f"/api/v1/tickets/{tid}/agents/api", headers=h).status_code == 404
+    assert e.client.post(f"/api/v1/tickets/{tid}/agents", json={"agent": "nobody"},
+                         headers=h).status_code == 404  # fmt: skip
+    assert e.client.post(f"/api/v1/tickets/{tid}/agents", json={"agent": "api", "choice": "x"},
+                         headers=h).status_code == 400  # fmt: skip
+
+
+def test_the_live_feed_shows_only_the_open_tickets_roster(
+    locs: paths.Locations, tmp_path: Path
+) -> None:
+    """011 FR-011: with a ticket open, the threads are its roster's, each its own thread; a
+    ticket of another project is never shown."""
+    from typing import cast
+
+    from fastapi import WebSocket
+
+    from rubban.service import live
+
+    e = make_env(locs, tmp_path)
+    tid, lead = _ticket(e, agents=())
+    viewer = cast(WebSocket, object())
+    e.board.ticket_views[viewer] = tid
+    ws = live.project_config(e.board, "demo")
+    assert ws is not None
+    t = live.viewed_ticket(e.board, viewer, ws)
+    assert t is not None and live.ticket_threads(e.board, t) == {"room": lead}
+    other = ws.model_copy(update={"name": "other"})
+    assert live.viewed_ticket(e.board, viewer, other) is None
+
+
+def test_a_leads_request_waits_in_needs_you_until_decided(
+    locs: paths.Locations, tmp_path: Path
+) -> None:
+    """011 FR-014, FR-018: a lead's request for a member is a Needs you item of its own, naming
+    its conversation; the user declines (or approves) it once."""
+    e = make_env(locs, tmp_path)
+    tid, _lead = _ticket(e, agents=())
+    req = repo.create_agent_request(e.board.conn, tid, "api", e.launch_id)
+    h = {"x-rubban-csrf": e.login()}
+    [summary] = e.client.get("/api/v1/projects").json()["projects"]
+    items = [i for i in summary["needs_you_items"] if i.get("kind") == "agent_request"]
+    assert summary["needs_you"] >= 1 and len(items) == 1
+    assert (items[0]["request"], items[0]["ref"], items[0]["agent"]) == (req.id, "DE-1", "api")
+    assert items[0]["code"] is None  # nothing holds api: a plain approve
+    url = f"/api/v1/agent-requests/{req.id}"
+    assert e.client.post(url, json={"decision": "maybe"}, headers=h).status_code == 400
+    assert (
+        e.client.post(url, json={"decision": "approve", "choice": "x"}, headers=h).status_code
+        == 400
+    )
+    assert e.client.post("/api/v1/agent-requests/nope", json={"decision": "decline"},
+                         headers=h).status_code == 404  # fmt: skip
+    assert e.client.post(url, json={"decision": "decline"}, headers=h).status_code == 202
+    again = e.client.post(url, json={"decision": "decline"}, headers=h)
+    assert again.status_code == 409 and again.json()["error"]["code"] == "request_not_pending"
+    [summary] = e.client.get("/api/v1/projects").json()["projects"]
+    assert not [i for i in summary["needs_you_items"] if i.get("kind") == "agent_request"]
+
+
+def test_approving_a_switch_needs_the_right_to_stop_too(
+    locs: paths.Locations, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """011 FR-020: switch stops the other conversations' threads, so approving a lead's request
+    with it is checked as a stop as well, as adding with switch is."""
+    from rubban.service import app as app_mod
+    from rubban.service.authz import Action
+
+    e = make_env(locs, tmp_path)
+    tid, _lead = _ticket(e, agents=())
+    req = repo.create_agent_request(e.board.conn, tid, "api", e.launch_id)
+    h = {"x-rubban-csrf": e.login()}
+    allowed = app_mod.authorize
+    monkeypatch.setattr(app_mod, "authorize",
+                        lambda user, action, target=None: action is not Action.CONVERSATION_STOP
+                        and allowed(user, action, target))  # fmt: skip
+    url = f"/api/v1/agent-requests/{req.id}"
+    r = e.client.post(url, json={"decision": "approve", "choice": "switch"}, headers=h)
+    assert r.status_code == 403
+    assert repo.get_agent_request(e.board.conn, req.id).state == "pending"  # nothing decided
+    assert e.client.post(url, json={"decision": "decline"}, headers=h).status_code == 202
+
+
+def test_a_copy_alone_never_makes_an_agent_busy_elsewhere(
+    locs: paths.Locations, tmp_path: Path
+) -> None:
+    """011 FR-016 with FR-073: the state says busy elsewhere only for threads busy_in names."""
+    from rubban.service import live
+
+    e = make_env(locs, tmp_path)
+    conn = e.board.conn
+    here, _ = _ticket(e)
+    other, _ = _ticket(e, agents=())
+    with repo.transaction(conn):
+        copy = repo.create_conversation(conn, workspace="demo", member="api", folder="/w/api",
+                                        worktree="fix", ticket_id=other,
+                                        thread_ref="api")  # fmt: skip
+    ws = live.project_config(e.board, "demo")
+    assert ws is not None
+    t = repo.require_ticket(conn, here)
+    lid = repo.record_launch(
+        conn, workspace="demo", member="api", kind="member_session", tmux_session="s",
+        tmux_window="w", argv=["claude"], settings_path="/x", cwd="/w/api",
+        hook_token_hash="h", session_name="DE-2-api",
+    )  # fmt: skip
+    repo.link_launch(conn, lid, copy, "sess-copy")
+    repo.claim_folder(conn, folder="/w/api/.claude/worktrees/fix", conversation_id=copy,
+                      launch_id=lid, limit=3)  # fmt: skip
+    assert repo.running_threads(conn, "demo", "api")  # the copy runs ...
+    assert live.busy_in(e.board, t, "api", ws) == []
+    assert live.agent_state(e.board, t, "api", None) == "not_started"  # ... and is not "busy"
+    conn.execute("UPDATE conversation SET worktree = NULL WHERE id = ?", (copy,))
+    assert live.agent_state(e.board, t, "api", None) == "busy_elsewhere"
+
+
+def test_the_shared_folder_warning_says_who_may_change_files(
+    locs: paths.Locations, tmp_path: Path
+) -> None:
+    """011 FR-023, FR-024 (research R8): from what Rubban observed only."""
+    from rubban.service import live
+
+    e = make_env(locs, tmp_path)
+    conn = e.board.conn
+    ws = live.project_config(e.board, "demo")
+    assert ws is not None
+
+    def thread(n: int, mode: str = "normal") -> tuple[str, str]:
+        with repo.transaction(conn):
+            t = repo.create_ticket(conn, workspace="demo", prefix="DE", started_agent="api")
+            cid = repo.create_conversation(conn, workspace="demo", member="api", folder="/w/api",
+                                           start_mode=mode, ticket_id=t.id)  # fmt: skip
+            lid = repo.record_launch(conn, workspace="demo", member="api", kind="member_session",
+                                     tmux_session="rub_demo_api", tmux_window=f"DE-{n}", argv=[],
+                                     settings_path=None, session_name=f"DE-{n}")  # fmt: skip
+            repo.link_launch(conn, lid, cid, f"s{n}")
+            repo.claim_folder(conn, folder="/w/api", conversation_id=cid, launch_id=lid, limit=3)
+        repo.add_observation(conn, launch_id=lid, source="hook:SessionStart",
+                             kind="session_started")  # fmt: skip
+        return cid, lid
+
+    one, l1 = thread(1)
+    assert live.shared_folder(e.board, one, ws) is None  # alone in its folder: nothing to say
+    planner, _ = thread(2, mode="plan")
+    warn = live.shared_folder(e.board, one, ws)
+    assert warn is not None and warn["level"] == "info"  # the other one cannot change files
+    assert [(o["ref"], o["write_state"]) for o in warn["others"]] == [("DE-2", "read_only")]
+    writer, l3 = thread(3)
+    repo.add_observation(conn, launch_id=l3, source="hook:UserPromptSubmit",
+                         kind="prompt_submitted", prompt_id="p")  # fmt: skip
+    repo.add_observation(conn, launch_id=l3, source="hook:PreToolUse", kind="tool_started",
+                         prompt_id="p", detail={"tool_name": "Edit"})  # fmt: skip
+    warn = live.shared_folder(e.board, one, ws)
+    assert warn is not None and warn["level"] == "caution"  # two may change files: be careful
+    states = {o["ref"]: o["write_state"] for o in warn["others"]}
+    assert states == {"DE-2": "read_only", "DE-3": "changing_now"}
+    seen_by_writer = live.shared_folder(e.board, writer, ws)
+    assert seen_by_writer is not None
+    assert {o["ref"]: o["write_state"] for o in seen_by_writer["others"]}["DE-1"] in (
+        "may_change", "unknown")  # fmt: skip
+    del planner, l1
+
+
+def test_items_and_me_carry_what_the_board_keys_by(locs: paths.Locations, tmp_path: Path) -> None:
+    """011: a conversation item names its ticket and thread; /me names the user."""
+    e = make_env(locs, tmp_path)
+    tid, lead = _ticket(e, agents=())
+    e.login()
+    item = e.client.get(f"/api/v1/conversations/{lead}").json()["conversation"]
+    assert (item["ticket"], item["ref"], item["thread_ref"]) == (tid, "DE-1", "")
+    assert e.client.get("/api/v1/me").json()["id"] == e.owner.id
+
+
+def test_lead_conversations_sharing_the_leads_folder_are_not_warned_about(
+    locs: paths.Locations, tmp_path: Path
+) -> None:
+    """The lead's folder is Rubban's own; several lead conversations there change no project."""
+    from rubban.service import live
+
+    e = make_env(locs, tmp_path)
+    conn = e.board.conn
+    ws = live.project_config(e.board, "demo")
+    assert ws is not None
+    folder = str(locs.lead_dir("demo"))
+    cids = []
+    for n in (1, 2):
+        cid = repo.create_conversation(conn, workspace="demo", member=None, folder=folder)
+        lid = repo.record_launch(conn, workspace="demo", member=None, kind="lead_session",
+                                 tmux_session="rub_demo_lead", tmux_window=f"DE-{n}", argv=[],
+                                 settings_path=None)  # fmt: skip
+        repo.link_launch(conn, lid, cid, f"l{n}")
+        with repo.transaction(conn):
+            repo.claim_folder(conn, folder=folder, conversation_id=cid, launch_id=lid, limit=3)
+        cids.append(cid)
+    assert live.shared_folder(e.board, cids[0], ws) is None

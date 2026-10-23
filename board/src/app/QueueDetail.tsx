@@ -16,6 +16,7 @@ import { ROOM, useLive } from "./live";
 import { Messages } from "./Messages";
 import { kindKey, queueHref, targetOf, type QueueEntry } from "./Queue";
 import type { Layout } from "./layout";
+import { RequestDetail } from "./AgentRequest";
 import { threadHref } from "./router";
 
 // One queue item in full (005 US1): a permission with the exact command and its answers, a reply
@@ -24,7 +25,23 @@ import { threadHref } from "./router";
 // kept here only: a pending command lives in this component while it is pending and is dropped
 // the moment the item no longer waits (Constitution VI). A reply that is read here is marked seen,
 // as in its thread. Phones show it full screen with "n of m" and the previous and next items.
-export function QueueDetail({
+type Props = {
+  entry: QueueEntry | null;
+  index: number | null;
+  total: number;
+  previous: QueueEntry | null;
+  next: QueueEntry | null;
+  layout: Layout;
+};
+
+/** 011: a lead's request for an agent is decided in its own view; a session's card, here. */
+export function QueueDetail(props: Props) {
+  const { entry } = props;
+  if (entry?.kind === "agent_request") return <RequestDetail {...props} entry={entry} />;
+  return <CardDetail {...props} entry={entry} />;
+}
+
+function CardDetail({
   entry,
   index,
   total,
@@ -32,7 +49,7 @@ export function QueueDetail({
   next,
   layout,
 }: {
-  entry: QueueEntry | null;
+  entry: Exclude<QueueEntry, { kind: "agent_request" }> | null;
   index: number | null; // null: the item is no longer in the queue (a reply held after reading)
   total: number;
   previous: QueueEntry | null;
@@ -110,7 +127,7 @@ export function QueueDetail({
       <section className="queue-detail queue-detail-empty">
         <p className="empty">{t("queue.gone")}</p>
         {layout === "phone" && (
-          <a className="button" href="#/">
+          <a className="button" href="/">
             {t("queue.back")}
           </a>
         )}
@@ -153,7 +170,7 @@ export function QueueDetail({
       <section className="queue-detail" aria-labelledby="queue-detail-title">
         {layout === "phone" && (
           <nav className="queue-pager" aria-label={t("queue.label")}>
-            <a className="button button-quiet icon-button" href="#/" aria-label={t("queue.back")}>
+            <a className="button button-quiet icon-button" href="/" aria-label={t("queue.back")}>
               <Icon name="back" />
             </a>
             {position && <span className="queue-position">{position}</span>}
@@ -183,6 +200,11 @@ export function QueueDetail({
             <span className="queue-project">
               <Ltr value={entry.project} />
             </span>
+            {entry.item.ref && (
+              <span className="queue-ref">
+                <Ltr value={entry.item.ref} />
+              </span>
+            )}
             {layout !== "phone" && position && <span>{position}</span>}
           </p>
           {layout === "wide" && contextHidden && (

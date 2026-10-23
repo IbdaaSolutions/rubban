@@ -290,3 +290,69 @@ def test_console_is_off_by_default_and_keep_days_is_bounded(tmp_path: Path) -> N
         p.write_text(f"schema = 1\n[console]\n{bad}\n", encoding="utf-8")
         with pytest.raises(cfg.ConfigError):
             cfg.load_service(p)
+
+
+# --- 011: [tickets] (data-model.md) ---
+
+
+def test_011_tickets_defaults_and_derived_prefix(tmp_path: Path) -> None:
+    ws = _load(tmp_path, _ws_toml())
+    assert ws.tickets.lead_may_add_agents is False
+    assert ws.tickets.folder_limit == 3
+    assert ws.ticket_prefix == cfg.derive_prefix(ws.name)
+    assert "[tickets]" not in cfg.dump_workspace(ws)
+
+
+@pytest.mark.parametrize(
+    ("slug", "prefix"),
+    [("rubban", "RU"), ("my-web-app", "MWA"), ("a-b-c-d", "ABCD"), ("a-b-c-d-e", "AB"),
+     ("x2-api", "XA"), ("42", "T"), ("q", "Q")],
+)  # fmt: skip
+def test_011_prefix_derivation(slug: str, prefix: str) -> None:
+    assert cfg.derive_prefix(slug) == prefix
+
+
+@pytest.mark.parametrize(
+    ("section", "code"),
+    [
+        ("[tickets]\nfolder_limit = 0", "greater_than_equal"),
+        ("[tickets]\nfolder_limit = 9", "less_than_equal"),
+        ('[tickets]\nprefix = "R2"', "ticket_prefix_invalid"),
+        ('[tickets]\nprefix = "ABCDEFG"', "ticket_prefix_invalid"),
+        ('[tickets]\nprefix = "ÄB"', "ticket_prefix_invalid"),
+        ("[tickets]\nauto = true", "extra_forbidden"),
+    ],
+)
+def test_011_tickets_ranges(tmp_path: Path, section: str, code: str) -> None:
+    text = _ws_toml().replace("[[members]]", f"{section}\n\n[[members]]", 1)
+    with pytest.raises(cfg.ConfigError) as err:
+        _load(tmp_path, text)
+    assert err.value.code == code
+
+
+def test_011_prefix_is_upper_cased_and_round_trips(tmp_path: Path) -> None:
+    text = _ws_toml().replace(
+        "[[members]]", '[tickets]\nprefix = "ab"\nlead_may_add_agents = true\n\n[[members]]', 1
+    )
+    ws = _load(tmp_path, text)
+    assert ws.ticket_prefix == "AB"
+    again = tmp_path / "again.toml"
+    again.write_text(cfg.dump_workspace(ws), encoding="utf-8")
+    back = cfg.load_workspace(again)
+    assert (back.ticket_prefix, back.tickets.lead_may_add_agents) == ("AB", True)
+
+
+def test_011_prefix_clashes_name_every_project(tmp_path: Path) -> None:
+    text = _ws_toml().replace("[[members]]", '[tickets]\nprefix = "QA"\n\n[[members]]', 1)
+    one = _load(tmp_path, text)
+    two = one.model_copy(update={"name": "other"})
+    three = one.model_copy(update={"name": "third", "tickets": cfg.TicketsCfg(prefix="ZZ")})
+    assert cfg.prefix_clashes([one, two, three]) == {"QA": [one.name, "other"]}
+
+
+@pytest.mark.parametrize("name", ["api", "term", "i18n", "console", "assets"])
+def test_011_a_project_never_shadows_the_services_own_paths(tmp_path: Path, name: str) -> None:
+    """FR-005a: board addresses are /<project>/…, so these names are the service's."""
+    with pytest.raises(cfg.ConfigError) as err:
+        _load(tmp_path, _ws_toml(name=f'"{name}"'))
+    assert err.value.code == "project_name_reserved"

@@ -13,6 +13,7 @@ from typing import cast
 import typer
 from pydantic import ValidationError
 
+from rubban import paths
 from rubban.cli.common import (
     JSON_OPTION,
     WORKSPACE_OPTION,
@@ -32,7 +33,7 @@ from rubban.launch import lock
 from rubban.messages import msg
 from rubban.service import runner, summary
 from rubban.service.reconcile import Reconciler
-from rubban.store import db
+from rubban.store import db, repo
 
 HELP = {"help_option_names": ["-h", "--help"]}
 
@@ -117,13 +118,24 @@ def project_set(
     lead_remote_control: str | None = typer.Option(
         None, "--lead-remote-control", help=msg("cli:help.option_lead_remote_control")
     ),
+    ticket_prefix: str | None = typer.Option(
+        None, "--ticket-prefix", help=msg("cli:help.option_ticket_prefix")
+    ),
+    lead_may_add_agents: str | None = typer.Option(
+        None, "--lead-may-add-agents", help=msg("cli:help.option_lead_may_add_agents")
+    ),
+    folder_limit: int | None = typer.Option(
+        None, "--folder-limit", help=msg("cli:help.option_folder_limit")
+    ),
 ) -> None:
     """Owner settings (FR-006, FR-018), with the board's rules (PATCH /projects/{p}/settings):
-    the workspace definition's own validators decide the ranges."""
-    given = (max_age_days, max_messages, board_start, remote_control, lead_remote_control)
+    the workspace definition's own validators decide the ranges. 011: the conversations'
+    prefix (reserved for good, FR-003), "Lead may add agents" and the folder limit."""
+    given = (max_age_days, max_messages, board_start, remote_control, lead_remote_control,
+             ticket_prefix, lead_may_add_agents, folder_limit)  # fmt: skip
     if all(v is None for v in given):
         fail(Exit.USAGE, "cli:project.set_nothing")
-    for value in (board_start, remote_control):
+    for value in (board_start, remote_control, lead_may_add_agents):
         if value not in (None, "on", "off"):
             fail(Exit.USAGE, "cli:project.bad_on_off", value=value)
     if lead_remote_control not in (None, "on", "off", "project"):
@@ -148,10 +160,20 @@ def project_set(
         if lead_remote_control is not None:
             follow = {"on": True, "off": False, "project": None}[lead_remote_control]
             update["lead"] = ws.lead.model_dump() | {"remote_control": follow}
+        tickets_cfg: dict[str, object] = ws.tickets.model_dump()
+        if ticket_prefix is not None:
+            tickets_cfg["prefix"] = ticket_prefix
+        if lead_may_add_agents is not None:
+            tickets_cfg["lead_may_add_agents"] = lead_may_add_agents == "on"
+        if folder_limit is not None:
+            tickets_cfg["folder_limit"] = folder_limit
+        update["tickets"] = tickets_cfg
         try:
             new = cfg.Workspace.model_validate(ws.model_dump(by_alias=True) | update)
         except ValidationError:
             fail(Exit.USAGE, "cli:project.out_of_range")
+        if ticket_prefix is not None:
+            _reserve_prefix(locs, new)
         save(locs, new)
     say(
         "cli:project.history",
@@ -170,3 +192,20 @@ def project_set(
         say(f"cli:remote_control.{'on' if on else 'off'}_{source}", name=msg("cli:conv.lead"))
     if remote_control is not None or lead_remote_control is not None:
         say("cli:remote_control.new_sessions_only")
+
+
+def _reserve_prefix(locs: paths.Locations, ws: cfg.Workspace) -> None:
+    """A project's new prefix, reserved for good (011 FR-003): refused when another project
+    uses it now or numbered conversations under it before (``prefix_taken``)."""
+    others = [cfg.load_workspace(locs.workspaces / f"{n}.toml")
+              for n in cfg.list_workspaces(locs) if n != ws.name]  # fmt: skip
+    if cfg.prefix_clashes([*others, ws]):
+        fail(Exit.CONFLICT, "cli:conv.refused.prefix_taken")
+    conn = db.connect(locs.database)
+    try:
+        with repo.transaction(conn):
+            repo.reserve_prefix(conn, ws.name, ws.ticket_prefix)
+    except repo.ConversationError:
+        fail(Exit.CONFLICT, "cli:conv.refused.prefix_taken")
+    finally:
+        conn.close()

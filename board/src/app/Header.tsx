@@ -224,7 +224,7 @@ export function Header({ me }: { me: Me }) {
 
   return (
     <header className="header">
-      <a className="wordmark" href="#/">
+      <a className="wordmark" href="/">
         {t("app.name")}
       </a>
       <ProjectSwitcher />

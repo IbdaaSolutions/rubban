@@ -33,9 +33,9 @@ def test_two_projects_run_at_once_and_stop_independently(
     other = other_project(ws, tmp_path)
     cfg.save_workspace(locs, other)
     with lock.hold(locs, "demo"):
-        project_mod.start_project(locs, conn, ws, no_lead=True)
+        project_mod.start_project(locs, conn, ws, no_lead=True, all_members=True)
     with lock.hold(locs, "other"):
-        project_mod.start_project(locs, conn, other)
+        project_mod.start_project(locs, conn, other, all_members=True)
     assert started(tmp_path, 3)
     assert sorted(lock.running(locs)) == ["demo", "other"]
     assert window_alive("rub_demo_api") and window_alive("rub_other_svc")
@@ -49,12 +49,17 @@ def test_two_projects_run_at_once_and_stop_independently(
     assert all(repo.is_live(conn, c.id) for c in after)
 
 
+def one_per_folder(ws: cfg.Workspace) -> cfg.Workspace:
+    return ws.model_copy(update={"tickets": cfg.TicketsCfg(folder_limit=1)})
+
+
 def test_a_shared_folder_is_claimed_once_across_projects(
     locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
 ) -> None:
     conn = db.connect(locs.database)
     api = ws.members[0].path
-    other = other_project(ws, tmp_path, shared=api)
+    # 011: the folder's limit is the starting project's; at one, it is held across projects
+    other = one_per_folder(other_project(ws, tmp_path, shared=api))
     cfg.save_workspace(locs, other)
     first = conv.start(locs, conn, ws, member="api")
     assert wait(lambda: window_alive("rub_demo_api"))
@@ -125,11 +130,11 @@ def test_a_project_start_reports_who_holds_a_shared_folder(
     locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
 ) -> None:
     conn = db.connect(locs.database)
-    other = other_project(ws, tmp_path, shared=ws.members[0].path)
+    other = one_per_folder(other_project(ws, tmp_path, shared=ws.members[0].path))
     cfg.save_workspace(locs, other)
     first = conv.start(locs, conn, ws, member="api")
     assert wait(lambda: window_alive("rub_demo_api"))
     with lock.hold(locs, "other"):
-        r = project_mod.start_project(locs, conn, other)
+        r = project_mod.start_project(locs, conn, other, all_members=True)
     assert r.members == {"svc": "started", "shared": "folder_held"}  # the API's shape
     assert r.detail == {"shared": {"conversation": first.conversation_id, "project": "demo"}}

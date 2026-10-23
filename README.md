@@ -111,6 +111,37 @@ it stays: it is yours to keep or remove. Branching a copy conversation runs in t
 *new* copy is refused (not measured, so not offered).
 Rubban runs no git commands.
 
+## Conversations as tickets
+
+(Added by the 011 branch. Decisions: [D-29 and D-30](docs/decisions.md). Command details:
+[specs/011-conversation-tickets/contracts/cli.md](specs/011-conversation-tickets/contracts/cli.md).)
+
+**One piece of work, one conversation.** Every conversation now has a reference such as `XY-12`
+(the project's prefix and a number) and the agents taking part in it. Each agent's part is a
+**thread** with its own reference (`XY-12-<member>`), and each runs as its own Claude Code
+session. Opening a conversation on the board shows only its agents; "Show all agents" lists the
+rest. `rub ticket list|show|new|add|remove|rename|close|reopen|archive|clear` do the same from the
+CLI, and `rub conv` takes a thread reference too.
+
+**Agents start when called.** `rub up` starts the lead only (`--only <member>` or
+`--all-members` start members now). A member joins a conversation when you mention it, add it,
+or approve the lead's request. By default the lead asks you first (a request in Needs you); turn
+on **Lead may add agents** for a project (`rub project set --lead-may-add-agents on`) or one
+conversation (`rub ticket set <ref> --lead-may-add-agents on`) to let it bring free members in
+itself. A member busy in another conversation always waits for your choice. The lead asks by
+running `rub ticket request-agent <member>` through its Bash tool, under your own permission
+rules: Rubban adds no allow rule, so you may allow `Bash(rub ticket request-agent:*)` yourself.
+
+**Several conversations in one folder.** A member busy elsewhere can **switch** (its other
+threads stop) or **run alongside** in the same folder, up to `[tickets] folder_limit` running
+conversations per folder (default 3). Each shows a warning naming the others and whether each may
+change files, from what Rubban saw (plan mode, or a file-changing tool now); it says "be careful
+asking for changes here" when two or more may.
+
+**Titles that settle.** A conversation is titled from your first message, then by its first
+thread's own replies (each of its first three may end with a `[[title: …]]` line, kept in the
+reply as written), then the title stays. Renaming it yourself always wins.
+
 ## Session actions
 
 (Added by the 006 branch. Platform facts, each labelled MEASURED / INFERRED / GUESSED:

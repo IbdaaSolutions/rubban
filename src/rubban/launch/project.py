@@ -104,17 +104,22 @@ def start_project(
     no_lead: bool = False,
     only: list[str] | None = None,
     resume_last: bool = False,
+    all_members: bool = False,
 ) -> ProjectStart:
-    """Start (or keep) every member's conversation and the lead; the caller holds the
-    project's lock. A board start honours ``board.start_conversations`` (FR-018). With
-    ``resume_last`` each one resumes its most recent resumable conversation, or starts a new
-    one when there is none ("started_new")."""
+    """Start (or keep) the lead, and the members named in ``only`` or, with ``all_members``,
+    every member (011 FR-015: otherwise a member starts when a conversation calls it); the
+    caller holds the project's lock. A board start honours ``board.start_conversations``
+    (FR-018). With ``resume_last`` each one resumes its most recent resumable conversation, or
+    starts a new one when there is none ("started_new")."""
     if origin == "board" and not ws.board.start_conversations:
         raise conv.LaunchRefusedError("board_start_disabled")
     version = conv.claude_version() if resume_last else None
     result = ProjectStart()
+    # 011 FR-015: members start when a conversation calls them; a project with no lead has
+    # nothing to call them, so its start starts them (as before 011).
+    all_members = all_members or not ws.lead.enabled
     for m in ws.members:
-        if only and m.name not in only:
+        if not all_members and not (only and m.name in only):
             continue
         cid = last_resumable(conn, ws, m.name, version) if resume_last else None
         try:
@@ -126,7 +131,7 @@ def start_project(
             result.detail[m.name] = started.detail
     if ws.lead.enabled and not no_lead and not only:
         cid = last_resumable(conn, ws, None, version) if resume_last else None
-        lead = lead_mod.start(locs, conn, ws, origin=origin, resume=cid)
+        lead = lead_mod.start(locs, conn, ws, origin=origin, resume=cid, bootstrap=True)
         result.lead = resume_outcome(lead.outcome, resume_last, cid)
         if lead.detail:
             result.detail[lead_mod.LEAD] = lead.detail

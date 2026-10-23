@@ -9,7 +9,7 @@ import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
 import { fireEvent, waitFor } from "@testing-library/react";
 
-import { ApiError, setCsrf, uploadAttachment, type CardData, type UsageReport, type ConversationItem, type Prompt, type RoomMessage } from "../../src/api";
+import { ApiError, setCsrf, uploadAttachment, type CardData, type TicketDetail, type UsageReport, type ConversationItem, type Prompt, type RoomMessage } from "../../src/api";
 import { MAX_ATTACHMENTS, planChips, readyIds, sendState, type Chip } from "../../src/app/Attachments";
 import { insertAtCaret, orderPrompts } from "../../src/app/SavedPrompts";
 import { ConversationActions, destination, followWhenRunning } from "../../src/app/ConversationActions";
@@ -23,6 +23,8 @@ import { PromptEditor } from "../../src/app/PromptEditor";
 import { PermissionCard } from "../../src/components/PermissionCard";
 import { Thread } from "../../src/app/Thread";
 import { ThreadList } from "../../src/app/ThreadList";
+import { NeedsPinned } from "../../src/app/LeftPane";
+import { NotInTicket } from "../../src/app/Roster";
 import { PlanWindows } from "../../src/app/AppFooter";
 import { AgentTile } from "../../src/components/AgentTile";
 import { ContextMeter } from "../../src/components/ContextMeter";
@@ -67,6 +69,7 @@ const live = (over: Partial<Live> = {}): Live => ({
   changed: null,
   summaryRevision: 0,
   plan: null,
+  ticket: null,
   ...over,
 });
 
@@ -172,26 +175,26 @@ function answer(status: number, body: unknown) {
 test("resume: offered as a probability, then the live thread once the service says running", async () => {
   const fetchMock = answer(202, { conversation: item({ running: true, state: "running", resumable: null }) });
   const changed = vi.fn();
-  window.location.hash = "#/c/c1";
+  window.history.replaceState(null, "", "/-/record/c1");
   render(<ConversationActions conversation={item()} onChanged={changed} />);
   expect(screen.getByText("Can probably be resumed: Claude Code still keeps this conversation.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Resume" }));
-  await waitFor(() => expect(window.location.hash).toBe("#/p/harbour/t/app"));
+  await waitFor(() => expect(window.location.pathname).toBe("/harbour/agents/app"));
   expect(fetchMock).toHaveBeenCalledWith("/api/v1/conversations/c1/resume", expect.objectContaining({ method: "POST" }));
   expect(changed).toHaveBeenCalledWith(expect.objectContaining({ id: "c1", running: true }));
 });
 
 test("branch: the board goes to the new conversation's record while it is starting", async () => {
   answer(202, { conversation: item({ id: "c2", origin: "branch", origin_id: "c1", starting: true }) });
-  window.location.hash = "#/c/c1";
+  window.history.replaceState(null, "", "/-/record/c1");
   render(<ConversationActions conversation={item()} onChanged={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Branch into a new conversation" }));
-  await waitFor(() => expect(window.location.hash).toBe("#/c/c2"));
+  await waitFor(() => expect(window.location.pathname).toBe("/-/record/c2"));
 });
 
 test("unknown: no plain Resume; trying anyway asks first and says so to the service (FR-013)", async () => {
   const fetchMock = answer(202, { conversation: item({ starting: true, resumable: null }) });
-  window.location.hash = "#/c/c1";
+  window.history.replaceState(null, "", "/-/record/c1");
   render(<ConversationActions conversation={item({ resumable: { value: "unknown", reason: null } })} onChanged={vi.fn()} />);
   expect(screen.getByText("Rubban can't tell whether this conversation can be resumed.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
@@ -208,7 +211,7 @@ test("unknown: no plain Resume; trying anyway asks first and says so to the serv
       expect.objectContaining({ method: "POST", body: JSON.stringify({ confirm_unknown: true }) }),
     ),
   );
-  expect(window.location.hash).toBe("#/c/c1"); // starting: its record, not the live thread
+  expect(window.location.pathname).toBe("/-/record/c1"); // starting: its record, not the live thread
 });
 
 test("a starting conversation reads Starting (word and shape), never Running", () => {
@@ -236,18 +239,26 @@ test("a running conversation is never offered Resume, and Stop asks first", () =
 
 // 002 US3 (T058): addresses name their project; addresses from before projects still parse.
 test("routes: Home, projects, their places, legacy forms, and round trips", async () => {
-  const { href, parse } = await import("../../src/app/router");
-  expect(parse("#/")).toEqual({ name: "home" });
+  const { href, legacy, parse } = await import("../../src/app/router");
+  expect(parse("/")).toEqual({ name: "home" });
   expect(parse("")).toEqual({ name: "home" });
-  expect(parse("#/p/atlas")).toEqual({ name: "list", project: "atlas" });
-  expect(parse("#/p/atlas/t/mobile/terminal")).toEqual({ name: "thread", project: "atlas", thread: "mobile", terminal: true });
-  expect(parse("#/p/atlas/history")).toEqual({ name: "history", project: "atlas", thread: null });
-  expect(parse("#/t/app")).toEqual({ name: "thread", project: null, thread: "app", terminal: false });
-  expect(parse("#/history/room")).toEqual({ name: "history", project: null, thread: "room" });
-  expect(parse("#/c/abc")).toEqual({ name: "conversation", id: "abc" });
-  expect(parse("#/p/x/t/%E0%A4%A")).toEqual({ name: "home" }); // unreadable: never a crash
-  for (const h of ["#/p/a%20b/t/web-", "#/p/atlas/history/room", "#/c/abc", "#/users", "#/"])
-    expect(href(parse(h))).toBe(h);
+  expect(parse("/atlas")).toEqual({ name: "list", project: "atlas" });
+  expect(parse("/atlas/agents/mobile/terminal")).toEqual({ name: "thread", project: "atlas", thread: "mobile", terminal: true });
+  expect(parse("/atlas/history")).toEqual({ name: "history", project: "atlas", thread: null });
+  expect(parse("/-/record/abc")).toEqual({ name: "conversation", id: "abc" });
+  expect(parse("/x/agents/%E0%A4%A")).toEqual({ name: "home" }); // unreadable: never a crash
+  // Old "#/…" addresses, those from before projects included, read as what they meant.
+  expect(legacy("#/")).toEqual({ name: "home" });
+  expect(legacy("#/p/atlas")).toEqual({ name: "list", project: "atlas" });
+  expect(legacy("#/p/atlas/t/mobile/terminal")).toEqual({ name: "thread", project: "atlas", thread: "mobile", terminal: true });
+  expect(legacy("#/t/app")).toEqual({ name: "thread", project: null, thread: "app", terminal: false });
+  expect(legacy("#/history/room")).toEqual({ name: "history", project: null, thread: "room" });
+  expect(legacy("#/c/abc")).toEqual({ name: "conversation", id: "abc" });
+  expect(legacy("#/p/x/t/%E0%A4%A")).toEqual({ name: "home" });
+  for (const h of ["/a%20b/agents/web-", "/atlas/history/lead", "/-/record/abc", "/-/users", "/"]) {
+    const [path, query = ""] = h.split("?");
+    expect(href(parse(path ?? "", query))).toBe(h);
+  }
 });
 
 // G005: a project start answers per session; what did not start is said, with its reason and,
@@ -278,7 +289,7 @@ test("after a project start, the sessions that did not start are listed with why
   expect(report.textContent).toContain("Another conversation is running in this folder");
   expect(report.textContent).toContain("The session couldn't be started on the host."); // the lead
   expect(report.textContent).not.toContain("backend"); // it started
-  expect(screen.getByRole("link", { name: "Open that conversation" }).getAttribute("href")).toBe("#/c/c9");
+  expect(screen.getByRole("link", { name: "Open that conversation" }).getAttribute("href")).toBe("/-/record/c9");
 });
 
 // US4: excerpt highlights count code points, as the service does; a UTF-16 count would mark the
@@ -442,10 +453,10 @@ test("a lead plan names members: sent as `with`, each member's outcome said apar
   fireEvent.click(screen.getByRole("button", { name: "Start", hidden: true }));
   await screen.findByText("Its plan conversation started.");
   expect(calls.at(-1)?.body).toEqual({ lead: true, mode: "plan", with: ["app", "site"] });
-  expect(screen.getByRole("link", { name: "Open its conversation", hidden: true }).getAttribute("href")).toBe("#/c/A1");
+  expect(screen.getByRole("link", { name: "Open its conversation", hidden: true }).getAttribute("href")).toBe("/-/record/A1");
   expect(screen.getByText("Its plan conversation didn't start.")).toBeTruthy();
   expect(screen.getByText(/The conversation “\u2068S0\u2069” is running in this folder/)).toBeTruthy(); // named by its short id
-  expect(screen.getByRole("link", { name: "Open that conversation", hidden: true }).getAttribute("href")).toBe("#/c/S0");
+  expect(screen.getByRole("link", { name: "Open that conversation", hidden: true }).getAttribute("href")).toBe("/-/record/S0");
 });
 
 test("a member's conversation never offers the member picker", async () => {
@@ -490,7 +501,7 @@ test("a holder that changed since step 1: nothing stopped, step 1 again with wha
   fireEvent.click(await screen.findByRole("button", { name: "Stop them and start", hidden: true }));
   await screen.findByText(/What runs in this member's folder changed since you checked/);
   await waitFor(() => expect(checks).toBe(2)); // step 1 again, fresh
-  await waitFor(() => expect(screen.getByRole("link", { name: "Open that conversation", hidden: true }).getAttribute("href")).toBe("#/c/c6"));
+  await waitFor(() => expect(screen.getByRole("link", { name: "Open that conversation", hidden: true }).getAttribute("href")).toBe("/-/record/c6"));
   fireEvent.click(screen.getByRole("button", { name: "Stop them and start", hidden: true }));
   await waitFor(() => expect(bodies.at(-1)).toEqual({ members: ["app"], confirm: true, holders: { app: "c6" } }));
 });
@@ -593,7 +604,7 @@ test("Home groups by space with per-space counts, and the filter narrows Needs y
   const headings = () => Array.from(document.querySelectorAll(".space-heading")).map((h) => h.textContent?.replace(/[\u2068\u2069]/g, ""));
   // Titles once the space list is read; the spaces' order, no space last, each with its own count.
   await waitFor(() => expect(headings()).toEqual(["Client work1 needs you", "شخصي", "No space2 need you"]));
-  expect(screen.getByRole("link", { name: "Manage spaces" }).getAttribute("href")).toBe("#/spaces");
+  expect(screen.getByRole("link", { name: "Manage spaces" }).getAttribute("href")).toBe("/-/spaces");
   fireEvent.change(screen.getByLabelText("Space"), { target: { value: "clients" } });
   expect(screen.queryByRole("link", { name: /loose/ })).toBeNull();
   expect(screen.getByRole("link", { name: /atlas/ })).toBeTruthy();
@@ -1108,26 +1119,26 @@ const STOPPED = item({ state: "stopped", resume_failed: "exited" });
 test("a record opened any other way stays on the record while its session runs", async () => {
   followWhenRunning.clear();
   serveConversation(() => RUNNING);
-  window.location.hash = "#/c/c1";
+  window.history.replaceState(null, "", "/-/record/c1");
   const { rerender } = render(record(0));
   await screen.findByRole("heading", { name: "t" });
   rerender(record(1, RUNNING));
   await act(async () => new Promise((r) => setTimeout(r, 20)));
-  expect(window.location.hash).toBe("#/c/c1");
+  expect(window.location.pathname).toBe("/-/record/c1");
 });
 
 test("a start from this board follows its session to the live thread once, then forgets", async () => {
   followWhenRunning.clear();
   let now = STARTING;
   serveConversation(() => now);
-  window.location.hash = destination(STARTING);
-  expect(window.location.hash).toBe("#/c/c1");
+  window.history.replaceState(null, "", destination(STARTING));
+  expect(window.location.pathname).toBe("/-/record/c1");
   const { rerender } = render(record(0));
   await screen.findByRole("heading", { name: "t" });
-  expect(window.location.hash).toBe("#/c/c1"); // starting: its record
+  expect(window.location.pathname).toBe("/-/record/c1"); // starting: its record
   now = RUNNING;
   rerender(record(1, RUNNING));
-  await waitFor(() => expect(window.location.hash).toBe("#/p/harbour/t/app"));
+  await waitFor(() => expect(window.location.pathname).toBe("/harbour/agents/app"));
   expect(followWhenRunning.has("c1")).toBe(false);
 });
 
@@ -1136,26 +1147,26 @@ test("a failed start, or leaving its record, forgets the follow", async () => {
   followWhenRunning.clear();
   let now = STOPPED;
   serveConversation(() => now);
-  window.location.hash = destination(STARTING);
+  window.history.replaceState(null, "", destination(STARTING));
   const first = render(record(0));
   await screen.findByRole("heading", { name: "t" });
   now = RUNNING;
   first.rerender(record(1, RUNNING));
   await act(async () => new Promise((r) => setTimeout(r, 20)));
-  expect(window.location.hash).toBe("#/c/c1");
+  expect(window.location.pathname).toBe("/-/record/c1");
   first.unmount();
   // Back before the session was seen: opening the record later does not bounce to live.
   now = STARTING;
-  window.location.hash = destination(STARTING);
+  window.history.replaceState(null, "", destination(STARTING));
   const second = render(record(0));
   await screen.findByRole("heading", { name: "t" });
   second.unmount();
-  window.location.hash = "#/c/c1";
+  window.history.replaceState(null, "", "/-/record/c1");
   now = RUNNING;
   render(record(0));
   await screen.findByRole("heading", { name: "t" });
   await act(async () => new Promise((r) => setTimeout(r, 20)));
-  expect(window.location.hash).toBe("#/c/c1");
+  expect(window.location.pathname).toBe("/-/record/c1");
   expect(followWhenRunning.has("c1")).toBe(false);
 });
 
@@ -1275,7 +1286,7 @@ test("a queue permission's command goes as soon as the item is no longer a permi
     .mockResolvedValueOnce({ cards: [waiting] })
     .mockImplementation(() => new Promise((r) => { release = r; })); // the next fetch stalls
   vi.spyOn(client, "thread").mockImplementation(() => new Promise(() => undefined));
-  const entry = (kind: QueueEntry["kind"], lane: CardData["lane"]): QueueEntry => ({
+  const entry = (kind: Exclude<QueueEntry["kind"], "agent_request">, lane: CardData["lane"]): QueueEntry => ({
     project: "harbour", kind, state: lane === "waiting_on_me" ? "waiting_on_me" : "ready_to_review",
     item: { name: "app", kind: "member_session", lane, card: "k1", reason: null, error: false, tool: "Bash" },
   });
@@ -2631,7 +2642,7 @@ test("010 tile: one link to the thread with nothing interactive inside; Terminal
   const inner = [...links].filter((a) => a.classList.contains("tile-link"));
   expect(inner).toHaveLength(1);
   const link = inner[0] as HTMLAnchorElement;
-  expect(link.getAttribute("href")).toBe("#/p/harbour/t/app");
+  expect(link.getAttribute("href")).toBe("/harbour/agents/app");
   expect(link.querySelectorAll(INTERACTIVE)).toHaveLength(0); // no nested control
   const tools = li?.querySelector(".tile-tools");
   expect(tools && link.contains(tools)).toBe(false);
@@ -2702,7 +2713,7 @@ test("010 deck: three or more idle agents with nothing to show fold into one ros
   expect(plain(roster?.querySelector(".roster-h")?.textContent)).toContain("4 idle · waiting for their first instruction");
   const links = [...(roster?.querySelectorAll("a.roster-name") ?? [])];
   expect(links.map((a) => a.textContent)).toEqual(["w", "x", "y", "z"].map((n) => expect.stringContaining(n)));
-  expect(links.map((a) => a.getAttribute("href"))).toEqual(["w", "x", "y", "z"].map((n) => `#/p/harbour/t/${n}`));
+  expect(links.map((a) => a.getAttribute("href"))).toEqual(["w", "x", "y", "z"].map((n) => `/harbour/agents/${n}`));
   // Their source and age, said once for all (they agree), never dropped (V).
   expect(plain(roster?.querySelector(".roster-h .roster-src")?.textContent)).toBe("Claude Code (SessionStart)");
   expect(roster?.querySelector(".roster-h .roster-age")?.textContent).toBe("5 seconds ago");
@@ -2739,7 +2750,7 @@ test("010 deck: an idle agent with a badge-worthy permission mode never folds in
   const tile = [...container.querySelectorAll(".deck-grid li.tile")].find((li) => li.querySelector(".tile-name")?.textContent === "m");
   expect(tile?.textContent).toContain("Auto");
   const rostered = [...container.querySelectorAll(".deck-roster a.roster-name")].map((a) => a.getAttribute("href"));
-  expect(rostered).toEqual(["w", "x", "y"].map((n) => `#/p/harbour/t/${n}`));
+  expect(rostered).toEqual(["w", "x", "y"].map((n) => `/harbour/agents/${n}`));
   expect(tile?.querySelector(".tile-link")?.textContent).toContain("Auto mode");
   vi.unstubAllGlobals();
 });
@@ -2886,4 +2897,56 @@ test("010 scroll gate: when the pane did leave copy mode, Enter, Escape, q and C
       expect(bar).toEqual(left ? [] : [data]);
     }
   }
+});
+
+// 011 review: a conversation's main pane for an agent not in it. The Lead (thread "room") is
+// named as the Lead, never by the protocol word, and is not offered Add (the service adds only
+// members); a configured member is offered Add.
+test("not in this conversation: the Lead under its own name and without Add, a member with Add", () => {
+  const ticket = {
+    id: "t1", project: "harbour", number: 3, ref: "HA-3", title: "", title_source: "first_message", title_settled: false,
+    state: "open", started_agent: "app", roster: [], created_at: "2026-10-22T10:00:00Z", last_activity_at: "2026-10-22T10:00:00Z",
+    lead_may_add: null, lead_may_add_effective: false, threads: [],
+  } as unknown as TicketDetail;
+  const shown = (thread: string) =>
+    render(
+      <LiveContext.Provider value={live()}>
+        <NotInTicket ticket={ticket} thread={thread} />
+      </LiveContext.Provider>,
+    );
+  const lead = shown("room");
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Lead");
+  expect(screen.getByText(i18next.t("roster.lead_not_in", { ref: "HA-3" }))).toBeTruthy();
+  expect(screen.queryByText(i18next.t("thread.unknown"))).toBeNull();
+  expect(screen.queryByRole("button", { name: /Add/ })).toBeNull();
+  lead.unmount();
+  shown("app");
+  expect(screen.getByRole("button", { name: i18next.t("roster.add_label", { name: "app" }) })).toBeTruthy();
+});
+
+// 011 FR-018a: folded Needs you is kept with the requests waiting then; a new one opens it again
+// (after render, never during it), and it cannot be folded before the requests are known.
+test("Needs you folds once its requests are known and opens again for a new one", async () => {
+  localStorage.removeItem("rubban.needs.collapsed");
+  const pinned = (waiting: string[] | null) => (
+    <NeedsPinned count={1} waiting={waiting}>
+      <li>row</li>
+    </NeedsPinned>
+  );
+  const { rerender } = render(pinned(null));
+  const toggle = () => screen.getByRole("button", { expanded: true }) as HTMLButtonElement;
+  expect(toggle().disabled).toBe(true); // not known yet: folding now would hide the first request
+  fireEvent.click(toggle());
+  expect(localStorage.getItem("rubban.needs.collapsed")).toBeNull();
+  rerender(pinned(["k1:t1"]));
+  fireEvent.click(toggle());
+  expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
+  expect(localStorage.getItem("rubban.needs.collapsed")).toBe(JSON.stringify(["k1:t1"]));
+  rerender(pinned(["k1:t1"])); // the same request: stays folded
+  expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
+  rerender(pinned(["k1:t1", "k2:t2"])); // another session asks
+  await waitFor(() => expect(screen.getByRole("button", { expanded: true })).toBeTruthy());
+  expect(localStorage.getItem("rubban.needs.collapsed")).toBeNull();
+  // The chevron is drawn (mirrored when folded), never a literal arrow.
+  expect(screen.getByRole("button").querySelector(".needs-chevron svg")).toBeTruthy();
 });

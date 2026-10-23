@@ -12,7 +12,7 @@ import { ROOM, useLive } from "./live";
 import { NewConversation } from "./NewConversation";
 import { ConversationMenu } from "./Organise";
 import { useLiveRefresh } from "./refresh";
-import { projectHref, threadHref } from "./router";
+import { projectHref, recordHref, threadHref } from "./router";
 
 // History (002 US1, FR-004, FR-005): the conversations of one member, of the lead ("room"), or
 // of the whole project, grouped by date with running and pinned ones first. A removed member's
@@ -163,12 +163,18 @@ export function ConversationList({ thread }: { thread: string | null }) {
 
   const row = (c: ConversationItem) => (
     <li key={c.id} className="conv-item">
-      <a className="thread-row conv-row" href={`#/c/${encodeURIComponent(c.id)}`}>
+      <a className="thread-row conv-row" href={recordHref(c.id)}>
         <span className="conv-row-icon" aria-hidden="true">
           <ConversationState conversation={c} compact />
         </span>
         <span className="thread-row-main">
           <span className="thread-row-top">
+            {/* 011 T031: its thread's reference in its conversation, when it has one. */}
+            {c.ref && (
+              <span className="conv-row-ref">
+                <Ltr value={c.ref} />
+              </span>
+            )}
             <strong className="thread-row-name conv-row-title" dir="auto">
               {c.title || t("history.untitled")}
             </strong>

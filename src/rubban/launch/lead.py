@@ -9,7 +9,10 @@ English template asset rather than UI catalogue text.
 from __future__ import annotations
 
 import re
+import shlex
+import shutil
 import sqlite3
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from importlib import resources
@@ -23,6 +26,8 @@ from rubban.launch import argv as argv_mod
 from rubban.store import repo
 
 _PLACEHOLDER = re.compile(r"\{\{(workspace|members|brief|plan)\}\}")
+_TICKET = re.compile(r"\{\{(ref|address|title)\}\}")
+_TICKET_LEAD = re.compile(r"\{\{(ref|roster|rub)\}\}")
 
 LEAD = argv_mod.LEAD_NAME
 
@@ -93,6 +98,7 @@ def start(
     ws: cfg.Workspace,
     origin: str = "cli",
     resume: str | None = None,
+    bootstrap: bool = False,
 ) -> LeadStart:
     """Start (or keep) the lead's conversation, or resume the conversation ``resume``. The
     outcome is a key under ``cli:up.lead.`` (a refusal keeps its code: "failed:<code>"); for
@@ -105,7 +111,7 @@ def start(
         if resume is not None:
             conv.resume(locs, conn, ws, resume, origin=origin)
         else:
-            conv.start(locs, conn, ws, member=None, origin=origin)
+            conv.start(locs, conn, ws, member=None, origin=origin, bootstrap=bootstrap)
     except conv.LaunchRefusedError as exc:
         if exc.code == "name_clash":
             return LeadStart("clash")
@@ -116,6 +122,58 @@ def start(
             return LeadStart("folder_held", {"conversation": holder, "project": project})
         return LeadStart(f"failed:{exc.code}")
     return LeadStart("resumed" if resume is not None else "started")
+
+
+@dataclass(frozen=True)
+class TicketPrompt:
+    """What one ticketed launch is told about its conversation (011 contracts/
+    session-instructions.md). ``roster``: (address, member) of the other agents, for a lead."""
+
+    ref: str
+    address: str
+    starting: bool  # the ticket's first thread: it proposes the title
+    lead: bool
+    roster: Sequence[tuple[str, str]] = ()
+    rub: str = ""
+
+
+def ticket_text(p: TicketPrompt) -> str:
+    """The ticket section of a launch's appended system prompt (English, model-facing, as the
+    roster is). Values put in are never read for further placeholders."""
+    title = _asset("ticket_title_template.md") if p.starting else ""
+    text = _TICKET.sub(lambda m: {"ref": p.ref, "address": p.address, "title": title}[m[1]],
+                       _asset("ticket_template.md"))  # fmt: skip
+    if p.lead:
+        lines = "\n".join(f"- `{a}` — {m}" for a, m in p.roster) or "- (none yet)"
+        values = {"ref": p.ref, "roster": lines, "rub": p.rub}
+        text += _TICKET_LEAD.sub(lambda m: values[m[1]], _asset("ticket_lead_template.md"))
+    return text
+
+
+def rub_command() -> str:
+    """How a session runs ``rub`` on this host, shell-quoted: the ``rub`` beside the running
+    Python (a tool install), else the one on PATH, else this Python's module. Filled in at
+    launch only, never written into the repository (Constitution X)."""
+    beside = Path(sys.executable).parent / "rub"
+    if beside.is_file():
+        return shlex.quote(str(beside))
+    found = shutil.which("rub")
+    if found:
+        return shlex.quote(found)
+    return f"{shlex.quote(sys.executable)} -m rubban.cli"
+
+
+def write_prompt(
+    locs: paths.Locations, workspace: str, launch_id: str, ticket: TicketPrompt,
+    brief_text: bytes | None,
+) -> Path:  # fmt: skip
+    """One launch's appended system prompt (Claude Code applies only the last
+    ``--append-system-prompt-file`` it is given, MEASURED 2026-10-22): the brief's instructions
+    when it gets them, then its ticket section. Owner-only, beside its settings file."""
+    body = (brief_text + b"\n\n" if brief_text else b"") + ticket_text(ticket).encode("utf-8")
+    target = locs.workspace_state(workspace) / "launch" / f"{launch_id}.prompt.md"
+    paths.write_private_file(target, body)
+    return target
 
 
 @dataclass(frozen=True)

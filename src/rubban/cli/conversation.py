@@ -38,7 +38,7 @@ from rubban.launch import lock, resumable, tmux
 from rubban.messages import msg
 from rubban.service import plans, runner
 from rubban.service.composer import text_problem
-from rubban.store import db, repo
+from rubban.store import db, repo, tickets
 from rubban.store import search as search_mod
 
 HELP = {"help_option_names": ["-h", "--help"]}
@@ -67,6 +67,11 @@ REFUSALS: dict[str, Exit] = {
     "brief_invalid": Exit.PRECONDITION,
     "worktrees_not_enabled": Exit.USAGE,
     "bad_worktree": Exit.USAGE,
+    # 011: tickets
+    "busy_elsewhere": Exit.CONFLICT,
+    "already_in_ticket": Exit.CONFLICT,
+    "ticket_closed": Exit.PRECONDITION,
+    "prefix_taken": Exit.CONFLICT,
 }
 
 
@@ -123,10 +128,24 @@ def _find(
     conn: sqlite3.Connection, ref: str, scope: list[str]
 ) -> tuple[repo.Conversation, dict[str, str]]:
     ids = repo.conversation_ids(conn, scope)
-    c = repo.get_conversation(conn, resolve(ref, ids))
+    by_ref = _by_thread_ref(conn, ref, scope)  # 011: RB-1083 or RB-1083-backend-2 too
+    c = by_ref or repo.get_conversation(conn, resolve(ref, ids))
     if c is None:  # removed between the two reads
         fail(Exit.USAGE, "cli:conv.not_found", id=ref)
     return c, short_ids(ids)
+
+
+def _by_thread_ref(
+    conn: sqlite3.Connection, ref: str, scope: list[str]
+) -> repo.Conversation | None:
+    """The conversation a thread reference names (a ticket's reference is its first thread),
+    in a project of ``scope`` that has numbered tickets under that prefix."""
+    q = tickets.parse_ref(ref)
+    owner = repo.prefix_owner(conn, q.prefix) if q is not None and q.prefix else None
+    if q is None or owner is None or owner not in scope:
+        return None
+    t = repo.ticket_by_number(conn, owner, q.number)
+    return repo.thread_by_ref(conn, t.id, q.thread or "") if t is not None else None
 
 
 def _scope(locs: paths.Locations, workspace: str | None, names: list[str]) -> list[str]:
@@ -153,6 +172,10 @@ def _refusal(
             folder = params.get("folder") or ""
             return Exit.CONFLICT, "cli:conv.refused.folder_held_unknown", {"folder": folder}
         params["conversation"] = shorts.get(holder, holder)
+    if code in ("busy_elsewhere", "already_in_ticket"):
+        holder = params.get("conversation")
+        if isinstance(holder, str):
+            params["conversation"] = shorts.get(holder, holder)
     if code == "not_resumable":
         reason = params.get("reason")
         key = reason if isinstance(reason, str) and reason in NOT_RESUMABLE else "other"
@@ -190,6 +213,17 @@ def _launch(
     except lock.WorkspaceLockedError as exc:
         fail(Exit.CONFLICT, "cli:up.locked", name=exc.holder)
     return started, short_ids(repo.conversation_ids(conn, [ws.name]))
+
+
+def launch_or_refuse(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    run: Callable[[], conv.Started],
+) -> conv.Started:
+    """``rub ticket`` starts as ``rub conv`` does: under the project's lock, refusals as exit
+    codes with their messages, then the service."""
+    return _launch(locs, conn, ws, run)[0]
 
 
 # --- list ---------------------------------------------------------------------------------------

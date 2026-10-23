@@ -34,10 +34,10 @@ test("search finds a reply, marks the match and says what it covers (FR-030, FR-
   // in More on a phone.
   await signIn(page, layoutOf(page) === "phone" ? "/#/more" : "/#/p/harbour/t/room");
   await page.getByRole("link", { name: "Search", exact: true }).first().click();
-  await expect(page).toHaveURL(/#\/search$/);
+  await expect(page).toHaveURL(/\/-\/search$/);
   await page.getByRole("searchbox", { name: "Search conversations" }).fill("deprecated call");
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await expect(page).toHaveURL(/#\/search\?q=deprecated\+call$/);
+  await expect(page).toHaveURL(/\/-\/search\?q=deprecated\+call$/);
   const hit = page.locator("a.search-hit", { hasText: "Upgrade the database driver" });
   await expect(hit).toBeVisible();
   await expect(hit.locator("mark").first()).toHaveText(/deprecated/i);
@@ -108,7 +108,7 @@ test("a long timeline scrolls by keyboard too, axe clean (FR-036)", async ({ pag
   const title = `Docs fix ${{ phone: 47, foldable: 48, "phone-390": 49, tablet: 50, desktop: 51, wide: 52 }[info.project.name] ?? 53}`;
   await signIn(page, "/#/p/harbour/history/docs");
   await reveal(page, title);
-  const id = (await item(page, title).locator("a.conv-row").getAttribute("href"))?.replace("#/c/", "");
+  const id = (await item(page, title).locator("a.conv-row").getAttribute("href"))?.replace("/-/record/", "");
   expect(id, title).toBeTruthy();
   const { csrf } = (await (await page.request.get("/api/v1/me")).json()) as { csrf: string };
   for (let n = 0; n < 14; n++) {
@@ -202,7 +202,7 @@ test("the command palette: keyboard, screen-reader roles, and a touch button (FR
   await expect(box).toHaveAttribute("aria-activedescendant", (await options.nth(1).getAttribute("id")) ?? "");
   await axeClean(page);
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/#\/p\/atlas$/);
+  await expect(page).toHaveURL(/\/atlas$/);
   // Touch: the header's button; a search and a new conversation are one choice away.
   await page.goto("/#/p/harbour");
   await page.getByRole("button", { name: "Search and commands (Ctrl+K)" }).click();
@@ -210,7 +210,7 @@ test("the command palette: keyboard, screen-reader roles, and a touch button (FR
   await expect(options.first()).toHaveText(/^Search for “\u2068upgrade\u2069”/);
   await expect(options).toHaveCount(1); // nothing else matches "upgrade"
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/#\/search\?q=upgrade$/);
+  await expect(page).toHaveURL(/\/-\/search\?q=upgrade$/);
   await page.getByRole("button", { name: "Search and commands (Ctrl+K)" }).click();
   await box.fill("new conversation with the lead");
   await page.getByRole("option", { name: /^New conversation with the lead/ }).click(); // by touch
@@ -230,7 +230,7 @@ test("project settings (owner): separate copies are said to write inside the mem
     await signIn(page, "/#/p/harbour/t/room");
     await page.getByRole("navigation", { name: "Conversations", exact: true }).getByRole("link", { name: "Project settings" }).click();
   }
-  await expect(page).toHaveURL(/#\/p\/harbour\/settings$/);
+  await expect(page).toHaveURL(/\/harbour\/settings$/);
   await expect(page.getByLabel("Keep messages for (days, 1–3650)")).toHaveValue(/^\d+$/);
   await expect(page.getByLabel("Allow starting, resuming and branching conversations from the board")).toBeChecked();
   const docs = page.locator("li.preset-item", { has: page.locator("bdi", { hasText: /^docs$/ }) });

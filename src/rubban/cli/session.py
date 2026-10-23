@@ -76,8 +76,14 @@ def aux_state(conn: sqlite3.Connection, launch: repo.Launch) -> tuple[str, int |
 
 
 def up(
-    workspace: str | None, no_lead: bool, only: list[str] | None, resume_last: bool = False
+    workspace: str | None,
+    no_lead: bool,
+    only: list[str] | None,
+    resume_last: bool = False,
+    all_members: bool = False,
 ) -> None:
+    """011 FR-015: the lead (and the service); a member starts when a conversation calls it,
+    unless named with ``--only`` or all of them with ``--all-members``."""
     locs = locations()
     ws = load_workspace(locs, workspace)
     locs = ready(locs, ws)
@@ -85,7 +91,11 @@ def up(
     unknown = [n for n in (only or []) if ws.member(n) is None]
     if unknown:
         fail(Exit.USAGE, "cli:errors.unknown_member", name=", ".join(unknown))
-    members = [m for m in ws.members if not only or m.name in only]
+    # A project with no lead has nothing to call its members: they start, as before 011.
+    every = all_members or not ws.lead.enabled
+    members = [m for m in ws.members if every or (only and m.name in only)]
+    if not members:
+        say("cli:up.members_on_demand")
     worst = Exit.OK
     try:
         with lock.hold(locs, ws.name):
@@ -125,7 +135,7 @@ def up(
                 worst = _worse(worst, outcome)
             if ws.lead.enabled and not no_lead and not only:
                 cid = project_mod.last_resumable(conn, ws, None, version) if resume_last else None
-                lead = lead_mod.start(locs, conn, ws, resume=cid)
+                lead = lead_mod.start(locs, conn, ws, resume=cid, bootstrap=True)
                 outcome = project_mod.resume_outcome(lead.outcome, resume_last, cid)
                 _say_lead(locs, conn, outcome, lead.detail)
                 worst = _worse(worst, outcome)
@@ -224,6 +234,7 @@ def status(
                     "observed_at": c.observed_at.isoformat() if c.observed_at else None,
                     "age_seconds": c.age_seconds(now),
                     "tmux": lch.tmux_session,
+                    "address": lch.session_name,  # 011: its messaging address, its thread
                     # Claude Code exposes no signal for a session's inbound-message policy
                     # (research E25), so it is reported as unknown, never guessed (FR-031).
                     "message_policy": "unknown",
@@ -242,6 +253,7 @@ def status(
                 {
                     "state": "running",
                     "lane": lead_row[1].lane.value,
+                    "address": lead_row[0].session_name,
                     **(_config_json(ws, lead_row[0]) if show_config else {}),
                 }
                 if lead_row
@@ -384,8 +396,19 @@ def attach(name: str, workspace: str | None) -> None:
     found = tmux.find(session)
     if found is None or not found.owned:
         fail(Exit.PRECONDITION, "cli:attach.not_running", name=name)
-    argv = tmux.view_argv(session)  # this member's own-folder conversation (window "claude")
+    argv = tmux.view_argv(session, _thread_window(ws, name, session))
     os.execv(argv[0], argv)  # noqa: S606 — replace this process with tmux
+
+
+def _thread_window(ws: cfg.Workspace, name: str, session: str) -> str:
+    """The window ``rub attach`` opens on: the member's (or the lead's) newest conversation in
+    its own folder. 011: each thread has its own window; side windows and separate copies are
+    not it. Its first window when there is none."""
+    m = ws.member(name)
+    side = {c.name for c in m.start_commands} if m is not None else set[str]()
+    names = [w.name for w in tmux.windows(session)]
+    threads = [n for n in names if n not in side and not n.startswith(cfg.COPY_WINDOW_PREFIX)]
+    return (threads or names or [tmux.CLAUDE_WINDOW])[-1]
 
 
 class _StopFailedError(RuntimeError):

@@ -57,8 +57,15 @@ def test_start_stop_resume_branch(client) -> None:  # type: ignore[no-untyped-de
     again = c.post("/api/v1/projects/demo/conversations", json={"member": "api"})
     assert again.status_code == 409
     err = again.json()["error"]
-    assert err["code"] == "folder_held"
-    assert err["params"] == {"conversation": cid, "project": "demo", "title": "Fix login"}
+    assert err["code"] == "busy_elsewhere"  # 011 FR-020: switch or run alongside, the user's
+    assert err["params"]["holders"] == [
+        {"conversation": cid, "ref": "DE-1", "title": "Fix login", "project": "demo"}
+    ]
+    side = c.post("/api/v1/projects/demo/conversations", json={"member": "api", "alongside": True})
+    assert side.status_code == 202, side.text  # the user's choice: beside it in its folder
+    assert (
+        c.post(f"/api/v1/conversations/{side.json()['conversation']['id']}/stop").status_code == 202
+    )
     assert c.post(f"/api/v1/conversations/{cid}/resume").json()["error"]["code"] == "running"
     assert c.post(f"/api/v1/conversations/{cid}/stop").status_code == 202
     # 005: stopped by a board action, recorded with the stop (R1).

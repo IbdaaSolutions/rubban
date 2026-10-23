@@ -6,7 +6,7 @@ import { api, ApiError } from "../api";
 
 type UserRow = { id: string; username: string; display_name: string; is_owner: boolean };
 
-// User management for the owner, in the main pane (#/users).
+// User management for the owner, in the main pane (/-/users).
 export function Users() {
   const { t } = useTranslation();
   const [users, setUsers] = useState<UserRow[]>([]);

@@ -19,7 +19,7 @@ from pathlib import Path
 
 from rubban import paths
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 20
 
 # launch_conversation.claude_session_id while a launch has not reported its session yet (part of
 # the primary key, so it cannot be NULL). Never a real session id; ingest replaces it on binding.
@@ -736,6 +736,112 @@ _MIGRATIONS: dict[int, str] = {
     );
     CREATE INDEX console_line_at ON console_line (at);
     """,
+    # 19 (011): conversations as tickets (data-model.md). A ticket groups one line of work's
+    # conversations, one thread per agent; its reference is the project's prefix and its number,
+    # which is never reused. ticket_prefix reserves every prefix a project has used, for good, so
+    # an old reference can never come to name another project's ticket (FR-003). Events and
+    # requests keep no text from any conversation.
+    19: """
+    CREATE TABLE ticket (
+        id TEXT PRIMARY KEY,
+        workspace TEXT NOT NULL,
+        number INTEGER NOT NULL CHECK (number >= 1),
+        title TEXT NOT NULL DEFAULT '' CHECK (length(title) <= 200),
+        title_source TEXT NOT NULL DEFAULT 'first_message'
+            CHECK (title_source IN ('first_message', 'session', 'user', 'migrated')),
+        title_settled INTEGER NOT NULL DEFAULT 0 CHECK (title_settled IN (0, 1)),
+        title_replies INTEGER NOT NULL DEFAULT 0 CHECK (title_replies BETWEEN 0 AND 3),
+        state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'closed', 'archived')),
+        started_agent TEXT NOT NULL,       -- '' for the lead, else the member's name
+        lead_may_add INTEGER CHECK (lead_may_add IN (0, 1)),  -- NULL: the project's setting
+        bootstrap INTEGER NOT NULL DEFAULT 0 CHECK (bootstrap IN (0, 1)),
+        created_at TEXT NOT NULL,
+        last_activity_at TEXT NOT NULL,
+        closed_at TEXT,
+        UNIQUE (workspace, number)
+    );
+    CREATE INDEX ticket_by_ws ON ticket (workspace, state, last_activity_at DESC);
+
+    CREATE TABLE ticket_counter (
+        workspace TEXT PRIMARY KEY,
+        next_number INTEGER NOT NULL CHECK (next_number >= 1)
+    );
+
+    CREATE TABLE ticket_prefix (
+        prefix TEXT PRIMARY KEY,
+        workspace TEXT NOT NULL,
+        first_used_at TEXT NOT NULL
+    );
+
+    CREATE TABLE ticket_agent (
+        ticket_id TEXT NOT NULL REFERENCES ticket (id) ON DELETE CASCADE,
+        agent TEXT NOT NULL,               -- '' for the lead
+        added_at TEXT NOT NULL,
+        added_by TEXT NOT NULL CHECK (added_by IN ('start', 'user', 'lead')),
+        added_how TEXT NOT NULL CHECK (added_how IN (
+            'started', 'mention', 'choice', 'lead_request', 'migrated')),
+        user_id TEXT,
+        removed_at TEXT,
+        PRIMARY KEY (ticket_id, agent)
+    );
+
+    CREATE TABLE ticket_event (
+        id TEXT PRIMARY KEY,
+        ticket_id TEXT NOT NULL REFERENCES ticket (id) ON DELETE CASCADE,
+        at TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN (
+            'created', 'agent_added', 'agent_removed', 'agent_requested', 'request_approved',
+            'request_declined', 'request_expired', 'switched', 'alongside', 'renamed',
+            'resumed_in', 'title_proposed', 'title_settled', 'closed', 'reopened', 'archived',
+            'unarchived')),
+        agent TEXT,
+        user_id TEXT,
+        source TEXT NOT NULL CHECK (source IN ('board', 'cli', 'lead') OR source LIKE 'hook:_%'),
+        detail TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX ticket_event_by_ticket ON ticket_event (ticket_id, at);
+
+    CREATE TABLE agent_request (
+        id TEXT PRIMARY KEY,
+        ticket_id TEXT NOT NULL REFERENCES ticket (id) ON DELETE CASCADE,
+        agent TEXT NOT NULL,
+        launch_id TEXT NOT NULL REFERENCES launch_record (id),
+        state TEXT NOT NULL DEFAULT 'pending'
+            CHECK (state IN ('pending', 'approved', 'declined', 'expired')),
+        choice TEXT CHECK (choice IN ('start', 'switch', 'alongside')),
+        requested_at TEXT NOT NULL,
+        decided_at TEXT,
+        decided_by TEXT,
+        CHECK ((state = 'pending') = (decided_at IS NULL))
+    );
+    CREATE UNIQUE INDEX agent_request_pending ON agent_request (ticket_id, agent)
+        WHERE state = 'pending';
+
+    ALTER TABLE conversation ADD COLUMN ticket_id TEXT REFERENCES ticket (id);
+    ALTER TABLE conversation ADD COLUMN thread_ref TEXT NOT NULL DEFAULT '';
+    CREATE UNIQUE INDEX conversation_thread ON conversation (ticket_id, thread_ref)
+        WHERE ticket_id IS NOT NULL;
+    ALTER TABLE launch_record ADD COLUMN session_name TEXT;  -- the --name given, its address
+    """,
+    # 20 (011, D-30): several running conversations may share a folder, up to the project's
+    # limit, which the store checks inside the launch transaction (repo.claim_folder). The
+    # guarantee moves from "one row per folder" to "one row per running conversation". Nothing
+    # references this table, so it is rebuilt in place.
+    20: """
+    CREATE TABLE folder_claim_v20 (
+        conversation_id TEXT PRIMARY KEY REFERENCES conversation (id),
+        folder TEXT NOT NULL,
+        launch_id TEXT NOT NULL REFERENCES launch_record (id),
+        claimed_at TEXT NOT NULL
+    );
+    INSERT OR IGNORE INTO folder_claim_v20 (conversation_id, folder, launch_id, claimed_at)
+        SELECT conversation_id, folder, launch_id, claimed_at FROM folder_claim
+        ORDER BY claimed_at DESC;
+    DROP TABLE folder_claim;
+    ALTER TABLE folder_claim_v20 RENAME TO folder_claim;
+    CREATE INDEX folder_claim_by_launch ON folder_claim (launch_id);
+    CREATE INDEX folder_claim_by_folder ON folder_claim (folder);
+    """,
 }
 
 # Versions that rebuild a table other tables reference. They run with foreign keys off, as
@@ -962,9 +1068,78 @@ def migrate_v11_data(conn: sqlite3.Connection) -> None:
     repo.normalise_claims(conn)
 
 
+def migrate_v19_data(conn: sqlite3.Connection) -> None:
+    """011 research R10: give every conversation a ticket, oldest first, without losing one.
+
+    A ``plan_member`` or ``after_clear`` conversation joins its origin's ticket (the same line of
+    work); every other conversation starts a ticket of its own. Each project's tickets are
+    numbered from 1 in that order. Titles carry over and are settled; the roster is the agents
+    with a conversation in the ticket. A ticket whose conversations are all archived is archived.
+    Safe to run again: a conversation that has a ticket is left alone."""
+    from rubban.store import tickets as tk  # pure helpers, imported only when this runs
+
+    ticket_of: dict[str, str] = {}
+    refs: dict[str, list[str]] = {}
+    first_agent: dict[str, str] = {}
+    for r in conn.execute(
+        "SELECT id, workspace, member, title, title_source, state, origin, origin_id,"
+        " ticket_id, thread_ref, created_at, last_activity_at FROM conversation"
+        " ORDER BY created_at, id"
+    ).fetchall():
+        agent = r["member"] or tk.LEAD_AGENT
+        if r["ticket_id"] is not None:
+            ticket_of[r["id"]] = r["ticket_id"]
+            refs.setdefault(r["ticket_id"], []).append(r["thread_ref"])
+            continue
+        joined = r["origin"] in ("plan_member", "after_clear") and r["origin_id"] in ticket_of
+        if joined:
+            tid = ticket_of[r["origin_id"]]
+        else:
+            tid = new_id()
+            number = int(
+                conn.execute(
+                    "SELECT COALESCE(MAX(number), 0) + 1 FROM ticket WHERE workspace = ?",
+                    (r["workspace"],),
+                ).fetchone()[0]
+            )
+            conn.execute(
+                "INSERT INTO ticket (id, workspace, number, title, title_source, title_settled,"
+                " state, started_agent, created_at, last_activity_at)"
+                " VALUES (?, ?, ?, ?, ?, 1, 'open', ?, ?, ?)",
+                (tid, r["workspace"], number, r["title"], r["title_source"], agent, r["created_at"],
+                 r["last_activity_at"]),
+            )  # fmt: skip
+            first_agent[tid] = agent
+        thread = tk.next_thread_ref(refs.get(tid, []), agent, first_agent=first_agent.get(tid, ""))
+        refs.setdefault(tid, []).append(thread)
+        ticket_of[r["id"]] = tid
+        conn.execute(
+            "UPDATE conversation SET ticket_id = ?, thread_ref = ? WHERE id = ?",
+            (tid, thread, r["id"]),
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO ticket_agent (ticket_id, agent, added_at, added_by, added_how)"
+            " VALUES (?, ?, ?, 'start', 'migrated')",
+            (tid, agent, r["created_at"]),
+        )
+        conn.execute(
+            "UPDATE ticket SET last_activity_at = MAX(last_activity_at, ?) WHERE id = ?",
+            (r["last_activity_at"], tid),
+        )
+    conn.execute(
+        "UPDATE ticket SET state = 'archived' WHERE NOT EXISTS (SELECT 1 FROM conversation c"
+        " WHERE c.ticket_id = ticket.id AND c.state != 'archived')"
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO ticket_counter (workspace, next_number)"
+        " SELECT workspace, MAX(number) + 1 FROM ticket GROUP BY workspace"
+    )
+
+
 _DATA_MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {
     9: migrate_v9_data,
     11: migrate_v11_data,
+    19: migrate_v19_data,
 }
 
 

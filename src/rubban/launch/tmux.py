@@ -25,7 +25,7 @@ import shutil
 import subprocess
 import time
 import uuid
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -187,14 +187,24 @@ def owned_sessions(workspace: str) -> list[Session]:
 # runs without it, so only its own connection ever sets it.
 
 
-def _fresh(argv: list[str]) -> str:
-    """``argv`` as a tmux command that starts without an inherited Remote Control id. ``env``
-    replaces itself with the program, so the pane's process id stays the program's own."""
-    return shlex.join(["env", "-u", BRIDGE_ENV, *argv])
+def _fresh(argv: list[str], env: Mapping[str, str] | None = None) -> str:
+    """``argv`` as a tmux command that starts without an inherited Remote Control id, with
+    ``env`` set for it (011: the launch's own id and secret, so a ``rub`` it runs can prove which
+    session it is, research R6). ``env`` replaces itself with the program, so the pane's process
+    id stays the program's own."""
+    assigns = [f"{k}={v}" for k, v in (env or {}).items()]
+    return shlex.join(["env", "-u", BRIDGE_ENV, *assigns, *argv])
 
 
 def create_session(
-    *, name: str, workspace: str, member: str, cwd: Path, window: str, argv: list[str]
+    *,
+    name: str,
+    workspace: str,
+    member: str,
+    cwd: Path,
+    window: str,
+    argv: list[str],
+    env: Mapping[str, str] | None = None,
 ) -> None:
     """Create a tagged session whose first window runs ``argv`` in ``cwd``.
 
@@ -209,7 +219,7 @@ def create_session(
     # an immediate exit is then observed, never hidden (FR-011).
     _run(
         "new-session", "-d", "-s", name, "-n", window, "-c", str(cwd),
-        "-x", "200", "-y", "50", _fresh(argv),
+        "-x", "200", "-y", "50", _fresh(argv, env),
         ";", "set-option", "-w", "-t", f"={name}:={window}", "remain-on-exit", "on",
         # Session options reject the "=" exact-match prefix (measured); a just-created name
         # resolves exactly anyway.
@@ -234,10 +244,12 @@ def add_window(*, session: str, window: str, cwd: Path, command: str) -> None:
     )  # fmt: skip
 
 
-def add_window_argv(*, session: str, window: str, cwd: Path, argv: list[str]) -> None:
+def add_window_argv(
+    *, session: str, window: str, cwd: Path, argv: list[str], env: Mapping[str, str] | None = None
+) -> None:
     """A conversation's window in an existing member session (002 research R3)."""
     _run(
-        "new-window", "-d", "-t", f"={session}:", "-n", window, "-c", str(cwd), _fresh(argv),
+        "new-window", "-d", "-t", f"={session}:", "-n", window, "-c", str(cwd), _fresh(argv, env),
         ";", "set-option", "-w", "-t", f"={session}:={window}", "remain-on-exit", "on",
         ";", "set-option", "-w", "-t", f"={session}:={window}", "window-size", "latest",
         ";", "set-option", "-w", "-t", f"={session}:={window}", "allow-passthrough", "on",

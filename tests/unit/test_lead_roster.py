@@ -55,6 +55,29 @@ def test_lead_folder_is_rubban_owned(tmp_path: Path, locs: paths.Locations) -> N
 
 def test_roster_explains_room_mentions(tmp_path: Path) -> None:
     text = lead.roster(ws(tmp_path))
-    assert "`@all`" in text and "`@<member>`" in text  # FR-085: what mentions mean
+    assert "`@all`" in text and "`@<member> (<address>)`" in text  # FR-085; 011 addresses
     assert "notify_when_idle: true" in text
     assert "exactly as written" in text  # the user's words are relayed unaltered
+
+
+# --- 011: the conversation's own section (contracts/session-instructions.md) ---
+
+
+def test_ticket_text_for_a_starting_member_and_a_lead() -> None:
+    from rubban.launch import lead
+
+    member = lead.ticket_text(lead.TicketPrompt(ref="RB-7", address="RB-7", starting=True,
+                                                lead=False))  # fmt: skip
+    assert "conversation `RB-7`" in member and "address in it is\n`RB-7`" in member
+    assert "[[title:" in member and "never through any display helper" in member  # research H2
+    assert "request-agent" not in member  # only the lead brings members in
+    later = lead.TicketPrompt(ref="RB-7", address="RB-7-lead", starting=False, lead=True,
+                              roster=[("RB-7-api", "api")], rub="/opt/rub {{ref}}")  # fmt: skip
+    text = lead.ticket_text(later)
+    assert "[[title:" not in text  # only the ticket's first thread names it
+    assert "- `RB-7-api` — api" in text
+    assert "`/opt/rub {{ref}} ticket request-agent <member>`" in text  # put in once, never re-read
+    assert "{{" not in text.replace("/opt/rub {{ref}}", "")
+    empty = lead.ticket_text(lead.TicketPrompt(ref="RB-7", address="RB-7", starting=True,
+                                               lead=True))  # fmt: skip
+    assert "- (none yet)" in empty and "[[title:" in empty

@@ -39,7 +39,7 @@ from rubban.config import spaces as spaces_mod
 from rubban.launch import agents_probe, conversation, lock, partner, resumable, tmux
 from rubban.launch import argv as argv_mod
 from rubban.launch import project as project_mod
-from rubban.service import attachments, auth, files, plans, proxyheaders
+from rubban.service import attachments, auth, files, plans, proxyheaders, ticket_routes
 from rubban.service import memory as memory_mod
 from rubban.service import prompts as prompts_mod
 from rubban.service import prs as prs_mod
@@ -68,6 +68,7 @@ from rubban.service.live import (
     history,
     live_snapshot,
     messages_json,
+    observed_alive,
     plan_json,
     plan_ref,
     project_config,
@@ -88,6 +89,7 @@ from rubban.service.live import (
 from rubban.service.remote import RemoteControl
 from rubban.store import db, repo
 from rubban.store import search as search_mod
+from rubban.store import tickets as tickets_mod
 
 COOKIE = "rubban_session"
 CSRF_HEADER = "x-rubban-csrf"
@@ -118,6 +120,8 @@ class Board:
     )
     # The project each live viewer is looking at (002 US3); None follows the default.
     views: dict[WebSocket, str | None] = field(default_factory=dict[WebSocket, str | None])
+    # 011: the ticket each live viewer has open in that project; None shows every agent.
+    ticket_views: dict[WebSocket, str | None] = field(default_factory=dict[WebSocket, str | None])
     # 006: uploads streaming now, so the quota holds before a body is read (review boundary 2).
     uploads: attachments.UploadSlots = field(default_factory=attachments.UploadSlots)
     # 007 US2: the owner's own gh, found once when the service starts (W9.5), and its cache.
@@ -321,7 +325,24 @@ def settings_values(data: Mapping[str, object]) -> dict[str, object]:
                 out[f"history.{key}" if section == "history" else key] = value
     for key in ("remote_control", "show_cost"):
         out[key] = data.get(key)
+    tickets_part = data.get("tickets")  # 011: the board-editable ones (the prefix is the CLI's)
+    if isinstance(tickets_part, dict):
+        for key in ("lead_may_add_agents", "folder_limit"):
+            out[f"tickets.{key}"] = cast(dict[str, object], tickets_part).get(key)
     return out
+
+
+def ticket_settings(value: object) -> bool:
+    """A board edit of ``[tickets]`` (011): only the switch and the limit, of the right types
+    (the ranges are the definition's own validators')."""
+    if not isinstance(value, dict) or not value:
+        return False
+    v = cast(dict[str, object], value)
+    if set(v) - {"lead_may_add_agents", "folder_limit"}:
+        return False
+    switch_ok = "lead_may_add_agents" not in v or isinstance(v["lead_may_add_agents"], bool)
+    limit = v.get("folder_limit", 1)
+    return switch_ok and isinstance(limit, int) and not isinstance(limit, bool)
 
 
 def create_app(board: Board) -> FastAPI:
@@ -504,6 +525,7 @@ def create_app(board: Board) -> FastAPI:
             return s
         u = s.user
         return JSONResponse({
+            "id": u.id,  # 011: the board keys per-user device memory by it
             "username": u.username, "display_name": u.display_name, "locale": u.locale,
             "theme": u.theme, "palette": u.palette, "is_owner": u.is_owner,
             "csrf": s.csrf_token,
@@ -1643,9 +1665,19 @@ def create_app(board: Board) -> FastAPI:
         body = await json_object(request)
         if body is None:
             return error(400, "bad_request")
-        ws = viewed(request)
-        launches = repo.active_launches(board.conn, ws.name) if ws else []
-        lead = next((lch for lch in launches if lch.kind == "lead_session"), None)
+        ticket: repo.Ticket | None = None
+        if body.get("ticket") is not None:  # 011: the open conversation's own lead thread
+            tid = body.get("ticket")
+            ticket = repo.get_ticket(board.conn, tid) if isinstance(tid, str) else None
+            if ticket is None:
+                return error(404, "not_found")
+            ws = project_config(board, ticket.workspace)
+            lead_thread = repo.latest_thread(board.conn, ticket.id, "")
+            lead = conversation.live_launch(board.conn, lead_thread.id) if lead_thread else None
+        else:
+            ws = viewed(request)
+            launches = repo.active_launches(board.conn, ws.name) if ws else []
+            lead = next((lch for lch in launches if lch.kind == "lead_session"), None)
         if ws is None or lead is None:
             return error(409, "no_lead")
         ids = attachment_ids(body)
@@ -1663,8 +1695,20 @@ def create_app(board: Board) -> FastAPI:
         command = compact_command(text, ids, more=bool(mentions))
         if command is not False:
             return command if isinstance(command, JSONResponse) else await compact_as(s, lead)
-        # The text goes exactly as typed (FR-084); mentions are prefixed, never mixed in.
-        message = "".join(f"@{m} " for m in mentions) + text
+        addresses: dict[str, str] = {}
+        if ticket is not None:
+            # 011 FR-013: each member mentioned is in the conversation, running, before the
+            # lead reads the message; a member that cannot be is refused and nothing is sent.
+            joined = await bring_in(s, ticket, ws, [m for m in mentions if m != ROOM_EVERYONE])
+            if isinstance(joined, JSONResponse):
+                return joined
+            addresses = joined
+        # The text goes exactly as typed (FR-084); mentions are prefixed, never mixed in, each
+        # with its address in this conversation (011) for the lead to send to.
+        message = (
+            "".join(f"@{m} ({addresses[m]}) " if m in addresses else f"@{m} " for m in mentions)
+            + text
+        )
         if len(message) > MAX_CHARS:
             return error(400, "text_too_long", max=MAX_CHARS)
         project = ws.name
@@ -1681,6 +1725,42 @@ def create_app(board: Board) -> FastAPI:
 
         # Images go to the lead's current conversation, uploaded to the lead's card (006).
         return await send_message(s, lead, message, ids, record)
+
+    async def bring_in(
+        s: auth.Session, t: repo.Ticket, ws: cfg.Workspace, names: list[str]
+    ) -> dict[str, str] | JSONResponse:
+        """Each named member's address in ticket ``t``, started (or resumed) there first when
+        its thread is not running (011 FR-013), as one action of the user's. A refusal (busy
+        elsewhere, folder full) is returned for the board's choice; nothing is sent then."""
+        out: dict[str, str] = {}
+        for name in names:
+            latest = repo.latest_thread(board.conn, t.id, name)
+            launch = conversation.live_launch(board.conn, latest.id) if latest else None
+            if launch is None:
+                if not authorize(s.user, Action.CONVERSATION_START, ws.name):
+                    return error(403, "forbidden")
+                try:
+                    started = await launch_action(
+                        conversation.join, ws, ticket=t.id, member=name, user_id=s.user.id,
+                        added_how="mention",
+                    )  # fmt: skip
+                except conversation.LaunchRefusedError as exc:
+                    return refused(exc)
+                launch = repo.get_launch(board.conn, started.launch_id)
+                await seen_starting(started.conversation_id)
+            if launch is not None and launch.session_name:
+                out[name] = launch.session_name
+        if names:
+            await broadcast(board)
+        return out
+
+    async def seen_starting(conversation_id: str, timeout: float = 20.0) -> None:
+        """Wait (bounded) until a just-started session has said it is up, so the lead's message
+        to it does not arrive before it can be received. It is sent anyway after the bound."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + timeout
+        while loop.time() < end and not observed_alive(board, conversation_id):
+            await asyncio.sleep(0.25)
 
     # --- projects (002 US3, contracts/service-api.md "Projects and spaces") ---------------
 
@@ -1827,6 +1907,7 @@ def create_app(board: Board) -> FastAPI:
             "remote_control": ws.remote_control,
             "lead_remote_control_effective": ws.remote_control_for(None)[0],
             "show_cost": ws.show_cost,  # 008: Claude Code's cost estimate on the board
+            "tickets": ws.tickets.model_dump(),  # 011: lead_may_add_agents, folder_limit, prefix
             "tools": ws.board.tools.model_dump(),  # 007: the workbench switches (W9.12)
         })  # fmt: skip
 
@@ -1921,14 +2002,16 @@ def create_app(board: Board) -> FastAPI:
         if isinstance(s, JSONResponse):
             return s
         body = await json_object(request)
-        known = {"history", "start_conversations", "remote_control", "show_cost", "tools"}
+        known = {"history", "start_conversations", "remote_control", "show_cost", "tools",
+                 "tickets"}  # fmt: skip
         if body is None or not (known & body.keys()):
             return error(400, "bad_request")
-        history, tools = body.get("history"), body.get("tools")
+        history, tools, tickets_body = body.get("history"), body.get("tools"), body.get("tickets")
         if (
             not strict_bools(body, "start_conversations", "remote_control", "show_cost")
             or ("history" in body and not isinstance(history, dict))
             or ("tools" in body and not tool_switches(tools))
+            or ("tickets" in body and not ticket_settings(tickets_body))
         ):
             return error(400, "bad_request")
         before: dict[str, object] = {}
@@ -1958,6 +2041,11 @@ def create_app(board: Board) -> FastAPI:
                 data["remote_control"] = body["remote_control"]
             if "show_cost" in body:  # 008: what the board shows; nothing a session gets
                 data["show_cost"] = body["show_cost"]
+            if isinstance(tickets_body, dict):  # 011: merged, as the board section is
+                current_tickets = data.get("tickets")
+                base = cast(dict[str, object], current_tickets) if isinstance(
+                    current_tickets, dict) else {}  # fmt: skip
+                data["tickets"] = base | cast(dict[str, object], tickets_body)
             return None
 
         # The project's partner lock (P2): no partner open or partner terminal is half way
@@ -1977,7 +2065,8 @@ def create_app(board: Board) -> FastAPI:
         return JSONResponse({"history": new.history.model_dump(), "board": new.board.model_dump(),
                              "remote_control": new.remote_control,
                              "show_cost": new.show_cost,
-                             "tools": new.board.tools.model_dump()})  # fmt: skip
+                             "tools": new.board.tools.model_dump(),
+                             "tickets": new.tickets.model_dump()})  # fmt: skip
 
     @app.get("/api/v1/projects/{project}/settings/history")
     async def project_settings_history(project: str, request: Request) -> Response:
@@ -2302,13 +2391,16 @@ def create_app(board: Board) -> FastAPI:
         except search_mod.BadCursor:
             return error(400, "bad_cursor")
         titles: dict[str, str] = {}
+        refs: dict[str, str | None] = {}
         hits: list[dict[str, object]] = []
         for h in page.hits:
             cid = h.conversation_id
             if cid and cid not in titles:
                 conv_row = repo.get_conversation(board.conn, cid)
                 titles[cid] = conv_row.title if conv_row else ""
+                refs[cid] = thread_ref_of(conv_row)
             hits.append({
+                "ref": refs.get(cid or ""),  # 011: its thread id, e.g. RB-1083-backend
                 "kind": h.kind, "conversation": cid, "title": titles.get(cid or "", ""),
                 "project": h.workspace, "member": h.member, "author": h.author,
                 "created_at": h.created_at,
@@ -2317,6 +2409,13 @@ def create_app(board: Board) -> FastAPI:
         return JSONResponse(
             {"hits": hits, "next_cursor": page.next_cursor, "scope": "records_and_titles"}
         )
+
+    def thread_ref_of(c: repo.Conversation | None) -> str | None:
+        t = repo.get_ticket(board.conn, c.ticket_id) if c is not None and c.ticket_id else None
+        ws = project_config(board, t.workspace) if t is not None else None
+        if c is None or t is None or ws is None:
+            return None
+        return tickets_mod.thread_id(ws.ticket_prefix, t.number, c.thread_ref)
 
     # --- usage (008, contracts/service-api.md) ---------------------------------------------
 
@@ -2544,7 +2643,20 @@ def create_app(board: Board) -> FastAPI:
                       "project": holder.workspace if holder else None,
                       "title": holder.title if holder else None}  # fmt: skip
         params.pop("folder", None)  # a path is not needed to explain the refusal
+        if code in ("folder_held", "busy_elsewhere") and isinstance(raw.get("holders"), list):
+            params["holders"] = [holder_json(str(h)) for h in cast(list[object], raw["holders"])]
         return params
+
+    def holder_json(cid: str) -> dict[str, object]:
+        """One conversation holding a folder or an agent (011): its ticket reference and title,
+        so the board can name it in the switch / run alongside choice."""
+        c = repo.get_conversation(board.conn, cid)
+        t = repo.get_ticket(board.conn, c.ticket_id) if c and c.ticket_id else None
+        ws = project_config(board, c.workspace) if c else None
+        ref = tickets_mod.thread_id(ws.ticket_prefix, t.number, c.thread_ref) if (
+            c and t and ws) else None  # fmt: skip
+        return {"conversation": cid, "ref": ref, "title": c.title if c else None,
+                "project": c.workspace if c else None}  # fmt: skip
 
     def refused(exc: conversation.LaunchRefusedError) -> JSONResponse:
         params = refusal_params(exc.code, exc.params)
@@ -2605,6 +2717,20 @@ def create_app(board: Board) -> FastAPI:
             return error(400, "bad_request")
         if not ws.board.start_conversations:
             return error(403, "board_start_disabled")  # before any probe (FR-018)
+        alongside = body.get("alongside", False)  # 011 FR-020: the user's choice for a busy agent
+        switch = body.get("switch", False)
+        if (
+            not isinstance(alongside, bool)
+            or not isinstance(switch, bool)
+            or (alongside and switch)
+        ):
+            return error(400, "bad_request")
+        if switch and not lead and isinstance(member, str):
+            # Stop it where it runs (records kept), then start it here, all on the service.
+            if not authorize(s.user, Action.CONVERSATION_STOP, ws.name):
+                return error(403, "forbidden")
+            await launch_action(switch_member, ws, member=member, keep_ticket=None,
+                                user_id=s.user.id)  # fmt: skip
         warning = None
         target = ws.member(str(member)) if not lead else None
         if target is not None:  # optional, never blocking (R15): a session we did not start?
@@ -2638,7 +2764,7 @@ def create_app(board: Board) -> FastAPI:
                 started = await launch_action(
                     conversation.start, ws, member=None if lead else member, mode=mode,
                     user_id=s.user.id, preset=preset, worktree=worktree,
-                    remote_control=remote,
+                    remote_control=remote, alongside=alongside,
                 )  # fmt: skip
         except conversation.LaunchRefusedError as exc:
             return refused(exc)
@@ -2650,6 +2776,15 @@ def create_app(board: Board) -> FastAPI:
         if named:
             body_out["members"] = [outcome_json(o) for o in outcomes]
         return JSONResponse(body_out, status_code=202)
+
+    def switch_member(
+        locs: paths.Locations, conn: sqlite3.Connection, ws: cfg.Workspace, *,
+        member: str, keep_ticket: str | None, user_id: str, origin: str,
+    ) -> conversation.Started:  # fmt: skip
+        """``launch_action``'s shape for the switch's stops (no launch: an empty Started)."""
+        conversation.switch_away(locs, conn, ws, member, keep_ticket, origin=origin,
+                                 user_id=user_id)  # fmt: skip
+        return conversation.Started("", "", "switched")
 
     async def launch_plan(
         ws: cfg.Workspace, named: list[str], user_id: str
@@ -2706,6 +2841,23 @@ def create_app(board: Board) -> FastAPI:
             and body.get("confirm_unknown") is True
         ):
             extra["allow_unknown"] = True  # the user chose to try although it is unknown
+        alongside = (body or {}).get("alongside", False)  # 011 FR-020, the user's choice
+        switch = (body or {}).get("switch", False)
+        if (
+            not isinstance(alongside, bool)
+            or not isinstance(switch, bool)
+            or (alongside and switch)
+        ):
+            return error(400, "bad_request")
+        if alongside:
+            extra["alongside"] = True
+        if switch and _c.member is not None:
+            # Resume keeps its ticket; a branch or a related conversation is a new one.
+            if not authorize(s.user, Action.CONVERSATION_STOP, ws.name):
+                return error(403, "forbidden")
+            keep = _c.ticket_id if fn is conversation.resume else None
+            await launch_action(switch_member, ws, member=_c.member, keep_ticket=keep,
+                                user_id=s.user.id)  # fmt: skip
         if fn is conversation.related:  # carries nothing but the link: the mode asked for (W2)
             mode = (body or {}).get("mode", "normal")
             if mode not in ("normal", "plan"):
@@ -3157,6 +3309,8 @@ def create_app(board: Board) -> FastAPI:
                     # The viewer chose a project (002 US3): a fresh snapshot of that one.
                     wanted = cast(dict[str, object], msg).get("project")
                     board.views[ws] = wanted if isinstance(wanted, str) and wanted else None
+                    ticket = cast(dict[str, object], msg).get("ticket")  # 011: its roster
+                    board.ticket_views[ws] = ticket if isinstance(ticket, str) and ticket else None
                     board.room_seen.pop(ws, None)
                     for message in await live_snapshot(board, session.user, ws):
                         await ws.send_json(message)
@@ -3171,6 +3325,10 @@ def create_app(board: Board) -> FastAPI:
                     code = WS_CLOSE_SIGNED_OUT
             finally:
                 await close_socket(board, ws, code=code)  # always unregistered (cycle 6 I6)
+
+    # --- 011: tickets ------------------------------------------------------------------------
+
+    ticket_routes.mount(app, board)
 
     # --- terminal (off unless enabled) --------------------------------------------------------
 

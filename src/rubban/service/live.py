@@ -40,7 +40,7 @@ from rubban.service.summary import (
     launch_permission_mode,
     public_origin,
 )
-from rubban.store import db, repo
+from rubban.store import db, repo, tickets
 
 if TYPE_CHECKING:
     from rubban.service.app import Board
@@ -398,6 +398,9 @@ def conversation_json(
     current_brief = repo.current_brief_revision(board.conn, c.workspace)
     return {
         "id": c.id, "project": c.workspace, "member": c.member,
+        # 011: its ticket and fixed thread label (null before tickets)
+        "ticket": c.ticket_id, "thread_ref": c.thread_ref if c.ticket_id else None,
+        "ref": conversation_ref(board, c, ws),
         "former_member": c.member is not None and c.member not in members,
         "title": c.title, "title_source": c.title_source, "state": c.state,
         "start_mode": c.start_mode, "origin": c.origin, "origin_id": c.origin_id,
@@ -619,8 +622,12 @@ def thread_conversation(board: Board, workspace: str, thread: str) -> str | None
     return repo.latest_conversation(board.conn, workspace, member)
 
 
-def thread_meta(board: Board, workspace: str, thread: str) -> dict[str, object]:
-    cid = thread_conversation(board, workspace, thread)
+def thread_meta(
+    board: Board, workspace: str, thread: str, cid: str | None = None, *, chosen: bool = False
+) -> dict[str, object]:
+    """``chosen``: ``cid`` is the thread's conversation (011: the ticket's), even when None."""
+    if not chosen:
+        cid = thread_conversation(board, workspace, thread)
     c = repo.get_conversation(board.conn, cid) if cid else None
     return {
         "conversation": cid,
@@ -630,10 +637,18 @@ def thread_meta(board: Board, workspace: str, thread: str) -> dict[str, object]:
 
 
 async def room_json(
-    board: Board, workspace: str, viewer: auth.User, thread: str = repo.ROOM
+    board: Board,
+    workspace: str,
+    viewer: auth.User,
+    thread: str = repo.ROOM,
+    cid: str | None = None,
+    *,
+    chosen: bool = False,
 ) -> list[dict[str, object]]:
-    """A thread as ``viewer`` sees it: authors are named, never assumed to be the viewer."""
-    cid = thread_conversation(board, workspace, thread)
+    """A thread as ``viewer`` sees it: authors are named, never assumed to be the viewer.
+    ``chosen``: ``cid`` is the conversation to show (011: the open ticket's), even when None."""
+    if not chosen:
+        cid = thread_conversation(board, workspace, thread)
     if cid is None:
         return []
     names = auth.display_names(board.conn)
@@ -642,6 +657,188 @@ async def room_json(
     found = await found_files(page.messages, root)
     workbench_files.record_found(board.conn, cid, found)  # 007 W9.7: served, so seen
     return messages_json(board, page.messages, viewer, names, found)
+
+
+def viewed_ticket(
+    board: Board, ws: WebSocket, workspace: cfg.Workspace | None
+) -> repo.Ticket | None:
+    """The ticket this viewer has open, only when it belongs to the viewed project."""
+    tid = board.ticket_views.get(ws)
+    t = repo.get_ticket(board.conn, tid) if tid else None
+    return t if t is not None and workspace is not None and t.workspace == workspace.name else None
+
+
+def ticket_threads(board: Board, t: repo.Ticket) -> dict[str, str | None]:
+    """Each roster agent's thread in the ticket (``room`` for the lead), its newest one."""
+    out: dict[str, str | None] = {}
+    for e in repo.roster(board.conn, t.id):
+        latest = repo.latest_thread(board.conn, t.id, e.agent)
+        out[e.agent or repo.ROOM] = latest.id if latest is not None else None
+    return out
+
+
+def agent_state(board: Board, t: repo.Ticket, agent: str, latest: repo.Conversation | None) -> str:
+    """One roster agent's state in a ticket (011 FR-016), from what Rubban observed: running
+    (its session seen), starting (recorded, not seen yet), stopped, not started, or not started
+    here while it runs for other tickets."""
+    if latest is not None and repo.is_live(board.conn, latest.id):
+        return "running" if observed_alive(board, latest.id) else "starting"
+    if latest is not None:
+        return "stopped"
+    # The same threads busy_in names: a separate copy never makes the agent busy (FR-073).
+    running = repo.running_threads(board.conn, t.workspace, agent) if agent else []
+    elsewhere = any(c.ticket_id != t.id and c.worktree is None for c in running)
+    return "busy_elsewhere" if elsewhere else "not_started"
+
+
+# Claude Code's tools that change files (docs: tools); Bash may too, but Rubban cannot tell.
+WRITE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
+
+
+def conversation_ref(board: Board, c: repo.Conversation, ws: cfg.Workspace | None) -> str | None:
+    """A conversation's thread id (``RB-1083-backend``), null before tickets."""
+    t = repo.get_ticket(board.conn, c.ticket_id) if c.ticket_id else None
+    if t is None or ws is None:
+        return None
+    return tickets.thread_id(ws.ticket_prefix, t.number, c.thread_ref)
+
+
+def busy_in(board: Board, t: repo.Ticket, agent: str, ws: cfg.Workspace) -> list[dict[str, object]]:
+    """The conversations a member runs in outside this ticket (011 FR-016: named, not just
+    "busy"), separate copies aside."""
+    out: list[dict[str, object]] = []
+    for c in repo.running_threads(board.conn, t.workspace, agent) if agent else ():
+        if c.ticket_id != t.id and c.worktree is None:
+            out.append({"conversation": c.id, "ref": conversation_ref(board, c, ws),
+                        "title": c.title})  # fmt: skip
+    return out
+
+
+def write_state(board: Board, conversation_id: str, now: datetime) -> tuple[str, str | None]:
+    """Whether a running thread may change files in its folder (011 FR-024, research R8), and
+    since when, only from what Rubban observed: plan mode (as its hooks last reported, else as
+    it was started) is read-only; a file-changing tool in the open turn is changing files now;
+    a session with no fresh signal is unknown; anything else, Bash included, may change files.
+    Never claimed read-only without that evidence (Principle V)."""
+    from rubban.launch import conversation as launch_conv
+
+    launch = launch_conv.live_launch(board.conn, conversation_id)
+    c = repo.get_conversation(board.conn, conversation_id)
+    if launch is None or c is None:
+        return "unknown", None
+    if launch.permission_mode == "plan" or (launch.permission_mode is None and
+                                            c.start_mode == "plan"):  # fmt: skip
+        return "read_only", launch.permission_mode_at
+    obs = repo.observations(board.conn, launch.id)
+    card = derive(obs, launched_at=launch.started_at, ended_at=launch.ended_at,
+                  last_opened_at=None, now=now)  # fmt: skip
+    turn = progress(card, obs, now)
+    if turn is not None and turn["tool"] in WRITE_TOOLS:
+        return "changing_now", str(turn["since"])
+    if card.lane.value in ("unknown", "offline"):  # stale or missing signals read unknown
+        return "unknown", None
+    return "may_change", None
+
+
+def shared_folder(
+    board: Board, conversation_id: str, ws: cfg.Workspace
+) -> dict[str, object] | None:
+    """The other running threads in this thread's folder (011 FR-023), each with whether it may
+    change files; ``caution`` when two or more of them (this one included) may. None alone."""
+    row = board.conn.execute(
+        "SELECT folder FROM folder_claim WHERE conversation_id = ?", (conversation_id,)
+    ).fetchone()
+    if row is None:
+        return None
+    # The lead's folder is Rubban's own: several lead conversations share it, and none changes a
+    # project's files there, so there is nothing to be careful about (maintainer, 2026-10-22).
+    if row["folder"] == repo.canonical_folder(str(board.locs.lead_dir(ws.name))):
+        return None
+    holders = repo.folder_holders(board.conn, row["folder"])
+    if len(holders) < 2:
+        return None
+    now = datetime.now(UTC)
+    states = {cid: write_state(board, cid, now) for cid in holders}
+    others: list[dict[str, object]] = []
+    for cid in holders:
+        if cid == conversation_id:
+            continue
+        c = repo.get_conversation(board.conn, cid)
+        t = repo.get_ticket(board.conn, c.ticket_id) if c is not None and c.ticket_id else None
+        others.append({
+            "conversation": cid, "agent": (c.member or "") if c else None,
+            "ref": tickets.thread_id(ws.ticket_prefix, t.number, c.thread_ref)
+            if c is not None and t is not None else None,
+            "title": c.title if c is not None else None,
+            "write_state": states[cid][0], "since": states[cid][1],
+        })  # fmt: skip
+    writers = sum(1 for w, _ in states.values() if w != "read_only")
+    return {"level": "caution" if writers >= 2 else "info", "others": others}
+
+
+def state_origin(
+    board: Board, t: repo.Ticket, e: repo.RosterEntry, latest: repo.Conversation | None
+) -> dict[str, object]:
+    """Where a roster agent's state comes from, and when (Principle V): its thread's newest
+    state event (who stopped it, and when), else the roster's own record (added, removed). A
+    running thread's state is its card's, which names its own hook and age."""
+    if e.removed_at is not None:
+        return {"state_source": "roster", "state_at": e.removed_at}
+    last = repo.last_lifecycle(board.conn, latest.id) if latest is not None else None
+    if last is not None:
+        return {"state_source": last[0], "state_at": last[1]}
+    return {"state_source": "roster", "state_at": e.added_at}
+
+
+def ticket_json(
+    board: Board, t: repo.Ticket, ws: cfg.Workspace, *, detail: bool = False
+) -> dict[str, object]:
+    """One ticket (contracts/api.md ``TicketItem``; ``detail`` adds ``TicketDetail``)."""
+    from rubban.launch import conversation as launch_conv  # as permission_mode does
+
+    prefix = ws.ticket_prefix
+    members = {m.name for m in ws.members}
+    roster: list[dict[str, object]] = []
+    for e in repo.roster(board.conn, t.id, with_removed=detail):
+        latest = repo.latest_thread(board.conn, t.id, e.agent)
+        launch = launch_conv.live_launch(board.conn, latest.id) if latest is not None else None
+        first = e.agent == t.started_agent
+        roster.append({
+            "agent": e.agent, "former_member": bool(e.agent) and e.agent not in members,
+            "address": launch.session_name if launch is not None and launch.session_name else
+            tickets.address(prefix, t.number, e.agent, first=first, worktree=None),
+            "thread_ref": latest.thread_ref if latest is not None else None,
+            "thread_id": tickets.thread_id(prefix, t.number, latest.thread_ref)
+            if latest is not None else None,
+            "conversation": latest.id if latest is not None else None,
+            "card": launch.id if launch is not None else None,
+            "state": "removed" if e.removed_at else agent_state(board, t, e.agent, latest),
+            "added_by": e.added_by, "added_how": e.added_how, "added_at": e.added_at,
+            "removed_at": e.removed_at,
+            "shared_folder": shared_folder(board, latest.id, ws)
+            if latest is not None and launch is not None else None,
+            "busy_in": busy_in(board, t, e.agent, ws) if launch is None else [],
+            **state_origin(board, t, e, latest),
+        })  # fmt: skip
+    out: dict[str, object] = {
+        "id": t.id, "project": t.workspace, "number": t.number,
+        "ref": tickets.format_ref(prefix, t.number), "title": t.title,
+        "title_source": t.title_source, "title_settled": t.title_settled, "state": t.state,
+        "started_agent": t.started_agent, "roster": roster,
+        "created_at": t.created_at, "last_activity_at": t.last_activity_at,
+    }  # fmt: skip
+    if detail:
+        effective = ws.tickets.lead_may_add_agents if t.lead_may_add is None else t.lead_may_add
+        out |= {
+            "lead_may_add": t.lead_may_add, "lead_may_add_effective": effective,
+            "threads": [
+                {"conversation": c.id, "agent": c.member or "", "thread_ref": c.thread_ref,
+                 "thread_id": tickets.thread_id(prefix, t.number, c.thread_ref),
+                 "state": c.state, "created_at": c.created_at}
+                for c in repo.ticket_conversations(board.conn, t.id)
+            ],
+        }  # fmt: skip
+    return out
 
 
 def thread_names(ws: cfg.Workspace) -> list[str]:
@@ -664,29 +861,38 @@ async def live_snapshot(board: Board, user: auth.User, ws: WebSocket) -> list[di
         {"type": "workspace", "project": project, **workspace_json(board, workspace)},
         {"type": "cards", "project": project, "cards": cards_for(board, user, workspace)},
     ]
+    ticket = viewed_ticket(board, ws, workspace)
+    if ticket is not None and workspace is not None:
+        out.append({"type": "ticket", "project": project,
+                    "ticket": ticket_json(board, ticket, workspace, detail=True)})  # fmt: skip
     if workspace is not None:
         seen = board.room_seen.setdefault(ws, {})
         # 002: records of renamed or removed members are kept (FR-005); 001 deleted them here.
         changed: dict[str, object] = {}
-        for name in thread_names(workspace):
-            cid = thread_conversation(board, workspace.name, name)
+        # 011: with a ticket open, its roster's threads, each its own conversation in it.
+        threads = ticket_threads(board, ticket) if ticket is not None else {
+            name: thread_conversation(board, workspace.name, name)
+            for name in thread_names(workspace)}  # fmt: skip
+        for name, cid in threads.items():
             limits = history(board, workspace.name)
             if cid is not None and limits["max_age_days"] and limits["max_messages"]:
                 repo.prune_conversation(  # expiry alone also reaches open boards
                     board.conn, cid, max_age_days=limits["max_age_days"],
                     max_messages=limits["max_messages"],
                 )  # fmt: skip
-            version = repo.conversation_version(board.conn, cid) if cid else ""
+            version = f"{cid}:{repo.conversation_version(board.conn, cid)}" if cid else ""
             if seen.get(name) != version:
                 seen[name] = version
-                changed[name] = await room_json(board, workspace.name, user, name)
+                changed[name] = await room_json(board, workspace.name, user, name, cid,
+                                                chosen=True)  # fmt: skip
         if changed or not seen.get("_sent"):
             seen["_sent"] = "1"
             out.append({
                 "type": "threads", "project": project, "threads": changed,
                 # Which conversation each changed thread shows, and whether retention shortened
                 # it (FR-006 notice in the live thread too).
-                "meta": {name: thread_meta(board, workspace.name, name) for name in changed},
+                "meta": {name: thread_meta(board, workspace.name, name, threads[name],
+                                           chosen=True) for name in changed},
             })  # fmt: skip
     plan = plan_message(board, ws)
     if plan is not None:
@@ -821,6 +1027,7 @@ def project_summaries(
 async def close_socket(board: Board, ws: WebSocket, code: int = WS_CLOSE_SIGNED_OUT) -> None:
     board.room_seen.pop(ws, None)
     board.views.pop(ws, None)
+    board.ticket_views.pop(ws, None)
     session = board.owners.pop(ws, None)
     if session is not None:
         board.live[session.id].discard(ws)

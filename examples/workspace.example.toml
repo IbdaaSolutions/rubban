@@ -42,6 +42,12 @@ start_conversations = true   # false: start, resume and branch only from the CLI
 # memory = false
 # partner = false
 
+# Conversations (011). Each has a reference such as XY-1083: the prefix plus a number.
+# [tickets]
+# prefix = "XY"                 # 1-6 letters; default from the project name; never shared
+# lead_may_add_agents = false   # true: the lead brings agents in without asking you first
+# folder_limit = 3              # running conversations that may share one folder, 1..8
+
 # Saved start settings, shown in full before use. There is no permission setting.
 # [[presets]]
 # name = "review"

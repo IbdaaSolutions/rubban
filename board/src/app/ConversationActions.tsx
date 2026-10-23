@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, ApiError, type ConversationItem } from "../api";
+import { api, ApiError, type BusyLaunchChoice, type ConversationItem } from "../api";
 import { CopyIsYours, shownState } from "../components/ConversationState";
 import { threadOf } from "./ConversationList";
 import { RemoteControlChoice, remoteDefaultOf, useLaunchRemoteControl } from "./RemoteControl";
-import { threadHref } from "./router";
+import { BusyChoiceDialog, busyOf, type Busy } from "./AgentChoice";
+import { navigate, recordHref, threadHref, ticketHref } from "./router";
 
 // Resume, branch, start a related conversation, stop (002 US2, FR-010 to FR-016). Every action
 // goes through the service, which refuses with a code; every code is catalogue text. Stopping
@@ -61,8 +62,9 @@ export const followWhenRunning = new Set<string>();
 /** Where a conversation the service answered with is shown: the live thread only when it says
  * running. Pure: for links that may never be followed. */
 export function whereShown(c: ConversationItem): string {
-  if (c.running) return threadHref(c.project, threadOf(c));
-  return `#/c/${encodeURIComponent(c.id)}`;
+  // 011: inside its conversation, by its thread's reference, once it has one.
+  if (c.running) return c.ref ? ticketHref(c.project, c.ref) : threadHref(c.project, threadOf(c));
+  return recordHref(c.id);
 }
 
 /** Going there now: a conversation still starting is followed from its record (see above). */
@@ -108,10 +110,13 @@ export function Confirm({
 export function Refusal({
   error,
   retry,
+  choose,
   onCancel,
 }: {
   error: unknown;
   retry: () => Promise<void>;
+  /** 011: the same launch again with the user's answer to a busy agent (the service switches). */
+  choose?: (choice: "switch" | "alongside") => Promise<void>;
   /** In a dialog whose own buttons give way to this notice: its one way to back out. */
   onCancel?: () => void;
 }) {
@@ -119,6 +124,9 @@ export function Refusal({
   const [confirming, setConfirming] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const holder = error instanceof ApiError && isHeld(error) ? String(error.params.conversation) : null;
+  // 011 FR-020: an agent busy in another conversation (or a full folder naming its holders):
+  // switch it here (its threads there stop, records kept) or run it alongside.
+  const busy = busyOf(error);
   const stopHolderAndRetry = async () => {
     if (!holder) return;
     setConfirming(false);
@@ -133,6 +141,7 @@ export function Refusal({
     }
     await retry();
   };
+  if (busy) return <BusyRefusal busy={busy} choose={choose} onCancel={onCancel} />;
   return (
     <div className="action-card action-failed refusal" role="alert">
       <p className="action-title">{refusalText(t, error)}</p>
@@ -147,7 +156,7 @@ export function Refusal({
           />
         ) : (
           <div className="action-buttons">
-            <a className="button" href={`#/c/${encodeURIComponent(holder)}`}>
+            <a className="button" href={recordHref(holder)}>
               {t("conversation.open_holder")}
             </a>
             <button type="button" className="button" onClick={() => setConfirming(true)}>
@@ -164,17 +173,59 @@ export function Refusal({
   );
 }
 
+/** 011 FR-020: the refusal says who holds the agent; the choice itself is a dialog (it opens at
+ *  once, and again from here), so running alongside is confirmed in its own dialog too. */
+function BusyRefusal({
+  busy,
+  choose,
+  onCancel,
+}: {
+  busy: Busy;
+  choose?: (choice: "switch" | "alongside") => Promise<void>;
+  onCancel?: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const [open, setOpen] = useState(true);
+  const name = busy.agent === "" ? t("room.lead") : busy.agent;
+  const refs = new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(
+    busy.holders.map((h) => h.ref ?? h.title ?? "").filter(Boolean),
+  );
+  return (
+    <div className="action-card action-failed refusal" role="alert">
+      <p className="action-title">{t(`choice.${busy.code}`, { name, refs })}</p>
+      <div className="action-buttons">
+        {choose && (
+          <button type="button" className="button button-primary" onClick={() => setOpen(true)}>
+            {t("choice.choose")}
+          </button>
+        )}
+        {onCancel && (
+          <button type="button" className="button" onClick={onCancel}>
+            {t("action.cancel")}
+          </button>
+        )}
+      </div>
+      {open && choose && <BusyChoiceDialog busy={busy} onChoose={choose} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}
+
 /** One launch-type action at a time: busy while it runs, its refusal kept to show. */
 export function useLaunch() {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ err: unknown; retry: () => Promise<void> } | null>(null);
-  const run = async <R,>(fn: () => Promise<R>, done: (r: R) => void): Promise<void> => {
+  const [error, setError] = useState<{
+    err: unknown;
+    retry: () => Promise<void>;
+    choose: (choice: "switch" | "alongside") => Promise<void>;
+  } | null>(null);
+  // fn gets the user's answer to a busy agent (011), when there was one: switch or alongside.
+  const run = async <R,>(fn: (choice?: BusyLaunchChoice) => Promise<R>, done: (r: R) => void): Promise<void> => {
     setBusy(true);
     setError(null);
     try {
       done(await fn());
     } catch (err) {
-      setError({ err, retry: () => run(fn, done) });
+      setError({ err, retry: () => run(fn, done), choose: (choice) => run(() => fn(choice), done) });
     } finally {
       setBusy(false);
     }
@@ -228,10 +279,10 @@ export function ConversationActions({
   const act = (action: "resume" | "branch" | "related", anyway = false) => {
     if (rc.blocked) return; // the field says why
     void run(
-      () => api.conversationAction(conversation.id, action, anyway, rc.choice()),
+      (choice: BusyLaunchChoice = null) => api.conversationAction(conversation.id, action, anyway, rc.choice(), choice),
       (res) => {
         if (res.conversation.id === conversation.id) onChanged(res.conversation);
-        window.location.hash = destination(res.conversation);
+        navigate(destination(res.conversation));
       },
     );
   };
@@ -299,7 +350,7 @@ export function ConversationActions({
           {t("conversation.busy")}
         </p>
       )}
-      {error && <Refusal error={error.err} retry={error.retry} />}
+      {error && <Refusal error={error.err} retry={error.retry} choose={error.choose} />}
     </div>
   );
 }

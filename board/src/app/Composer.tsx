@@ -23,6 +23,9 @@ import { useKeyboardAside } from "./keyboard";
 import { useCompactThread } from "./layout";
 import { ROOM, shownFor, useLive } from "./live";
 import { insertAtCaret, SavedPrompts } from "./SavedPrompts";
+import { BusyChoiceDialog, busyOf, type Busy } from "./AgentChoice";
+import { SharedFolderNote } from "./SharedFolderNote";
+import { rosterAgent } from "./tickets";
 
 // Writing into a thread (FR-091, FR-094). Text goes exactly as typed. Each send has an honest
 // result; a failed send keeps the draft. Nothing is queued or retried by itself. While a session
@@ -38,6 +41,7 @@ import { insertAtCaret, SavedPrompts } from "./SavedPrompts";
 // keyboard is open the header and tabs step aside (keyboard.ts). A pending permission keeps the
 // box off with its reason here as everywhere (Constitution IV).
 const EVERYONE = "all";
+type Sent = { text: string; mentions: string[]; attachments: string[] };
 const AT_TOKEN = /(^|\s)@([a-z0-9-]*)$/;
 const MAX_CHARS = 8000; // the service's limit (composer.MAX_CHARS)
 const COMPACT = "/compact"; // the one slash command a message may be (006 R7): a code island
@@ -45,9 +49,14 @@ const COMPACT = "/compact"; // the one slash command a message may be (006 R7): 
 export function Composer({ thread, card, members }: { thread: string; card: CardData | null; members: string[] }) {
   const { t, i18n } = useTranslation();
   const id = useId();
-  const { drafts, cards, project, workspace, threadMeta } = useLive();
+  const { drafts, cards, project, workspace, threadMeta, ticket } = useLive();
   const room = thread === ROOM;
-  const saved = drafts.get(thread);
+  // 011: a draft belongs to one conversation's thread, never to every conversation's lead.
+  const draftKey = ticket ? `${ticket.id}\u0000${thread}` : thread;
+  const saved = drafts.get(draftKey);
+  const here = rosterAgent(ticket, thread);
+  const shared = here?.shared_folder ?? null; // FR-023, said before sending
+  const [choosing, setChoosing] = useState<{ busy: Busy; sent: Sent } | null>(null);
   const [text, setText] = useState(saved?.text ?? "");
   const [mentions, setMentions] = useState<string[]>(saved?.mentions ?? []);
   const [state, setState] = useState<{ kind: "idle" | "sending" | "sent" | "failed"; note?: string }>({ kind: "idle" });
@@ -81,8 +90,8 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
   }, [text, phone]);
 
   useEffect(() => {
-    drafts.set(thread, { text, mentions });
-  }, [drafts, thread, text, mentions]);
+    drafts.set(draftKey, { text, mentions });
+  }, [drafts, draftKey, text, mentions]);
 
   useLayoutEffect(() => {
     const at = caretTo.current;
@@ -175,14 +184,18 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
       setState({ kind: "failed", note: t("composer.result.text_too_long") });
       return;
     }
+    await deliver({ text, mentions, attachments: readyIds(files.chips) });
+  };
+
+  const deliver = async (sent: Sent) => {
+    if (inFlight.current) return;
     inFlight.current = true;
     setState({ kind: "sending" });
-    const sent = { text, mentions, attachments: readyIds(files.chips) };
     try {
       let outcome: string | null = null;
       if (room) {
         if (!project) throw new ApiError(0, "unknown_error"); // never sent to a guessed project
-        outcome = (await api.roomSend(project, sent.mentions, sent.text, sent.attachments)).outcome;
+        outcome = (await api.roomSend(project, sent.mentions, sent.text, sent.attachments, ticket?.id ?? null)).outcome;
       }
       else if (card) outcome = (await api.compose(card.id, sent.text, sent.attachments)).outcome;
       // Clear only what was sent: anything typed meanwhile stays (the box is read-only while
@@ -193,6 +206,14 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
       // Exactly "/compact" goes through Compact (006 R7): said as Compact's own result.
       setState(outcome === "sent" ? { kind: "sent", note: t("statusbar.compact_sent", { name, command: COMPACT }) } : { kind: "sent" });
     } catch (err) {
+      // 011 FR-020: a mentioned agent busy in another conversation (or its folder full): nothing
+      // was pasted; the user chooses, then the same message goes again.
+      const held = room && ticket ? busyOf(err) : null;
+      if (held) {
+        setState({ kind: "idle" });
+        setChoosing({ busy: held, sent });
+        return;
+      }
       // The draft and its images stay in the box.
       setState({
         kind: "failed",
@@ -340,6 +361,17 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
           reason={lockedOff ? (lockLine?.text ?? null) : state.kind === "sending" ? t("composer.sending") : reason}
           variant={phone ? "sheet" : "row"}
           onInsert={insert}
+        />
+      )}
+      {shared && <SharedFolderNote folder={shared} variant="full" thread={here?.conversation ?? null} />}
+      {choosing && ticket && (
+        <BusyChoiceDialog
+          busy={choosing.busy}
+          onChoose={async (choice) => {
+            await api.tickets.addAgent(ticket.id, choosing.busy.agent, choice);
+            await deliver(choosing.sent);
+          }}
+          onClose={() => setChoosing(null)}
         />
       )}
       <label htmlFor={`${id}-box`} className="visually-hidden">

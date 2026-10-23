@@ -13,7 +13,7 @@ from rubban.store import db, repo
 FOLDER = "/w/api"
 
 
-def _attempt(database: Path, i: int) -> str:
+def _attempt(database: Path, i: int, limit: int = 1) -> str:
     conn = db.connect(database)
     try:
         with repo.transaction(conn):
@@ -24,7 +24,7 @@ def _attempt(database: Path, i: int) -> str:
                 tmux_session="rub_demo_api", tmux_window="claude", argv=[], settings_path=None,
             )  # fmt: skip
             repo.link_launch(conn, lid, cid, f"s{i}")
-            repo.claim_folder(conn, folder=FOLDER, conversation_id=cid, launch_id=lid)
+            repo.claim_folder(conn, folder=FOLDER, conversation_id=cid, launch_id=lid, limit=limit)
         return "won"
     except repo.FolderHeld:
         return "held"
@@ -43,6 +43,17 @@ def test_hundred_concurrent_starts_one_winner(locs: paths.Locations) -> None:
     # Refused starts leave no conversation or launch behind (all or nothing).
     assert conn.execute("SELECT COUNT(*) FROM conversation").fetchone()[0] == 1
     assert conn.execute("SELECT COUNT(*) FROM launch_record").fetchone()[0] == 1
+
+
+def test_hundred_concurrent_starts_never_pass_the_folder_limit(locs: paths.Locations) -> None:
+    """011 FR-020a (D-30): with a limit of three, exactly three of a hundred racing starts win."""
+    db.connect(locs.database).close()
+    with ThreadPoolExecutor(max_workers=100) as pool:
+        results = list(pool.map(lambda i: _attempt(locs.database, i, limit=3), range(100)))
+    assert (results.count("won"), results.count("held")) == (3, 97), results
+    conn = db.connect(locs.database)
+    assert conn.execute("SELECT COUNT(*) FROM folder_claim").fetchone()[0] == 3
+    assert conn.execute("SELECT COUNT(*) FROM conversation").fetchone()[0] == 3
 
 
 def test_a_dead_pane_frees_the_folder_and_stops_the_conversation(

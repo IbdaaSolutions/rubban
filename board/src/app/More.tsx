@@ -33,10 +33,10 @@ export function More({ owner }: { owner: boolean }) {
         </h1>
       </header>
       <ul className="more-list">
-        {row("home", t("inav.home"), "#/")}
-        {row("search", t("inav.search"), "#/search")}
-        {row("usage", t("inav.usage"), "#/usage")}
-        {owner && row("projects", t("inav.projects"), "#/spaces")}
+        {row("home", t("inav.home"), "/")}
+        {row("search", t("inav.search"), "/-/search")}
+        {row("usage", t("inav.usage"), "/-/usage")}
+        {owner && row("projects", t("inav.projects"), "/-/spaces")}
         <li>
           <button type="button" className="more-row" onClick={openAccountMenu}>
             <Icon name="settings" size={20} />
@@ -45,7 +45,7 @@ export function More({ owner }: { owner: boolean }) {
           </button>
         </li>
         {owner && here && row("settings", t("settings_project.title"), href({ name: "settings", project: here }))}
-        {owner && row("users", t("inav.users"), "#/users")}
+        {owner && row("users", t("inav.users"), "/-/users")}
         {consoleOffered && (
           <li>
             <button type="button" className="more-row" onClick={() => openConsole()}>

@@ -32,7 +32,7 @@ from rubban.launch import settings, tmux
 from rubban.launch.argv import copy_folder
 from rubban.service import files, plans, workbench_files
 from rubban.service.remote import RemoteControl
-from rubban.store import db, repo
+from rubban.store import db, repo, tickets
 
 log = logging.getLogger("rubban.ingest")
 
@@ -355,11 +355,13 @@ class Ingest:
             # A late announcement of an older switch (Codex review G002): its session is
             # recorded so its own events route, but a newer current session stays current.
             with repo.transaction(self.conn):
+                ticket, ref = self._next_thread(old)
                 target = owner.id if owner is not None else repo.create_conversation(
                     self.conn, workspace=launch.workspace, member=launch.member,
                     folder=old.folder, origin="related", origin_id=old.id,
                     start_mode=old.start_mode, worktree=old.worktree, state="stopped",
-                    claude_session_id=session_id, bound_source="hook",
+                    claude_session_id=session_id, bound_source="hook", ticket_id=ticket,
+                    thread_ref=ref,
                 )  # fmt: skip
                 repo.add_past_launch_session(self.conn, launch.id, target, session_id, received)
             return target, None
@@ -368,11 +370,15 @@ class Ingest:
             repo.bind_claude_session(self.conn, launch.id, session_id, _received_at(env))
             return owner.id, None
         with repo.transaction(self.conn):
+            # 011: the same process goes on in the same ticket, as the agent's next thread
+            # (its address does not change: it is the same session name).
+            ticket, ref = self._next_thread(old)
             new = repo.create_conversation(
                 self.conn, workspace=launch.workspace, member=launch.member, folder=old.folder,
                 origin="after_clear" if env.get("source") == "clear" else "related",
                 origin_id=old.id, start_mode=old.start_mode, worktree=old.worktree,
-                claude_session_id=session_id, bound_source="hook",
+                claude_session_id=session_id, bound_source="hook", ticket_id=ticket,
+                thread_ref=ref,
             )  # fmt: skip
             repo.open_launch_session(self.conn, launch.id, new, session_id, _received_at(env))
             repo.move_claim(self.conn, launch.id, new)
@@ -381,6 +387,15 @@ class Ingest:
             repo.add_lifecycle_event(self.conn, new, "started", "hook:SessionStart")
         repo.bind_claude_session(self.conn, launch.id, session_id, _received_at(env))
         return new, None
+
+    def _next_thread(self, old: repo.Conversation) -> tuple[str | None, str]:
+        """The ticket and thread suffix of a conversation that follows ``old`` in its process."""
+        t = repo.get_ticket(self.conn, old.ticket_id) if old.ticket_id else None
+        if t is None:
+            return None, ""
+        agent = old.member or tickets.LEAD_AGENT
+        refs = repo.thread_refs(self.conn, t.id)
+        return t.id, tickets.next_thread_ref(refs, agent, first_agent=t.started_agent)
 
     def _newer_than_current(self, launch_id: str, env: dict[str, object]) -> bool:
         """A replayed or late event never switches a launch back to an earlier session."""
@@ -415,6 +430,21 @@ class Ingest:
             repo.mark_stopped(self.conn, old)
             repo.add_lifecycle_event(self.conn, old, "ended", "hook:SessionStart")
             repo.add_lifecycle_event(self.conn, new, "resumed", "hook:SessionStart")
+            self._note_cross_ticket(old, new)
+
+    def _note_cross_ticket(self, old_id: str, new_id: str) -> None:
+        """011 research R12: a session resumed, in its own terminal, a conversation of another
+        ticket. Rubban cannot stop that; it records it on both tickets (the board shows it, and
+        any limit or one-thread-per-agent break that follows is shown, never "fixed")."""
+        old, new = (repo.get_conversation(self.conn, c) for c in (old_id, new_id))
+        if old is None or new is None or old.ticket_id == new.ticket_id:
+            return
+        for c, other in ((old, new), (new, old)):
+            if c.ticket_id is not None:
+                repo.add_ticket_event(self.conn, c.ticket_id, "resumed_in", "hook:SessionStart",
+                                      agent=c.member or tickets.LEAD_AGENT,
+                                      detail={"conversation": other.id,
+                                              "from_ticket": other.ticket_id})  # fmt: skip
 
     def _v1_conversation(self, launch_id: str | None, env: dict[str, object]) -> str | None:
         """A v1 envelope comes from a launch started before 002 that kept running through the
@@ -544,7 +574,18 @@ class Ingest:
             max_age_days=limits.max_age_days if limits else None,
             max_messages=limits.max_messages if limits else None,
         )  # fmt: skip
+        if text:
+            self._title_from_reply(conversation_id, text)
         return (mid, text) if text else None
+
+    def _title_from_reply(self, conversation_id: str, text: str) -> None:
+        """011 FR-031 to FR-033: a reply of a ticket's first thread may end with the title it
+        proposes; replies 1 to 3 count, then the title settles. The reply is kept as received;
+        only its last line is read (research R5)."""
+        c = repo.get_conversation(self.conn, conversation_id)
+        if c is None or c.ticket_id is None or c.thread_ref != "":
+            return
+        repo.record_title_reply(self.conn, c.ticket_id, tickets.title_marker(text))
 
     def _capture_plan(self, launch_id: str, conversation_id: str) -> None:
         """A verified Stop: the plan this turn wrote, into the conversation its own session

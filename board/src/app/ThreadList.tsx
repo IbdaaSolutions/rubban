@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { CardData, RoomMessage } from "../api";
+import type { AgentRequestItem, CardData, NeedsYouItem, RoomMessage, TicketDetail } from "../api";
 import { Icon } from "../components/Icon";
 import { Identity } from "../components/Identity";
 import { LockMark } from "../components/LockMark";
@@ -17,13 +17,19 @@ import { useStateText } from "../components/stateText";
 import { cardFor, needsYou, ROOM, shownFor, useLive } from "./live";
 import { useLayout } from "./layout";
 import { optionKey } from "../components/keys";
-import { historyHref, href, threadHref } from "./router";
+import { historyHref, href, threadHref, type Pane } from "./router";
 import { FILTER_KEY, FILTERS, type Filter } from "./filters";
+import { RosterSection } from "./Roster";
+import { aboutKey, agentOf } from "./tickets";
+import { AgentThreads, ConversationsList, NeedsPinned, PaneBack, PaneTabs, permissionKeys, runningIn, useOpenTickets, type PaneState } from "./LeftPane";
 
-// The rail beside a thread (005 FR-008; FR-088, FR-089): what needs you first (a permission as a
-// compact card you can answer in place), then the Lead, then every agent in workspace order, and
-// the ways to every conversation, search and the project's settings. Rows never move when a state
-// changes; the filters narrow the agents.
+// The rail beside a thread (005 FR-008; FR-088, FR-089), in 011 two tabs (FR-011b): Conversations
+// (the open ones; one opened shows its agents, FR-011) and Agents (the Lead, then every agent in
+// workspace order, each with the conversations it runs in; one opened shows its threads). Which tab
+// and depth show is the address's (router.ts `pane`). Below either: what needs you, project-wide
+// (FR-018), pinned and foldable (FR-018a), a permission as a compact card you can answer in
+// place; then the ways to every conversation, search and the project's settings. Rows never move
+// when a state changes; the filters narrow the agents.
 
 function matches(card: CardData | null, shown: Shown, filter: Filter): boolean {
   if (filter === "all") return true;
@@ -35,20 +41,57 @@ export function ThreadList({
   selected,
   allHistory = false,
   owner = false,
+  ticket,
+  pane = { tab: "agents", open: false },
+  tabHref,
 }: {
   selected: string | null;
   allHistory?: boolean;
   owner?: boolean;
+  /** 011: the conversation the address names (null while it loads); absent: none. */
+  ticket?: TicketDetail | null;
+  /** Which tab, and whether the address's conversation or agent is opened in it. */
+  pane?: PaneState;
+  /** The address of each tab's list, from where the user is. */
+  tabHref?: (pane: Pane) => string;
 }) {
   const { t, i18n } = useTranslation();
-  const { cards, workspace, threads, project } = useLive();
+  const { cards, workspace, threads, project, projects } = useLive();
   const text = useStateText();
   const [filter, setFilter] = useState<Filter>("all");
   const layout = useLayout();
   const option = optionKey();
   const members = (workspace?.members ?? []).map((m) => m.name);
+  const phone = layout === "phone";
+  const open = useOpenTickets(project);
+  const listHref = (p: Pane) => (tabHref ? tabHref(p) : project ? href({ name: "list", project, pane: p }) : "/");
   const lead = cardFor(cards, ROOM);
   const attention = [...(lead && needsYou(lead) ? [ROOM] : []), ...members.filter((m) => needsYou(cardFor(cards, m)))];
+  // 011 FR-014: the Lead's requests to bring an agent in, from this project's summary.
+  // Only for a known project: a request's address names it (never "/-/queue//…").
+  const requests = (project === null ? [] : (projects?.find((p) => p.project === project)?.needs_you_items ?? [])).filter(
+    (i): i is AgentRequestItem => i.kind === "agent_request",
+  );
+  const needing = attention.length + requests.length;
+  const requestRow = (r: AgentRequestItem) => (
+    <li key={`q-${r.request}`}>
+      <a className="thread-row agent-row is-attention request-row" href={project === null ? undefined : href({ name: "queue", project, card: r.request })}>
+        <span className={`thread-row-glyph state ${stateClass("waiting_on_me")}`} aria-hidden="true">
+          <StateIcon state="waiting_on_me" />
+        </span>
+        <span className="thread-row-main">
+          <span className="thread-row-top">
+            <strong className="thread-row-name">{t("queue.title.agent_request", { agent: r.agent })}</strong>
+          </span>
+          <span className="thread-row-activity">
+            <span className="roster-thread">
+              <Ltr value={r.ref} />
+            </span>
+          </span>
+        </span>
+      </a>
+    </li>
+  );
 
   const activity = (thread: string, card: CardData | null): string => {
     if (!card) return ""; // the state word already says it
@@ -78,7 +121,9 @@ export function ThreadList({
       <li key={`${emphasis ? "n" : "a"}-${thread}`} className={retry ? "agent-row-item has-retry" : undefined}>
         <a
           className={`thread-row agent-row${selected === thread ? " is-selected" : ""}${emphasis ? " is-attention" : ""}`}
-          href={threadHref(project, thread)}
+          // A phone opens the agent's threads first (a screen with ← back); a row that needs you
+          // goes straight to the thread.
+          href={phone && !emphasis ? href({ name: "thread", project, thread, terminal: false, pane: "open" }) : threadHref(project, thread)}
           aria-current={selected === thread ? "page" : undefined}
           aria-keyshortcuts={hint !== null ? `Alt+${hint}` : undefined}
         >
@@ -118,6 +163,8 @@ export function ThreadList({
                   ))}
               </span>
             </span>
+            {/* 011 FR-011b: the open conversations it runs in now (thread IDs). */}
+            {!emphasis && runs(thread)}
           </span>
         </a>
         {retry && <RetryButton card={card.id} name={name} compact />}
@@ -147,7 +194,7 @@ export function ThreadList({
   // Phones stack Home → project → thread: the way back up, and which project this is.
   const top = (
     <div className="threads-top">
-      <a className="button button-quiet back-link" href="#/">
+      <a className="button button-quiet back-link" href="/">
         <span aria-hidden="true">‹</span> {t("home.title")}
       </a>
       {project && (
@@ -157,6 +204,9 @@ export function ThreadList({
       )}
     </div>
   );
+
+  // 002 US1: every conversation of the project, removed members' included (FR-005).
+  const links = <RailLinks project={project} allHistory={allHistory} owner={owner} />;
 
   if (!workspace?.workspace) {
     return (
@@ -168,9 +218,29 @@ export function ThreadList({
     );
   }
 
-  return (
-    <nav className="threads" aria-label={t("nav.threads")}>
-      {top}
+  const runs = (thread: string) => {
+    const refs = runningIn(open.items, thread);
+    if (refs.length === 0) return null;
+    return (
+      <span className="pane-runs-in">
+        {t(aboutKey("roster.busy_in", agentOf(thread)), { refs: new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(refs) })}
+      </span>
+    );
+  };
+
+  // What needs you, project-wide, pinned below either tab (FR-018, FR-018a).
+  const summary = projects?.find((p) => p.project === project) ?? null;
+  const summaryItems = summary ? summary.needs_you_items.filter((i): i is NeedsYouItem => i.kind !== "agent_request") : null;
+  const needs = (
+    <NeedsPinned count={needing} waiting={permissionKeys(summaryItems)}>
+      {attention.map(needsRow)}
+      {requests.map(requestRow)}
+    </NeedsPinned>
+  );
+
+  // The Agents tab's list: the Lead, then every agent (the rail before 011, with its filters).
+  const agentsList = (
+    <>
       <div className="filters rail-filters" role="group" aria-label={t("nav.filter")}>
         {FILTERS.map((f) => (
           <button key={f} type="button" className="filter-chip touch-target" aria-pressed={filter === f} onClick={() => setFilter(f)}>
@@ -178,16 +248,6 @@ export function ThreadList({
           </button>
         ))}
       </div>
-      {attention.length > 0 && filter !== "working" && (
-        <section aria-labelledby="needs-you">
-          <h2 className="threads-heading rail-heading" id="needs-you">
-            <Icon name="flag" size={16} />
-            <span>{t("nav.needs_you")}</span>
-            <span className="count count-attention">{formatCount(attention.length, i18n.language)}</span>
-          </h2>
-          <ul className="thread-rows">{attention.map(needsRow)}</ul>
-        </section>
-      )}
       <section aria-labelledby="lead-heading" className="threads-lead">
         <h2 className="threads-heading rail-heading" id="lead-heading">
           <Icon name="lead" size={16} />
@@ -205,23 +265,57 @@ export function ThreadList({
           {members.filter((m) => matches(cardFor(cards, m), shownFor(cards, workspace, m), filter)).map((m) => row(m))}
         </ul>
       </section>
-      {/* 002 US1: every conversation of the project, removed members' included (FR-005). */}
-      <p className="threads-more rail-links">
-        <a className="rail-link" href={historyHref(project, null)} aria-current={allHistory ? "page" : undefined}>
-          <Icon name="history" size={18} />
-          <span>{t("history.title_all")}</span>
-        </a>
-        <a className="rail-link" href="#/search">
-          <Icon name="search" size={18} />
-          <span>{t("search.title")}</span>
-        </a>
-        {owner && project && (
-          <a className="rail-link" href={href({ name: "settings", project })}>
-            <Icon name="settings" size={18} />
-            <span>{t("settings_project.title")}</span>
-          </a>
-        )}
-      </p>
+    </>
+  );
+
+  const body =
+    pane.tab === "conversations" ? (
+      pane.open && ticket !== undefined ? (
+        <>
+          <PaneBack to={listHref("conversations")} label={t("pane.back_conversations")} />
+          {ticket ? <RosterSection ticket={ticket} selected={selected} members={members} /> : <p className="empty">{t("board.loading")}</p>}
+        </>
+      ) : project ? (
+        <ConversationsList project={project} items={open.items} failed={open.failed} current={ticket?.id ?? null} phone={phone} />
+      ) : null
+    ) : pane.open && selected && project ? (
+      <>
+        <PaneBack to={listHref("agents")} label={t("pane.back_agents")} />
+        <AgentThreads project={project} thread={selected} items={open.items} index={selected === ROOM ? "lead" : members.indexOf(selected)} />
+      </>
+    ) : (
+      agentsList
+    );
+
+  return (
+    <nav className="threads" aria-label={t("nav.threads")}>
+      {top}
+      <PaneTabs tab={pane.tab} hrefOf={listHref} />
+      {body}
+      {needs}
+      {links}
     </nav>
+  );
+}
+
+function RailLinks({ project, allHistory, owner }: { project: string | null; allHistory: boolean; owner: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <p className="threads-more rail-links">
+      <a className="rail-link" href={historyHref(project, null)} aria-current={allHistory ? "page" : undefined}>
+        <Icon name="history" size={18} />
+        <span>{t("history.title_all")}</span>
+      </a>
+      <a className="rail-link" href="/-/search">
+        <Icon name="search" size={18} />
+        <span>{t("search.title")}</span>
+      </a>
+      {owner && project && (
+        <a className="rail-link" href={href({ name: "settings", project })}>
+          <Icon name="settings" size={18} />
+          <span>{t("settings_project.title")}</span>
+        </a>
+      )}
+    </p>
   );
 }

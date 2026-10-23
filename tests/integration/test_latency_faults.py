@@ -90,8 +90,9 @@ def adopt(locs: paths.Locations, root: Path, member: str, session: str) -> None:
 
 
 def pane_pid(member: str) -> int:
+    window = tmux.windows(f"rub_demo_{member}")[0].name  # 011: the thread's own window
     r = subprocess.run(
-        [*tmux._base(), "list-panes", "-t", f"=rub_demo_{member}:=claude", "-F", "#{pane_pid}"],  # pyright: ignore[reportPrivateUsage]
+        [*tmux._base(), "list-panes", "-t", f"=rub_demo_{member}:={window}", "-F", "#{pane_pid}"],  # pyright: ignore[reportPrivateUsage]
         capture_output=True, text=True, check=True,
     )  # fmt: skip
     return int(r.stdout.split()[0])
@@ -100,7 +101,7 @@ def pane_pid(member: str) -> int:
 def up(env: paths.Locations, tmp_path: Path, members: list[str], lead: bool = False) -> Path:
     root, f = write_ws(tmp_path, members, lead)
     assert invoke("init", "--from", str(f))[0] == 0
-    code, out = invoke("up")
+    code, out = invoke("up", "--all-members")
     assert code == 0, out
     assert wait(lambda: svc.running_pid(env) is not None)
     return root
@@ -163,7 +164,7 @@ def test_sc005_needs_you_reaches_home_from_another_project(
     f.write_text(f'schema = 1\nname = "other"\nroot = "{other}"\n\n[lead]\nenabled = false\n\n'
                  f'[[members]]\nname = "svc"\npath = "{other / "svc"}"\n')  # fmt: skip
     assert invoke("init", "--from", str(f))[0] == 0
-    assert invoke("up", "-w", "other")[0] == 0
+    assert invoke("up", "--all-members", "-w", "other")[0] == 0
 
     def other_hook(payload: dict[str, object]) -> None:
         hook(env, "svc", payload, ws="other")

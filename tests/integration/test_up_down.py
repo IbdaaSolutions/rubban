@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
 from collections.abc import Callable, Iterator
@@ -61,19 +62,35 @@ def invoke(*args: str) -> tuple[int, str]:
     return r.exit_code, r.output
 
 
+def test_up_starts_only_the_lead(env: paths.Locations, tmp_path: Path, tmux_socket: str) -> None:
+    """011 FR-015, SC-002: members start when a conversation calls them, not at `rub up`."""
+    _root, f = write_ws(tmp_path)
+    assert invoke("init", "--from", str(f))[0] == 0
+    code, out = invoke("up")
+    assert code == 0, out
+    assert {s.name for s in tmux.owned_sessions("demo")} == {"rub_demo_lead"}
+    assert msg("cli:up.members_on_demand") in out
+    status = json.loads(invoke("status", "--json")[1])
+    assert status["lead"]["address"] == "DE-1"  # 011: its address is its conversation's
+    code, out = invoke("up", "--only", "api")  # one named member, in a conversation of its own
+    assert code == 0, out
+    assert {s.name for s in tmux.owned_sessions("demo")} == {"rub_demo_lead", "rub_demo_api"}
+    invoke("down")
+
+
 def test_up_status_down_cycle(env: paths.Locations, tmp_path: Path, tmux_socket: str) -> None:
     root, f = write_ws(tmp_path)
     assert invoke("init", "--from", str(f))[0] == 0
     before = snapshot(root)
 
-    code, out = invoke("up")
+    code, out = invoke("up", "--all-members")
     assert code == 0, out
     names = {s.name for s in tmux.owned_sessions("demo")}
     assert names == {"rub_demo_api", "rub_demo_web", "rub_demo_lead"}
     assert wait(lambda: svc.running_pid(env) is not None)
 
     # Idempotent: a second up starts nothing new and records nothing twice.
-    code, out = invoke("up")
+    code, out = invoke("up", "--all-members")
     assert code == 0, out
     assert {s.name for s in tmux.owned_sessions("demo")} == names
     assert msg("cli:up.service_running") in out  # says so, instead of saying nothing
@@ -119,13 +136,13 @@ def test_clash_missing_path_and_second_workspace(
         ["tmux", "-L", tmux_socket, "new-session", "-d", "-s", "rub_demo_web", "sleep 60"],
         check=True,
     )
-    code, out = invoke("up")
+    code, out = invoke("up", "--all-members")
     assert code == 4, out  # clash with a session Rubban did not start
     assert tmux.find("rub_demo_web") is not None and not tmux.find("rub_demo_web").owned  # type: ignore[union-attr]
 
     _other_root, f2 = write_ws(tmp_path, "other")
     assert invoke("init", "--from", str(f2))[0] == 0
-    code, out = invoke("up", "--workspace", "other")
+    code, out = invoke("up", "--all-members", "--workspace", "other")
     assert code == 0, out  # several projects run at once (002, D-26)
     assert tmux.find("rub_other_api") is not None and tmux.find("rub_demo_api") is not None
     invoke("down", "--workspace", "other")
@@ -137,7 +154,7 @@ def test_clash_missing_path_and_second_workspace(
     import shutil
 
     shutil.rmtree(root / "web")
-    code, out = invoke("up", "--workspace", "demo")
+    code, out = invoke("up", "--all-members", "--workspace", "demo")
     assert code == 5, out  # missing path: others still start
     assert tmux.find("rub_demo_api") is not None
     invoke("down", "--workspace", "demo")
@@ -149,7 +166,7 @@ def test_signed_out_refuses(
     _root, f = write_ws(tmp_path)
     assert invoke("init", "--from", str(f))[0] == 0
     monkeypatch.setenv("FAKE_CLAUDE_LOGGED_IN", "0")
-    code, out = invoke("up")
+    code, out = invoke("up", "--all-members")
     assert code == 3, out
     assert tmux.owned_sessions("demo") == []
 
@@ -160,7 +177,7 @@ def test_too_old_claude_refuses(
     _root, f = write_ws(tmp_path)
     assert invoke("init", "--from", str(f))[0] == 0
     monkeypatch.setenv("FAKE_CLAUDE_VERSION", "2.1.200")
-    code, out = invoke("up")
+    code, out = invoke("up", "--all-members")
     assert code == 3, out
 
 
@@ -169,7 +186,7 @@ def test_a_running_session_keeps_its_hook_secret(env: paths.Locations, tmp_path:
     still carry the old one (the settings file it loaded)."""
     _root, f = write_ws(tmp_path)
     assert invoke("init", "--from", str(f))[0] == 0
-    assert invoke("up")[0] == 0
+    assert invoke("up", "--all-members")[0] == 0
     settings_files = sorted((env.state / "workspaces" / "demo" / "launch").glob("*.settings.json"))
     before = {p.name: p.read_text() for p in settings_files}
     from rubban.store import db, repo
@@ -181,7 +198,7 @@ def test_a_running_session_keeps_its_hook_secret(env: paths.Locations, tmp_path:
         return {lch.name: lch.hook_token_hash for lch in launches if lch.kind != "aux_window"}
 
     hashes = secrets()
-    assert invoke("up")[0] == 0
+    assert invoke("up", "--all-members")[0] == 0
     assert {p.name: p.read_text() for p in settings_files} == before  # lead and members
     assert secrets() == hashes and set(hashes) == {"api", "web", "lead"} and all(hashes.values())
     conn.close()
@@ -213,7 +230,7 @@ def test_status_all_project_list_and_down_all(env: paths.Locations, tmp_path: Pa
     assert invoke("project", "list", "--json")[0] == 0
     assert {p["state"] for p in projects("project", "list").values()} == {"stopped"}
 
-    assert invoke("up", "-w", "demo")[0] == 0
+    assert invoke("up", "--all-members", "-w", "demo")[0] == 0
     assert invoke("up", "-w", "other", "--only", "api")[0] == 0
     seen = projects("status", "--all")
     assert seen["demo"]["state"] == "running" and seen["other"]["state"] == "partly"
@@ -248,7 +265,7 @@ def test_up_resume_last_resumes_what_can_be_resumed(
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     _root, f = write_ws(tmp_path)
     assert invoke("init", "--from", str(f))[0] == 0
-    assert invoke("up")[0] == 0
+    assert invoke("up", "--all-members")[0] == 0
     assert invoke("down")[0] == 0
     conn = db.connect(env.database)
     api = repo.latest_conversation(conn, "demo", "api")
@@ -260,7 +277,7 @@ def test_up_resume_last_resumes_what_can_be_resumed(
         if t != kept:
             t.unlink()  # only api's conversation is still kept by Claude Code
 
-    code, out = invoke("up", "--resume-last")
+    code, out = invoke("up", "--all-members", "--resume-last")
     assert code == 0, out
     lines = out.splitlines()
     assert any("resumed" in ln and "api" in ln for ln in lines), out
@@ -286,8 +303,8 @@ def test_down_stops_a_project_whose_definition_is_gone(
     _other, f2 = write_ws(tmp_path, "other")
     assert invoke("init", "--from", str(f))[0] == 0
     assert invoke("init", "--from", str(f2))[0] == 0
-    assert invoke("up", "-w", "demo")[0] == 0
-    assert invoke("up", "-w", "other")[0] == 0
+    assert invoke("up", "--all-members", "-w", "demo")[0] == 0
+    assert invoke("up", "--all-members", "-w", "other")[0] == 0
 
     # A definition that broke while running: `down -w` stops it by name, and says why.
     (env.workspaces / "other.toml").write_text("not = [valid")
@@ -298,7 +315,7 @@ def test_down_stops_a_project_whose_definition_is_gone(
     assert svc.running_pid(env) is not None  # demo still runs
 
     # A definition that was removed: `down --all` stops it too, and the service with it.
-    assert invoke("up", "-w", "demo")[0] == 0
+    assert invoke("up", "--all-members", "-w", "demo")[0] == 0
     (env.workspaces / "demo.toml").unlink()
     code, out = invoke("down", "--all")
     assert code == 0, out
@@ -325,15 +342,16 @@ def test_up_names_the_conversation_holding_a_shared_folder(
     (tmp_path / "other-root").mkdir()
     other.write_text(
         f'schema = 1\nname = "other"\nroot = "{tmp_path / "other-root"}"\n\n'
+        f"[tickets]\nfolder_limit = 1\n\n"  # 011: at its limit, a shared folder is held
         f'[[members]]\nname = "shared"\npath = "{root / "api"}"\n'
     )
     assert invoke("init", "--from", str(other))[0] == 0
-    assert invoke("up", "-w", "demo", "--no-lead")[0] == 0
+    assert invoke("up", "--all-members", "-w", "demo", "--no-lead")[0] == 0
     conn = db.connect(env.database)
     holder = repo.latest_conversation(conn, "demo", "api")
     conn.close()
     assert holder
-    code, out = invoke("up", "-w", "other", "--no-lead")
+    code, out = invoke("up", "--all-members", "-w", "other", "--no-lead")
     assert code == 4, out
     line = next(ln for ln in out.splitlines() if "shared" in ln)
     assert holder[:8] in line and "demo" in line
@@ -422,7 +440,7 @@ def test_status_shows_each_members_brief_choice(env: paths.Locations, tmp_path: 
     assert invoke("member", "set", "api", "--brief", "on")[0] == 0
     r = cli.invoke(app, ["brief", "edit", "--from", "-"], input="# Brief")
     assert r.exit_code == 0, r.output
-    assert invoke("up", "--no-lead")[0] == 0
+    assert invoke("up", "--all-members", "--no-lead")[0] == 0
     rows = show_config()
     assert (rows["api"]["brief"], rows["api"]["brief_revision"]) == (True, 1)
     assert (rows["web"]["brief"], rows["web"]["brief_revision"]) == (False, None)
@@ -465,9 +483,10 @@ def test_remote_control_is_chosen_per_project_member_and_launch(
     ws = cfg.load_workspace(saved)
     assert ws.remote_control is True and ws.member("web").remote_control is False  # type: ignore[union-attr]
     assert ws.lead.remote_control is False
-    assert invoke("up", "--no-lead")[0] == 0
+    assert invoke("up", "--all-members", "--no-lead")[0] == 0
     rows = show_config()
-    assert _rc_args(rows["api"]) == ["--remote-control=api"]
+    # 011: the session title defaults to its name, the thread's address (research R4)
+    assert re.fullmatch(r"--remote-control=DE-\d+", " ".join(_rc_args(rows["api"])))
     assert _rc_args(rows["web"]) == []  # the member's own "off" beats the project's "on"
     assert (rows["api"]["remote_control_source"], rows["web"]["remote_control_source"]) == (
         "project", "member",
@@ -476,10 +495,11 @@ def test_remote_control_is_chosen_per_project_member_and_launch(
     # which `rub status` never sees (002 research F-rc).
     assert rows["api"]["remote_control_reading"] == rows["web"]["remote_control_reading"] == "argv"
     assert (rows["api"]["remote_control"], rows["web"]["remote_control"]) == (True, False)
-    assert (rows["api"]["remote_control_name"], rows["web"]["remote_control_name"]) == ("api", None)
+    assert rows["api"]["remote_control_name"].startswith("DE-")
+    assert not rows["web"]["remote_control_name"]
     code, out = invoke("status", "--show-config")
     assert msg("cli:status.remote_control.project",
-               state=msg("cli:status.rc_started_on_named", name="api"),
+               state=msg("cli:status.rc_started_on_named", name=rows["api"]["remote_control_name"]),
                next=msg("cli:status.on")) in out  # fmt: skip
     assert out.count(msg("cli:status.rc_live")) == 2  # one per running session
     # A one-off title turns it on for this launch only, though the lead's own setting is off.
@@ -487,7 +507,8 @@ def test_remote_control_is_chosen_per_project_member_and_launch(
     assert code == 0, out
     rows = show_config()
     assert _rc_args(rows["lead"]) == ["--remote-control=Reel review"]
-    assert "--name=lead" in rows["lead"]["argv"] and rows["lead"]["remote_control_next"] is False
+    names = [a for a in rows["lead"]["argv"] if a.startswith("--name=")]  # 011: its address
+    assert re.fullmatch(r"--name=DE-\d+", names[0]) and rows["lead"]["remote_control_next"] is False
     for s in rows.values():
         assert _written_rc(s) is bool(_rc_args(s)), s["name"]
 

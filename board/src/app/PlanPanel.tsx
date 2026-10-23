@@ -9,7 +9,7 @@ import { refusalText } from "./ConversationActions";
 import { errorText } from "./ConversationList";
 import { fullTime } from "./DateGroups";
 import { useLive } from "./live";
-import { threadHref } from "./router";
+import { recordHref, threadHref } from "./router";
 
 // Plan first, then build (002 US5, FR-040 to FR-045). The mode badge shows only the mode the
 // session itself last reported, with its source and age; nothing reported reads as unknown
@@ -343,7 +343,7 @@ function ImplementDialog({ conversation, onClose }: { conversation: Conversation
                   <span>{t(`plan.implement.outcome.${r.outcome}`)}</span>
                   {r.code && r.outcome !== "started" && <span className="choice-hint">{refusalText(t, new ApiError(0, r.code))}</span>}
                   {r.outcome !== "started" && r.params?.conversation && (
-                    <a className="button" href={`#/c/${encodeURIComponent(r.params.conversation)}`} onClick={close}>
+                    <a className="button" href={recordHref(r.params.conversation)} onClick={close}>
                       {t("conversation.open_holder")}
                     </a>
                   )}
@@ -378,7 +378,7 @@ function ImplementDialog({ conversation, onClose }: { conversation: Conversation
                         : t("plan.implement.held_normal")}
                   </span>
                   {h.holding && (
-                    <a className="button" href={`#/c/${encodeURIComponent(h.holding.conversation)}`} onClick={close}>
+                    <a className="button" href={recordHref(h.holding.conversation)} onClick={close}>
                       {t("conversation.open_holder")}
                     </a>
                   )}

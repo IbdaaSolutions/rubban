@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 // destination and its name.
 export function BackLink({
   className = "",
-  href = "#/",
+  href = "/",
   children,
 }: {
   className?: string;

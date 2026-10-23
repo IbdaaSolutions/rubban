@@ -138,7 +138,7 @@ function Filters({
   const spaces = useSpaces();
   const ids = { range: useId(), space: useId(), project: useId(), member: useId(), model: useId(), q: useId() };
   // The search follows typing after a pause; the address keeps it (Back and reload). When the
-  // address changes by other means (Back, a link to #/usage), the box follows it; typing in
+  // address changes by other means (Back, a link to /-/usage), the box follows it; typing in
   // progress is told apart by `synced`, the address the box last saw.
   const asked = filters.q ?? "";
   const [box, setBox] = useState({ q: asked, synced: asked });

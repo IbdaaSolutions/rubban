@@ -30,10 +30,10 @@ export function BottomTabs({ route }: { route: Route }) {
   const lead = route.name === "thread" && route.thread === ROOM;
   return (
     <nav className="bottom-tabs" aria-label={t("bottom.label")}>
-      {tab("flag", t("nav.needs_you"), "#/", route.name === "home" || route.name === "queue", count)}
+      {tab("flag", t("nav.needs_you"), "/", route.name === "home" || route.name === "queue", count)}
       {here && tab("team", t("deck.team"), href({ name: "list", project: here }), route.name === "list")}
       {here && tab("lead", t("bottom.lead"), href({ name: "thread", project: here, thread: ROOM, terminal: false }), lead)}
-      {tab("more", t("more.title"), "#/more", route.name === "more" || route.name === "usage")}
+      {tab("more", t("more.title"), "/-/more", route.name === "more" || route.name === "usage")}
     </nav>
   );
 }

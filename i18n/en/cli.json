@@ -19,14 +19,14 @@
     "config_export": "Copy the workspace definition to a file you choose (opt-in).",
     "option_export_to": "Destination file (default: inside the workspace root).",
     "option_yes": "Do not ask for confirmation.",
-    "up": "Start every member session, its side windows and the lead.",
+    "up": "Start the lead (members start when a conversation calls them), and the service.",
     "status": "Show each session's observed state, where it came from and how old it is.",
     "attach": "Open a member's (or the lead's) real session in this terminal.",
     "down": "Stop every session and window Rubban started for the workspace.",
     "serve": "Run the Rubban service (state from hooks and liveness checks).",
     "arg_member": "Member name, or \"lead\".",
     "option_no_lead": "Do not start the lead this time.",
-    "option_only": "Start only this member (repeatable).",
+    "option_only": "Also start this member, in a new conversation of its own (repeatable; the lead is then not started).",
     "option_show_config": "Also show each session's command line and excluded instruction files.",
     "option_keep_service": "Leave the Rubban service running.",
     "option_detach": "Run in the background.",
@@ -111,7 +111,39 @@
     "console": "Open the rub console: a prompt that runs rub commands only, never a shell.",
     "console_log": "List the commands run or refused in rub consoles (never their output).",
     "option_console_project": "Project the console starts with (change it inside with: use PROJECT).",
-    "option_limit": "How many entries to list."
+    "option_limit": "How many entries to list.",
+    "option_all_members": "Also start every member, each in a new conversation of its own.",
+    "ticket": "Conversations as tickets: each has a reference such as RB-1083, the agents taking part and one thread per agent.",
+    "ticket_list": "List the project's conversations, newest activity first.",
+    "ticket_show": "Show one conversation: its agents, their threads and what each is doing.",
+    "ticket_new": "Start a conversation with the lead (the default) or a member.",
+    "ticket_remove": "Take a member out of a conversation; its thread stops and its record stays.",
+    "ticket_rename": "Give a conversation your own title; it then never changes on its own.",
+    "arg_ticket": "The conversation: its reference (RB-1083), its number, or a thread reference.",
+    "option_ticket_state": "Which conversations: open, closed, archived or all.",
+    "option_ticket_with": "Also bring this member in (repeatable).",
+    "option_alongside": "Run a member that works in another conversation beside it, in the same folder.",
+    "ticket_add": "Bring a member into a conversation and start (or resume) its thread there.",
+    "option_switch": "Stop the member's threads in other conversations first (their records stay).",
+    "ticket_request_agent": "For the lead session only: ask for a member in its conversation. Prints one line: joined <address>, pending <request>, declined or refused <reason>.",
+    "ticket_roster": "For the lead session only: its conversation's members, one per line (address, member, state).",
+    "ticket_requests": "List the lead's pending requests for members.",
+    "ticket_approve": "Approve a lead's request: the member joins the conversation and starts.",
+    "ticket_decline": "Decline a lead's request.",
+    "arg_request": "The request's id, as `rub ticket requests` shows it.",
+    "option_wait": "How many seconds to wait for your decision (0 to 110).",
+    "option_request": "Ask again about this earlier request instead of making a new one.",
+    "option_ticket_prefix": "The letters before each conversation's number (1 to 6, e.g. RB in RB-1083). Old references keep working; a prefix is never shared between projects.",
+    "option_lead_may_add_agents": "on: the lead brings members into a conversation without asking you first (a member busy elsewhere still waits for you). off (default): it asks.",
+    "option_folder_limit": "How many running conversations may share one folder (1 to 8).",
+    "ticket_set": "Change one conversation's own settings.",
+    "option_ticket_lead_may_add": "on: in this conversation the lead brings members in without asking you first; off: it asks; project: follow the project's setting.",
+    "ticket_close": "Close a conversation: its running threads stop; every record stays.",
+    "ticket_reopen": "Reopen a conversation. It starts nothing unless you add --resume.",
+    "option_ticket_resume": "Also resume each member's newest thread in it.",
+    "ticket_archive": "Archive a conversation that is not running.",
+    "ticket_unarchive": "Bring an archived conversation back (closed).",
+    "ticket_clear": "Delete the record of every thread of a conversation. Claude Code's own history is untouched."
   },
   "errors": {
     "location": {
@@ -262,7 +294,8 @@
     "service_running": "Rubban service already running (left as it was).",
     "service_failed": "The Rubban service did not start (for example, its board address is in use). Details: {{log}}",
     "attach_hint": "See it with: rub status   ·   open a session with: rub attach <member>",
-    "lead_trust": "The lead's folder is new to Claude Code: accept the trust question once with `rub attach lead` (Rubban never answers it)."
+    "lead_trust": "The lead's folder is new to Claude Code: accept the trust question once with `rub attach lead` (Rubban never answers it).",
+    "members_on_demand": "members start when a conversation calls them (rub up --all-members starts them all now)"
   },
   "status": {
     "header": "Workspace {{name}} — service {{service}}",
@@ -416,7 +449,7 @@
     "bad_state": "Unknown state {{state}}. Use one of: {{states}}.",
     "bad_date": "Not a date: {{value}}. Write it like 2026-10-01.",
     "refused": {
-      "folder_held": "The folder {{folder}} is in use by running conversation {{conversation}}. Stop that one first, or open it: rub conv attach {{conversation}}",
+      "folder_held": "The folder {{folder}} already runs as many conversations as this project allows, {{conversation}} among them. Stop one first, or open it: rub conv attach {{conversation}}",
       "folder_held_unknown": "The folder {{folder}} is in use by another running session.",
       "launch_busy": "Another command is starting a session for this member right now. Try again when it finishes.",
       "name_clash": "A tmux session named {{session}} exists and was not started by Rubban; it was not touched.",
@@ -440,7 +473,11 @@
       "unknown_preset": "This project has no preset named {{preset}}.",
       "brief_invalid": "Nothing was started: the project brief can't be read. See: rub brief show",
       "worktrees_not_enabled": "Separate copies are off for {{member}}. Turn them on first: rub member set {{member}} --worktrees on",
-      "bad_worktree": "{{worktree}} can't be a copy name: use a-z, 0-9 and -, up to 32 characters, not starting with -."
+      "bad_worktree": "{{worktree}} can't be a copy name: use a-z, 0-9 and -, up to 32 characters, not starting with -.",
+      "busy_elsewhere": "{{member}} is working in another conversation ({{conversation}}). Run it alongside that one with --alongside, or stop that one and move it here with --switch.",
+      "already_in_ticket": "This conversation already has a running thread for {{member}}: {{conversation}}.",
+      "ticket_closed": "That conversation is closed. Reopen it first: rub ticket reopen <reference>",
+      "prefix_taken": "Another project numbers its conversations with this prefix, now or before. Choose another: rub project set --ticket-prefix <letters>"
     },
     "bad_title": "A title must have 1 to {{max}} characters and no control characters.",
     "renamed": "Renamed conversation {{id}}.",
@@ -582,5 +619,59 @@
       "help_args": "help takes command names only, for example: help conv rename",
       "group_args": "Not run: give the whole command first, then its options and arguments (for example: conv rename ID TITLE)."
     }
+  },
+  "ticket": {
+    "none": "No conversations in {{name}}.",
+    "row": "{{ref}}  {{state}}  {{title}}  [{{agents}}]  {{last}}",
+    "header": "{{ref}}  {{title}}  ({{state}}; title: {{source}})",
+    "agent": "  {{agent}}  {{thread}}  {{state}}  ({{by}}, {{at}})",
+    "started": "Started conversation {{ref}} with {{who}}.",
+    "joined": "{{who}} joined {{ref}}.",
+    "join_failed": "{{who}} could not join {{ref}} ({{code}}).",
+    "removed": "{{who}} left {{ref}}; its record stays.",
+    "renamed": "Renamed {{ref}}.",
+    "not_found": "No conversation {{ref}} in {{name}}.",
+    "not_in": "{{who}} is not in {{ref}}.",
+    "starting_agent": "{{ref}} started with {{who}}, who stays in it.",
+    "confirm_remove": "{{who}} is running in {{ref}}. Stop it and take it out?",
+    "state": {
+      "open": "open",
+      "closed": "closed",
+      "archived": "archived"
+    },
+    "title_source": {
+      "first_message": "from the first message",
+      "session": "proposed by the session",
+      "user": "yours",
+      "migrated": "carried over"
+    },
+    "agent_state": {
+      "running": "running",
+      "stopped": "stopped",
+      "not_started": "not started",
+      "removed": "taken out"
+    },
+    "added_by": {
+      "start": "started it",
+      "user": "added by you",
+      "lead": "asked for by the lead"
+    },
+    "switch_or_alongside": "Choose one: --switch or --alongside.",
+    "confirm_switch": "{{who}} is working in {{count}} other conversation(s). Stop it there and bring it into {{ref}}?",
+    "no_requests": "No requests waiting in {{name}}.",
+    "request_row": "{{id}}  {{ref}}  {{agent}}  {{requested_at}}",
+    "approved": "Approved: the member is in the conversation.",
+    "declined": "Declined.",
+    "request_not_pending": "That request is no longer waiting (decided, expired or unknown).",
+    "set": "Saved for {{ref}}.",
+    "confirm_close": "{{ref}} has running threads ({{names}}). Stop them and close it?",
+    "closed": "Closed {{ref}} ({{count}} thread(s) stopped).",
+    "reopened": "Reopened {{ref}}.",
+    "thread_outcome": "  {{agent}}: {{outcome}}",
+    "archive_running": "{{ref}} has running threads. Close it first: rub ticket close {{ref}}",
+    "archived": "Archived {{ref}}.",
+    "unarchived": "Brought {{ref}} back.",
+    "confirm_clear": "Delete the record of every thread of {{ref}}?",
+    "cleared": "Cleared {{ref}} ({{count}} message(s) deleted)."
   }
 }

@@ -1,0 +1,571 @@
+"""``rub ticket …`` (011 contracts/cli.md): conversations as tickets, from the CLI.
+
+A ticket is named by its reference (``RB-1083``), its number alone in the current project
+(``1083``), a thread reference (``RB-1083-backend``, for the ticket it belongs to), or a unique
+prefix of its id. Every start goes through the shared launch module with ``origin="cli"``, so the
+CLI and the board refuse alike (folder limit, one thread per agent, busy elsewhere).
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import sqlite3
+import time
+from typing import NoReturn, cast
+
+import typer
+
+from rubban import paths
+from rubban.cli.common import (
+    JSON_OPTION,
+    WORKSPACE_OPTION,
+    Exit,
+    fail,
+    load_workspace,
+    locations,
+    ready,
+    say,
+)
+from rubban.cli.conversation import MIN_PREFIX, launch_or_refuse
+from rubban.config import models as cfg
+from rubban.launch import conversation as conv
+from rubban.launch import settings as settings_mod
+from rubban.messages import msg
+from rubban.store import db, repo, tickets
+
+HELP = {"help_option_names": ["-h", "--help"]}
+STATES = {"open": ("open",), "closed": ("closed",), "archived": ("archived",),
+          "all": ("open", "closed", "archived")}  # fmt: skip
+
+ticket_app = typer.Typer(context_settings=HELP, no_args_is_help=True, help=msg("cli:help.ticket"))
+
+
+def _open(workspace: str | None) -> tuple[cfg.Workspace, sqlite3.Connection]:
+    locs = locations()
+    ws = load_workspace(locs, workspace)
+    locs = ready(locs, ws)
+    return ws, db.connect(locs.database)
+
+
+def find(conn: sqlite3.Connection, ws: cfg.Workspace, ref: str) -> repo.Ticket:
+    """The project's ticket a reference names (``not_found`` otherwise, never another
+    project's)."""
+    q = tickets.parse_ref(ref)
+    if q is not None:
+        mine = q.prefix is None or q.prefix == ws.ticket_prefix
+        if mine or repo.prefix_owner(conn, q.prefix or "") == ws.name:
+            t = repo.ticket_by_number(conn, ws.name, q.number)
+            if t is not None:
+                return t
+    wanted = ref.strip().lower()
+    if len(wanted) >= MIN_PREFIX:
+        rows = conn.execute(
+            "SELECT id FROM ticket WHERE workspace = ? AND id LIKE ? || '%'", (ws.name, wanted)
+        ).fetchall()
+        if len(rows) == 1:
+            return repo.require_ticket(conn, rows[0]["id"])
+    fail(Exit.USAGE, "cli:ticket.not_found", ref=ref, name=ws.name)
+
+
+def _agent_name(agent: str) -> str:
+    return agent or msg("cli:conv.lead")
+
+
+def _ticket_json(conn: sqlite3.Connection, ws: cfg.Workspace, t: repo.Ticket) -> dict[str, object]:
+    roster: list[dict[str, object]] = []
+    for e in repo.roster(conn, t.id, with_removed=True):
+        latest = repo.latest_thread(conn, t.id, e.agent)
+        live = latest is not None and repo.is_live(conn, latest.id)
+        roster.append({
+            "agent": e.agent, "added_by": e.added_by, "added_how": e.added_how,
+            "added_at": e.added_at, "removed_at": e.removed_at,
+            "thread": tickets.thread_id(ws.ticket_prefix, t.number, latest.thread_ref)
+            if latest is not None else None,
+            "conversation": latest.id if latest is not None else None,
+            "running": live,
+        })  # fmt: skip
+    return {
+        "id": t.id, "ref": tickets.format_ref(ws.ticket_prefix, t.number), "title": t.title,
+        "title_source": t.title_source, "title_settled": t.title_settled, "state": t.state,
+        "started_agent": t.started_agent, "roster": roster, "created_at": t.created_at,
+        "last_activity_at": t.last_activity_at,
+    }  # fmt: skip
+
+
+@ticket_app.command("list", help=msg("cli:help.ticket_list"))
+def ticket_list(
+    workspace: str | None = WORKSPACE_OPTION,
+    state: str = typer.Option("open", "--state", help=msg("cli:help.option_ticket_state")),
+    as_json: bool = JSON_OPTION,
+) -> None:
+    states = STATES.get(state)
+    if states is None:
+        fail(Exit.USAGE, "cli:conv.bad_state", state=state, states="|".join(STATES))
+    ws, conn = _open(workspace)
+    items: list[repo.Ticket] = []
+    before: str | None = None
+    while page := repo.list_tickets(conn, ws.name, states=states, before=before, limit=200):
+        items += page
+        before = repo.ticket_cursor(page[-1])
+        if len(page) < 200:
+            break
+    if as_json:
+        out = {"project": ws.name, "tickets": [_ticket_json(conn, ws, t) for t in items]}
+        typer.echo(json.dumps(out, ensure_ascii=False, indent=2))
+        return
+    if not items:
+        say("cli:ticket.none", name=ws.name)
+    for t in items:
+        agents = [e.agent for e in repo.roster(conn, t.id)]
+        say("cli:ticket.row", ref=tickets.format_ref(ws.ticket_prefix, t.number),
+            state=msg(f"cli:ticket.state.{t.state}"),
+            title=t.title or msg("cli:conv.untitled"),
+            agents=", ".join(_agent_name(a) for a in agents), last=t.last_activity_at)  # fmt: skip
+
+
+@ticket_app.command("show", help=msg("cli:help.ticket_show"))
+def ticket_show(
+    ref: str = typer.Argument(..., help=msg("cli:help.arg_ticket")),
+    workspace: str | None = WORKSPACE_OPTION,
+    as_json: bool = JSON_OPTION,
+) -> None:
+    ws, conn = _open(workspace)
+    t = find(conn, ws, ref)
+    data = _ticket_json(conn, ws, t)
+    if as_json:
+        typer.echo(json.dumps(data, ensure_ascii=False, indent=2))
+        return
+    say("cli:ticket.header", ref=data["ref"], title=t.title or msg("cli:conv.untitled"),
+        state=msg(f"cli:ticket.state.{t.state}"),
+        source=msg(f"cli:ticket.title_source.{t.title_source}"))  # fmt: skip
+    for e in repo.roster(conn, t.id, with_removed=True):
+        latest = repo.latest_thread(conn, t.id, e.agent)
+        if e.removed_at is not None:
+            key = "removed"
+        elif latest is None:
+            key = "not_started"
+        else:
+            key = "running" if repo.is_live(conn, latest.id) else "stopped"
+        thread = (tickets.thread_id(ws.ticket_prefix, t.number, latest.thread_ref)
+                  if latest is not None else "-")  # fmt: skip
+        say("cli:ticket.agent", agent=_agent_name(e.agent), thread=thread,
+            state=msg(f"cli:ticket.agent_state.{key}"),
+            by=msg(f"cli:ticket.added_by.{e.added_by}"), at=e.added_at)  # fmt: skip
+
+
+@ticket_app.command("new", help=msg("cli:help.ticket_new"))
+def ticket_new(
+    member: str | None = typer.Argument(None, help=msg("cli:help.arg_member")),
+    workspace: str | None = WORKSPACE_OPTION,
+    lead: bool = typer.Option(False, "--lead", help=msg("cli:help.option_conv_lead")),
+    with_: list[str] | None = typer.Option(None, "--with", help=msg("cli:help.option_ticket_with")),
+    alongside: bool = typer.Option(False, "--alongside", help=msg("cli:help.option_alongside")),
+) -> None:
+    """A new ticket on the lead (the default) or a member; ``--with`` adds members to it and
+    starts each, each reporting its own outcome."""
+    if member is not None and lead:
+        fail(Exit.USAGE, "cli:conv.member_or_lead")
+    locs = locations()
+    ws, conn = _open(workspace)
+    if member is not None and ws.member(member) is None:
+        fail(Exit.USAGE, "cli:errors.unknown_member", name=member)
+    for name in with_ or []:
+        if ws.member(name) is None or name == member:
+            fail(Exit.USAGE, "cli:errors.unknown_member", name=name)
+    started = launch_or_refuse(
+        locs, conn, ws,
+        lambda: conv.start(locs, conn, ws, member=member, origin="cli", alongside=alongside),
+    )  # fmt: skip
+    c = repo.get_conversation(conn, started.conversation_id)
+    t = repo.require_ticket(conn, c.ticket_id if c and c.ticket_id else "")
+    ref = tickets.format_ref(ws.ticket_prefix, t.number)
+    say("cli:ticket.started", ref=ref, who=_agent_name(member or ""))
+    worst = Exit.OK
+    for name in with_ or []:
+        try:
+            conv.start(locs, conn, ws, member=name, origin="cli", ticket=t.id,
+                       added_how="choice", alongside=alongside)  # fmt: skip
+            say("cli:ticket.joined", ref=ref, who=name)
+        except conv.LaunchRefusedError as exc:
+            say("cli:ticket.join_failed", ref=ref, who=name, code=exc.code)
+            worst = Exit.CONFLICT
+    if worst is not Exit.OK:
+        raise typer.Exit(int(worst))
+
+
+@ticket_app.command("remove", help=msg("cli:help.ticket_remove"))
+def ticket_remove(
+    ref: str = typer.Argument(..., help=msg("cli:help.arg_ticket")),
+    member: str = typer.Argument(..., help=msg("cli:help.arg_member")),
+    workspace: str | None = WORKSPACE_OPTION,
+    yes: bool = typer.Option(False, "--yes", "-y", help=msg("cli:help.option_yes")),
+) -> None:
+    ws, conn = _open(workspace)
+    t = find(conn, ws, ref)
+    ref = tickets.format_ref(ws.ticket_prefix, t.number)
+    if member == t.started_agent:
+        fail(Exit.USAGE, "cli:ticket.starting_agent", ref=ref, who=_agent_name(member))
+    if not repo.in_roster(conn, t.id, member):
+        fail(Exit.USAGE, "cli:ticket.not_in", ref=ref, who=member)
+    latest = repo.latest_thread(conn, t.id, member)
+    running = latest is not None and repo.is_live(conn, latest.id)
+    if running and not yes and not typer.confirm(msg("cli:ticket.confirm_remove", who=member,
+                                                     ref=ref)):  # fmt: skip
+        raise typer.Exit(int(Exit.FAILURE))
+    if running and latest is not None:
+        conv.stop(conn, ws, latest.id, origin="cli", locs=locations())
+    repo.remove_from_roster(conn, t.id, member, source="cli", user_id=None)
+    say("cli:ticket.removed", ref=ref, who=member)
+
+
+@ticket_app.command("rename", help=msg("cli:help.ticket_rename"))
+def ticket_rename(
+    ref: str = typer.Argument(..., help=msg("cli:help.arg_ticket")),
+    title: str = typer.Argument(..., help=msg("cli:help.arg_title")),
+    workspace: str | None = WORKSPACE_OPTION,
+) -> None:
+    ws, conn = _open(workspace)
+    t = find(conn, ws, ref)
+    if not title.strip() or len(title) > repo.TITLE_MAX:
+        fail(Exit.USAGE, "cli:conv.bad_title", max=repo.TITLE_MAX)
+    repo.set_ticket_title(conn, t.id, title.strip(), "user", event_source="cli")
+    say("cli:ticket.renamed", ref=tickets.format_ref(ws.ticket_prefix, t.number))
+
+
+@ticket_app.command("add", help=msg("cli:help.ticket_add"))
+def ticket_add(
+    ref: str = typer.Argument(..., help=msg("cli:help.arg_ticket")),
+    member: str = typer.Argument(..., help=msg("cli:help.arg_member")),
+    workspace: str | None = WORKSPACE_OPTION,
+    switch: bool = typer.Option(False, "--switch", help=msg("cli:help.option_switch")),
+    alongside: bool = typer.Option(False, "--alongside", help=msg("cli:help.option_alongside")),
+    yes: bool = typer.Option(False, "--yes", "-y", help=msg("cli:help.option_yes")),
+) -> None:
+    """Bring a member into a conversation (FR-012). A member working in other conversations
+    needs ``--switch`` (stop those threads first, their records kept) or ``--alongside``
+    (run beside them in its folder) (FR-020)."""
+    if switch and alongside:
+        fail(Exit.USAGE, "cli:ticket.switch_or_alongside")
+    locs = locations()
+    ws, conn = _open(workspace)
+    if ws.member(member) is None:
+        fail(Exit.USAGE, "cli:errors.unknown_member", name=member)
+    t = find(conn, ws, ref)
+    ref = tickets.format_ref(ws.ticket_prefix, t.number)
+    if switch:
+        others = [c for c in repo.running_threads(conn, ws.name, member)
+                  if c.ticket_id != t.id and c.worktree is None]  # fmt: skip
+        if (
+            others
+            and not yes
+            and not typer.confirm(
+                msg("cli:ticket.confirm_switch", who=member, count=len(others), ref=ref)
+            )
+        ):
+            raise typer.Exit(int(Exit.FAILURE))
+        for c in others:
+            conv.stop(conn, ws, c.id, origin="cli", locs=locs)
+            repo.add_ticket_event(conn, t.id, "switched", "cli", agent=member,
+                                  detail={"from_ticket": c.ticket_id})  # fmt: skip
+    launch_or_refuse(
+        locs, conn, ws,
+        lambda: conv.join(locs, conn, ws, t.id, member, origin="cli", alongside=alongside),
+    )  # fmt: skip
+    if alongside:
+        repo.add_ticket_event(conn, t.id, "alongside", "cli", agent=member)
+    say("cli:ticket.joined", ref=ref, who=member)
+
+
+# --- the lead's side (011 R6, contracts/session-instructions.md) --------------------------------
+# These print one machine-stable line each, read by the session (not prose for a person): the
+# words are a protocol, like --json, and are never translated.
+
+
+def _caller(conn: sqlite3.Connection) -> tuple[repo.Launch, repo.Ticket]:
+    """The running session that runs this ``rub``, proven by the launch id and secret Rubban
+    gave only that session's processes; its ticket is its current conversation's, never an
+    argument. Anything else: ``refused not_a_lead_session`` (exit 3)."""
+    lid, token = os.environ.get(conv.LAUNCH_ENV), os.environ.get(conv.TOKEN_ENV)
+    launch = repo.get_launch(conn, lid) if lid else None
+    ok = (
+        launch is not None
+        and token is not None
+        and launch.hook_token_hash is not None
+        and launch.ended_at is None
+        and hmac.compare_digest(settings_mod.token_hash(token), launch.hook_token_hash)
+        and launch.kind == "lead_session"
+    )
+    current = repo.current_session(conn, launch.id) if ok and launch is not None else None
+    c = repo.get_conversation(conn, current[0]) if current else None
+    t = repo.get_ticket(conn, c.ticket_id) if c is not None and c.ticket_id else None
+    if launch is None or t is None or not ok:
+        _refuse("not_a_lead_session", Exit.PRECONDITION)
+    return launch, t
+
+
+def _line(*words: str) -> None:
+    typer.echo(" ".join(words))
+
+
+def _refuse(reason: str, code: Exit) -> NoReturn:
+    _line("refused", reason)
+    raise typer.Exit(int(code))
+
+
+def _address_of(conn: sqlite3.Connection, t: repo.Ticket, member: str) -> str | None:
+    latest = repo.latest_thread(conn, t.id, member)
+    launch = conv.live_launch(conn, latest.id) if latest is not None else None
+    return launch.session_name if launch is not None else None
+
+
+@ticket_app.command("request-agent", help=msg("cli:help.ticket_request_agent"))
+def ticket_request_agent(
+    member: str | None = typer.Argument(None, help=msg("cli:help.arg_member")),
+    wait: int = typer.Option(100, "--wait", min=0, max=110, help=msg("cli:help.option_wait")),
+    status: str | None = typer.Option(None, "--status", help=msg("cli:help.option_request")),
+) -> None:
+    """For the lead session only (FR-014): ask for ``member`` in its conversation. With the
+    conversation's "Lead may add agents" on, a member not busy elsewhere joins at once; else
+    the request waits for the user (Needs you), up to ``--wait`` seconds here."""
+    locs = locations()
+    conn = db.connect(locs.database)
+    launch, t = _caller(conn)
+    ws = load_workspace(locs, t.workspace)
+    if status is not None:
+        req = repo.get_agent_request(conn, status)
+        if req is None or req.ticket_id != t.id:
+            _refuse("unknown_request", Exit.USAGE)
+        _report(conn, ws, t, req)
+        return
+    if member is None or ws.member(member) is None:
+        _refuse("unknown_member", Exit.USAGE)
+    address = _address_of(conn, t, member)
+    if address is not None:
+        _line("joined", address)
+        return
+    may = ws.tickets.lead_may_add_agents if t.lead_may_add is None else t.lead_may_add
+    busy = [c for c in repo.running_threads(conn, ws.name, member)
+            if c.ticket_id != t.id and c.worktree is None]  # fmt: skip
+    if may and not busy:  # the owner let the lead add agents; busy ones still need the user
+        try:
+            conv.join(locs, conn, ws, t.id, member, origin="cli", added_how="lead_request")
+        except conv.LaunchRefusedError as exc:
+            _refuse(exc.code, Exit.CONFLICT)
+        _line("joined", _address_of(conn, t, member) or "-")
+        return
+    req = repo.create_agent_request(conn, t.id, member, launch.id)
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        fresh = repo.get_agent_request(conn, req.id)
+        if fresh is not None and fresh.state != "pending":
+            req = fresh
+            break
+        time.sleep(1)
+    _report(conn, ws, t, repo.get_agent_request(conn, req.id) or req)
+
+
+def _report(conn: sqlite3.Connection, ws: cfg.Workspace, t: repo.Ticket,
+            req: repo.AgentRequest) -> None:  # fmt: skip
+    if req.state == "pending":
+        _line("pending", req.id)
+    elif req.state == "declined":
+        _line("declined")
+    elif req.state == "expired":
+        _line("refused", "expired")
+    else:
+        address = _address_of(conn, t, req.agent)
+        if address is None:
+            _refuse("not_running", Exit.CONFLICT)
+        _line("joined", address or "-")
+    del ws
+
+
+@ticket_app.command("roster", help=msg("cli:help.ticket_roster"))
+def ticket_roster() -> None:
+    """For the lead session: its conversation's roster, ``address<TAB>agent<TAB>state``."""
+    conn = db.connect(locations().database)
+    _launch, t = _caller(conn)
+    ws = load_workspace(locations(), t.workspace)
+    for e in repo.roster(conn, t.id):
+        address = _address_of(conn, t, e.agent) or tickets.address(
+            ws.ticket_prefix, t.number, e.agent, first=e.agent == t.started_agent, worktree=None
+        )
+        state = "running" if _address_of(conn, t, e.agent) else "not_running"
+        typer.echo("\t".join((address, e.agent or tickets.LEAD_THREAD, state)))
+
+
+# --- deciding the lead's requests from the CLI (FR-014) -----------------------------------------
+
+
+@ticket_app.command("requests", help=msg("cli:help.ticket_requests"))
+def ticket_requests(workspace: str | None = WORKSPACE_OPTION, as_json: bool = JSON_OPTION) -> None:
+    ws, conn = _open(workspace)
+    pending = repo.pending_agent_requests(conn, ws.name)
+    rows: list[dict[str, object]] = []
+    for r in pending:
+        t = repo.require_ticket(conn, r.ticket_id)
+        rows.append({"id": r.id, "ref": tickets.format_ref(ws.ticket_prefix, t.number),
+                     "agent": r.agent, "requested_at": r.requested_at})  # fmt: skip
+    if as_json:
+        typer.echo(json.dumps({"project": ws.name, "requests": rows}, ensure_ascii=False))
+        return
+    if not rows:
+        say("cli:ticket.no_requests", name=ws.name)
+    for row in rows:
+        say("cli:ticket.request_row", **row)
+
+
+@ticket_app.command("approve", help=msg("cli:help.ticket_approve"))
+def ticket_approve(
+    request: str = typer.Argument(..., help=msg("cli:help.arg_request")),
+    workspace: str | None = WORKSPACE_OPTION,
+    switch: bool = typer.Option(False, "--switch", help=msg("cli:help.option_switch")),
+    alongside: bool = typer.Option(False, "--alongside", help=msg("cli:help.option_alongside")),
+) -> None:
+    if switch and alongside:
+        fail(Exit.USAGE, "cli:ticket.switch_or_alongside")
+    locs = locations()
+    ws, conn = _open(workspace)
+    choice = "switch" if switch else "alongside" if alongside else "start"
+    try:
+        req = launch_or_refuse(locs, conn, ws, lambda: _approved(locs, conn, ws, request, choice))
+    except repo.ConversationError as exc:
+        fail(Exit.CONFLICT, f"cli:ticket.{exc.code}")
+    del req
+    say("cli:ticket.approved")
+
+
+def _approved(locs: paths.Locations, conn: sqlite3.Connection, ws: cfg.Workspace, request: str,
+              choice: str) -> conv.Started:  # fmt: skip
+    req = conv.decide_request(
+        locs, conn, ws, request, approve=True, choice=choice, origin="cli", user_id=None
+    )
+    t = repo.require_ticket(conn, req.ticket_id)
+    latest = repo.latest_thread(conn, t.id, req.agent)
+    launch = conv.live_launch(conn, latest.id) if latest is not None else None
+    return conv.Started(latest.id if latest else "", launch.id if launch else "", "started")
+
+
+@ticket_app.command("decline", help=msg("cli:help.ticket_decline"))
+def ticket_decline(
+    request: str = typer.Argument(..., help=msg("cli:help.arg_request")),
+    workspace: str | None = WORKSPACE_OPTION,
+) -> None:
+    locs = locations()
+    ws, conn = _open(workspace)
+    try:
+        conv.decide_request(
+            locs, conn, ws, request, approve=False, choice="start", origin="cli", user_id=None
+        )
+    except repo.ConversationError as exc:
+        fail(Exit.CONFLICT, f"cli:ticket.{exc.code}")
+    say("cli:ticket.declined")
+
+
+@ticket_app.command("set", help=msg("cli:help.ticket_set"))
+def ticket_set(
+    ref: str = typer.Argument(..., help=msg("cli:help.arg_ticket")),
+    lead_may_add_agents: str = typer.Option(
+        ..., "--lead-may-add-agents", help=msg("cli:help.option_ticket_lead_may_add")
+    ),
+    workspace: str | None = WORKSPACE_OPTION,
+) -> None:
+    """This conversation's own "Lead may add agents" (FR-014): on, off, or ``project`` to
+    follow the project's setting."""
+    value = {"on": True, "off": False, "project": None}.get(lead_may_add_agents, "bad")
+    if value == "bad":
+        fail(Exit.USAGE, "cli:project.bad_on_off_project", value=lead_may_add_agents)
+    ws, conn = _open(workspace)
+    t = find(conn, ws, ref)
+    repo.set_lead_may_add(conn, t.id, cast(bool | None, value))
+    say("cli:ticket.set", ref=tickets.format_ref(ws.ticket_prefix, t.number))
+
+
+# --- lifecycle (FR-040, FR-041) -----------------------------------------------------------------
+
+
+@ticket_app.command("close", help=msg("cli:help.ticket_close"))
+def ticket_close(
+    ref: str = typer.Argument(..., help=msg("cli:help.arg_ticket")),
+    workspace: str | None = WORKSPACE_OPTION,
+    yes: bool = typer.Option(False, "--yes", "-y", help=msg("cli:help.option_yes")),
+) -> None:
+    locs = locations()
+    ws, conn = _open(workspace)
+    t = find(conn, ws, ref)
+    ref = tickets.format_ref(ws.ticket_prefix, t.number)
+    running = [c for c in repo.ticket_conversations(conn, t.id) if repo.is_live(conn, c.id)]
+    if running and not yes:
+        names = ", ".join(_agent_name(c.member or "") for c in running)
+        if not typer.confirm(msg("cli:ticket.confirm_close", ref=ref, names=names)):
+            raise typer.Exit(int(Exit.FAILURE))
+    conv.close_ticket(locs, conn, ws, t.id, origin="cli")
+    say("cli:ticket.closed", ref=ref, count=len(running))
+
+
+@ticket_app.command("reopen", help=msg("cli:help.ticket_reopen"))
+def ticket_reopen(
+    ref: str = typer.Argument(..., help=msg("cli:help.arg_ticket")),
+    workspace: str | None = WORKSPACE_OPTION,
+    resume: bool = typer.Option(False, "--resume", help=msg("cli:help.option_ticket_resume")),
+) -> None:
+    locs = locations()
+    ws, conn = _open(workspace)
+    t = find(conn, ws, ref)
+    ref = tickets.format_ref(ws.ticket_prefix, t.number)
+    outcomes = conv.reopen_ticket(locs, conn, ws, t.id, resume_threads=resume, origin="cli")
+    say("cli:ticket.reopened", ref=ref)
+    worst = Exit.OK
+    for o in outcomes:
+        say("cli:ticket.thread_outcome", agent=_agent_name(o.agent), outcome=o.outcome)
+        if o.outcome not in ("resumed", "running"):
+            worst = Exit.PARTIAL
+    if worst is not Exit.OK:
+        raise typer.Exit(int(worst))
+
+
+@ticket_app.command("archive", help=msg("cli:help.ticket_archive"))
+def ticket_archive(
+    ref: str = typer.Argument(..., help=msg("cli:help.arg_ticket")),
+    workspace: str | None = WORKSPACE_OPTION,
+) -> None:
+    ws, conn = _open(workspace)
+    t = find(conn, ws, ref)
+    ref = tickets.format_ref(ws.ticket_prefix, t.number)
+    if any(repo.is_live(conn, c.id) for c in repo.ticket_conversations(conn, t.id)):
+        fail(Exit.CONFLICT, "cli:ticket.archive_running", ref=ref)
+    conv.archive_ticket(conn, ws, t.id, origin="cli", user_id=None)
+    say("cli:ticket.archived", ref=ref)
+
+
+@ticket_app.command("unarchive", help=msg("cli:help.ticket_unarchive"))
+def ticket_unarchive(
+    ref: str = typer.Argument(..., help=msg("cli:help.arg_ticket")),
+    workspace: str | None = WORKSPACE_OPTION,
+) -> None:
+    ws, conn = _open(workspace)
+    t = find(conn, ws, ref)
+    for c in repo.ticket_conversations(conn, t.id):
+        repo.unarchive_conversation(conn, c.id)
+    if t.state == "archived":
+        repo.set_ticket_state(conn, t.id, "closed", source="cli", user_id=None)
+    say("cli:ticket.unarchived", ref=tickets.format_ref(ws.ticket_prefix, t.number))
+
+
+@ticket_app.command("clear", help=msg("cli:help.ticket_clear"))
+def ticket_clear(
+    ref: str = typer.Argument(..., help=msg("cli:help.arg_ticket")),
+    workspace: str | None = WORKSPACE_OPTION,
+    yes: bool = typer.Option(False, "--yes", "-y", help=msg("cli:help.option_yes")),
+) -> None:
+    ws, conn = _open(workspace)
+    t = find(conn, ws, ref)
+    ref = tickets.format_ref(ws.ticket_prefix, t.number)
+    if not yes and not typer.confirm(msg("cli:ticket.confirm_clear", ref=ref)):
+        raise typer.Exit(int(Exit.FAILURE))
+    removed = sum(
+        repo.clear_conversation(conn, c.id) for c in repo.ticket_conversations(conn, t.id)
+    )
+    say("cli:ticket.cleared", ref=ref, count=removed)

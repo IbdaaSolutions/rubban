@@ -6,7 +6,7 @@ import { Ltr } from "../components/Ltr";
 import { errorText, With } from "./ConversationList";
 import { fullTime } from "./DateGroups";
 import { useLive } from "./live";
-import { go } from "./router";
+import { go, recordHref } from "./router";
 import { inFilter, useSpaces } from "./spaceList";
 import { SpaceFilter } from "./Spaces";
 
@@ -283,10 +283,15 @@ export function Search({ query }: { query: string }) {
           <ol className="search-results" aria-label={t("search.results")}>
             {hits.map((h, i) => (
               <li key={`${h.conversation}-${h.kind}-${h.created_at}-${i}`}>
-                <a className="search-hit" href={`#/c/${encodeURIComponent(h.conversation)}`}>
+                <a className="search-hit" href={recordHref(h.conversation)}>
                   <span className="search-hit-title" dir="auto">
                     {h.title || t("history.untitled")}
                   </span>
+                  {h.ref && (
+                    <span className="search-hit-ref">
+                      <Ltr value={h.ref} />
+                    </span>
+                  )}
                   <span className="search-hit-meta">
                     <Ltr value={h.project} />
                     <span>

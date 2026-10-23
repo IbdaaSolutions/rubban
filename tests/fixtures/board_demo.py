@@ -33,6 +33,15 @@ harbour (the lead and six members)
     prompts  Saved prompts (006): "Run the tests" and "Summarise what changed" for the
              project, "Open a PR" for studio.
     tools    007: every workbench tool on (files, notes, PRs & CI, memory, partner).
+tickets (011; on the board, "conversations" with references, prefix HA)
+    HA-3     Newest. Started on the lead (its running conversation, titled from its first
+             message); site joined by a mention (its running conversation, thread HA-3-site).
+    HA-2     Started on app (its running conversation carries the bare HA-2).
+    HA-4     Started on infra (its running, locked conversation).
+    HA-1     "Release plan for version 2", titled by the user, started on the lead: its thread
+             is the lead's stopped past conversation. docs was added and never started; infra
+             was added and has no thread here while it runs in HA-4 (busy elsewhere).
+    Every other member and past conversation is in no ticket.
 atlas (no lead; workbench tools at the default, all off)
     mobile   Waiting on me: a Bash permission 3 min old.
     backend  Waiting on me: a Bash permission 10 min old (the third one, oldest first).
@@ -277,12 +286,28 @@ def main() -> None:
     repo.add_observation(
         conn, launch_id=lead_id, source="hook:demo", kind="session_started", received_at=ts(300)
     )
+    # 011: three tickets (the module docstring). Numbered in the order made: HA-1 is the oldest.
+    day = 86_400
+    release = repo.create_ticket(conn, workspace="harbour", prefix=ws.ticket_prefix,
+                                 started_agent="", source="cli", at=ts(6 * day + 600))  # fmt: skip
+    on_app = repo.create_ticket(conn, workspace="harbour", prefix=ws.ticket_prefix,
+                                started_agent="app", source="cli", at=ts(2000))  # fmt: skip
+    pricing = repo.create_ticket(conn, workspace="harbour", prefix=ws.ticket_prefix,
+                                 started_agent="", source="cli", at=ts(2000))  # fmt: skip
+    on_infra = repo.create_ticket(conn, workspace="harbour", prefix=ws.ticket_prefix,
+                                  started_agent="infra", source="cli", at=ts(14_400))  # fmt: skip
+    in_ticket = {"lead": (pricing.id, ""), "site": (pricing.id, "site"), "app": (on_app.id, ""),
+                 "infra": (on_infra.id, "")}  # fmt: skip
+    repo.add_to_roster(conn, pricing.id, "site", added_by="user", added_how="mention",
+                       source="board")  # fmt: skip
     # 002: each running session is the current conversation of its member (or the lead).
     for n, lid in [*launch_ids.items(), ("lead", lead_id)]:
         member = None if n == "lead" else n
+        ticket_id, thread_ref = in_ticket.get(n, (None, ""))
         cid = repo.create_conversation(
             conn, workspace="harbour", member=member, folder=str(base / "lead" if member is None
             else root / n), claude_session_id=f"demo-{n}", bound_source="hook", at=ts(2000),
+            ticket_id=ticket_id, thread_ref=thread_ref,
         )  # fmt: skip
         repo.link_launch(conn, lid, cid, f"demo-{n}", at=ts(2000))
         # As `rub up` records it, so the board can say where "running" came from (Constitution V).
@@ -292,7 +317,6 @@ def main() -> None:
     owner = auth.create_user(conn, "owner", DEMO_PASSWORD)
     auth.create_user(conn, "brother", DEMO_PASSWORD)
     # 002: past conversations on earlier days, so history shows its date groups (invented text).
-    day = 86_400
     past: list[tuple[str | None, str, int, list[tuple[str, str]]]] = [
         ("app", "Rate limiting for the public API", day + 3_600, [
             ("user", "Add rate limiting to the public API, 60 requests a minute."),
@@ -333,12 +357,18 @@ def main() -> None:
         user_id=owner.id, created_at=ts(4 * day), max_age_days=None, max_messages=None,
     )  # fmt: skip
     for member, title, ago, messages in past:
+        released = title == "Release plan for version 2"  # 011: HA-1's stopped lead thread
         cid = repo.create_conversation(
             conn, workspace="harbour", member=member, state="stopped", title=title,
             title_source="user", folder=str(base / "lead" if member is None else root / member),
             claude_session_id=f"demo-past-{member or 'lead'}-{ago}", bound_source="hook",
-            at=ts(ago + 600),
+            at=ts(ago + 600), ticket_id=release.id if released else None,
         )  # fmt: skip
+        if released:
+            repo.set_ticket_title(conn, release.id, title, "user", user_id=owner.id)
+            for added in ("docs", "infra"):  # joined in this order (or at one moment: by name)
+                repo.add_to_roster(conn, release.id, added, added_by="user", added_how="choice",
+                                   source="board", user_id=owner.id)  # fmt: skip
         repo.add_lifecycle_event(conn, cid, "started", "cli", at=ts(ago + 600))
         repo.add_lifecycle_event(conn, cid, "stopped", "cli", at=ts(ago - 1_800))
         for i, (author, text) in enumerate(messages):
@@ -591,6 +621,10 @@ def main() -> None:
     cfg.save_workspace(locs, harbour.model_copy(update={
         "show_cost": True, "board": harbour.board.model_copy(update={"tools": tools}),
     }))  # fmt: skip
+    # 011: the tickets' activity as the docstring orders them (adding agents touched them now).
+    activity = [(pricing.id, 60), (on_app.id, 100), (on_infra.id, 10_800), (release.id, 6 * day)]
+    for tid, sec in activity:
+        conn.execute("UPDATE ticket SET last_activity_at = ? WHERE id = ?", (ts(sec), tid))
     conn.close()
     info = os.environ.get("RUBBAN_E2E_INFO")
     if info:

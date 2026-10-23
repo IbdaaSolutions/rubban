@@ -78,6 +78,7 @@ const live = (over: Partial<Live> = {}): Live => ({
   changed: null,
   summaryRevision: 0,
   plan: null,
+  ticket: null,
   ...over,
 });
 

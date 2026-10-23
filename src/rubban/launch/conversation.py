@@ -36,8 +36,11 @@ from rubban.launch import argv as argv_mod
 from rubban.launch import lead as lead_mod
 from rubban.launch import lock, settings, tmux
 from rubban.store import repo
+from rubban.store import tickets as tk
 
 LEAD = argv_mod.LEAD_NAME
+LAUNCH_ENV = "RUBBAN_LAUNCH"  # a launched session's own launch id (011 R6)
+TOKEN_ENV = "RUBBAN_LAUNCH_TOKEN"  # noqa: S105 - the variable's name; its value is the secret
 log = logging.getLogger("rubban.launch")
 
 
@@ -207,30 +210,23 @@ def _launch_locked(
     existing = tmux.find(session)
     if existing is not None and not existing.owned:
         raise LaunchRefusedError("name_clash", session=session)
-    window = tmux.CLAUDE_WINDOW if worktree is None else copy_window(worktree)
     claim = _real(folder) if worktree is None else str(copy_folder(Path(_real(folder)), worktree))
-    if existing is not None and window in {w.name for w in tmux.windows(session)}:
-        if not tmux.claude_dead(session, window):
-            holder = repo.folder_holder(conn, claim) or (
-                running_in_window(conn, ws, member) if worktree is None else None
-            )  # a session from before claims existed still names its conversation
-            raise LaunchRefusedError("folder_held", conversation=holder, folder=claim)
-        tmux.kill_window(session, window, ws.name)  # its claude exited: make room for this one
-    for old in repo.active_launches(conn, ws.name):
-        # A launch still recorded for this window describes a process that is gone: close it,
-        # so nothing old carries over (001 behaviour) and its folder is free.
-        if old.tmux_session == session and old.tmux_window == window and not old.side:
-            current = repo.current_session(conn, old.id)
-            repo.end_launch(conn, old.id)
-            if current is not None and repo.mark_stopped(conn, current[0]):
-                repo.add_lifecycle_event(conn, current[0], "ended", "tmux")
+    # 011: every thread has its own window (named by its thread id); a new conversation's is
+    # known only once it exists, and is new, so only a resume can find its window still there.
+    if isinstance(conversation, str):
+        _clear_window(conn, ws, session, existing, _window(conn, ws, conversation, worktree),
+                      claim, member)  # fmt: skip
+    # A separate copy is one conversation's; the member's own folder takes the project's limit.
+    limit = 1 if worktree is not None else ws.tickets.folder_limit
     token = settings.new_token()
     # Plan documents only where Rubban owns the folder: the lead's (research F7, S3).
     plans = member is None and mode == "plan"
-    lid = conversation_id = ""
+    lid = conversation_id = window = address = ""
     try:
         with repo.transaction(conn):
             conversation_id = conversation if isinstance(conversation, str) else conversation()
+            window = _window(conn, ws, conversation_id, worktree)
+            address = _address(conn, ws, conversation_id, name, worktree)
             lid = repo.record_launch(
                 conn, workspace=ws.name, member=member,
                 kind="lead_session" if member is None else "member_session",
@@ -238,14 +234,25 @@ def _launch_locked(
                 cwd=str(folder), hook_token_hash=settings.token_hash(token),
                 launch_mode=launch_mode, board_origin=origin == "board",
                 brief_revision=brief_given.revision if brief_given else None,
+                session_name=address,
             )  # fmt: skip
             sid = session_args.get("session_id") or session_args.get("resume")
             repo.link_launch(conn, lid, conversation_id, sid if isinstance(sid, str) else None)
             repo.claim_folder(conn, folder=claim, conversation_id=conversation_id,
-                              launch_id=lid)  # fmt: skip
+                              launch_id=lid, limit=limit)  # fmt: skip
             repo.mark_running(conn, conversation_id)
     except repo.FolderHeld as exc:
-        raise LaunchRefusedError("folder_held", conversation=exc.holder, folder=exc.folder) from exc
+        raise LaunchRefusedError(
+            "folder_held",
+            conversation=exc.holder,
+            folder=exc.folder,
+            holders=exc.holders,
+            member=member,  # whose start it was (None: the lead), so the board names it right
+        ) from exc
+    except repo.AlreadyInTicket as exc:
+        raise LaunchRefusedError("already_in_ticket", conversation=exc.holder) from exc
+    except repo.ConversationError as exc:  # e.g. prefix_taken, raised creating its ticket
+        raise LaunchRefusedError(exc.code) from exc
     try:
         excludes = [] if member_cfg is None else _excludes(member_cfg)
         rc = ws.remote_control_for(member)[0] if remote_control is None else remote_control
@@ -259,14 +266,22 @@ def _launch_locked(
         delivered = brief.deliver(locs, ws.name, lid, brief_given) if brief_given else None
         if member is None:
             lead_mod.write_folder(locs, ws, plan_members, delivered)
+        # 011: the conversation's own section, with the brief a member is given, in one file
+        # (only the last --append-system-prompt-file applies, MEASURED).
+        prompt = _ticket_prompt(conn, ws, conversation_id, address)
+        appended = delivered.instructions if delivered and member is not None else None
+        if prompt is not None:
+            member_brief = delivered.text if delivered and member is not None else None
+            appended = lead_mod.write_prompt(locs, ws.name, lid, prompt, member_brief)
         model = model or (ws.lead.model if member_cfg is None else member_cfg.model)
         argv = argv_mod.build(
-            name=name if worktree is None else f"{name}-{worktree}",  # its messaging address
+            name=address,  # its messaging address (011 research R4)
             settings_file=settings_file, model=model, worktree=worktree,
             plan=mode == "plan" and launch_mode == "new",
             # The brief (FR-051): a member gets the instructions appended to its system prompt
             # (S4); the lead imports them from its own folder. Both may read the documents.
-            brief_file=delivered.instructions if delivered and member is not None else None,
+            # 011: with its ticket section, in the one appended file.
+            brief_file=appended,
             brief_docs=delivered.docs if delivered else None,
             remote_control=rc,
             **session_args,  # pyright: ignore[reportArgumentType]
@@ -276,12 +291,15 @@ def _launch_locked(
             (json.dumps(argv), str(settings_file), settings.statusline_state(status_line), lid),
         )
         created = tmux.find(session) is None
+        # 011 research R6: the lead's own launch id and secret, so a `rub` it runs can prove it
+        # is that lead (`rub ticket request-agent`, `roster`). Members never get them: nothing
+        # they or their repositories' scripts run needs them (least privilege).
+        env = {LAUNCH_ENV: lid, TOKEN_ENV: token} if member is None else None
         if created:
-            tmux.create_session(
-                name=session, workspace=ws.name, member=name, cwd=folder, window=window, argv=argv
-            )
+            tmux.create_session(name=session, workspace=ws.name, member=name, cwd=folder,
+                                window=window, argv=argv, env=env)  # fmt: skip
         else:
-            tmux.add_window_argv(session=session, window=window, cwd=folder, argv=argv)
+            tmux.add_window_argv(session=session, window=window, cwd=folder, argv=argv, env=env)
     except (
         tmux.TmuxError, OSError, argv_mod.ClaudeMissingError, brief.BriefError,
         paths.UnsafeLocationError,
@@ -318,6 +336,95 @@ def _launch_locked(
 
 
 copy_folder = argv_mod.copy_folder
+
+
+def _thread(
+    conn: sqlite3.Connection, conversation_id: str
+) -> tuple[repo.Conversation, repo.Ticket | None]:
+    c = repo.get_conversation(conn, conversation_id)
+    if c is None:
+        raise LaunchRefusedError("not_found")
+    return c, repo.get_ticket(conn, c.ticket_id) if c.ticket_id else None
+
+
+def _window(
+    conn: sqlite3.Connection, ws: cfg.Workspace, conversation_id: str, worktree: str | None
+) -> str:
+    """The tmux window a conversation runs in: its separate copy's, else its thread id (011),
+    else (a conversation from before tickets) the member's one ``claude`` window."""
+    if worktree is not None:
+        return copy_window(worktree)
+    c, t = _thread(conn, conversation_id)
+    if t is None:
+        return tmux.CLAUDE_WINDOW
+    return tk.thread_id(ws.ticket_prefix, t.number, c.thread_ref)
+
+
+def _address(
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    conversation_id: str,
+    name: str,
+    worktree: str | None,
+) -> str:
+    """The session's ``--name``, its messaging address (011 research R4): the ticket reference
+    for the ticket's first thread, else the reference and the agent; before tickets, the
+    member's name. A separate copy adds its name."""
+    c, t = _thread(conn, conversation_id)
+    if t is None:
+        return name if worktree is None else f"{name}-{worktree}"
+    agent = c.member or tk.LEAD_AGENT
+    return tk.address(ws.ticket_prefix, t.number, agent, first=c.thread_ref == "",
+                      worktree=worktree)  # fmt: skip
+
+
+def _ticket_prompt(
+    conn: sqlite3.Connection, ws: cfg.Workspace, conversation_id: str, address: str
+) -> lead_mod.TicketPrompt | None:
+    """What a ticketed launch is told about its conversation (011 R7); None before tickets."""
+    c, t = _thread(conn, conversation_id)
+    if t is None:
+        return None
+    ref = tk.format_ref(ws.ticket_prefix, t.number)
+    lead = c.member is None
+    others: list[tuple[str, str]] = []
+    for e in repo.roster(conn, t.id) if lead else ():
+        if e.agent != tk.LEAD_AGENT:
+            first = e.agent == t.started_agent
+            others.append(
+                (
+                    tk.address(ws.ticket_prefix, t.number, e.agent, first=first, worktree=None),
+                    e.agent,
+                )
+            )
+    return lead_mod.TicketPrompt(ref=ref, address=address, starting=c.thread_ref == "",
+                                 lead=lead, roster=others,
+                                 rub=lead_mod.rub_command() if lead else "")  # fmt: skip
+
+
+def _clear_window(
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    session: str,
+    existing: tmux.Session | None,
+    window: str,
+    claim: str,
+    member: str | None,
+) -> None:
+    """Before a conversation starts again in its own window: refuse while a live claude still
+    runs there, else make room, closing any launch still recorded for the window (its process
+    is gone, 001 behaviour) so nothing old carries over and its folder claim goes."""
+    if existing is not None and window in {w.name for w in tmux.windows(session)}:
+        if not tmux.claude_dead(session, window):
+            holder = repo.folder_holder(conn, claim) or running_in_window(conn, ws, member)
+            raise LaunchRefusedError("folder_held", conversation=holder, folder=claim)
+        tmux.kill_window(session, window, ws.name)  # its claude exited: make room for this one
+    for old in repo.active_launches(conn, ws.name):
+        if old.tmux_session == session and old.tmux_window == window and not old.side:
+            current = repo.current_session(conn, old.id)
+            repo.end_launch(conn, old.id)
+            if current is not None and repo.mark_stopped(conn, current[0]):
+                repo.add_lifecycle_event(conn, current[0], "ended", "tmux")
 
 
 def _owner_status_line(folder: Path, worktree: str | None) -> settings.OwnerStatusLine | None:
@@ -430,12 +537,23 @@ def start(
     under_lock: bool = False,
     worktree: str | None = None,
     remote_control: bool | str | None = None,
+    ticket: str | None = None,
+    added_how: str = "choice",
+    bootstrap: bool = False,
+    alongside: bool = False,
 ) -> Started:
     """A new conversation with ``member`` (None: the lead). A ``preset`` (FR-019) supplies the
     mode, model and whether side windows start; it can never carry a permission setting.
     ``plan_of`` links a member plan conversation to its lead plan conversation (origin
     ``plan_member``); ``plan_members`` names them in a lead plan conversation's roster.
-    ``under_lock``: the caller already holds this member's launch lock."""
+    ``under_lock``: the caller already holds this member's launch lock.
+
+    011: ``ticket`` is the ticket the conversation joins as the agent's next thread (the agent
+    joins its roster, ``added_how``); without one (and without ``plan_of``, which joins the
+    plan's ticket) it starts a new ticket, created in the same transaction as the launch, so a
+    refused start leaves no ticket behind. ``bootstrap``: the lead ``rub up`` starts (R9).
+    ``alongside``: the user chose to run a member that works for other tickets beside them in
+    its folder (FR-020); without it such a start is refused ``busy_elsewhere``."""
     _policy(ws, origin)
     chosen = next((p for p in ws.presets if p.name == preset), None) if preset else None
     if preset and chosen is None:
@@ -452,13 +570,27 @@ def start(
     # `rub up`) is bound from the first verified SessionStart instead (001 behaviour, R1).
     sid = _new_session_id() if versioncheck.supports("session_id_flag", _version()) else None
 
+    joins = ticket
+    if joins is None and plan_of is not None:
+        plan = repo.get_conversation(conn, plan_of)
+        joins = plan.ticket_id if plan is not None else None
+    if not alongside and worktree is None:
+        busy_check(conn, ws, member, joins)
+
     def create() -> str:
+        # A new ticket: empty ones go first, so it takes the number they leave (never when it
+        # links to another conversation, which may be one of them).
+        if joins is None and related_to is None:
+            repo.drop_empty_tickets(conn, ws.name, grace_seconds=0)
+        tid, ref = _place(conn, ws, member, joins, origin=origin, user_id=user_id,
+                          added_how=added_how, bootstrap=bootstrap)  # fmt: skip
         return repo.create_conversation(
             conn, workspace=ws.name, member=member, folder=_real(folder),
             origin="plan_member" if plan_of else "related" if related_to else "new",
             origin_id=plan_of or related_to, start_mode=mode, worktree=worktree,
             state="stopped", claude_session_id=sid, bound_source="launch_flag" if sid else None,
-            brief_revision_started=given.revision if given else None,
+            brief_revision_started=given.revision if given else None, ticket_id=tid,
+            thread_ref=ref,
         )  # fmt: skip
 
     launch = _launch_locked if under_lock else _launch
@@ -469,6 +601,252 @@ def start(
         side_windows=chosen.side_windows if chosen else True, plan_members=plan_members,
         brief_given=given, worktree=worktree, remote_control=remote_control,
     )  # fmt: skip
+
+
+def busy_check(
+    conn: sqlite3.Connection, ws: cfg.Workspace, member: str | None, ticket: str | None
+) -> None:
+    """011 FR-020: a member running for other tickets is not started for this one unless the
+    user chose to switch it (stop those first) or run it alongside. The lead is never "busy":
+    several lead conversations at once is the point (004 US2, D-30)."""
+    if member is None:
+        return
+    # A conversation in a separate copy works in its own folder (FR-073): it never makes the
+    # member busy in its own one.
+    # A new ticket (``ticket`` None) has no thread of its own yet: every running one is
+    # elsewhere, a conversation with no ticket included.
+    others = [c.id for c in repo.running_threads(conn, ws.name, member)
+              if (ticket is None or c.ticket_id != ticket) and c.worktree is None]  # fmt: skip
+    if others:
+        raise LaunchRefusedError("busy_elsewhere", conversation=others[0], holders=others,
+                                 member=member)  # fmt: skip
+
+
+def switch_away(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    member: str | None,
+    keep_ticket: str | None,
+    *,
+    origin: str,
+    user_id: str | None,
+) -> list[str]:
+    """The user's "switch here" (011 FR-020): stop a member's running threads outside
+    ``keep_ticket`` (all of them for a new ticket), records kept, so it can start in this one.
+    The member's own threads only; separate copies stay. Returns the conversations stopped."""
+    if member is None:
+        return []
+    stopped: list[str] = []
+    for c in repo.running_threads(conn, ws.name, member):
+        elsewhere = c.worktree is None and (keep_ticket is None or c.ticket_id != keep_ticket)
+        if elsewhere and stop(conn, ws, c.id, origin=origin, user_id=user_id, locs=locs):
+            stopped.append(c.id)
+    return stopped
+
+
+def event_source(origin: str) -> str:
+    """A ticket event's source for a launch's origin (the board, else the CLI)."""
+    return "board" if origin == "board" else "cli"
+
+
+def _place(
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    member: str | None,
+    ticket: str | None,
+    *,
+    origin: str,
+    user_id: str | None,
+    added_how: str,
+    bootstrap: bool = False,
+) -> tuple[str, str]:
+    """The ticket a new conversation belongs to and its thread suffix (011 data-model.md): a new
+    ticket it starts, or the agent's next thread in ``ticket`` (an open ticket of this project),
+    which it joins the roster of. Inside the launch transaction."""
+    agent = member or tk.LEAD_AGENT
+    source = event_source(origin)
+    if ticket is None:
+        t = repo.create_ticket(conn, workspace=ws.name, prefix=ws.ticket_prefix,
+                               started_agent=agent, user_id=user_id, source=source,
+                               bootstrap=bootstrap)  # fmt: skip
+        return t.id, ""
+    t = repo.get_ticket(conn, ticket)
+    if t is None or t.workspace != ws.name:
+        raise repo.ConversationError("not_found", ticket)
+    if t.state != "open":
+        raise repo.ConversationError("ticket_closed", ticket)
+    ref = tk.next_thread_ref(repo.thread_refs(conn, t.id), agent, first_agent=t.started_agent)
+    repo.add_to_roster(conn, t.id, agent, added_by="lead" if added_how == "lead_request" else
+                       "user", added_how=added_how, source=source, user_id=user_id)  # fmt: skip
+    repo.touch_ticket(conn, t.id)
+    return t.id, ref
+
+
+def join(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    ticket: str,
+    member: str,
+    *,
+    origin: str = "cli",
+    user_id: str | None = None,
+    alongside: bool = False,
+    added_how: str = "choice",
+) -> Started:
+    """Bring ``member`` into a ticket and have its thread running (011 FR-012, FR-013): its
+    newest thread there resumes when it can, else a new thread starts. The member joins (or
+    rejoins) the roster either way. Refusals as for ``start``: ``running`` when its thread
+    already runs, ``busy_elsewhere`` without ``alongside``, the folder limit, a closed ticket."""
+    t = repo.get_ticket(conn, ticket)
+    if t is None or t.workspace != ws.name:
+        raise LaunchRefusedError("not_found")
+    if t.state != "open":
+        raise LaunchRefusedError("ticket_closed")
+    _member(ws, member)
+    latest = repo.latest_thread(conn, t.id, member)
+    if latest is not None and repo.is_live(conn, latest.id):
+        raise LaunchRefusedError("running", conversation=latest.id)
+    if latest is not None and latest.state != "archived":
+        try:
+            started = resume(locs, conn, ws, latest.id, origin=origin, user_id=user_id,
+                             alongside=alongside)  # fmt: skip
+        except LaunchRefusedError as exc:
+            if exc.code != "not_resumable":
+                raise
+        else:
+            repo.add_to_roster(conn, t.id, member, added_by="lead" if added_how ==
+                               "lead_request" else "user", added_how=added_how,
+                               source=event_source(origin), user_id=user_id)  # fmt: skip
+            return started
+    return start(locs, conn, ws, member=member, origin=origin, user_id=user_id, ticket=t.id,
+                 added_how=added_how, alongside=alongside)  # fmt: skip
+
+
+def decide_request(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    request_id: str,
+    *,
+    approve: bool,
+    choice: str = "start",
+    origin: str = "cli",
+    user_id: str | None = None,
+) -> repo.AgentRequest:
+    """Approve a lead's pending request for a member (011 FR-014), starting it as ``choice``
+    says (``start``; ``switch``: its threads in other tickets stop first; ``alongside``), or
+    decline it. The member starts before the request is marked approved, so a refused start
+    leaves it pending to be decided again; ``request_not_pending`` once it was decided."""
+    req = repo.get_agent_request(conn, request_id)
+    t = repo.get_ticket(conn, req.ticket_id) if req is not None else None
+    if req is None or req.state != "pending" or t is None or t.workspace != ws.name:
+        raise repo.ConversationError("request_not_pending", request_id)
+    if approve:
+        if choice == "switch":
+            for cid in switch_away(locs, conn, ws, req.agent, req.ticket_id, origin=origin,
+                                   user_id=user_id):  # fmt: skip
+                other = repo.get_conversation(conn, cid)
+                came_from = other.ticket_id if other is not None else None
+                repo.add_ticket_event(conn, t.id, "switched", event_source(origin),
+                                      agent=req.agent, user_id=user_id,
+                                      detail={"from_ticket": came_from})  # fmt: skip
+        join(locs, conn, ws, req.ticket_id, req.agent, origin=origin, user_id=user_id,
+             alongside=choice == "alongside", added_how="lead_request")  # fmt: skip
+    return repo.decide_agent_request(conn, request_id, approve=approve,
+                                     choice=choice if approve else None, user_id=user_id,
+                                     source=event_source(origin))  # fmt: skip
+
+
+def close_ticket(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    ticket: str,
+    *,
+    origin: str = "cli",
+    user_id: str | None = None,
+) -> list[str]:
+    """Close a ticket (011 FR-040): its running threads stop (records kept), then it is closed.
+    Returns the conversations stopped. A stop that fails leaves the ticket open."""
+    t = repo.get_ticket(conn, ticket)
+    if t is None or t.workspace != ws.name:
+        raise LaunchRefusedError("not_found")
+    stopped: list[str] = []
+    for c in repo.ticket_conversations(conn, t.id):
+        if repo.is_live(conn, c.id) and stop(conn, ws, c.id, origin=origin, user_id=user_id,
+                                             locs=locs):  # fmt: skip
+            stopped.append(c.id)
+    if t.state == "open":
+        repo.set_ticket_state(conn, t.id, "closed", source=event_source(origin), user_id=user_id)
+    return stopped
+
+
+@dataclass(frozen=True)
+class ThreadOutcome:
+    agent: str
+    conversation: str | None
+    outcome: str  # "resumed" | "running" | "not_resumable" | a launch refusal code
+    params: Mapping[str, object] = field(default_factory=dict[str, object])
+
+
+def reopen_ticket(
+    locs: paths.Locations,
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    ticket: str,
+    *,
+    resume_threads: bool = False,
+    origin: str = "cli",
+    user_id: str | None = None,
+) -> list[ThreadOutcome]:
+    """Reopen a closed (or archived) ticket; it starts nothing (FR-017). With
+    ``resume_threads`` each roster agent's newest thread is resumed under 002's rules, each
+    with its own outcome; older threads stay as they are (FR-040)."""
+    t = repo.get_ticket(conn, ticket)
+    if t is None or t.workspace != ws.name:
+        raise LaunchRefusedError("not_found")
+    source = event_source(origin)
+    if t.state == "archived":
+        for c in repo.ticket_conversations(conn, t.id):
+            repo.unarchive_conversation(conn, c.id)
+    if t.state != "open":
+        repo.set_ticket_state(conn, t.id, "open", source=source, user_id=user_id)
+    out: list[ThreadOutcome] = []
+    for e in repo.roster(conn, t.id) if resume_threads else ():
+        latest = repo.latest_thread(conn, t.id, e.agent)
+        if latest is None:
+            continue
+        if repo.is_live(conn, latest.id):
+            out.append(ThreadOutcome(e.agent, latest.id, "running"))
+            continue
+        try:
+            resume(locs, conn, ws, latest.id, origin=origin, user_id=user_id)
+        except LaunchRefusedError as exc:
+            out.append(ThreadOutcome(e.agent, latest.id, exc.code, exc.params))
+        else:
+            out.append(ThreadOutcome(e.agent, latest.id, "resumed"))
+    return out
+
+
+def archive_ticket(
+    conn: sqlite3.Connection, ws: cfg.Workspace, ticket: str, *, origin: str, user_id: str | None
+) -> None:
+    """A closed ticket, and each of its threads, archived (002's archive, one level up). An open
+    one is closed first by the caller; a running thread refuses (``conversation_running``)."""
+    t = repo.get_ticket(conn, ticket)
+    if t is None or t.workspace != ws.name:
+        raise LaunchRefusedError("not_found")
+    with repo.transaction(conn):
+        for c in repo.ticket_conversations(conn, t.id):
+            repo.archive_conversation(conn, c.id)
+        if t.state != "archived":
+            if t.state == "open":
+                repo.set_ticket_state(conn, t.id, "closed", source=event_source(origin),
+                                      user_id=user_id)  # fmt: skip
+            repo.set_ticket_state(conn, t.id, "archived", source=event_source(origin),
+                                  user_id=user_id)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -513,9 +891,22 @@ def start_lead_plan(
 
 
 def holding(conn: sqlite3.Connection, ws: cfg.Workspace, member: str) -> repo.Conversation | None:
-    """The conversation holding a member's own folder now, if any (R4)."""
+    """The conversation holding a member's own folder now, if any (R4). 011: a folder may
+    hold several; the member's plan conversation is the one a plan's implementation replaces,
+    so it is named first, else the member's own oldest, else the folder's oldest."""
     m = _member(ws, member)
-    cid = repo.folder_holder(conn, _real(m.path)) or running_in_window(conn, ws, member)
+    held = [
+        c
+        for c in (
+            repo.get_conversation(conn, cid) for cid in repo.folder_holders(conn, _real(m.path))
+        )
+        if c is not None
+    ]
+    mine = [c for c in held if c.member == member]
+    best = next((c for c in mine if c.start_mode == "plan"), None) or next(iter(mine), None)
+    if best is not None or held:
+        return best or held[0]
+    cid = running_in_window(conn, ws, member)
     return repo.get_conversation(conn, cid) if cid else None
 
 
@@ -547,9 +938,15 @@ def implement(
         if _holder_id(conn, ws, name) != expected:
             raise LaunchRefusedError("holder_changed", member=name)
     return [
-        _implement_one(locs, conn, ws, plan.id, name, expected, origin, user_id)
+        _implement_one(locs, conn, ws, plan, name, expected, origin, user_id)
         for name, expected in holders.items()
     ]
+
+
+def _open_ticket(conn: sqlite3.Connection, ticket: str | None) -> str | None:
+    """``ticket`` when it is open; None (a new ticket) for none or one closed since."""
+    t = repo.get_ticket(conn, ticket) if ticket else None
+    return t.id if t is not None and t.state == "open" else None
 
 
 def _holder_id(conn: sqlite3.Connection, ws: cfg.Workspace, member: str) -> str | None:
@@ -561,12 +958,13 @@ def _implement_one(
     locs: paths.Locations,
     conn: sqlite3.Connection,
     ws: cfg.Workspace,
-    plan_id: str,
+    plan: repo.Conversation,
     name: str,
     expected: str | None,
     origin: str,
     user_id: str | None,
 ) -> MemberOutcome:
+    plan_id = plan.id
     held = repo.get_conversation(conn, expected) if expected else None
     stopping = held is not None and held.start_mode == "plan"
     try:
@@ -579,8 +977,9 @@ def _implement_one(
                 except tmux.TmuxError as exc:
                     return MemberOutcome(name, "stop_failed", code=exc.code)
             try:
+                # 011: the implementation is the same work, so it stays in the plan's ticket
                 s = start(locs, conn, ws, member=name, origin=origin, user_id=user_id,
-                          under_lock=True)  # fmt: skip
+                          under_lock=True, ticket=_open_ticket(conn, plan.ticket_id))  # fmt: skip
             except LaunchRefusedError as exc:
                 return MemberOutcome(name, "start_failed", code=exc.code, params=exc.params)
     except lock.WorkspaceLockedError:
@@ -669,10 +1068,14 @@ def resume(
     user_id: str | None = None,
     allow_unknown: bool = False,
     remote_control: bool | str | None = None,
+    alongside: bool = False,
 ) -> Started:
+    """``alongside``: as for ``start`` (011 FR-020), a member running for other tickets."""
     c = resume_preflight(
         locs, conn, ws, conversation_id, origin=origin, allow_unknown=allow_unknown
     )
+    if not alongside and c.worktree is None:
+        busy_check(conn, ws, c.member, c.ticket_id)
     started = _resume_locked(
         locs, conn, ws, c, origin=origin, user_id=user_id, remote_control=remote_control,
         brief_given=_resumed_brief(locs, conn, ws, c), under_lock=False,
@@ -761,6 +1164,7 @@ def branch(
     user_id: str | None = None,
     allow_unknown: bool = False,
     remote_control: bool | str | None = None,
+    alongside: bool = False,
 ) -> Started:
     """A new conversation forked from ``conversation_id`` (FR-015), which is left as it is. Any
     conversation may be branched, archived ones too (the branch is new; the origin stays
@@ -772,6 +1176,8 @@ def branch(
         raise LaunchRefusedError("not_found")
     _check_resumable(c, allow_unknown)  # a fork needs the stored conversation too
     _require("fork_session")
+    if not alongside and c.worktree is None:  # a branch is a new ticket (011 FR-020)
+        busy_check(conn, ws, c.member, None)
     if c.worktree is not None:  # a fork of a copy conversation runs in that same copy (S5)
         _copy_allowed(ws, c.member, c.worktree)
     sid = _new_session_id()
@@ -780,12 +1186,18 @@ def branch(
 
     def create() -> str:
         # The title is a suffix on the origin's (catalogue text is not stored); renaming works.
+        # 011: a branch is a new line of work, so a new ticket, linked through origin_id.
+        tid, ref = _place(conn, ws, c.member, None, origin=origin, user_id=user_id,
+                          added_how="started")  # fmt: skip
+        if c.title:
+            kept = "user" if c.title_source == "user" else "first_message"
+            repo.set_ticket_title(conn, tid, c.title, kept)
         return repo.create_conversation(
             conn, workspace=ws.name, member=c.member, folder=c.folder, origin="branch",
             origin_id=c.id, start_mode=c.start_mode, title=c.title,
             title_source=c.title_source, state="stopped", claude_session_id=sid,
             bound_source="launch_flag", brief_revision_started=given.revision if given else None,
-            worktree=c.worktree,
+            worktree=c.worktree, ticket_id=tid, thread_ref=ref,
         )  # fmt: skip
 
     started = _launch(
@@ -866,6 +1278,7 @@ def related(
     user_id: str | None = None,
     mode: str = "normal",
     remote_control: bool | str | None = None,
+    alongside: bool = False,
 ) -> Started:
     """A new conversation with the same member, linked to one that cannot be resumed
     (FR-013a). Nothing is carried over but the link: the mode is the one asked for (normal by
@@ -876,7 +1289,7 @@ def related(
         raise LaunchRefusedError("not_found")
     return start(
         locs, conn, ws, member=c.member, mode=mode, origin=origin, user_id=user_id,
-        related_to=c.id, remote_control=remote_control,
+        related_to=c.id, remote_control=remote_control, alongside=alongside,
     )  # fmt: skip
 
 
@@ -902,14 +1315,20 @@ def _live_launch(conn: sqlite3.Connection, conversation_id: str) -> repo.Launch 
 def running_in_window(
     conn: sqlite3.Connection, ws: cfg.Workspace, member: str | None
 ) -> str | None:
-    """The conversation running in a member's (or the lead's) own-folder window, if any."""
+    """The oldest conversation running in one of a member's (or the lead's) own-folder windows
+    (011: one per thread; a separate copy's ``wt-`` window is not the member's own folder)."""
     session = tmux.session_name(ws.name, member or LEAD)
     found = tmux.find(session)
-    if found is None or not found.owned or tmux.claude_dead(session):
+    if found is None or not found.owned:
         return None
     for launch in repo.active_launches(conn, ws.name):
-        if launch.member == member and launch.tmux_window == tmux.CLAUDE_WINDOW:
+        if (
+            launch.member == member
+            and not launch.side
+            and not launch.tmux_window.startswith(cfg.COPY_WINDOW_PREFIX)
+            and not tmux.claude_dead(session, launch.tmux_window)
+        ):
             current = repo.current_session(conn, launch.id)
-            if current is not None and not launch.side:
+            if current is not None:
                 return current[0]
     return None

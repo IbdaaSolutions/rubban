@@ -26,7 +26,7 @@ import { Home } from "./Home";
 import { ProjectSettings } from "./ProjectSettings";
 import { Search } from "./Search";
 import { Spaces } from "./Spaces";
-import { go, href, useRoute } from "./router";
+import { go, href, navigate, useRoute, type Pane } from "./router";
 import { TerminalHost } from "./TerminalHost";
 import { ConsoleHost } from "./ConsoleHost";
 import { dropConsole, setConsoleSwitch, useConsoleOpen } from "./consoleStore";
@@ -38,6 +38,11 @@ import { applyPalette, applyTheme } from "./theme";
 import { Usage } from "./Usage";
 import { Users } from "./Users";
 import { WhyNote } from "../components/WhyNote";
+import { NotInTicket } from "./Roster";
+import { PaneTabs, type PaneState } from "./LeftPane";
+import { useTicketRoute } from "./ticketRoute";
+import { rosterAgent, threadOf, ticketCard } from "./tickets";
+import { readLastProject, writeLastProject } from "./lastTicket";
 
 export function App() {
   const { t } = useTranslation();
@@ -82,7 +87,7 @@ function Shell({ me }: { me: Me }) {
   const { t } = useTranslation();
   const route = useRoute();
   const layout = useLayout();
-  const { cards, workspace, projects, project, view } = useLive();
+  const { cards, workspace, projects, project, view, ticket: liveTicket } = useLive();
   const contextHidden = useContextHidden();
   const file = useOpenFile(); // 004 US4: a file a reply named, open now
   // Another place closes it: the file belongs to the reply it was opened from.
@@ -106,15 +111,18 @@ function Shell({ me }: { me: Me }) {
     was.current = { console: consoleOpen, terminal: terminalOpen };
     if (consoleJust && route.name === "thread" && route.terminal) {
       // The console's own history entry keeps its state; only the address loses /terminal.
-      window.history.replaceState(window.history.state, "", href({ ...route, terminal: false }));
-      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      navigate(href({ ...route, terminal: false }), true, window.history.state);
     } else if (terminalJust && consoleOpen) dropConsole(); // the terminal took its entry (router.ts)
   }, [consoleOpen, terminalOpen, route]);
   useEffect(() => closeTool(false), [route]);
   const wanted =
-    route.name === "list" || route.name === "thread" || route.name === "history" || route.name === "settings"
+    route.name === "list" || route.name === "thread" || route.name === "history" || route.name === "settings" || route.name === "ticket"
       ? route.project
       : null;
+  // 011: a conversation (ticket) by its reference, resolved before anything of it is viewed.
+  const opened = useTicketRoute(route.name === "ticket" ? route : null, me.id ?? me.username);
+  const ticketId = route.name === "ticket" && opened.status === "found" ? opened.ticket : null;
+  const ticket = ticketId !== null && liveTicket?.id === ticketId ? liveTicket : null;
 
   // The console's project (009 FR-005): the one the address names, none on Home and the other
   // views outside a project. More (the phone's way to it) is not a place: it keeps the project of
@@ -124,9 +132,23 @@ function Shell({ me }: { me: Me }) {
   const consoleProject = route.name === "more" ? placeProject : wanted;
 
   // The address names the project; the feed follows it.
+  const resolving = route.name === "ticket" && ticketId === null;
   useEffect(() => {
-    if (wanted) view(wanted);
-  }, [wanted, view]);
+    if (wanted && !resolving) view(wanted, ticketId);
+  }, [wanted, ticketId, resolving, view]);
+  // On the board's own pages (Projects, Usage, Users, More) the pane is the project opened last
+  // on this device (while it exists), never just the one the service started first. Home and
+  // search span every project, and a conversation found there views its own project.
+  const user = me.id ?? me.username;
+  const boardPage = route.name === "spaces" || route.name === "usage" || route.name === "users" || route.name === "more";
+  useEffect(() => {
+    if (wanted) writeLastProject(user, wanted);
+  }, [wanted, user]);
+  useEffect(() => {
+    if (!boardPage || projects === null) return;
+    const last = readLastProject(user);
+    if (last && projects.some((p) => p.project === last)) view(last);
+  }, [boardPage, projects, user, view]);
   // An address from before projects: the same place, in the project being viewed.
   useEffect(() => {
     if ((route.name === "thread" || route.name === "history") && route.project === null && project)
@@ -134,8 +156,38 @@ function Shell({ me }: { me: Me }) {
   }, [route, project]);
 
   const thread = route.name === "thread" ? route.thread : null;
-  // On wider screens the list never stands alone: with no thread chosen, the room is shown.
-  const shown = thread ?? ROOM;
+  // On wider screens the list never stands alone: with no thread chosen, the room is shown; in a
+  // conversation, the thread of the agent it started on (a phone lists its agents first).
+  const named = opened.status === "found" ? opened.agent : null; // a thread reference's agent
+  const ticketThread = route.name === "ticket" ? (route.thread ?? named ?? (ticket ? threadOf(ticket.started_agent) : null)) : null;
+  const shown = thread ?? ticketThread ?? ROOM;
+  // An agent chosen by name (?agent=) that has a thread here: written as its thread ID (FR-005a).
+  const namedRow = route.name === "ticket" && route.thread !== null && ticket ? rosterAgent(ticket, route.thread) : null;
+  useEffect(() => {
+    if (route.name === "ticket" && route.thread !== null && namedRow?.thread_id)
+      go({ name: "ticket", project: route.project, ref: namedRow.thread_id, thread: null, pane: route.pane ?? null }, true);
+  }, [route, namedRow?.thread_id]);
+  // 011 FR-011b: the left pane's tab and depth, from the address alone.
+  const routePane = route.name === "ticket" || route.name === "thread" || route.name === "list" ? (route.pane ?? null) : null;
+  const pane: PaneState =
+    routePane === "conversations" || routePane === "agents"
+      ? { tab: routePane, open: false }
+      : route.name === "ticket"
+        ? { tab: "conversations", open: true }
+        : route.name === "thread"
+          ? { tab: "agents", open: true }
+          : { tab: "conversations", open: false };
+  const tabHref = (p: Pane) =>
+    route.name === "ticket" || route.name === "thread" || route.name === "list"
+      ? href({ ...route, pane: p })
+      : wanted
+        ? href({ name: "list", project: wanted, pane: p })
+        : "/";
+  // A phone shows the pane as its own screen when the address asks for it (a list, or what is
+  // opened in it); otherwise the thread. A project's home on a phone is its deck, under the tabs.
+  const phone = layout === "phone";
+  const paneScreen = phone && routePane !== null && (route.name !== "list" || routePane === "conversations");
+  const listRail = route.name === "list" && routePane !== null && !(phone && routePane === "agents");
   const unknownProject = wanted !== null && projects !== null && !projects.some((p) => p.project === wanted);
   // Home and search span every project: no one project's list beside them.
   const home =
@@ -170,7 +222,7 @@ function Shell({ me }: { me: Me }) {
       return (
         <section className="thread thread-empty">
           <p>{t("home.unknown_project")}</p>
-          <a className="button" href="#/">
+          <a className="button" href="/">
             {t("home.title")}
           </a>
         </section>
@@ -190,25 +242,55 @@ function Shell({ me }: { me: Me }) {
         </section>
       );
     if (route.name === "history") return <ConversationList key={`${project}-${route.thread ?? ""}`} thread={route.thread} />;
-    if (route.name === "list") return <Deck layout={layout} owner={me.is_owner} />;
+    if (route.name === "list")
+      return (
+        <div className="project-home">
+          {/* A phone's project screen: the pane's two tabs, the deck being its agents (FR-011b). */}
+          {phone && <PaneTabs tab="agents" hrefOf={tabHref} />}
+          <Deck layout={layout} owner={me.is_owner} />
+        </div>
+      );
+    if (route.name === "ticket") {
+      if (opened.status === "missing")
+        return (
+          <section className="thread thread-empty">
+            <p>{t("roster.not_found", { ref: opened.ref })}</p>
+            <a className="button" href={href({ name: "history", project: route.project, thread: null })}>
+              {t("history.title_all")}
+            </a>
+          </section>
+        );
+      if (opened.status === "failed")
+        return (
+          <section className="thread thread-empty">
+            <p role="alert">{t("roster.open_failed")}</p>
+          </section>
+        );
+      if (!ticket) return <p className="center">{t("board.loading")}</p>;
+      if (!rosterAgent(ticket, shown)) return <NotInTicket key={`${ticket.id}-${shown}`} ticket={ticket} thread={shown} />;
+      return <Thread key={`${project}-${ticket.id}-${shown}`} thread={shown} owner={me.is_owner} ticket={ticket} />;
+    }
     return <Thread key={`${project}-${shown}`} thread={shown} owner={me.is_owner} />;
   };
   // Beside a thread at wide widths: the live session pane (also showing an open file).
-  const paneShown = route.name === "thread" && layout === "wide" && !unknownProject && cards !== null;
+  const inTicket = route.name === "ticket" && ticket !== null && rosterAgent(ticket, shown) !== null;
+  const paneShown = (route.name === "thread" || inTicket) && layout === "wide" && !unknownProject && cards !== null;
+  const paneThread = route.name === "thread" ? route.thread : shown;
+  const paneCard = route.name === "ticket" ? ticketCard(cards, rosterAgent(ticket, shown)) : cardFor(cards, paneThread);
   const tabs = layout === "wide" && route.name === "thread" && !unknownProject && workspace?.workspace;
 
   return (
     <div
       className="shell"
       data-layout={layout}
-      data-view={home ? "home" : "main"}
-      data-rail={home || route.name === "list" ? "none" : "shown"}
+      data-view={home ? "home" : paneScreen ? "list" : "main"}
+      data-rail={home || (route.name === "list" && !listRail) ? "none" : "shown"}
     >
       <a
         className="skip-link"
         href="#message-box"
         onClick={(e) => {
-          e.preventDefault(); // the hash is our router: move focus instead of navigating
+          e.preventDefault(); // in the page: focus moves to the box, the address stays
           document.querySelector<HTMLTextAreaElement>(".message-box")?.focus();
         }}
       >
@@ -218,7 +300,7 @@ function Shell({ me }: { me: Me }) {
       <CommandPalette />
       {layout === "wide" && <IconNav route={route} owner={me.is_owner} />}
       <div className="workspace">
-        {!home && route.name !== "list" && (
+        {!home && (route.name !== "list" || listRail) && (
           <ThreadList
             selected={
               route.name === "history"
@@ -227,6 +309,9 @@ function Shell({ me }: { me: Me }) {
                   ? null
                   : shown
             }
+            ticket={route.name === "ticket" ? ticket : undefined}
+            pane={pane}
+            tabHref={tabHref}
             allHistory={route.name === "history" && route.thread === null}
             owner={me.is_owner}
           />
@@ -253,11 +338,11 @@ function Shell({ me }: { me: Me }) {
             tool={tool}
             local={me.local === true}
             onHide={() => setContextHidden(true)}
-            key={`${project}-${route.thread}`}
+            key={`${project}-${ticketId ?? ""}-${paneThread}`}
             project={project}
-            thread={route.thread}
-            name={route.thread === ROOM ? t("room.lead") : route.thread}
-            card={cardFor(cards, route.thread)}
+            thread={paneThread}
+            name={paneThread === ROOM ? t("room.lead") : paneThread}
+            card={paneCard}
           />
         )}
         {tool && !paneShown && <ToolDialog tool={tool} phone={layout === "phone"} />}
