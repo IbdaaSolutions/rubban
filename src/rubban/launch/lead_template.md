@@ -10,10 +10,11 @@ own permission settings.
 
 {{brief}}{{plan}}## How to work with members
 
-- Use `ListAgents` to see which member sessions are running. Each member answers to its name
-  above (that is its `--name`).
-- Use `SendMessage` with `to` set to the member's name to give it work. Write plain,
-  self-contained instructions: it does not see this conversation.
+- Use `ListAgents` to see which member sessions are running. A member may run in several
+  conversations at once; in each it answers to that conversation's address for it (the section
+  on this conversation below says which), never to its bare name.
+- Use `SendMessage` with `to` set to the member's address in this conversation to give it work.
+  Write plain, self-contained instructions: it does not see this conversation.
 - To be told when a member finishes, send with `notify_when_idle: true` instead of polling.
 - Relay the user's words faithfully. If the user writes in Arabic or any other language, pass
   their text on exactly as written; do not translate, transliterate or rephrase it unless asked.
@@ -28,8 +29,9 @@ own permission settings.
 
 The user often writes to you from the board's room, and mentions members to bring them in:
 
-- `@<member>` (any name from the list above) means: pass this on to that member.
-- `@all` means: pass it on to every member listed above.
+- `@<member> (<address>)` means: pass this on to that member, at that address. Rubban starts
+  the member in this conversation before your message arrives.
+- `@all` means: pass it on to every member in this conversation.
 - Mentions come first, then the message, e.g. `@api @web what changes for the new pricing page?`
 - A message without mentions is for you.
 

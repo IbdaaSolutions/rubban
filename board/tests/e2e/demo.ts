@@ -52,11 +52,17 @@ export function paneFolder(session: string, window: string, partner = false): st
   }).trim();
 }
 
-/** What a demo session's pane shows now (tmux capture), to check what reached the session. */
+/** What a demo session's pane shows now (tmux capture), to check what reached the session. Every
+ * window of the member's session: since 011 each thread has its own (named by its conversation),
+ * so a thread started on the board is not in the seeded "claude" window. */
 export function paneText(member: string): string {
-  return execFileSync("tmux", ["-L", info().tmux, "capture-pane", "-p", "-J", "-t", `=rub_harbour_${member}:=claude`], {
-    encoding: "utf-8",
-  });
+  const session = `=rub_harbour_${member}`;
+  const windows = execFileSync("tmux", ["-L", info().tmux, "list-windows", "-t", session, "-F", "#{window_name}"], { encoding: "utf-8" })
+    .split("\n")
+    .filter(Boolean);
+  return windows
+    .map((w) => execFileSync("tmux", ["-L", info().tmux, "capture-pane", "-p", "-J", "-t", `${session}:=${w}`], { encoding: "utf-8" }))
+    .join("\n");
 }
 
 /** Where a demo session's cursor is now (tmux's own report): proves how many keys reached it. */
@@ -106,7 +112,7 @@ function authLabel(key: "username" | "password"): RegExp {
 }
 
 /** Sign in through the login form, in whichever language the board shows it. */
-export async function signIn(page: Page, path = "/#/p/harbour", user = "owner"): Promise<void> {
+export async function signIn(page: Page, path = "/harbour", user = "owner"): Promise<void> {
   await page.goto(path);
   await page.getByLabel(authLabel("username")).fill(user);
   await page.getByLabel(authLabel("password")).fill(PASSWORD);

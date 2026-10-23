@@ -15,6 +15,7 @@ from rubban.cli.conversation import conv_app
 from rubban.cli.member import config_app, member_app, workspace_app
 from rubban.cli.project import project_app
 from rubban.cli.space import space_app
+from rubban.cli.ticket import ticket_app
 from rubban.messages import msg
 
 HELP = {"help_option_names": ["-h", "--help"]}
@@ -26,6 +27,7 @@ app.add_typer(member_app, name="member")
 app.add_typer(workspace_app, name="workspace")
 app.add_typer(config_app, name="config")
 app.add_typer(conv_app, name="conv")
+app.add_typer(ticket_app, name="ticket")
 app.add_typer(project_app, name="project")
 app.add_typer(brief_app, name="brief")
 app.add_typer(space_app, name="space")
@@ -54,8 +56,11 @@ def up(
     resume_last: bool = typer.Option(
         False, "--resume-last", help=msg("cli:help.option_resume_last")
     ),
+    all_members: bool = typer.Option(
+        False, "--all-members", help=msg("cli:help.option_all_members")
+    ),
 ) -> None:
-    _session.up(workspace, no_lead, only, resume_last)
+    _session.up(workspace, no_lead, only, resume_last, all_members)
 
 
 @app.command("status", help=msg("cli:help.status"))

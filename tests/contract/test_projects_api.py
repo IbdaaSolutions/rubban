@@ -32,11 +32,11 @@ def test_start_and_stop_a_project(client) -> None:  # type: ignore[no-untyped-de
     r = c.post("/api/v1/projects/demo/start")
     assert r.status_code == 202, r.text
     body = r.json()
-    assert body["members"] == {"api": "started", "web": "started"}
+    assert body["members"] == {}  # 011 FR-015: members start when a conversation calls them
     assert body["lead"] == "started"
     assert c.get("/api/v1/projects").json()["projects"][0]["state"] in ("running", "partly")
     again = c.post("/api/v1/projects/demo/start").json()
-    assert again["members"] == {"api": "running", "web": "running"}  # kept, never doubled
+    assert again["lead"] == "running"  # kept, never doubled
     stop = c.post("/api/v1/projects/demo/stop")
     assert stop.status_code == 202 and stop.json()["summary"]["state"] == "stopped"
 
@@ -172,7 +172,8 @@ def test_remote_control_is_off_until_the_owner_turns_it_on(  # type: ignore[no-u
     assert started.status_code == 202, started.json()
     launches = [x for x in repo.active_launches(board.conn, "demo") if x.member == "web"]
     assert launches and launches[-1].remote_control  # this launch only
-    assert "--remote-control=web" in launches[-1].argv
+    # 011: the session title defaults to its name, the thread's address (research R4)
+    assert f"--remote-control={launches[-1].session_name}" in launches[-1].argv
     bad = c.post(
         "/api/v1/projects/demo/conversations", json={"member": "api", "remote_control": "yes"}
     )
@@ -2399,3 +2400,27 @@ def test_a_partner_terminal_that_registers_after_partner_was_turned_off_is_close
     assert codes == [4403]
     assert card in killed  # its ttyd goes too
     assert not proxy.sockets.get(card)
+
+
+def test_ticket_settings_from_the_board(client) -> None:  # type: ignore[no-untyped-def]
+    """011 FR-014, FR-020a: the owner turns "Lead may add agents" on and sets the folder limit;
+    only those two, of the right types, in their ranges, recorded."""
+    c, _board = client
+    url = "/api/v1/projects/demo/settings"
+    for bad in ({"tickets": {"prefix": "ZZ"}}, {"tickets": {"lead_may_add_agents": "on"}},
+                {"tickets": {"folder_limit": True}}, {"tickets": {}}, {"tickets": 3}):  # fmt: skip
+        assert c.patch(url, json=bad).status_code == 400, bad
+    assert c.patch(url, json={"tickets": {"folder_limit": 9}}).status_code == 400  # 1..8
+    r = c.patch(url, json={"tickets": {"lead_may_add_agents": True}})
+    assert r.status_code == 200, r.text
+    assert r.json()["tickets"]["lead_may_add_agents"] is True
+    r = c.patch(url, json={"tickets": {"folder_limit": 2}})
+    assert r.json()["tickets"] == {"prefix": None, "lead_may_add_agents": True, "folder_limit": 2}
+    keys = [x["key"] for x in c.get(f"{url}/history").json()["changes"]]
+    assert "tickets.lead_may_add_agents" in keys and "tickets.folder_limit" in keys
+
+
+def test_a_project_says_its_ticket_settings(client) -> None:  # type: ignore[no-untyped-def]
+    c, _board = client
+    assert c.get("/api/v1/projects/demo").json()["tickets"] == {
+        "prefix": None, "lead_may_add_agents": False, "folder_limit": 3}  # fmt: skip

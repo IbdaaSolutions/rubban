@@ -64,7 +64,8 @@
     "cli": "rub command",
     "unknown": "source unknown",
     "hook_unnamed": "Claude Code",
-    "launch": "launch settings"
+    "launch": "launch settings",
+    "roster": "the conversation's agents"
   },
   "settings": {
     "language": "Language",
@@ -194,7 +195,10 @@
     "rc_name_invalid": "The Remote Control name must be one line of visible text, not starting with \"-\".",
     "rc_name_without_remote_control": "A Remote Control name turns it on, so it can't be used with Remote Control off.",
     "locked": "This session is locked from the board, so nothing was sent to it.",
-    "needs_files": "Notes need the Files tool: turn Files on first."
+    "needs_files": "Notes need the Files tool: turn Files on first.",
+    "busy_elsewhere": "This agent is already running in another conversation, so it was not started here.",
+    "already_in_ticket": "This agent already has a running thread in this conversation.",
+    "starting_agent": "The agent this conversation started with stays in it."
   },
   "composer": {
     "send": "Send",
@@ -653,7 +657,9 @@
     "go": "Go to",
     "go_project": "Project {{name}}",
     "open_needs": "{{name}} in {{project}}",
-    "none": "No command matches."
+    "none": "No command matches.",
+    "open_request": "The Lead wants {{agent}} in {{ref}} ({{project}})",
+    "open_ref": "Open {{ref}}"
   },
   "presets": {
     "title": "Launch presets",
@@ -739,7 +745,12 @@
       "tools_memory": "Memory tool",
       "tools_partner": "Partner shell tool",
       "partner_opened": "Partner shell opened"
-    }
+    },
+    "conversations": "Conversations",
+    "lead_may_add": "Lead may add agents without asking",
+    "lead_may_add_note": "Off: each time the Lead asks for an agent, the request waits for you in Needs you. Each conversation may say otherwise. It only starts agents and never answers their prompts.",
+    "folder_limit": "Running threads per folder (1–8)",
+    "folder_limit_note": "How many threads may run in one folder at once, across conversations. A start beyond it is refused, naming the threads that hold the folder."
   },
   "plan": {
     "title": "Plan",
@@ -928,7 +939,8 @@
       "permission_tool": "Permission · {{tool}}",
       "reply": "New reply",
       "failed": "Failed turn",
-      "unknown": "Unknown state"
+      "unknown": "Unknown state",
+      "agent_request": "Lead's request"
     },
     "title": {
       "permission_any": "{{name}} needs an answer",
@@ -936,7 +948,8 @@
       "failed": "{{name}}'s last turn failed",
       "rate_limited": "{{name}} reached a usage limit",
       "stale": "No signal from {{name}}",
-      "unknown": "{{name}}'s state is unknown"
+      "unknown": "{{name}}'s state is unknown",
+      "agent_request": "The Lead wants to bring in {{agent}}"
     },
     "position": "{{n}} of {{total}}",
     "previous": "Previous item",
@@ -1182,7 +1195,8 @@
   "message": {
     "copy": "Copy",
     "copied": "Copied",
-    "copy_failed": "Couldn't copy"
+    "copy_failed": "Couldn't copy",
+    "title_proposed": "Proposed title: {{title}}"
   },
   "progress": {
     "last_one": "Last: {{tool}} · {{count}} tool · {{elapsed}}",
@@ -1386,5 +1400,156 @@
     "unavailable_ttyd": "The rub console needs ttyd on the host, and it isn't installed.",
     "unavailable_tmux": "The rub console needs tmux on the host, and it isn't installed.",
     "unavailable_short": "unavailable here"
+  },
+  "roster": {
+    "heading": "In this conversation",
+    "back": "Agents in this conversation",
+    "linked_note": "These are this conversation's linked threads: your messages and each agent's final replies. What the agents tell each other in their sessions is not seen by Rubban, so this is not a full record of what happened.",
+    "show_all": "Show all agents",
+    "outside": "Not in this conversation",
+    "add": "Add",
+    "add_label": "Add {{name}} to this conversation",
+    "added": "{{name}} joined this conversation.",
+    "add_refused": {
+      "busy_elsewhere": "{{name}} is running in another conversation ({{refs}}), so it was not added. Stop it there first.",
+      "folder_held": "{{name}}'s folder already has as many running threads as it may ({{refs}}), so it was not added.",
+      "already_in_ticket": "{{name}} already has a running thread in this conversation.",
+      "running": "{{name}}'s thread in this conversation is already running."
+    },
+    "remove": "Remove from this conversation",
+    "remove_confirm": "Remove {{name}} from this conversation? Its thread stops if it is running; its records are kept.",
+    "removed": "{{name}} was removed from this conversation. Its records are kept.",
+    "remove_refused": {
+      "starting_agent": "This conversation started with {{name}}, so it stays in it."
+    },
+    "row_menu": "Actions for {{name}}",
+    "started_here": "Started here",
+    "thread_id": "Thread",
+    "no_thread": "No thread yet",
+    "not_in": "{{name}} is not in conversation {{ref}}. Opening it here starts nothing; adding it starts its thread for this conversation.",
+    "lead_not_in": "The Lead is not in conversation {{ref}}. Opening it here starts nothing, and it cannot be added from here.",
+    "not_found": "There is no conversation {{ref}} in this project.",
+    "open_failed": "This conversation could not be opened. Check the connection and try again.",
+    "state": {
+      "running": "Running",
+      "starting": "Starting",
+      "stopped": "Stopped",
+      "not_started": "Not started",
+      "busy_elsewhere": "Busy in another conversation",
+      "removed": "Removed",
+      "unknown": "Unknown",
+      "running_lead": "Running",
+      "starting_lead": "Starting",
+      "stopped_lead": "Stopped",
+      "not_started_lead": "Not started",
+      "busy_elsewhere_lead": "Busy in another conversation",
+      "removed_lead": "Removed",
+      "unknown_lead": "Unknown"
+    },
+    "title_source": {
+      "first_message": "Title from the first message",
+      "session": "Title suggested by the session",
+      "user": "Title chosen by a user",
+      "migrated": "Title kept from the original conversation",
+      "unknown": "Where the title came from is not known"
+    },
+    "open_last": "Continue the last conversation",
+    "busy_in": "Running in {{refs}}",
+    "busy_in_lead": "Running in {{refs}}",
+    "ticket_state": {
+      "closed": "Closed",
+      "archived": "Archived"
+    }
+  },
+  "choice": {
+    "title": "{{name}} is busy",
+    "title_lead": "{{name}} is busy",
+    "busy_elsewhere": "{{name}} is running in another conversation: {{refs}}.",
+    "folder_held": "{{name}}'s folder already holds as many running threads as it may: {{refs}}.",
+    "holders": "Where it runs now",
+    "holders_lead": "Where it runs now",
+    "switch": "Switch here",
+    "switch_hint": "Stops {{name}}'s thread there (its records are kept), then starts it here.",
+    "alongside": "Run alongside",
+    "alongside_hint": "Starts another {{name}} thread in the same folder. Both may change the same files, so be careful asking for changes.",
+    "choose": "Choose what to do"
+  },
+  "shared": {
+    "short_info": "Shared folder",
+    "short_caution": "Shared folder: take care",
+    "info": "Other threads also work in this folder: {{refs}}.",
+    "caution": "More than one thread in this folder may change files ({{refs}}). Be careful asking for changes here.",
+    "write": {
+      "read_only": "read-only",
+      "changing_now": "changing files now",
+      "may_change": "may change files",
+      "unknown": "not known"
+    },
+    "dismiss": "Hide this warning for this thread"
+  },
+  "request": {
+    "asked": "Asked {{age}}",
+    "what": "The Lead asks to bring {{agent}} into {{ref}}. Approving starts its thread there; declining starts nothing.",
+    "busy": "{{agent}} is running in another conversation: {{refs}}.",
+    "approve": "Approve",
+    "approve_alongside": "Approve and run alongside",
+    "approve_switch": "Approve and switch here",
+    "decline": "Decline",
+    "open": "Open the conversation"
+  },
+  "ticket_menu": {
+    "rename": "Rename conversation",
+    "rename_title": "Rename {{ref}}",
+    "rename_hint": "A title you set stays: sessions no longer change it.",
+    "close": "Close conversation",
+    "close_title": "Close {{ref}}?",
+    "close_stops": "These running threads will stop; their records are kept:",
+    "close_none": "No thread is running in it now.",
+    "close_hint": "You can reopen it later. Reopening starts nothing unless you ask it to resume.",
+    "close_confirm": "Close conversation",
+    "reopen_open": "Reopen conversation",
+    "reopen": "Reopen",
+    "reopen_title": "Reopen {{ref}}",
+    "reopen_hint": "Reopen alone starts nothing. Reopen and resume tries to resume each agent's latest thread and says how each one went.",
+    "reopen_resume": "Reopen and resume",
+    "outcomes": "What happened to each thread",
+    "outcome": {
+      "resumed": "Resumed",
+      "running": "Already running",
+      "not_resumable": "Cannot be resumed",
+      "none": "There was no thread to resume."
+    },
+    "done": "Done"
+  },
+  "lead_add": {
+    "open": "Bringing agents in…",
+    "title": "Bringing agents into this conversation",
+    "what": "When the Lead asks for another agent here, the request can wait for you in Needs you, or the agent can join at once. This only starts agents: it never answers their prompts and never changes how a session works.",
+    "follow": "As the project says",
+    "ask": "Ask me first",
+    "state_project_on": "Now: the Lead may add agents (the project's setting)",
+    "state_project_off": "Now: the Lead asks you first (the project's setting)",
+    "state_on": "Now: the Lead may add agents (set for this conversation)",
+    "state_off": "Now: the Lead asks you first (set for this conversation)"
+  },
+  "pane": {
+    "label": "Conversations and agents",
+    "open_conversations": "Open conversations",
+    "not_loaded": "The conversations could not be loaded. Check the connection.",
+    "not_refreshed": "Couldn't refresh: what is shown may be out of date.",
+    "none_open": "No open conversations. Start one from the Lead.",
+    "needs_count_one": "{{count}} needs you",
+    "needs_count_other": "{{count}} need you",
+    "back_conversations": "Back to conversations",
+    "back_agents": "Back to agents",
+    "agent_note": "{{name}}'s threads in the open conversations, and its live session.",
+    "agent_none": "{{name}} has no thread in an open conversation.",
+    "needs_show": "Show",
+    "needs_hide": "Collapse"
+  },
+  "shared_start": {
+    "title": "Start {{name}} beside other threads?",
+    "body": "These threads already run in the same folder. More than one may change the same files: be careful asking for changes there.",
+    "confirm": "Start it alongside"
   }
 }

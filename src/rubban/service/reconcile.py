@@ -42,6 +42,7 @@ def sweep_retention(conn: sqlite3.Connection, locs: paths.Locations) -> int:
     workspaces = [r["workspace"] for r in found]
     workspaces += [w for w in repo.usage_workspaces(conn) if w not in workspaces]
     for workspace in workspaces:
+        repo.drop_empty_tickets(conn, workspace)  # 011: nothing nobody wrote in stays listed
         try:
             h = cfg.load_workspace(locs.workspaces / f"{workspace}.toml").history
         except cfg.ConfigError:
@@ -174,6 +175,7 @@ class Reconciler:
     def _plan(self) -> list[_Plan]:
         repo.forget_ended_dialogs(self.conn)  # e.g. a session that ended while Rubban was down
         repo.release_ended_claims(self.conn)  # no ended launch keeps a folder (002 R4)
+        repo.expire_agent_requests(self.conn)  # 011: a lead's request waits 30 minutes at most
         plans: list[_Plan] = []
         configs: dict[str, cfg.Workspace | None] = {}
         for launch in self._launches():

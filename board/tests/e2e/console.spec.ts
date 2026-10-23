@@ -11,7 +11,8 @@ async function openFromLayout(page: Page): Promise<void> {
   if (layout === "wide") {
     await page.locator("footer.app-footer").getByRole("button", { name: say("en", "console.title") }).click();
   } else if (layout === "phone") {
-    await page.goto("/#/more");
+    // More, from the bottom tabs: it keeps the project of the page it opens from (no reload).
+    await page.locator("nav.bottom-tabs").getByRole("link", { name: say("en", "more.title") }).click();
     await page.getByRole("button", { name: say("en", "console.title") }).click();
   } else {
     await page.getByRole("button", { name: say("en", "account.menu") }).click();
@@ -182,7 +183,7 @@ test("closing a console that replaced a session terminal goes to the thread, not
   await expect(page.getByRole("button", { name: say("en", "console.end") })).toBeVisible();
   await page.getByRole("button", { name: say("en", "terminal.close") }).click();
   await expect(page.locator("aside.terminal-drawer")).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/studio$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/studio$/);
 });
 
 test("one terminal drawer at a time: the console replaces an open session terminal (review E3)", async ({ page }) => {
@@ -197,7 +198,7 @@ test("one terminal drawer at a time: the console replaces an open session termin
   // Reached by its address, the terminal's entry became the thread's: Close goes there (review 4).
   await page.getByRole("button", { name: say("en", "terminal.close") }).click();
   await expect(page.locator("aside.terminal-drawer")).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/studio$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/studio$/);
 });
 
 // Final review 4: the console's history and focus rules (consoleStore.ts, rules 1 to 3).
@@ -214,7 +215,7 @@ test("focus goes back to the menu's button after a console that replaced a sessi
   await page.locator(".menu-item", { hasText: say("en", "console.title") }).click();
   await expect(page.getByRole("button", { name: say("en", "console.end") })).toBeVisible();
   await page.getByRole("button", { name: say("en", "terminal.close") }).click();
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/studio$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/studio$/);
   await expect(button).toBeFocused();
 });
 
@@ -229,7 +230,7 @@ test("a session terminal opened over the console takes its place: its Close goes
   await expect(page.getByRole("button", { name: say("en", "console.end") })).toHaveCount(0);
   await page.getByRole("button", { name: say("en", "terminal.close") }).click();
   await expect(page.locator("aside.terminal-drawer")).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/studio$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/studio$/);
 });
 
 test("Back and Forward close and reopen it; a reload keeps it; Close leaves no marked entry (rule 1)", async ({ page }) => {
@@ -259,7 +260,7 @@ test("focus: inside the console when it opens from the menu; left alone when the
   await page.locator(".menu-item", { hasText: say("en", "console.title") }).click();
   await expect(page.getByRole("button", { name: say("en", "terminal.close") })).toBeFocused();
   // A project link while it is open: the console closes; focus is not pulled back to an entry.
-  await page.locator('a[href="#/p/harbour"]').first().click();
+  await page.locator('a[href="/harbour/continue"]').first().click();
   await expect(page.getByRole("button", { name: say("en", "console.end") })).toHaveCount(0);
   await page.waitForTimeout(300);
   await expect(footerEntry(page)).not.toBeFocused();

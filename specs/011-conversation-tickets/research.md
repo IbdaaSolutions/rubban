@@ -35,8 +35,8 @@ before anything depends on them (Constitution VII).
   agreed); UUID stays the key so renames and migrations never break links.
 - **Alternatives**: random `1083-XY` (not sortable, harder to say); global counter (couples
   projects); ref as primary key (breaks on prefix change).
-- **Prefix change**: allowed; old refs keep resolving through `ticket_ref_alias` (old prefix →
-  ticket). INFERRED need: people paste old refs into notes.
+- **Prefix change**: allowed; old refs keep resolving through `ticket_prefix` (old prefix →
+  project, then the number). INFERRED need: people paste old refs into notes.
 
 ## R2 — Roster and the left pane
 
@@ -54,7 +54,7 @@ before anything depends on them (Constitution VII).
 - **Decision**: rebuild `folder_claim` with `conversation_id` as primary key and a non-unique
   index on `folder`. `claim_folder` runs inside the existing `BEGIN IMMEDIATE` launch transaction
   and refuses when (a) the folder already has `[tickets] folder_limit` claims (default 3, 1–8) →
-  `folder_full`, or (b) the same ticket already has a running conversation for that agent →
+  `folder_held`, or (b) the same ticket already has a running conversation for that agent →
   `already_in_ticket` (FR-020). The lead's folder is included.
 - **tmux**: one tmux session per member stays (`rub_<ws>_<member>`); each running thread gets its
   own window named by the ticket ref (`t-RB-1083`; worktree conversations keep `wt-<slug>`). Every
@@ -161,9 +161,10 @@ before anything depends on them (Constitution VII).
 
 - **Decision**: `rub up` starts only the lead; `--only MEMBER` starts a new ticket on that member.
   The lead conversation `rub up` starts makes a **bootstrap** ticket (`ticket.bootstrap = 1`).
-  Only a bootstrap ticket is ever deleted automatically, and only when its launch ends and it has
-  never had a message or reply row (no `pruned_at`, never cleared), no user title and no roster
-  change; its number is not reused. Any other ticket stays, however empty. Terminal-only work is
+  Lists hide a bootstrap ticket that has never had a message or reply row (no `pruned_at`,
+  never cleared), no user title and no roster change. Amended after use (2026-10-23): every
+  `rub up` left one such ticket behind, so the retention sweep now drops any ticket nothing was
+  written in once no session works in it, and gives its number back when it was the newest. Any other ticket is listed, however empty. Terminal-only work is
   safe: Stop replies are recorded whoever typed the prompt (T1.6), so it is not "never used".
 
 ## R12 — Thread refs vs addresses, and in-session resume
@@ -185,9 +186,9 @@ before anything depends on them (Constitution VII).
 
 ## R10 — Migration (schema v19)
 
-- New tables: `ticket`, `ticket_counter`, `ticket_ref_alias`, `ticket_agent`, `ticket_event`,
+- New tables: `ticket`, `ticket_counter`, `ticket_prefix`, `ticket_agent`, `ticket_event`,
   `agent_request`. `conversation` gains `ticket_id` and `thread_ref` (ADD COLUMN, no rebuild).
-  `launch_record` gains `session_name`. `folder_claim` rebuilt (v20, in `_REBUILDS`).
+  `launch_record` gains `session_name`. `folder_claim` rebuilt in place (v20; nothing references it).
 - Data step: per project, conversations in `created_at` order become tickets numbered from 1; a
   `plan_member` conversation joins its origin's ticket; every other origin (branch, related,
   after_clear) gets its own ticket except `after_clear`, which joins its origin's ticket (it is
@@ -207,6 +208,14 @@ before anything depends on them (Constitution VII).
 - Needs you gains a non-card item kind `agent_request` (discriminated `NeedsYouItem`).
 - Tests: Vitest for pure helpers (ref parsing, roster ordering, warning text choice), Playwright
   for flows (open by ref, roster pane, request approve, warning, Arabic, phone), axe AA.
+
+## Host results (T001, 2026-10-22, Claude Code 2.1.308, `tests/host/test_spike_ticket_names.py`)
+
+| # | Result | Label |
+|---|--------|-------|
+| H1 | Two interactive sessions in one git folder, `--name RB-1-api` and `--name RB-2-api`: `ListAgents` from a third session lists both; `SendMessage(to="RB-2-api")` started a turn only in the second (its Stop reply carried the token, the first's did not). Upper case, digits and hyphens accepted. R4 holds; no lower-case fallback needed. | MEASURED |
+| H2 | The marker line arrives intact as the last line of Stop's `last_assistant_message`, Arabic included, **once the instruction says the line is data**. Without that, a user-level CLAUDE.md rule about displaying Arabic made the session refuse to write it. The title rule in `ticket_template.md` therefore says: plain Unicode as spelled, never through a display helper, never ask permission. | MEASURED |
+| H3 | An environment variable set on the `claude` process is visible to its Bash tool (`printenv`). R6's env verification works. | MEASURED |
 
 ## Open after planning
 

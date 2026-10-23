@@ -66,13 +66,13 @@ for (const [locale, w] of [
     // A queue item opens in full, then its thread in its own project.
     const id = await mobile.getAttribute("data-card");
     await mobile.click();
-    await expect(page).toHaveURL(new RegExp(`#/q/atlas/${id}$`));
+    await expect(page).toHaveURL(new RegExp(`/-/queue/atlas/${id}$`));
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(say(locale, "action_card.wants", { name: "mobile", tool: "Bash" }));
     await expect(page.locator(".queue-detail .perm .action-command")).toHaveText('echo "demo command" > demo.txt');
     await noOverflow(page);
     await axeClean(page);
     await page.locator(".queue-detail").getByRole("link", { name: say(locale, "deck.open_thread") }).click();
-    await expect(page).toHaveURL(/#\/p\/atlas\/t\/mobile$/);
+    await expect(page).toHaveURL(/\/atlas\/agents\/mobile$/);
     await expect(page.getByRole("heading", { level: 1, name: "mobile" })).toBeVisible();
     await noOverflow(page);
     await axeClean(page);
@@ -89,7 +89,7 @@ test("the switcher names the project and counts what needs you elsewhere; switch
   await expect(switcher.locator(".switcher-badge")).toHaveText(String(elsewhere));
   await switcher.click();
   await page.getByRole("link", { name: /atlas/ }).click();
-  await expect(page).toHaveURL(/#\/p\/atlas$/);
+  await expect(page).toHaveURL(/\/atlas$/);
   if (layoutOf(page) !== "phone") await expect(page.getByText("This project has no lead.")).toBeVisible(); // where the room would be
   await expect(agentNames(page)).toHaveText(["mobile", "backend"]); // atlas's, and nothing of harbour's
   await expect(page.getByRole("button", { name: /^Project: ⁨atlas⁩\. / })).toBeVisible();
@@ -111,10 +111,10 @@ test("the switcher names the project and counts what needs you elsewhere; switch
 
 test("addresses from before projects land in the project being viewed (T058)", async ({ page }) => {
   await signIn(page, "/#/t/app");
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/app$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/app$/);
   await expect(page.getByRole("heading", { level: 1, name: "app" })).toBeVisible();
   await page.goto("/#/history/app");
-  await expect(page).toHaveURL(/#\/p\/harbour\/history\/app$/);
+  await expect(page).toHaveURL(/\/harbour\/history\/app$/);
   await page.goto("/#/p/nowhere");
   await expect(page.getByText("There is no project with this name.")).toBeVisible();
 });
@@ -123,13 +123,13 @@ test("phones stack Home → project → conversation, and back (T058)", async ({
   test.skip(layoutOf(page) !== "phone", "the stacked layout is the phone layout");
   await signIn(page, "/");
   await card(page, "atlas").getByRole("link", { name: "atlas" }).click();
-  await expect(page).toHaveURL(/#\/p\/atlas$/);
+  await expect(page).toHaveURL(/\/atlas$/);
   await expect(agentNames(page)).toHaveText(["mobile", "backend"]); // the team stands alone
   await page.locator("li.tile", { has: page.locator("#tile-backend") }).getByRole("link", { name: "backend" }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: "backend" })).toBeVisible();
   await expect(page.locator(".deck-grid")).toHaveCount(0);
   await page.locator(".thread-head .thread-back").click();
-  await expect(page).toHaveURL(/#\/p\/atlas$/);
+  await expect(page).toHaveURL(/\/atlas$/);
   await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: /Needs you/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
   await noOverflow(page);
@@ -139,6 +139,17 @@ test("phones stack Home → project → conversation, and back (T058)", async ({
 // space "Client work" and leaves harbour in none: shown last, as "No space", never hidden.
 const group = (page: Page, name: string) =>
   page.locator("section.space-group", { has: page.getByRole("heading", { level: 2, name: new RegExp(`^${name}`) }) });
+
+test("the board's own pages show the project opened last on this device, even after a reload", async ({ page }) => {
+  await signIn(page, "/atlas");
+  await expect(page.getByRole("button", { name: /^Project: ⁨atlas⁩\. / })).toBeVisible();
+  await page.goto("/-/usage"); // a fresh load: not the project the service started first
+  await expect(page.getByRole("button", { name: /^Project: ⁨atlas⁩\. / })).toBeVisible();
+  await page.goto("/harbour");
+  await expect(page.getByRole("button", { name: /^Project: ⁨harbour⁩\. / })).toBeVisible();
+  await page.goto("/-/users");
+  await expect(page.getByRole("button", { name: /^Project: ⁨harbour⁩\. / })).toBeVisible();
+});
 
 test("Home groups projects by space, no space last; the filter narrows Home, Needs you and the switcher (FR-061)", async ({ page }) => {
   await signIn(page, "/");
@@ -193,7 +204,7 @@ test("Arabic at every width: space groups and the filter, right to left, axe cle
 test("the owner manages spaces: create, assign, rename, order, delete keeps the project (FR-060)", async ({ page }, info) => {
   await signIn(page, "/");
   await page.getByRole("link", { name: "Manage spaces" }).click();
-  await expect(page).toHaveURL(/#\/spaces$/);
+  await expect(page).toHaveURL(/\/-\/spaces$/);
   await expect(page.getByRole("heading", { level: 1, name: "Spaces" })).toBeVisible();
   const slug = `personal-${info.project.name}`; // its own per width, so runs never collide
   const create = page.getByRole("form", { name: "New space" });
@@ -344,7 +355,7 @@ test("a queue item from another project opens its own terminal, by its launch id
   const card = await mobile.getAttribute("data-card");
   const atlas = ((await (await page.request.get("/api/v1/cards?project=atlas")).json()) as { cards: { id: string; name: string }[] }).cards;
   expect(card).toBe(atlas.find((c) => c.name === "mobile")?.id);
-  const terminalAt = new RegExp(`#/p/atlas/t/mobile/terminal\\?card=${card}$`);
+  const terminalAt = new RegExp(`/atlas/agents/mobile/terminal\\?card=${card}$`);
   // Its session control, beside the link; on a phone, in the item it opens (010 FR-013).
   if (layoutOf(page) === "phone") {
     await mobile.click();

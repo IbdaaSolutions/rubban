@@ -8,12 +8,15 @@ is the same action as starting a conversation.
 
 | Method & path | Body / query | Result |
 |---------------|--------------|--------|
-| `GET /api/v1/projects/{p}/tickets` | `state`, `cursor`, `limit` | `{items: TicketItem[], next}` newest activity first. |
+| `GET /api/v1/projects/{p}/tickets` | `state`, `before` (the previous page's `next`, opaque) | `{items: TicketItem[], next}` newest activity first, 50 a page; ties on activity time ordered by number, so none is skipped; a bad `before` → 400 `bad_cursor`. |
 | `GET /api/v1/projects/{p}/refs/{ref}` | — | `{ticket: id, ref, conversation: id\|null, agent: string\|null}` or 404 (a thread ref resolves to its conversation, so `-backend` and `-backend-2` differ). Accepts `1083`, `RB-1083`, `RB-1083-backend`, old-prefix refs. |
 | `GET /api/v1/tickets/{id}` | — | `TicketDetail`. |
-| `POST /api/v1/projects/{p}/tickets` | `{agent: ''\|member, with?: [], mode?, preset?, text?}` | Starts a ticket (replaces the conversation start for new work; `POST …/conversations` stays as an alias that creates a ticket). |
-| `PATCH /api/v1/tickets/{id}` | `{title?, state?: open\|closed\|archived, lead_may_add?: true\|false\|null}` | Close stops running threads (the board confirms first, listing them). |
-| `POST /api/v1/tickets/{id}/agents` | `{agent, choice?: start\|switch\|alongside}` | Adds and starts. Busy member without `choice` → 409 `{reason: busy_elsewhere, holders: [...]}`; `folder_full` → 409. |
+| `POST /api/v1/projects/{p}/conversations` | as 002, plus `alongside?: bool` | Every new conversation starts a ticket (implemented on the existing route; no separate ticket-start route). |
+| `PATCH /api/v1/tickets/{id}` | `{title?}` (rename) or `{lead_may_add?: true\|false\|null}` (owner only) | TicketDetail. |
+| `POST /api/v1/tickets/{id}/close` | — | Stops running threads (the board confirms first, listing them), then closes. |
+| `POST /api/v1/tickets/{id}/archive` | — | Archives a ticket and its threads (none may be running). |
+| `DELETE /api/v1/tickets/{id}/record` | — | Clears every thread's record. |
+| `POST /api/v1/tickets/{id}/agents` | `{agent, choice?: start\|switch\|alongside}` | Adds and starts. Busy member without `choice` → 409 `{reason: busy_elsewhere, holders: [...]}`; `folder_held` → 409. |
 | `DELETE /api/v1/tickets/{id}/agents/{agent}` | — | Stops the thread, marks removed. |
 | `POST /api/v1/tickets/{id}/reopen` | `{resume: bool}` | Reopen; with `resume`, each roster agent's latest thread is resumed; per-thread outcomes. |
 | `POST /api/v1/agent-requests/{id}` | `{decision: approve\|decline, choice?}` | Decide a lead request. |

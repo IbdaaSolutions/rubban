@@ -73,6 +73,7 @@ export function ProjectSettings({ project }: { project: string }) {
             <BoardStart project={project} detail={detail} onSaved={setDetail} />
             <RemoteControl project={project} detail={detail} onSaved={setDetail} />
             <ShowCost project={project} detail={detail} onSaved={setDetail} />
+            <Conversations project={project} detail={detail} onSaved={setDetail} />
             <ToolSwitches project={project} detail={detail} onSaved={setDetail} />
             <Presets project={project} presets={presets} onSaved={setPresets} />
             <BriefEditor project={project} />
@@ -285,6 +286,83 @@ function ShowCost({ project, detail, onSaved }: { project: string; detail: Proje
       </label>
       <p id={`${id}-note`} className="thread-record-note">
         {t("settings_project.show_cost_note")}
+      </p>
+      <Result saved={saved} failed={failed} />
+    </section>
+  );
+}
+
+/** 011: whether the Lead may bring agents into its conversations without asking (FR-014; each
+ *  conversation may say otherwise), and how many running threads one folder may hold (FR-020a).
+ *  Never worded like Claude Code's permission modes (FR-014a). */
+function Conversations({ project, detail, onSaved }: { project: string; detail: ProjectDetail; onSaved: (d: ProjectDetail) => void }) {
+  const { t } = useTranslation();
+  const [saved, setSaved] = useState<Saved>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const known = detail.tickets;
+  const [limit, setLimit] = useState(String(known.folder_limit));
+  const id = useId();
+  const save = async (change: { lead_may_add_agents?: boolean; folder_limit?: number }) => {
+    setSaved(null);
+    setFailed(null);
+    try {
+      const r = await api.projectSettings(project, { tickets: change });
+      if (r.tickets) {
+        onSaved({ ...detail, tickets: r.tickets });
+        setLimit(String(r.tickets.folder_limit));
+      }
+      setSaved("saved");
+    } catch (err) {
+      setFailed(refusalText(t, err));
+    }
+  };
+  const n = Number(limit);
+  const limitOk = Number.isInteger(n) && n >= 1 && n <= 8;
+  return (
+    <section className="panel panel-wide settings-section" aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`} className="sheet-title">
+        {t("settings_project.conversations")}
+      </h2>
+      <label className="filter-toggle" htmlFor={`${id}-lead`}>
+        <input
+          id={`${id}-lead`}
+          type="checkbox"
+          checked={known.lead_may_add_agents}
+          aria-describedby={`${id}-lead-note`}
+          onChange={(e) => void save({ lead_may_add_agents: e.target.checked })}
+        />
+        <span>{t("settings_project.lead_may_add")}</span>
+      </label>
+      <p id={`${id}-lead-note`} className="thread-record-note">
+        {t("settings_project.lead_may_add_note")}
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (limitOk) void save({ folder_limit: n });
+        }}
+      >
+        <label className="field" htmlFor={`${id}-limit`}>
+          <span>{t("settings_project.folder_limit")}</span>
+          <input
+            id={`${id}-limit`}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={8}
+            value={limit}
+            aria-describedby={`${id}-limit-note`}
+            onChange={(e) => setLimit(e.target.value)}
+          />
+        </label>
+        <div className="action-buttons">
+          <button type="submit" className="button button-primary" disabled={!limitOk || n === known.folder_limit}>
+            {t("organise.save")}
+          </button>
+        </div>
+      </form>
+      <p id={`${id}-limit-note`} className="thread-record-note">
+        {t("settings_project.folder_limit_note")}
       </p>
       <Result saved={saved} failed={failed} />
     </section>

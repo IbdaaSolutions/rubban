@@ -968,3 +968,78 @@ def test_a_reply_cleared_while_its_files_are_walked_records_no_version(
     ing.handle(v2("Stop", lid, reply="Made `out/a.png`."))
     assert repo.conversation_messages(ing.conn, cid).messages == []
     assert repo.file_versions(ing.conn, cid) == []
+
+
+# --- 011: tickets ---
+
+
+def _in_ticket(conn: sqlite3.Connection, cid: str, started_agent: str = "api") -> str:
+    """Put a conversation in a new ticket of its own, as its first thread."""
+    with repo.transaction(conn):
+        t = repo.create_ticket(conn, workspace="demo", prefix="DE", started_agent=started_agent)
+    conn.execute("UPDATE conversation SET ticket_id = ?, thread_ref = '' WHERE id = ?",
+                 (t.id, cid))  # fmt: skip
+    return t.id
+
+
+def test_clear_keeps_the_work_in_its_ticket_as_the_next_thread(locs: paths.Locations) -> None:
+    """011 spec edge case: after /clear the new conversation is the agent's next thread in the
+    same ticket (the address is the process's, unchanged)."""
+    ing, lid, cid = setup_v2(locs)
+    tid = _in_ticket(ing.conn, cid)
+    ing.handle(v2("SessionStart", lid, session_title="api", source="startup"))
+    new_sid = "01a15668-eac2-72fe-afa0-c2183fec0b11"
+    ing.handle(v2("SessionStart", lid, session_id=new_sid, session_title="api", source="clear"))
+    current = repo.current_session(ing.conn, lid)
+    assert current is not None
+    after = repo.get_conversation(ing.conn, current[0])
+    assert after is not None and (after.ticket_id, after.thread_ref) == (tid, "api-2")
+    ing.handle(v2("Stop", lid, session_id=new_sid, reply="after the clear"))
+    assert _replies(ing, after.id) == ["after the clear"]  # SC-005: by session, never by text
+    assert _replies(ing, cid) == []
+
+
+def test_resume_into_another_tickets_conversation_is_recorded_on_both(
+    locs: paths.Locations,
+) -> None:
+    """011 research R12: Rubban cannot stop a /resume typed in the session; it records it."""
+    ing, lid, cid = setup_v2(locs)
+    mine = _in_ticket(ing.conn, cid)
+    owned = "01a15668-eac2-72fe-afa0-c2183fec0c11"
+    other = repo.create_conversation(
+        ing.conn, workspace="demo", member="api", folder="/w/api", state="stopped",
+        claude_session_id=owned, bound_source="hook",
+    )  # fmt: skip
+    theirs = _in_ticket(ing.conn, other)
+    ing.handle(v2("SessionStart", lid, session_id=owned, session_title="api", source="resume"))
+    assert repo.current_session(ing.conn, lid) == (other, owned)
+    for tid, seen in ((mine, other), (theirs, cid)):
+        rows = [r for r in repo.ticket_events(ing.conn, tid) if r["kind"] == "resumed_in"]
+        assert len(rows) == 1 and seen in rows[0]["detail"]
+
+
+def test_the_first_threads_replies_name_the_ticket_then_it_settles(locs: paths.Locations) -> None:
+    """011 FR-031 to FR-033 (research R5): the reply is kept exactly; only its last line names."""
+    ing, lid, cid = setup_v2(locs)
+    tid = _in_ticket(ing.conn, cid)
+    ing.handle(v2("SessionStart", lid, session_title="api", source="startup"))
+    replies = ["Looking.\n[[title: Duo layout]]", "No title this time.",
+               "Done.\n[[title: تخطيط شاشة Duo]]", "Later.\n[[title: Too late]]"]  # fmt: skip
+    seen = []
+    for text in replies:
+        ing.handle(v2("Stop", lid, reply=text))
+        t = repo.require_ticket(ing.conn, tid)
+        seen.append((t.title, t.title_source, t.title_settled))
+    arabic = ("تخطيط شاشة Duo", "session", True)
+    assert seen == [("Duo layout", "session", False), ("Duo layout", "session", False), arabic,
+                    arabic]  # fmt: skip
+    assert _replies(ing, cid) == replies  # kept exactly as received, marker lines and all
+
+
+def test_a_member_threads_title_line_never_renames_the_ticket(locs: paths.Locations) -> None:
+    ing, lid, cid = setup_v2(locs)
+    tid = _in_ticket(ing.conn, cid, started_agent="")  # started on the lead
+    ing.conn.execute("UPDATE conversation SET thread_ref = 'api' WHERE id = ?", (cid,))
+    ing.handle(v2("SessionStart", lid, session_title="api", source="startup"))
+    ing.handle(v2("Stop", lid, reply="ok\n[[title: Not mine to give]]"))
+    assert repo.require_ticket(ing.conn, tid).title == ""

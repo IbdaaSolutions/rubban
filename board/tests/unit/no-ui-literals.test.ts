@@ -1,3 +1,7 @@
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { RuleTester } from "eslint";
 import tseslint from "typescript-eslint";
 import { Linter } from "eslint";
@@ -62,4 +66,32 @@ test.each([
 
 test("the Modal itself passes the lint", () => {
   expect(lintModal("const a = <Modal className=\"sheet\" label={t('x')} onClose={close}>{body}</Modal>;")).toEqual([]);
+});
+
+// 011: a ticket is called a "conversation" on the board, with its reference (maintainer
+// decision, spec Clarifications): no board string may say "ticket", in any language that has a
+// word for it here. Keys may (they are never shown); values may not.
+const DENY: Record<string, RegExp> = {
+  en: /ticket/i,
+  ar: /تذكرة|تذاكر|التذكرة|التذاكر/, // محادثة is the conversation, خيط its thread
+};
+
+const saying = (deny: RegExp, node: unknown, at = ""): string[] => {
+  if (typeof node === "string") return deny.test(node) ? [at] : [];
+  if (node && typeof node === "object")
+    return Object.entries(node as Record<string, unknown>).flatMap(([k, v]) => saying(deny, v, at ? `${at}.${k}` : k));
+  return [];
+};
+
+test.each(Object.keys(DENY))("no %s board string says ticket", (code) => {
+  const catalogue: unknown = JSON.parse(readFileSync(join(process.cwd(), "..", "i18n", code, "board.json"), "utf-8"));
+  expect(saying(DENY[code] as RegExp, catalogue)).toEqual([]);
+});
+
+test("the ticket check fails on a planted English string", () => {
+  expect(saying(DENY.en as RegExp, { roster: { heading: "In this Ticket", already_in_ticket: "Already here" } })).toEqual(["roster.heading"]);
+});
+
+test("the ticket check fails on a planted Arabic string", () => {
+  expect(saying(DENY.ar as RegExp, { roster: { heading: "في هذه التذكرة", tickets: "في هذه المحادثة" } })).toEqual(["roster.heading"]);
 });

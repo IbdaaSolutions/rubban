@@ -517,3 +517,84 @@ def test_a_room_message_of_exactly_compact_compacts_the_lead(locs, tmp_path, mon
     monkeypatch.setattr(type(e.board), "claude_version", lambda _self: (2, 1, 305))
     r = send(e, csrf, {"text": "/compact"})
     assert r.status_code == 409 and r.json()["error"]["code"] == "too_old"
+
+
+# --- 011: the open conversation's room (FR-013, research R7) ---
+
+
+def ticket_room(e: Env, lead_id: str | None) -> str:
+    """A ticket started on the lead, whose lead thread runs in ``lead_id``."""
+    conn = e.board.conn
+    with repo.transaction(conn):
+        t = repo.create_ticket(conn, workspace="demo", prefix="DE", started_agent="")
+        cid = repo.create_conversation(conn, workspace="demo", member=None, folder="/w/lead",
+                                       ticket_id=t.id)  # fmt: skip
+    assert lead_id is not None
+    repo.link_launch(conn, lead_id, cid, "lead-conv")
+    return t.id
+
+
+def member_thread(e: Env, tid: str, member: str = "api") -> str:
+    conn = e.board.conn
+    cid = repo.create_conversation(conn, workspace="demo", member=member, folder=f"/w/{member}",
+                                   ticket_id=tid, thread_ref=member)  # fmt: skip
+    lid = repo.record_launch(
+        conn, workspace="demo", member=member, kind="member_session",
+        tmux_session=f"rub_demo_{member}", tmux_window=f"DE-1-{member}", argv=["claude"],
+        settings_path=None, session_name=f"DE-1-{member}",
+    )  # fmt: skip
+    repo.link_launch(conn, lid, cid, f"{member}-conv")
+    repo.add_observation(conn, launch_id=lid, source="hook:x", kind="session_started")
+    return lid
+
+
+def test_a_mention_in_a_conversation_names_the_members_address(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    e, fake, csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
+    tid = ticket_room(e, lead_id)
+    member_thread(e, tid)
+    r = send(e, csrf, {"ticket": tid, "mentions": ["api"], "text": ARABIC})
+    assert r.status_code == 202, r.text
+    # Rubban's own prefix names the address; the user's text is exactly as typed.
+    assert fake.events == [("paste", f"@api (DE-1-api) {ARABIC}"), ("enter", "rub_demo_lead")]
+
+
+def test_a_mentioned_member_starts_in_the_conversation_before_the_paste(
+    locs, tmp_path, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    from rubban.launch import conversation
+
+    e, fake, csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
+    tid = ticket_room(e, lead_id)
+    joined: list[tuple[str, str, int]] = []
+
+    def join(locs, conn, ws, *, ticket, member, user_id, added_how, origin):  # type: ignore[no-untyped-def]
+        joined.append((ticket, member, len(fake.events)))
+        lid = member_thread(e, ticket, member)
+        repo.add_to_roster(e.board.conn, ticket, member, added_by="user", added_how=added_how,
+                           source="board")  # fmt: skip
+        cid = repo.latest_thread(e.board.conn, ticket, member)
+        assert cid is not None
+        return conversation.Started(cid.id, lid, "started")
+
+    monkeypatch.setattr(conversation, "join", join)
+    r = send(e, csrf, {"ticket": tid, "mentions": ["api"], "text": "hello"})
+    assert r.status_code == 202, r.text
+    assert joined == [(tid, "api", 0)]  # started before anything was pasted
+    assert fake.events[0] == ("paste", "@api (DE-1-api) hello")
+    assert [x.agent for x in repo.roster(e.board.conn, tid)] == ["", "api"]
+
+
+def test_a_mentioned_member_that_cannot_join_sends_nothing(locs, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from rubban.launch import conversation
+
+    e, fake, csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
+    tid = ticket_room(e, lead_id)
+
+    def busy(*_a: object, **_k: object) -> conversation.Started:
+        raise conversation.LaunchRefusedError("busy_elsewhere", conversation="x", holders=["x"])
+
+    monkeypatch.setattr(conversation, "join", busy)
+    r = send(e, csrf, {"ticket": tid, "mentions": ["api"], "text": "hello"})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "busy_elsewhere"
+    assert fake.events == []  # the user chooses first (FR-020); nothing reached the lead
+    assert e.client.get("/api/v1/room").json()["messages"] == []

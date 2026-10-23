@@ -261,6 +261,10 @@ export interface FileRef {
 export interface ConversationItem {
   id: string;
   project: string;
+  // 011 (contracts/api.md): its ticket and thread reference, once the service sends them.
+  ticket?: string | null;
+  ref?: string | null;
+  thread_ref?: string | null;
   member: string | null; // null: the lead
   former_member: boolean;
   title: string; // may be "": the board shows its own wording for an untitled conversation
@@ -361,6 +365,7 @@ export interface SearchHit {
   member: string | null;
   author: "user" | "lead" | "agent" | null;
   created_at: string;
+  ref?: string | null; // 011: its conversation's thread reference (HA-3-site), when it has one
   excerpt: { text: string; highlights: [number, number][] };
 }
 
@@ -416,6 +421,14 @@ export interface ProjectDetail extends WorkspaceInfo {
   lead_remote_control_effective?: boolean;
   show_cost?: boolean; // 008: show Claude Code's cost estimate for this project (default off)
   tools?: Tools; // 007: the workbench switches (research W1, W9.12)
+  tickets: TicketSettings; // 011: the project's conversation settings
+}
+
+/** 011: the project's conversation settings the board may change (the prefix is the CLI's). */
+export interface TicketSettings {
+  lead_may_add_agents: boolean;
+  folder_limit: number; // running threads one folder may hold, 1-8
+  prefix?: string | null;
 }
 
 // 007 (research W1): the project's workbench tools, each off until the owner turns it on. Notes
@@ -528,6 +541,9 @@ export interface ConversationRecord {
 }
 
 export interface Me {
+  // 011: the signed-in user's id, when the service sends it (the last conversation opened on this
+  // device is remembered per user); absent from older services, then the username is used.
+  id?: string;
   username: string;
   display_name: string;
   locale: string | null;
@@ -566,7 +582,7 @@ export interface ProjectSummary {
   needs_you: number;
   // Counted by the header's rule (waiting, ready to review, failed turn, unknown not starting).
   // error is read when present: a failed turn says so, as on the card.
-  needs_you_items: NeedsYouItem[];
+  needs_you_items: (NeedsYouItem | AgentRequestItem)[];
   // 005: one row per running or Rubban-stopped session (lead first), for Running now and Quiet.
   sessions?: SessionRow[];
   running_sessions: number;
@@ -594,7 +610,23 @@ export interface SessionFacts {
   permission_mode?: CardPermissionMode | null; // 010, as on the card, when the summary carries it
 }
 
+/** 011 FR-014: the Lead asks to bring an agent into its conversation; the user decides. */
+export interface AgentRequestItem {
+  kind: "agent_request";
+  request: string;
+  ticket: string;
+  ref: string;
+  title: string;
+  agent: string;
+  requested_at: string;
+  holders: TicketHolder[]; // where the agent runs now (approving may switch or run alongside)
+  // Why approving as is would be refused: busy in another conversation, or its folder is full
+  // (then only switching can make room); null: nothing holds it.
+  code?: "busy_elsewhere" | "folder_held" | null;
+}
+
 export interface NeedsYouItem extends SessionFacts {
+  ref?: string | null; // 011: the conversation thread it belongs to (FR-018)
   lane: Lane;
   card: string;
   tool?: string | null; // the tool a waiting session asks for: its name only
@@ -625,6 +657,95 @@ export interface WorkspaceInfo {
   workspace: string | null;
   members?: { name: string; role: string; path: string; stopped?: StopRecord | null }[];
   lead?: { enabled: boolean; running: boolean; stopped?: StopRecord | null; path?: string };
+}
+
+// 011 contracts/api.md: a ticket (on the board, a "conversation" shown with its reference) and
+// the agents taking part. The lead is the agent "". Refs and thread ids are labels for people,
+// shown untranslated and direction-isolated; the ids stay the keys.
+export type RosterState = "running" | "starting" | "stopped" | "not_started" | "busy_elsewhere" | "removed";
+
+export interface RosterAgent {
+  agent: string; // "" = the lead
+  former_member: boolean;
+  address: string; // its session's name for native messaging (FR-025)
+  thread_ref: string | null;
+  thread_id: string | null; // e.g. "HA-3-site"; null: no thread in this ticket yet
+  conversation: string | null;
+  card: string | null; // its running session's launch id (CardData.id); null: none runs for it
+  state: RosterState;
+  added_by: string;
+  added_how: string;
+  added_at: string;
+  removed_at: string | null;
+  // Where its state comes from (Constitution V): its thread's newest lifecycle event ("cli",
+  // "board", "tmux", "hook:…"), else "roster" with when it joined or left; a card says more.
+  state_source?: string | null;
+  state_at?: string | null;
+  // The conversations it runs in instead, while it has no running thread here (FR-016).
+  busy_in?: TicketHolder[];
+  // Other running threads in its folder (FR-023); null: it is alone there.
+  shared_folder?: SharedFolder | null;
+}
+
+export type WriteState = "read_only" | "changing_now" | "may_change" | "unknown";
+
+export interface SharedFolder {
+  level: "info" | "caution";
+  others: { conversation: string; agent: string | null; ref: string | null; title: string | null; write_state: WriteState; since: string | null }[];
+}
+
+export interface TicketItem {
+  id: string;
+  project: string;
+  number: number;
+  ref: string;
+  title: string; // may be "": the board shows its own wording for an untitled conversation
+  title_source: "first_message" | "session" | "user" | "migrated";
+  title_settled: boolean;
+  state: "open" | "closed" | "archived";
+  started_agent: string; // "" = the lead
+  roster: RosterAgent[];
+  created_at: string;
+  last_activity_at: string;
+}
+
+export interface TicketThread {
+  conversation: string;
+  agent: string;
+  thread_ref: string;
+  thread_id: string;
+  state: ConversationItem["state"];
+  created_at: string;
+}
+
+export interface TicketDetail extends TicketItem {
+  lead_may_add: boolean | null;
+  lead_may_add_effective: boolean;
+  threads: TicketThread[];
+}
+
+/** A typed reference resolved: its ticket, and for a thread reference that exact conversation. */
+export interface RefResolution {
+  ticket: string;
+  ref: string;
+  conversation: string | null;
+  agent: string | null;
+}
+
+/** What holds a busy agent or a full folder (409 busy_elsewhere / folder_held). */
+export interface TicketHolder {
+  conversation: string;
+  ref: string | null;
+  title: string | null;
+  project: string | null;
+}
+
+export type AddChoice = "start" | "switch" | "alongside";
+/** A launch's answer to a busy agent (011 FR-020); null: none chosen yet. */
+export type BusyLaunchChoice = "switch" | "alongside" | null;
+/** The two are exclusive: the service refuses both (400). */
+function busyBody(choice: BusyLaunchChoice): Record<string, boolean> {
+  return choice ? { [choice]: true } : {};
 }
 
 export class ApiError extends Error {
@@ -964,11 +1085,14 @@ export const api = {
   conversationUnlock: (id: string) =>
     call<{ session_lock: SessionLock | null }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/unlock`),
   // Project-bound: always say which project, never rely on the service's default.
-  roomSend: (project: string, mentions: string[], text: string, attachments: readonly string[]) =>
+  // 011: with the open conversation, mentioned members not running there start first; a busy
+  // one is refused (409 busy_elsewhere, holders in params) and nothing is pasted.
+  roomSend: (project: string, mentions: string[], text: string, attachments: readonly string[], ticket: string | null = null) =>
     call<{ outcome: string }>("POST", `/api/v1/room?project=${encodeURIComponent(project)}`, {
       mentions,
       text,
       ...withAttachments(attachments),
+      ...(ticket ? { ticket } : {}),
     }),
   // Saved prompts (006): the project's, a member's and the lead's, in one list.
   prompts: {
@@ -1027,6 +1151,9 @@ export const api = {
     // This launch only (D-27); null follows the member's or the project's setting; a name turns
     // it on with that title.
     remoteControl: boolean | string | null = null,
+    // 011 FR-020: the user's choice for an agent busy in another conversation: run beside its
+    // thread there, or switch (the service stops that thread, its record kept, then starts this).
+    busyChoice: BusyLaunchChoice = null,
   ) =>
     call<{ conversation: ConversationItem; warning: string | null; members?: ImplementResult[] }>(
       "POST",
@@ -1036,6 +1163,7 @@ export const api = {
         ...start,
         ...(copy ? { worktree: copy.worktree, ...(copy.confirm ? { confirm: true } : {}) } : {}),
         ...launchRemoteControl(remoteControl),
+        ...busyBody(busyChoice),
       },
     ),
   renameConversation: (id: string, title: string) =>
@@ -1092,9 +1220,17 @@ export const api = {
       remote_control?: boolean;
       show_cost?: boolean;
       tools?: Partial<Tools>;
+      tickets?: Partial<Pick<TicketSettings, "lead_may_add_agents" | "folder_limit">>;
     },
   ) =>
-    call<{ history: ProjectDetail["history"]; board: ProjectDetail["board"]; remote_control: boolean; show_cost?: boolean; tools?: Tools }>(
+    call<{
+      history: ProjectDetail["history"];
+      board: ProjectDetail["board"];
+      remote_control: boolean;
+      show_cost?: boolean;
+      tools?: Tools;
+      tickets?: TicketSettings;
+    }>(
       "PATCH",
       `/api/v1/projects/${encodeURIComponent(project)}/settings`,
       change,
@@ -1126,10 +1262,12 @@ export const api = {
     action: "resume" | "branch" | "related" | "stop",
     confirmUnknown = false,
     remoteControl: boolean | string | null = null,
+    busyChoice: BusyLaunchChoice = null, // 011 FR-020, as for startConversation
   ) => {
     const body = {
       ...(confirmUnknown ? { confirm_unknown: true } : {}),
       ...launchRemoteControl(remoteControl),
+      ...busyBody(busyChoice),
     };
     return call<{ conversation: ConversationItem }>(
       "POST",
@@ -1164,6 +1302,44 @@ export const api = {
   addUser: (username: string, password: string) => call<{ id: string }>("POST", "/api/v1/users", { username, password }),
   removeUser: (id: string) => call<{ ok: boolean }>("DELETE", `/api/v1/users/${encodeURIComponent(id)}`),
   revokeUser: (id: string) => call<{ ok: boolean }>("POST", `/api/v1/users/${encodeURIComponent(id)}/revoke`),
+  // 011 FR-014: the user's answer to a lead's request for an agent.
+  decideRequest: (id: string, decision: "approve" | "decline", choice: AddChoice = "start") =>
+    call<{ request: string; decision: string }>("POST", `/api/v1/agent-requests/${encodeURIComponent(id)}`, { decision, choice }),
+  // 011: tickets ("conversations" on the board). Opening one never starts a session (FR-017).
+  tickets: {
+    list: (project: string, state: "open" | "closed" | "archived" | "all" = "open", before: string | null = null) =>
+      call<{ items: TicketItem[]; next: string | null }>(
+        "GET",
+        `/api/v1/projects/${encodeURIComponent(project)}/tickets?${new URLSearchParams({ state, ...(before ? { before } : {}) }).toString()}`,
+      ),
+    get: (id: string) => call<TicketDetail>("GET", `/api/v1/tickets/${encodeURIComponent(id)}`),
+    resolve: (project: string, ref: string) =>
+      call<RefResolution>("GET", `/api/v1/projects/${encodeURIComponent(project)}/refs/${encodeURIComponent(ref)}`),
+    rename: (id: string, title: string) => call<TicketDetail>("PATCH", `/api/v1/tickets/${encodeURIComponent(id)}`, { title }),
+    // Adds and starts (or resumes) its thread. Without a choice a busy agent is refused (409
+    // busy_elsewhere, holders in params) for the user to choose switch or alongside.
+    addAgent: (id: string, agent: string, choice: AddChoice | null = null) =>
+      call<{ conversation: string; ticket: TicketDetail }>(
+        "POST",
+        `/api/v1/tickets/${encodeURIComponent(id)}/agents`,
+        choice ? { agent, choice } : { agent },
+      ),
+    // Owner only: lets the Lead bring agents in without asking (null: as the project says).
+    setLeadMayAdd: (id: string, value: boolean | null) =>
+      call<TicketDetail>("PATCH", `/api/v1/tickets/${encodeURIComponent(id)}`, { lead_may_add: value }),
+    // Close stops its running threads (records kept); reopen starts nothing unless resume.
+    close: (id: string) =>
+      call<{ ticket: TicketDetail; result: { stopped: string[] } }>("POST", `/api/v1/tickets/${encodeURIComponent(id)}/close`),
+    reopen: (id: string, resume: boolean) =>
+      call<{ ticket: TicketDetail; result: { threads: { agent: string; conversation: string; outcome: string }[] } }>(
+        "POST",
+        `/api/v1/tickets/${encodeURIComponent(id)}/reopen`,
+        { resume },
+      ),
+    // Stops its thread and takes it out; its records stay (FR-012).
+    removeAgent: (id: string, agent: string) =>
+      call<TicketDetail>("DELETE", `/api/v1/tickets/${encodeURIComponent(id)}/agents/${encodeURIComponent(agent)}`),
+  },
 };
 
 /** Which conversation a live thread shows, and whether retention shortened it (FR-006). */
@@ -1183,6 +1359,8 @@ export type LiveMessage =
   // 008: the plan windows, on change and on connect; null when none is newer than 6 h. Carried
   // as `plan`; a message with the windows' own fields at its top level is read the same.
   | ({ type: "plan_usage"; plan?: PlanUsage | null } & Partial<PlanUsage>)
+  // 011: the viewed ticket, on each snapshot while one is viewed ({"type":"view", ticket}).
+  | { type: "ticket"; project: string | null; ticket: TicketDetail }
   | { type: "pong" };
 
 /** The plan windows a plan_usage message carries (null: none to show). */

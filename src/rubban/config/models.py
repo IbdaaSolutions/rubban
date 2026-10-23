@@ -9,6 +9,7 @@ import ipaddress
 import os
 import re
 import tomllib
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -20,6 +21,8 @@ from rubban import paths
 SLUG = r"^[a-z0-9][a-z0-9-]{0,31}$"  # never starts with "-": names become CLI arguments
 # "all" is the room's everyone-mention; "room" is the lead's thread name (FR-088).
 RESERVED_MEMBER_NAMES = frozenset({"lead", "all", "room"})
+# 011 FR-005a: board addresses are /<project>/…; these are the service's own paths.
+RESERVED_PROJECT_NAMES = frozenset({"api", "term", "i18n", "console", "assets"})
 ROLE_MAX = 500
 _THIS_NET = ipaddress.ip_network("0.0.0.0/8")
 # The permission-bypass flag or mode, refused in commands Rubban runs unseen: plain, quoted or
@@ -158,6 +161,38 @@ class Tools(_Strict):
 TOOL_NAMES: tuple[str, ...] = tuple(Tools.model_fields)
 
 
+_PREFIX = re.compile(r"^[A-Za-z]{1,6}$")
+
+
+class TicketsCfg(_Strict):
+    """Conversations as tickets (011): the reference prefix (``RB`` in ``RB-1083``), whether the
+    lead may bring agents in without the user confirming, and how many running threads may share
+    one folder (data-model.md, ``[tickets]``)."""
+
+    prefix: str | None = None  # None: derived from the project name (``derive_prefix``)
+    lead_may_add_agents: bool = False
+    folder_limit: int = Field(default=3, ge=1, le=8)
+
+    @field_validator("prefix")
+    @classmethod
+    def _prefix(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        if not _PREFIX.match(v):
+            raise ValueError("ticket_prefix_invalid")
+        return v.upper()
+
+
+def derive_prefix(slug: str) -> str:
+    """The default prefix: the initials of a name of two to four words (``my-web-app`` → ``MWA``),
+    else its first two letters (``rubban`` → ``RU``); ``T`` for a name with no letters."""
+    words = [w for w in re.split(r"[-_]", slug) if any(c.isalpha() for c in w)]
+    if 2 <= len(words) <= 4:
+        return "".join(next(c for c in w if c.isalpha()) for w in words).upper()
+    letters = "".join(c for c in slug if c.isascii() and c.isalpha())
+    return letters[:2].upper() or "T"
+
+
 class BoardCfg(_Strict):
     # False: conversations start, resume and branch only from the CLI (FR-018).
     start_conversations: bool = True
@@ -188,6 +223,7 @@ class Workspace(_Strict):
     show_cost: bool = False
     history: History = History()
     board: BoardCfg = BoardCfg()
+    tickets: TicketsCfg = TicketsCfg()
     presets: tuple[Preset, ...] = ()
     members: tuple[Member, ...] = Field(min_length=1)
 
@@ -195,6 +231,8 @@ class Workspace(_Strict):
 
     @model_validator(mode="after")
     def _checks(self) -> Workspace:
+        if self.name in RESERVED_PROJECT_NAMES:
+            raise ValueError("project_name_reserved")
         names = [m.name for m in self.members]
         if len(names) != len(set(names)):
             raise ValueError("member_names_not_unique")
@@ -208,6 +246,10 @@ class Workspace(_Strict):
         if len(preset_names) != len(set(preset_names)):
             raise ValueError("preset_names_not_unique")
         return self
+
+    @property
+    def ticket_prefix(self) -> str:
+        return self.tickets.prefix or derive_prefix(self.name)
 
     def member(self, name: str) -> Member | None:
         return next((m for m in self.members if m.name == name), None)
@@ -381,6 +423,8 @@ def dump_workspace(ws: Workspace) -> str:
             data.pop(section)
     if not data.get("presets"):
         data.pop("presets", None)
+    if data.get("tickets") == TicketsCfg().model_dump(mode="json", exclude_none=True):
+        data.pop("tickets")
     return tomli_w.dumps(data)
 
 
@@ -389,6 +433,16 @@ def save_workspace(locs: paths.Locations, ws: Workspace) -> Path:
     target = locs.workspaces / f"{ws.name}.toml"
     paths.write_private_file(target, dump_workspace(ws).encode("utf-8"))
     return target
+
+
+def prefix_clashes(workspaces: Sequence[Workspace]) -> dict[str, list[str]]:
+    """Prefixes used by more than one project, each with the projects using it. A reference must
+    name one ticket (FR-003); the historical prefixes in the state database are checked by the
+    commands that change a prefix."""
+    by_prefix: dict[str, list[str]] = {}
+    for ws in workspaces:
+        by_prefix.setdefault(ws.ticket_prefix, []).append(ws.name)
+    return {p: names for p, names in by_prefix.items() if len(names) > 1}
 
 
 def list_workspaces(locs: paths.Locations) -> list[str]:

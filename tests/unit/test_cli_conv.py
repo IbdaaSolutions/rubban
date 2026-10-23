@@ -315,7 +315,7 @@ def test_attach_opens_the_conversations_window(
     monkeypatch.setattr(cli_conv.os, "execv", lambda _p, argv: seen.append(list(argv)))  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
     code, out = invoke("attach", c.id[:13])
     assert code == 0, out
-    assert seen == [tmux.view_argv("rub_demo_api", "claude")]
+    assert seen == [tmux.view_argv("rub_demo_api", "DE-1")]
     assert invoke("stop", c.id, "--yes")[0] == 0
     assert invoke("attach", c.id)[0] == 3
 
@@ -495,3 +495,188 @@ def test_an_ended_session_says_what_it_started_with(locs: paths.Locations) -> No
         shown = session._config_json(ws, lch)  # pyright: ignore[reportPrivateUsage]
         assert shown["remote_control_reading"] == "argv"
     conn.close()
+
+
+# --- 011: rub ticket (contracts/cli.md) ---
+
+
+def ticket(*args: str) -> tuple[int, str]:
+    r = cli.invoke(app, ["ticket", *args])
+    return r.exit_code, r.output
+
+
+def test_ticket_new_with_list_show_rename_and_remove(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    code, out = ticket("new", "--with", "web")
+    assert code == 0, out
+    assert msg("cli:ticket.started", ref="DE-1", who=msg("cli:conv.lead")) in out
+    assert msg("cli:ticket.joined", ref="DE-1", who="web") in out
+    code, out = ticket("list", "--json")
+    assert code == 0, out
+    [t] = json.loads(out)["tickets"]
+    assert t["ref"] == "DE-1" and [r["agent"] for r in t["roster"]] == ["", "web"]
+    assert [r["thread"] for r in t["roster"]] == ["DE-1", "DE-1-web"]
+    for ref in ("1", "de-1", "DE-1-web"):  # a number, any case, a thread reference
+        code, out = ticket("show", ref)
+        assert code == 0 and "DE-1-web" in out, out
+    assert ticket("show", "2")[0] == 2
+    assert ticket("rename", "1", "Pricing page")[0] == 0
+    assert json.loads(ticket("show", "1", "--json")[1])["title_source"] == "user"
+    assert ticket("remove", "1", "")[0] == 2  # the agent it started on stays
+    code, out = ticket("remove", "1", "web", "--yes")
+    assert code == 0, out
+    roster = json.loads(ticket("show", "1", "--json")[1])["roster"]
+    assert [(r["agent"], r["removed_at"] is not None, r["running"]) for r in roster] == [
+        ("", False, True), ("web", True, False)]  # fmt: skip
+    # `rub conv` takes a thread reference too.
+    code, out = invoke("stop", "DE-1", "--yes")
+    assert code == 0, out
+
+
+def test_ticket_new_on_a_busy_member_needs_alongside(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    assert ticket("new", "api")[0] == 0
+    code, out = ticket("new", "api")
+    assert code == 4, out  # FR-020: switch or run alongside, never by itself
+    assert ticket("new", "api", "--alongside")[0] == 0
+    assert [t["ref"] for t in json.loads(ticket("list", "--json")[1])["tickets"]] == [
+        "DE-2", "DE-1"]  # fmt: skip
+
+
+def test_ticket_add_switch_and_alongside(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """FR-020: a member busy in another conversation joins only by the user's choice."""
+    assert ticket("new", "api")[0] == 0  # DE-1, started on api
+    assert ticket("new")[0] == 0  # DE-2, on the lead
+    assert ticket("add", "2", "api")[0] == 4  # busy in DE-1
+    assert ticket("add", "2", "api", "--switch", "--alongside")[0] == 2
+    code, out = ticket("add", "2", "api", "--alongside")
+    assert code == 0, out
+    assert ticket("add", "2", "api", "--alongside")[0] == 4  # already running there
+    shown = {t["ref"]: t for t in json.loads(ticket("list", "--json")[1])["tickets"]}
+    assert [r["running"] for r in shown["DE-1"]["roster"]] == [True]
+    assert ticket("remove", "2", "api", "--yes")[0] == 0
+    code, out = ticket("add", "2", "api", "--switch", "--yes")  # DE-1's api thread stops
+    assert code == 0, out
+    shown = {t["ref"]: t for t in json.loads(ticket("list", "--json")[1])["tickets"]}
+    assert [r["running"] for r in shown["DE-1"]["roster"]] == [False]
+    roster = [(r["agent"], r["running"]) for r in shown["DE-2"]["roster"]]
+    assert roster == [("", True), ("api", True)]
+
+
+def _as_session(launch_id: str) -> dict[str, str]:
+    """The environment Rubban gives a launched session's own processes (011 R6), with a known
+    secret (the launch keeps only its hash)."""
+    from rubban.launch import settings
+
+    conn = db.connect(paths.resolve().database)
+    conn.execute("UPDATE launch_record SET hook_token_hash = ? WHERE id = ?",
+                 (settings.token_hash("t0k3n"), launch_id))  # fmt: skip
+    return {conv.LAUNCH_ENV: launch_id, conv.TOKEN_ENV: "t0k3n"}
+
+
+def as_session(env: dict[str, str], *args: str) -> tuple[int, str]:
+    r = cli.invoke(app, ["ticket", *args], env=env)
+    return r.exit_code, r.output
+
+
+def test_request_agent_is_for_the_lead_and_waits_for_the_user(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    assert ticket("new")[0] == 0
+    conn = db.connect(locs.database)
+    lead = next(lch for lch in repo.active_launches(conn, "demo") if lch.kind == "lead_session")
+    # From a plain shell, or with a wrong secret: refused, whatever it names.
+    assert ticket("request-agent", "api") == (3, "refused not_a_lead_session\n")
+    forged = {conv.LAUNCH_ENV: lead.id, conv.TOKEN_ENV: "guess"}
+    assert as_session(forged, "request-agent", "api")[0] == 3
+    env = _as_session(lead.id)
+    code, out = as_session(env, "request-agent", "api", "--wait", "0")
+    assert code == 0 and out.startswith("pending "), out
+    request = out.split()[1]
+    assert request in ticket("requests")[1]
+    assert as_session(env, "request-agent", "nobody")[1] == "refused unknown_member\n"
+    code, out = ticket("approve", request)
+    assert code == 0, out
+    assert as_session(env, "request-agent", "--status", request)[1] == "joined DE-1-api\n"
+    roster = as_session(env, "roster")[1].splitlines()
+    assert roster == ["DE-1\tlead\trunning", "DE-1-api\tapi\trunning"]
+    # A member's session is not the lead: it may neither ask for members nor read the roster
+    # (and Rubban never gives it the launch secret to try with).
+    member = next(lch for lch in repo.active_launches(conn, "demo") if lch.member == "api")
+    assert as_session(_as_session(member.id), "request-agent", "web")[0] == 3
+    assert as_session(_as_session(member.id), "roster")[0] == 3
+
+
+def test_with_lead_may_add_agents_a_free_member_joins_at_once(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    assert ticket("new")[0] == 0
+    conn = db.connect(locs.database)
+    lead = next(lch for lch in repo.active_launches(conn, "demo") if lch.kind == "lead_session")
+    t = repo.ticket_by_number(conn, "demo", 1)
+    assert t is not None
+    repo.set_lead_may_add(conn, t.id, True)
+    env = _as_session(lead.id)
+    assert as_session(env, "request-agent", "web")[1] == "joined DE-1-web\n"
+    # A member busy in another conversation still waits for the user (FR-020).
+    assert ticket("new", "api")[0] == 0
+    _code, out = as_session(env, "request-agent", "api", "--wait", "0")
+    assert out.startswith("pending "), out
+    assert ticket("decline", out.split()[1])[0] == 0
+    assert as_session(env, "request-agent", "--status", out.split()[1])[1] == "declined\n"
+
+
+def test_ticket_and_project_settings(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    assert ticket("new")[0] == 0
+    assert ticket("set", "1", "--lead-may-add-agents", "maybe")[0] == 2
+    assert ticket("set", "1", "--lead-may-add-agents", "on")[0] == 0
+    conn = db.connect(locs.database)
+    t = repo.ticket_by_number(conn, "demo", 1)
+    assert t is not None and t.lead_may_add is True
+    project = lambda *a: cli.invoke(app, ["project", "set", *a]).exit_code  # noqa: E731
+    assert project("--folder-limit", "9") == 2
+    assert project("--lead-may-add-agents", "on", "--folder-limit", "2") == 0
+    saved = cfg.load_workspace(locs.workspaces / "demo.toml")
+    assert (saved.tickets.lead_may_add_agents, saved.tickets.folder_limit) == (True, 2)
+    # The prefix moves; the old one stays this project's for good (FR-003).
+    assert project("--ticket-prefix", "ab") == 0
+    assert cfg.load_workspace(locs.workspaces / "demo.toml").ticket_prefix == "AB"
+    assert repo.prefix_owner(conn, "DE") == "demo" and repo.prefix_owner(conn, "AB") == "demo"
+    code, out = ticket("show", "DE-1")
+    assert code == 0 and "AB-1" in out, out  # an old reference still opens it
+
+
+def test_ticket_close_reopen_archive_and_clear(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """011 FR-040, FR-041: one conversation's threads as one."""
+    assert ticket("new", "--with", "web")[0] == 0
+    assert ticket("archive", "1")[0] == 4  # running: close it first
+    code, out = ticket("close", "1", "--yes")
+    assert code == 0 and msg("cli:ticket.closed", ref="DE-1", count=2) in out, out
+    shown = json.loads(ticket("show", "1", "--json")[1])
+    assert shown["state"] == "closed" and not any(r["running"] for r in shown["roster"])
+    assert ticket("new", "api", "--with", "web")[0] == 0  # web is free again
+    code, out = ticket("reopen", "1")
+    assert code == 0 and json.loads(ticket("show", "1", "--json")[1])["state"] == "open"
+    assert not any(r["running"] for r in json.loads(ticket("show", "1", "--json")[1])["roster"])
+    # Each thread reports its own outcome (here Claude Code kept no transcript to resume).
+    code, out = ticket("reopen", "1", "--resume")
+    assert code == 5, out
+    lead = msg("cli:ticket.thread_outcome", agent=msg("cli:conv.lead"), outcome="not_resumable")
+    assert (
+        lead in out
+        and msg("cli:ticket.thread_outcome", agent="web", outcome="not_resumable") in out
+    )
+    assert ticket("close", "2", "--yes")[0] == 0 and ticket("close", "1", "--yes")[0] == 0
+    assert ticket("archive", "1")[0] == 0
+    assert [t["ref"] for t in json.loads(ticket("list", "--state", "archived", "--json")[1])[
+        "tickets"]] == ["DE-1"]  # fmt: skip
+    assert ticket("unarchive", "1")[0] == 0
+    assert ticket("clear", "1", "--yes")[0] == 0

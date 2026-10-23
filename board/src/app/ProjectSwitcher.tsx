@@ -5,7 +5,7 @@ import { Menu } from "../components/Menu";
 import { countOptions } from "../components/numbers";
 import { ProjectState } from "./Home";
 import { useLive } from "./live";
-import { projectHref } from "./router";
+import { openProjectHref } from "./router";
 import { groupBySpace, inFilter, NO_SPACE, shownFilter, useSpaceFilter, useSpaces } from "./spaceList";
 import { SpaceName } from "./Spaces";
 
@@ -49,7 +49,7 @@ export function ProjectSwitcher() {
         {(close) => (
           <ul className="switcher-list">
             <li>
-              <a className="menu-item" href="#/" onClick={close}>
+              <a className="menu-item" href="/" onClick={close}>
                 {t("home.title")}
               </a>
             </li>
@@ -72,7 +72,7 @@ export function ProjectSwitcher() {
                   <li key={p.project}>
                     <a
                       className="menu-item switcher-item"
-                      href={projectHref(p.project)}
+                      href={openProjectHref(p.project)}
                       aria-current={p.project === project ? "page" : undefined}
                       onClick={close}
                     >

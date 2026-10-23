@@ -6,7 +6,8 @@ import { openConsole, useConsoleOffered } from "./consoleStore";
 import { itemHref } from "./Home";
 import { ROOM, useLive } from "./live";
 import { NewConversationDialog } from "./NewConversation";
-import { go, projectHref } from "./router";
+import { go, navigate, openProjectHref } from "./router";
+import { parseRef } from "./tickets";
 
 // The command palette (002 US4, FR-037): ⌘K or Ctrl+K, or the header's button on touch screens.
 // Search, switch project, start a new conversation, open what needs you. A combobox over a
@@ -16,7 +17,7 @@ import { go, projectHref } from "./router";
 export const OPEN_PALETTE = "rubban:palette";
 
 function openHash(target: string): void {
-  window.location.hash = target;
+  navigate(target);
 }
 
 interface Command {
@@ -63,6 +64,15 @@ export function CommandPalette() {
   const commands = useMemo<Command[]>(() => {
     const out: Command[] = [];
     const text = q.trim();
+    // 011 FR-005: a conversation's reference (3, HA-3, HA-3-site) opens it, first of all; the
+    // conversation address resolves it in the project being viewed (refs/), or says it is not there.
+    if (project && parseRef(text))
+      out.push({
+        id: "ref",
+        label: t("palette.open_ref", { ref: text }),
+        group: t("palette.go"),
+        run: () => go({ name: "ticket", project, ref: text, thread: null }),
+      });
     if (text.length >= 2)
       out.push({
         id: "search",
@@ -79,7 +89,7 @@ export function CommandPalette() {
         id: `p-${p.project}`,
         label: t("palette.go_project", { name: p.project }),
         group: t("palette.go"),
-        run: () => openHash(projectHref(p.project)),
+        run: () => openHash(openProjectHref(p.project)),
       });
     if (project && workspace?.workspace === project) {
       const threads = [
@@ -99,16 +109,19 @@ export function CommandPalette() {
       for (const p of projects ?? [])
         for (const item of p.needs_you_items)
           out.push({
-            id: `w-${p.project}-${item.card}`,
-            label: t("palette.open_needs", {
-              name: item.kind === "lead_session" ? t("room.lead") : item.name,
-              project: p.project,
-            }),
+            id: `w-${p.project}-${item.kind === "agent_request" ? item.request : item.card}`,
+            label:
+              item.kind === "agent_request"
+                ? t("palette.open_request", { agent: item.agent, ref: item.ref, project: p.project })
+                : t("palette.open_needs", {
+                    name: item.kind === "lead_session" ? t("room.lead") : item.name,
+                    project: p.project,
+                  }),
             group: t("nav.needs_you"),
             run: () => openHash(itemHref(p.project, item)),
           });
     const needle = text.toLocaleLowerCase(i18n.language);
-    return out.filter((c) => c.id === "search" || !needle || c.label.toLocaleLowerCase(i18n.language).includes(needle)).slice(0, 40);
+    return out.filter((c) => c.id === "search" || c.id === "ref" || !needle || c.label.toLocaleLowerCase(i18n.language).includes(needle)).slice(0, 40);
   }, [q, projects, project, workspace, online, consoleOffered, t, i18n.language]);
 
   const pick = (c: Command | undefined) => {

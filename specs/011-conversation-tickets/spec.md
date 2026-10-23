@@ -35,7 +35,8 @@ Vocabulary is that of 001 to 010. New here:
 - **Ticket**: one piece of work across one or more agents. On the board it is called a
   **conversation**, always shown with its ID; each agent's part is a **thread**. It owns a title, a roster and its agents' threads.
 - **Ticket ID**: a short, human-friendly, per-project identifier, e.g. `RB-1083` (project prefix +
-  number). Never reused within a project.
+  number). Never reused within a project, except the newest number of a ticket nothing was ever
+  written in, which Rubban drops (FR-002).
 - **Roster**: the agents taking part in a ticket. Always includes the agent it started on.
 - **Agent thread**: one agent's 002 conversation inside a ticket. Its ID is the ticket ID plus the
   agent's name, e.g. `RB-1083-backend`; the thread the ticket started on carries the bare ticket
@@ -96,6 +97,26 @@ Codex recommended stop-and-switch for a busy agent.
   part is a "thread". "Ticket" stays the spec and CLI term. → Vocabulary, Assumptions.
 - Q: When a project is opened on the board, what appears first? → A: The conversation the user
   had open last, or else the most recently active one, with its agents on the left. → FR-011a.
+
+### Session 2026-10-22 (after trying the build)
+
+- Q: The left pane still lists every agent; how should conversations and agents both be
+  reachable? → A: Tabs with small icons at the top of the left pane: **Conversations** and
+  **Agents**. Clicking a conversation drills into its agents (with a way back); clicking an agent
+  drills into its threads across conversations. → FR-011b.
+- Q: "Not sure how to make it proper if one clicks a nested tab first." → A: The pane is drawn
+  from the address, never from click history: a deep link opens the right tab at the right depth
+  with a way back to its list, and a refresh shows the same thing. → FR-011b, FR-005a.
+- Q: Which addresses? → A: Clean paths that are the IDs the user sees, no `#`:
+  `/<project>/<REF>`, `/<project>/<REF>-<agent>`, `/<project>/agents/<agent>`, `/<project>`
+  (project home). Old `#/…` links redirect once. → FR-005a.
+- Q: Needs you as its own tab or pinned? → A: Pinned at the bottom of both tabs, and the user may
+  collapse it (to a one-line count); a new permission request opens it again. → FR-018a.
+- Q: (screenshot) The shared-folder warning? → A: Dismissable; and before anything starts a
+  thread in a folder where others run, a proper modal that waits for the user's click. The lead's
+  own folder (Rubban's) never warns. → FR-023a.
+- Q: (screenshot) Message layout? → A: The user's own messages on the other side of the thread
+  (inline end), like a chat. → FR-022a.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -276,7 +297,10 @@ shown as closed; reopen it, check each thread is resumed or shown as not resumab
 - **FR-001**: Rubban MUST create a ticket for every new conversation started from the board or the
   CLI, on the Lead or on a member.
 - **FR-002**: Every ticket MUST have an ID made of a per-project prefix and a number that increases
-  within the project and is never reused, even after a ticket is cleared.
+  within the project and is never reused, even after a ticket is cleared. The one exception: a
+  ticket nothing was ever written in (no message or reply, no user title, no roster change,
+  nothing pinned, attached or captured) is dropped once no session works in it, and when it held
+  the newest number that number goes to the next ticket, so `rub up` restarts leave no gaps.
 - **FR-003**: The project prefix MUST be settable per project, default derived from the project
   name, and never shared: a prefix in use by one project, now or in the past (old refs keep
   working), cannot be taken by another.
@@ -287,6 +311,12 @@ shown as closed; reopen it, check each thread is resumed or shown as not resumab
   conversation.
 - **FR-005**: A ticket and an agent thread MUST be openable by ID from the board (address, list,
   ⌘K) and the CLI. A bare number MUST resolve within the current project.
+- **FR-005a**: Board addresses MUST be clean paths made of the IDs shown: `/<project>` (project
+  home), `/<project>/<REF>` (a conversation, its first thread), `/<project>/<REF>-<agent>[-N]`
+  (that thread), `/<project>/agents/<agent>` (an agent across conversations). A refresh or a
+  shared link MUST show the same conversation, thread and left-pane depth. Old `#/…` addresses
+  MUST redirect once to their clean form. Project names that would shadow the service's own paths
+  (`api`, `term`, `i18n`, `console`, `assets`) are refused.
 
 **Roster and agents on demand**
 
@@ -298,6 +328,11 @@ shown as closed; reopen it, check each thread is resumed or shown as not resumab
   open last on that device, or, failing that, the project's most recently active one; with no
   conversations yet, an empty new conversation on the Lead. The conversation list MUST be one
   action away. Opening it this way MUST NOT start any session (FR-017).
+- **FR-011b**: The left pane MUST have two tabs with icons, **Conversations** (open
+  conversations: reference, title, their agents, what needs the user) and **Agents** (every
+  member, with the conversations it runs in). Choosing a conversation shows its roster; choosing
+  an agent shows its threads; each with a way back to its list. Which tab and depth are shown
+  follows the address (FR-005a), so a deep link or refresh never depends on earlier clicks.
 - **FR-012**: The user MUST be able to add an agent to a ticket by mentioning it in a message or by
   choosing it, and remove an agent from a ticket, which stops its thread and keeps the record.
 - **FR-013**: Adding an agent MUST start (or resume) that agent's thread for the ticket before any
@@ -313,6 +348,8 @@ shown as closed; reopen it, check each thread is resumed or shown as not resumab
   agents only, never answer their prompts (Principle IV).
 - **FR-015**: `rub up` MUST start only the Lead. A member MUST start only when a ticket calls it
   or the user starts a ticket on it (`rub up --only MEMBER` starts a new ticket on that member).
+- **FR-018a**: The pinned "Needs you" section MAY be collapsed by the user (per device) to a
+  one-line count; it MUST open again when a new permission request arrives.
 - **FR-016**: The board MUST show each roster agent's real state for this ticket: not started,
   starting, running (with its 001 lane), stopped, busy in another ticket (naming it), or unknown.
 - **FR-017**: Opening a ticket MUST NOT start or resume any session by itself; it restores the
@@ -341,6 +378,10 @@ shown as closed; reopen it, check each thread is resumed or shown as not resumab
   box: which other tickets' threads work there and whether each may change files. The warning
   MUST be stronger when more than one of them may change files ("be careful asking for changes
   here"), and shown before a message is sent to such a thread.
+- **FR-023a**: The shared-folder warning MAY be dismissed (per device, per thread); it MUST show
+  again when the set of other threads or their write states change. Before any start that would
+  put a thread in a folder other threads already run in, the board MUST show a modal naming them
+  and start nothing until the user confirms. The lead's own (Rubban-owned) folder never warns.
 - **FR-024**: "May change files" MUST come only from what Rubban observes: a thread started in
   plan mode, or last reported in plan mode, is read-only; a thread seen running a file-changing
   tool this turn (004 progress, tool names only, in memory) is shown as **changing files now**;
@@ -351,6 +392,11 @@ shown as closed; reopen it, check each thread is resumed or shown as not resumab
   plus the agent, e.g. `RB-1083-backend`, shown beside it), so two threads of the same member in
   different tickets are never confused. A thread ID is a fixed label; the address is the one the
   running session actually has.
+
+- **FR-022a**: In a thread, the user's own messages MUST sit on the inline-end side and agents'
+  replies on the start side (direction from the locale, never a language check). A reply's last
+  line `[[title: …]]` MAY be drawn as a small "proposed title" tag; its characters stay in the
+  reply as received (Copy copies them).
 
 **Titles**
 

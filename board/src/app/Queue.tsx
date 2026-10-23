@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { CardData, NeedsYouItem, ProjectSummary, SessionLock, SessionRow } from "../api";
+import type { AgentRequestItem, CardData, NeedsYouItem, ProjectSummary, SessionLock, SessionRow } from "../api";
 import { displayState, stateClass, type DisplayState } from "../components/displayState";
 import { typing } from "../components/keys";
 import { LockMark } from "../components/LockMark";
@@ -24,7 +24,9 @@ import { href, openTerminal, threadHref } from "./router";
 // you, oldest first. J and K move, Enter opens, T opens that item's own terminal. No key answers
 // anything (FR-023): answers are buttons in the item, pressed on purpose.
 
-type QueueKind = "permission" | "reply" | "failed" | "rate_limited" | "stale" | "unknown";
+// 011: "agent_request" is the Lead asking to bring an agent in (FR-014), not a session's card.
+type CardKind = "permission" | "reply" | "failed" | "rate_limited" | "stale" | "unknown";
+type QueueKind = CardKind | "agent_request";
 
 // The word for each kind: a state the board names elsewhere keeps that one word (XI-b).
 const KIND_KEY: Record<QueueKind, string> = {
@@ -34,6 +36,7 @@ const KIND_KEY: Record<QueueKind, string> = {
   rate_limited: "display.rate_limited",
   stale: "display.stale",
   unknown: "queue.kind.unknown",
+  agent_request: "queue.kind.agent_request",
 };
 
 /** The catalogue key of a queue item's kind. */
@@ -41,14 +44,17 @@ export function kindKey(kind: QueueKind): string {
   return KIND_KEY[kind];
 }
 
-export interface QueueEntry {
-  project: string;
-  item: NeedsYouItem;
-  kind: QueueKind;
-  state: DisplayState;
-}
+export type QueueEntry =
+  | { project: string; item: NeedsYouItem; kind: CardKind; state: DisplayState }
+  | { project: string; item: AgentRequestItem; kind: "agent_request"; state: DisplayState };
 
-function kindOf(item: Pick<NeedsYouItem, "lane" | "reason" | "error">): QueueKind {
+/** A needs-you item that is a session's card (not a lead's request). */
+export const isCardItem = (item: NeedsYouItem | AgentRequestItem): item is NeedsYouItem => item.kind !== "agent_request";
+
+/** What names a queue entry in its address: its card, or its request. */
+export const entryId = (e: QueueEntry): string => (e.kind === "agent_request" ? e.item.request : e.item.card);
+
+function kindOf(item: Pick<NeedsYouItem, "lane" | "reason" | "error">): CardKind {
   const s = displayState({ lane: item.lane, reason: item.reason, error: item.error ?? false }, null).state;
   if (s === "waiting_on_me") return "permission";
   if (s === "rate_limited" || s === "failed" || s === "stale" || s === "unknown") return s;
@@ -61,27 +67,31 @@ const at = (iso: string | null | undefined) => (iso ? Date.parse(iso) : NaN);
  *  first; an item with no observation time goes last in its group. */
 export function queueOf(projects: ProjectSummary[]): QueueEntry[] {
   const all = projects.flatMap((p) =>
-    p.needs_you_items.map((item) => {
+    p.needs_you_items.map((item): QueueEntry => {
+      if (!isCardItem(item)) return { project: p.project, item, kind: "agent_request", state: "waiting_on_me" };
       const shown = displayState({ lane: item.lane, reason: item.reason, error: item.error ?? false }, null);
       return { project: p.project, item, kind: kindOf(item), state: shown.state };
     }),
   );
+  const when = (e: QueueEntry) => (e.kind === "agent_request" ? e.item.requested_at : e.item.observed_at);
   const oldest = (a: QueueEntry, b: QueueEntry) => {
-    const x = at(a.item.observed_at);
-    const y = at(b.item.observed_at);
+    const x = at(when(a));
+    const y = at(when(b));
     if (Number.isNaN(x)) return Number.isNaN(y) ? 0 : 1;
     if (Number.isNaN(y)) return -1;
     return x - y;
   };
+  // A question to answer first: permissions, then the Lead's requests, then the rest.
   return [
     ...all.filter((e) => e.kind === "permission").sort(oldest),
-    ...all.filter((e) => e.kind !== "permission").sort(oldest),
+    ...all.filter((e) => e.kind === "agent_request").sort(oldest),
+    ...all.filter((e) => e.kind !== "permission" && e.kind !== "agent_request").sort(oldest),
   ];
 }
 
 /** Sessions that run and need nothing (Running now), and the rest (Quiet). */
 function restOf(projects: ProjectSummary[]): { running: { project: string; row: SessionRow }[]; quiet: { project: string; row: SessionRow }[] } {
-  const needs = new Set(projects.flatMap((p) => p.needs_you_items.map((i) => `${p.project}\u0000${i.card}`)));
+  const needs = new Set(projects.flatMap((p) => p.needs_you_items.filter(isCardItem).map((i) => `${p.project}\u0000${i.card}`)));
   const rows = projects.flatMap((p) => (p.sessions ?? []).map((row) => ({ project: p.project, row })));
   const free = rows.filter(({ project, row }) => row.card === null || !needs.has(`${project}\u0000${row.card}`));
   return {
@@ -101,8 +111,8 @@ function actionFacts(
   };
 }
 
-export function queueHref(e: Pick<QueueEntry, "project" | "item">): string {
-  return href({ name: "queue", project: e.project, card: e.item.card });
+export function queueHref(e: QueueEntry): string {
+  return href({ name: "queue", project: e.project, card: entryId(e) });
 }
 
 const threadOf = (row: { kind: NeedsYouItem["kind"]; name: string }) => (row.kind === "lead_session" ? ROOM : row.name);
@@ -164,7 +174,38 @@ export function Queue({
     }
   };
 
+  // 011: the Lead asks to bring an agent into a conversation; deciding is in the opened item.
+  const requestRow = (e: Extract<QueueEntry, { kind: "agent_request" }>) => {
+    const key = `${e.project}\u0000${e.item.request}`;
+    const isSelected = selected === key;
+    return (
+      <li key={key} className={`queue-item is-attention${isSelected ? " is-selected" : ""}`}>
+        <a className="queue-link" href={queueHref(e)} aria-current={isSelected ? "true" : undefined} data-project={e.project}>
+          <span className={`queue-glyph state ${stateClass(e.state)}`} aria-hidden="true">
+            <StateIcon state={e.state} />
+          </span>
+          <span className="queue-main">
+            <span className="queue-top">
+              <span className={`queue-kind ${stateClass(e.state)}`}>{t(kindKey(e.kind))}</span>
+              <span className="queue-ref">
+                <Ltr value={e.item.ref} />
+              </span>
+              <span className="queue-age">{ageOf(e.item.requested_at)}</span>
+            </span>
+            <span className="queue-title">{t("queue.title.agent_request", { agent: e.item.agent })}</span>
+            {many && (
+              <span className="queue-project">
+                <Ltr value={e.project} />
+              </span>
+            )}
+          </span>
+        </a>
+      </li>
+    );
+  };
+
   const entryRow = (e: QueueEntry) => {
+    if (e.kind === "agent_request") return requestRow(e);
     const name = nameOf(e.item);
     const kindText = t(kindKey(e.kind)); // the tool is in the title, the detail says both
     const title =
@@ -211,6 +252,12 @@ export function Queue({
               <span className={`queue-kind ${stateClass(e.state)}`}>{kindText}</span>
               {resets && <span className="queue-resets">{resets}</span>}
               <LockMark lock={facts.lock} />
+              {/* 011 FR-018: which conversation's thread it is, when it is in one. */}
+              {e.item.ref && (
+                <span className="queue-ref">
+                  <Ltr value={e.item.ref} />
+                </span>
+              )}
               <span className="queue-age">{ageOf(e.item.observed_at)}</span>
             </span>
             <span className="queue-title">{title}</span>

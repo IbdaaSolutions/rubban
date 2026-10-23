@@ -14,7 +14,7 @@ import { Identity } from "../components/Identity";
 import { deckLayout } from "./deckOrder";
 import type { Layout } from "./layout";
 import { cardFor, needsYou, ROOM, shownFor, useLive } from "./live";
-import { href, threadHref } from "./router";
+import { href, threadHref, ticketHref } from "./router";
 import { Thread } from "./Thread";
 import { FILTER_KEY, FILTERS, type Filter } from "./filters";
 
@@ -100,6 +100,12 @@ export function Deck({ layout, owner }: { layout: Layout; owner: boolean }) {
         <h2 className="threads-heading" id="deck-title">
           {t("deck.team_count", countOptions(members.length, i18n.language))}
         </h2>
+        {/* 011 FR-011a: the conversation this user had open last here (else the newest), one step away. */}
+        {project && (
+          <a className="button button-quiet deck-conversation touch-target" href={ticketHref(project, null)}>
+            {t("roster.open_last")}
+          </a>
+        )}
         {members.length > 9 && (
           <div className="filters" role="group" aria-label={t("deck.filter_label")}>
             {FILTERS.map((f) => (

@@ -21,15 +21,15 @@ export function IconNav({ route, owner }: { route: Route; owner: boolean }) {
   );
   return (
     <nav className="inav" aria-label={t("inav.label")}>
-      {item("home", t("inav.home"), "#/", route.name === "home" || route.name === "queue")}
-      {item("search", t("inav.search"), "#/search", route.name === "search")}
-      {item("usage", t("inav.usage"), "#/usage", route.name === "usage")}
-      {owner && item("projects", t("inav.projects"), "#/spaces", route.name === "spaces")}
+      {item("home", t("inav.home"), "/", route.name === "home" || route.name === "queue")}
+      {item("search", t("inav.search"), "/-/search", route.name === "search")}
+      {item("usage", t("inav.usage"), "/-/usage", route.name === "usage")}
+      {owner && item("projects", t("inav.projects"), "/-/spaces", route.name === "spaces")}
       <button type="button" className="inav-i" onClick={openAccountMenu}>
         <Icon name="settings" size={20} />
         <span>{t("inav.settings")}</span>
       </button>
-      {owner && item("users", t("inav.users"), "#/users", route.name === "users")}
+      {owner && item("users", t("inav.users"), "/-/users", route.name === "users")}
     </nav>
   );
 }

@@ -8,9 +8,9 @@ import { relativeAge } from "../components/time";
 import { Confirm, refusalText } from "./ConversationActions";
 import { ROOM, useLive } from "./live";
 import { useLayout } from "./layout";
-import { Queue, queueOf, type QueueEntry } from "./Queue";
+import { entryId, Queue, queueOf, type QueueEntry } from "./Queue";
 import { QueueDetail } from "./QueueDetail";
-import { projectHref, threadHref } from "./router";
+import { href, openProjectHref, recordHref, threadHref } from "./router";
 import { groupBySpace, inFilter, shownFilter, useSpaceFilter, useSpaces } from "./spaceList";
 import { SpaceFilter, SpaceName } from "./Spaces";
 
@@ -87,6 +87,8 @@ export function outcomeText(t: (key: string, options?: Record<string, unknown>) 
 
 /** Where a needs-you item opens: its thread in its own project. */
 export function itemHref(project: string, item: ProjectSummary["needs_you_items"][number]): string {
+  // 011: a lead's request is decided in its queue item; it names its conversation there.
+  if (item.kind === "agent_request") return href({ name: "queue", project, card: item.request });
   return threadHref(project, item.kind === "lead_session" ? ROOM : item.name);
 }
 
@@ -125,13 +127,13 @@ function ProjectCard({ summary, grouped }: { summary: ProjectSummary; grouped: b
       <section aria-labelledby={heading}>
         {grouped ? (
           <h3 id={heading} className="project-name">
-            <a href={projectHref(name)}>
+            <a href={openProjectHref(name)}>
               <Ltr value={name} />
             </a>
           </h3>
         ) : (
           <h2 id={heading} className="project-name">
-            <a href={projectHref(name)}>
+            <a href={openProjectHref(name)}>
               <Ltr value={name} />
             </a>
           </h2>
@@ -211,7 +213,7 @@ function ProjectCard({ summary, grouped }: { summary: ProjectSummary; grouped: b
                   <strong>{m.lead ? t("room.lead") : <Ltr value={m.name} />}</strong>
                   <span className="action-body">{outcomeText(t, m.code)}</span>
                   {m.holder && (
-                    <a className="button" href={`#/c/${encodeURIComponent(m.holder)}`}>
+                    <a className="button" href={recordHref(m.holder)}>
                       {t("conversation.open_holder")}
                     </a>
                   )}
@@ -239,7 +241,7 @@ export function Home({ owner = false, open = null }: { owner?: boolean; open?: {
   const grouped = groups.some((g) => g.name !== null);
   // The queue (005 US1) leads; the projects follow (beside it on wider screens).
   const entries = queueOf(shown);
-  const found = open ? entries.findIndex((e) => e.project === open.project && e.item.card === open.card) : -1;
+  const found = open ? entries.findIndex((e) => e.project === open.project && entryId(e) === open.card) : -1;
   const selected = open ? `${open.project}\u0000${open.card}` : null;
   // A reply being read stays open after reading it marks it seen (it then leaves the queue), until
   // you move on. Nothing else is held: a permission that is no longer pending goes at once (VI).
@@ -249,14 +251,14 @@ export function Home({ owner = false, open = null }: { owner?: boolean; open?: {
     found >= 0
       ? (entries[found] ?? null)
       : open
-        ? (queueOf(projects ?? []).find((e) => e.project === open.project && e.item.card === open.card) ?? null)
+        ? (queueOf(projects ?? []).find((e) => e.project === open.project && entryId(e) === open.card) ?? null)
         : null;
-  const idOf = (e: QueueEntry | null) => (e ? `${e.project}\u0000${e.item.card}\u0000${e.kind}` : null);
+  const idOf = (e: QueueEntry | null) => (e ? `${e.project}\u0000${entryId(e)}\u0000${e.kind}` : null);
   if (current !== null && idOf(current) !== idOf(held)) setHeld(current);
   if (open === null && held !== null) setHeld(null);
   const keep =
     current === null && held !== null && held.kind === "reply" && open !== null &&
-    held.project === open.project && held.item.card === open.card;
+    held.project === open.project && entryId(held) === open.card;
   const shownEntry = current ?? (keep ? held : null);
   const at = found;
   if (open)
@@ -298,7 +300,7 @@ export function Home({ owner = false, open = null }: { owner?: boolean; open?: {
             <div className="home-tools">
               <SpaceFilter id={filterId} value={filter} onChange={choose} spaces={spaces} />
               {owner && (
-                <a className="button button-quiet" href="#/spaces">
+                <a className="button button-quiet" href="/-/spaces">
                   {t("spaces.manage")}
                 </a>
               )}

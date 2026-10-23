@@ -45,6 +45,7 @@ class Launch:
     # 008: what its status line was decided to be (installed, too_old, owner_off,
     # owner_unsupported, managed); None for a launch from before v14.
     statusline: str | None = None
+    session_name: str | None = None  # 011: the --name it was given (its address); None before
 
     @property
     def name(self) -> str:
@@ -104,6 +105,7 @@ def _launch(r: sqlite3.Row) -> Launch:
         brief_revision=r["brief_revision"],
         board_origin=bool(r["board_origin"]),
         statusline=r["statusline"],
+        session_name=r["session_name"],
     )
 
 
@@ -122,14 +124,16 @@ def record_launch(
     launch_mode: str | None = None,
     brief_revision: int | None = None,
     board_origin: bool = False,
+    session_name: str | None = None,
 ) -> str:
     lid = new_id()
     conn.execute(
         "INSERT INTO launch_record (id, workspace, member, kind, tmux_session, tmux_window, argv,"
         " settings_path, started_at, cwd, hook_token_hash, launch_mode, brief_revision,"
-        " board_origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " board_origin, session_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (lid, workspace, member, kind, tmux_session, tmux_window, json.dumps(argv), settings_path,
-         now(), cwd, hook_token_hash, launch_mode, brief_revision, int(board_origin)),
+         now(), cwd, hook_token_hash, launch_mode, brief_revision, int(board_origin),
+         session_name),
     )  # fmt: skip
     return lid
 
@@ -705,12 +709,22 @@ class ConversationError(RuntimeError):
 
 
 class FolderHeld(ConversationError):
-    """Another running conversation already works in this folder (R4, FR-012)."""
+    """The folder already holds as many running conversations as its project allows (R4,
+    FR-012; 011 FR-020a, D-30). ``holders`` are every conversation holding it, oldest first."""
 
-    def __init__(self, folder: str, holder: str) -> None:
+    def __init__(self, folder: str, holder: str, holders: Sequence[str] = ()) -> None:
         super().__init__("folder_held", holder)
         self.folder = folder
-        self.holder = holder  # the conversation holding the folder
+        self.holder = holder  # the conversation holding the folder (the oldest of several)
+        self.holders = tuple(holders) or (holder,)
+
+
+class AlreadyInTicket(ConversationError):
+    """The ticket already has a running thread for this agent (011 FR-020)."""
+
+    def __init__(self, holder: str) -> None:
+        super().__init__("already_in_ticket", holder)
+        self.holder = holder
 
 
 @dataclass(frozen=True)
@@ -734,6 +748,8 @@ class Conversation:
     last_activity_at: str
     pruned_at: str | None
     resume_failed: str | None
+    ticket_id: str | None = None  # 011: the ticket it belongs to (None only mid-migration)
+    thread_ref: str = ""  # 011: its fixed thread suffix in the ticket ("" for the first)
 
 
 @dataclass(frozen=True)
@@ -780,6 +796,8 @@ def _conversation(r: sqlite3.Row) -> Conversation:
         last_activity_at=r["last_activity_at"],
         pruned_at=r["pruned_at"],
         resume_failed=r["resume_failed"],
+        ticket_id=r["ticket_id"],
+        thread_ref=r["thread_ref"],
     )
 
 
@@ -824,18 +842,26 @@ def create_conversation(
     bound_source: str | None = None,
     brief_revision_started: int | None = None,
     at: str | None = None,
+    ticket_id: str | None = None,
+    thread_ref: str = "",
 ) -> str:
     """A new conversation (running by default: it is created as it starts). Pass
-    ``claude_session_id`` with ``bound_source="launch_flag"`` when Rubban chose the id."""
+    ``claude_session_id`` with ``bound_source="launch_flag"`` when Rubban chose the id. With a
+    ticket, it takes the ticket's title (011: one title per ticket)."""
     cid, at = new_id(), at or now()
+    if ticket_id is not None:
+        t = conn.execute("SELECT title FROM ticket WHERE id = ?", (ticket_id,)).fetchone()
+        if t is not None and t["title"]:
+            title = t["title"]
     conn.execute(
         "INSERT INTO conversation (id, workspace, member, folder, worktree, title, title_source,"
         " state, start_mode, origin, origin_id, claude_session_id, bound_at, bound_source,"
-        " brief_revision_started, created_at, last_activity_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " brief_revision_started, created_at, last_activity_at, ticket_id, thread_ref)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (cid, workspace, member, folder, worktree, title, title_source, state, start_mode, origin,
          origin_id, claude_session_id, at if claude_session_id else None,
-         bound_source if claude_session_id else None, brief_revision_started, at, at),
+         bound_source if claude_session_id else None, brief_revision_started, at, at,
+         ticket_id, thread_ref),
     )  # fmt: skip
     return cid
 
@@ -1208,7 +1234,10 @@ def rename_conversation(conn: sqlite3.Connection, conversation_id: str, title: s
     title = title.strip()
     if not title or len(title) > TITLE_MAX:
         raise ConversationError("bad_title", conversation_id)
-    _require(conn, conversation_id)
+    c = _require(conn, conversation_id)
+    if c.ticket_id is not None:  # one title per ticket (011): the whole ticket is renamed
+        set_ticket_title(conn, c.ticket_id, title, "user")
+        return
     conn.execute(
         "UPDATE conversation SET title = ?, title_source = 'user' WHERE id = ?",
         (title, conversation_id),
@@ -1264,6 +1293,14 @@ def title_from_first_message(conn: sqlite3.Connection, conversation_id: str, tex
     title = title_from_text(text)
     if not title:
         return False
+    t = conn.execute(
+        "SELECT t.id FROM ticket t JOIN conversation c ON c.ticket_id = t.id"
+        " WHERE c.id = ? AND t.title = '' AND t.title_source = 'first_message'",
+        (conversation_id,),
+    ).fetchone()
+    if t is not None:  # 011 FR-030: the ticket's provisional title, on all its threads
+        set_ticket_title(conn, t["id"], title, "first_message")
+        return True
     cur = conn.execute(
         "UPDATE conversation SET title = ? WHERE id = ? AND title = ''"
         " AND title_source = 'first_message'",
@@ -1555,7 +1592,7 @@ def _parse_rank_cursor(cursor: str) -> tuple[int, str, str]:
             raise ValueError("bad_cursor")
 
 
-# --- folder claims (R4: one running conversation per folder) ---------------------------------
+# --- folder claims (R4; 011 D-30: up to the project's limit of running conversations) --------
 
 
 def claim_folder(
@@ -1565,21 +1602,36 @@ def claim_folder(
     conversation_id: str,
     launch_id: str,
     at: str | None = None,
+    limit: int = 1,
 ) -> None:
     """Claim a real folder for a launch's conversation. Call it inside ``transaction`` with the
-    launch record, so both land or neither does. Raises FolderHeld naming the holder."""
+    launch record, so both land or neither does: the outermost level is BEGIN IMMEDIATE, so the
+    count read here cannot change before the insert. Raises FolderHeld when the folder already
+    holds ``limit`` running conversations (or this conversation is running already), and
+    AlreadyInTicket when the conversation's ticket already has a running thread for the same
+    agent (011 FR-020)."""
     folder = canonical_folder(folder)  # older rows were respelt once (db migration 11)
+    holders = folder_holders(conn, folder)
+    if conversation_id in holders or len(holders) >= limit:
+        raise FolderHeld(folder, holders[0] if holders else conversation_id, holders)
+    twin = conn.execute(
+        "SELECT f.conversation_id FROM folder_claim f JOIN conversation c"
+        " ON c.id = f.conversation_id JOIN conversation me ON me.id = ?"
+        " WHERE c.ticket_id = me.ticket_id AND c.member IS me.member AND c.id != me.id",
+        (conversation_id,),
+    ).fetchone()
+    if twin is not None:
+        raise AlreadyInTicket(twin["conversation_id"])
     try:
         conn.execute(
             "INSERT INTO folder_claim (folder, conversation_id, launch_id, claimed_at)"
             " VALUES (?, ?, ?, ?)",
             (folder, conversation_id, launch_id, at or now()),
         )
-    except sqlite3.IntegrityError as e:
-        holder = folder_holder(conn, folder)
-        if holder is None or "folder_claim.folder" not in str(e):
+    except sqlite3.IntegrityError as e:  # the conversation holds another folder already
+        if "folder_claim.conversation_id" not in str(e):
             raise
-        raise FolderHeld(folder, holder) from e
+        raise FolderHeld(folder, conversation_id, (conversation_id,)) from e
 
 
 def canonical_folder(folder: str) -> str:
@@ -1628,11 +1680,18 @@ def normalise_claims(conn: sqlite3.Connection) -> None:
                              (new, r["folder"]))  # fmt: skip
 
 
+def folder_holders(conn: sqlite3.Connection, folder: str) -> list[str]:
+    """Every running conversation holding a folder, oldest claim first."""
+    rows = conn.execute(
+        "SELECT conversation_id FROM folder_claim WHERE folder = ? ORDER BY claimed_at, rowid",
+        (canonical_folder(folder),),
+    ).fetchall()
+    return [r["conversation_id"] for r in rows]
+
+
 def folder_holder(conn: sqlite3.Connection, folder: str) -> str | None:
-    r = conn.execute(
-        "SELECT conversation_id FROM folder_claim WHERE folder = ?", (canonical_folder(folder),)
-    ).fetchone()
-    return r["conversation_id"] if r else None
+    holders = folder_holders(conn, folder)
+    return holders[0] if holders else None
 
 
 def launch_claims(conn: sqlite3.Connection, launch_id: str) -> bool:
@@ -3146,3 +3205,595 @@ def prune_console_lines(conn: sqlite3.Connection, keep_days: int) -> int:
     return conn.execute(
         "DELETE FROM console_line WHERE julianday(at) < julianday(?)", (cutoff,)
     ).rowcount
+
+
+# --- tickets (011: conversations as tickets, data-model.md) ----------------------------------
+
+TICKET_EVENT_DETAIL_KEYS = frozenset(
+    {"from_ticket", "reply_n", "choice", "request", "conversation"}
+)
+REQUEST_EXPIRY = timedelta(minutes=30)
+
+
+@dataclass(frozen=True)
+class Ticket:
+    id: str
+    workspace: str
+    number: int
+    title: str
+    title_source: str  # "first_message" | "session" | "user" | "migrated"
+    title_settled: bool
+    title_replies: int
+    state: str  # "open" | "closed" | "archived"
+    started_agent: str  # "" for the lead
+    lead_may_add: bool | None  # None: the project's setting
+    bootstrap: bool
+    created_at: str
+    last_activity_at: str
+    closed_at: str | None
+
+
+@dataclass(frozen=True)
+class RosterEntry:
+    agent: str  # "" for the lead
+    added_at: str
+    added_by: str  # "start" | "user" | "lead"
+    added_how: str  # "started" | "mention" | "choice" | "lead_request" | "migrated"
+    user_id: str | None
+    removed_at: str | None
+
+
+@dataclass(frozen=True)
+class AgentRequest:
+    id: str
+    ticket_id: str
+    agent: str
+    launch_id: str
+    state: str  # "pending" | "approved" | "declined" | "expired"
+    choice: str | None
+    requested_at: str
+    decided_at: str | None
+    decided_by: str | None
+
+
+def _ticket(r: sqlite3.Row) -> Ticket:
+    return Ticket(
+        id=r["id"], workspace=r["workspace"], number=r["number"], title=r["title"],
+        title_source=r["title_source"], title_settled=bool(r["title_settled"]),
+        title_replies=r["title_replies"], state=r["state"], started_agent=r["started_agent"],
+        lead_may_add=None if r["lead_may_add"] is None else bool(r["lead_may_add"]),
+        bootstrap=bool(r["bootstrap"]), created_at=r["created_at"],
+        last_activity_at=r["last_activity_at"], closed_at=r["closed_at"],
+    )  # fmt: skip
+
+
+def create_ticket(
+    conn: sqlite3.Connection,
+    *,
+    workspace: str,
+    prefix: str,
+    started_agent: str,
+    user_id: str | None = None,
+    source: str = "board",
+    bootstrap: bool = False,
+    at: str | None = None,
+) -> Ticket:
+    """A new ticket with the project's next number, its first roster row and its ``created``
+    event. Call it inside ``transaction`` with the conversation it starts. ``prefix_taken`` when
+    another project has ever numbered tickets under ``prefix`` (FR-003: a reference names one
+    ticket, for good)."""
+    at = at or now()
+    conn.execute(
+        "INSERT OR IGNORE INTO ticket_prefix (prefix, workspace, first_used_at) VALUES (?, ?, ?)",
+        (prefix, workspace, at),
+    )
+    owner = conn.execute("SELECT workspace FROM ticket_prefix WHERE prefix = ?", (prefix,))
+    if owner.fetchone()["workspace"] != workspace:
+        raise ConversationError("prefix_taken")
+    conn.execute(
+        "INSERT OR IGNORE INTO ticket_counter (workspace, next_number) VALUES (?, 1)",
+        (workspace,),
+    )
+    number = int(
+        conn.execute(
+            "UPDATE ticket_counter SET next_number = next_number + 1 WHERE workspace = ?"
+            " RETURNING next_number - 1",
+            (workspace,),
+        ).fetchone()[0]
+    )
+    tid = new_id()
+    conn.execute(
+        "INSERT INTO ticket (id, workspace, number, started_agent, bootstrap, created_at,"
+        " last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (tid, workspace, number, started_agent, int(bootstrap), at, at),
+    )
+    conn.execute(
+        "INSERT INTO ticket_agent (ticket_id, agent, added_at, added_by, added_how, user_id)"
+        " VALUES (?, ?, ?, 'start', 'started', ?)",
+        (tid, started_agent, at, user_id),
+    )
+    add_ticket_event(conn, tid, "created", source, agent=started_agent, user_id=user_id, at=at)
+    ticket = get_ticket(conn, tid)
+    assert ticket is not None
+    return ticket
+
+
+def get_ticket(conn: sqlite3.Connection, ticket_id: str) -> Ticket | None:
+    r = conn.execute("SELECT * FROM ticket WHERE id = ?", (ticket_id,)).fetchone()
+    return _ticket(r) if r else None
+
+
+def require_ticket(conn: sqlite3.Connection, ticket_id: str) -> Ticket:
+    t = get_ticket(conn, ticket_id)
+    if t is None:
+        raise ConversationError("not_found", ticket_id)
+    return t
+
+
+def ticket_by_number(conn: sqlite3.Connection, workspace: str, number: int) -> Ticket | None:
+    r = conn.execute(
+        "SELECT * FROM ticket WHERE workspace = ? AND number = ?", (workspace, number)
+    ).fetchone()
+    return _ticket(r) if r else None
+
+
+def prefix_owner(conn: sqlite3.Connection, prefix: str) -> str | None:
+    """The project that has numbered tickets under ``prefix``, now or before (FR-003)."""
+    r = conn.execute("SELECT workspace FROM ticket_prefix WHERE prefix = ?", (prefix.upper(),))
+    row = r.fetchone()
+    return row["workspace"] if row else None
+
+
+def reserve_prefix(conn: sqlite3.Connection, workspace: str, prefix: str) -> None:
+    """Record a project's (new) prefix for good; ``prefix_taken`` when another project has it."""
+    conn.execute(
+        "INSERT OR IGNORE INTO ticket_prefix (prefix, workspace, first_used_at) VALUES (?, ?, ?)",
+        (prefix, workspace, now()),
+    )
+    if prefix_owner(conn, prefix) != workspace:
+        raise ConversationError("prefix_taken")
+
+
+# Nothing was ever written in it, by the user, a session or in the terminal: no message or reply
+# row, none pruned, no prompt or turn end its sessions reported (a prompt typed in the terminal
+# while the service was down leaves no reply row, but its hook was seen), no usage that cost
+# anything (a session reports a zero sample as it starts, used or not), no user title and no
+# roster change.
+_UNUSED = (
+    "t.title_source != 'user' AND NOT EXISTS (SELECT 1 FROM conversation c"
+    " WHERE c.ticket_id = t.id AND (c.pruned_at IS NOT NULL OR EXISTS (SELECT 1 FROM"
+    " room_message m WHERE m.conversation_id = c.id) OR EXISTS (SELECT 1 FROM usage_sample u"
+    " WHERE u.conversation_id = c.id AND u.cost_usd > 0) OR EXISTS (SELECT 1 FROM"
+    " launch_conversation lc JOIN observation o ON o.launch_id = lc.launch_id"
+    " WHERE lc.conversation_id = c.id"
+    " AND o.source IN ('hook:UserPromptSubmit', 'hook:Stop')))) AND NOT EXISTS (SELECT 1 FROM"
+    " ticket_event e WHERE e.ticket_id = t.id AND e.kind NOT IN ('created'))"
+)
+_UNUSED_BOOTSTRAP = f"t.bootstrap = 1 AND {_UNUSED}"
+
+
+def list_tickets(
+    conn: sqlite3.Connection,
+    workspace: str,
+    *,
+    states: Sequence[str] = ("open",),
+    limit: int = 50,
+    before: str | None = None,
+) -> list[Ticket]:
+    """Newest activity first. An unused bootstrap ticket (011 research R9) is not listed.
+    ``before`` is a ``ticket_cursor``: the page after that ticket, so tickets sharing a time
+    (migrated ones all do) are never skipped at a page boundary. A bad one is ``bad_cursor``."""
+    marks = ", ".join("?" for _ in states)
+    args: list[object] = [workspace, *states]
+    page = ""
+    if before is not None:
+        at, number = _parse_page_cursor(before)
+        if not number.isdigit():
+            raise ValueError("bad_cursor")
+        page = " AND (t.last_activity_at, t.number) < (?, ?)"
+        args += [at, int(number)]
+    rows = conn.execute(
+        f"SELECT t.* FROM ticket t WHERE t.workspace = ? AND t.state IN ({marks}){page}"  # noqa: S608 - fixed fragments only
+        f" AND NOT ({_UNUSED_BOOTSTRAP}) ORDER BY t.last_activity_at DESC, t.number DESC"
+        " LIMIT ?",
+        (*args, limit),
+    ).fetchall()
+    return [_ticket(r) for r in rows]
+
+
+def ticket_cursor(t: Ticket) -> str:
+    """Where the next page of ``list_tickets`` starts: after this ticket."""
+    return _page_cursor(t.last_activity_at, str(t.number))
+
+
+def touch_ticket(conn: sqlite3.Connection, ticket_id: str, at: str | None = None) -> None:
+    conn.execute(
+        "UPDATE ticket SET last_activity_at = MAX(last_activity_at, ?) WHERE id = ?",
+        (at or now(), ticket_id),
+    )
+
+
+def add_ticket_event(
+    conn: sqlite3.Connection,
+    ticket_id: str,
+    kind: str,
+    source: str,
+    *,
+    agent: str | None = None,
+    user_id: str | None = None,
+    detail: Mapping[str, object] | None = None,
+    at: str | None = None,
+) -> str:
+    """What happened to a ticket and who asked; ``detail`` keeps only allow-listed scalars,
+    never text from a conversation (Constitution VI)."""
+    kept = {
+        k: v
+        for k, v in (detail or {}).items()
+        if k in TICKET_EVENT_DETAIL_KEYS and (v is None or isinstance(v, (str, int, bool)))
+    }
+    eid = new_id()
+    conn.execute(
+        "INSERT INTO ticket_event (id, ticket_id, at, kind, agent, user_id, source, detail)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (eid, ticket_id, at or now(), kind, agent, user_id, source,
+         json.dumps(kept, ensure_ascii=False, sort_keys=True)),
+    )  # fmt: skip
+    return eid
+
+
+def ticket_events(conn: sqlite3.Connection, ticket_id: str) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM ticket_event WHERE ticket_id = ? ORDER BY at, rowid", (ticket_id,)
+    ).fetchall()
+
+
+def roster(
+    conn: sqlite3.Connection, ticket_id: str, *, with_removed: bool = False
+) -> list[RosterEntry]:
+    """The agents taking part, in the order they joined (the agent it started on first)."""
+    removed = "" if with_removed else " AND removed_at IS NULL"
+    rows = conn.execute(
+        f"SELECT * FROM ticket_agent WHERE ticket_id = ?{removed}"  # noqa: S608 - fixed fragment
+        " ORDER BY added_by != 'start', added_at, agent",
+        (ticket_id,),
+    ).fetchall()
+    return [
+        RosterEntry(
+            r["agent"], r["added_at"], r["added_by"], r["added_how"], r["user_id"], r["removed_at"]
+        )
+        for r in rows
+    ]
+
+
+def in_roster(conn: sqlite3.Connection, ticket_id: str, agent: str) -> bool:
+    r = conn.execute(
+        "SELECT 1 FROM ticket_agent WHERE ticket_id = ? AND agent = ? AND removed_at IS NULL",
+        (ticket_id, agent),
+    ).fetchone()
+    return r is not None
+
+
+def add_to_roster(
+    conn: sqlite3.Connection,
+    ticket_id: str,
+    agent: str,
+    *,
+    added_by: str,
+    added_how: str,
+    source: str,
+    user_id: str | None = None,
+) -> bool:
+    """Add an agent (or bring a removed one back). False when it was already there."""
+    if in_roster(conn, ticket_id, agent):
+        return False
+    at = now()
+    conn.execute(
+        "INSERT INTO ticket_agent (ticket_id, agent, added_at, added_by, added_how, user_id)"
+        " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (ticket_id, agent) DO UPDATE SET"
+        " added_at = excluded.added_at, added_by = excluded.added_by,"
+        " added_how = excluded.added_how, user_id = excluded.user_id, removed_at = NULL",
+        (ticket_id, agent, at, added_by, added_how, user_id),
+    )
+    add_ticket_event(conn, ticket_id, "agent_added", source, agent=agent, user_id=user_id, at=at)
+    touch_ticket(conn, ticket_id, at)
+    return True
+
+
+def remove_from_roster(
+    conn: sqlite3.Connection, ticket_id: str, agent: str, *, source: str, user_id: str | None
+) -> bool:
+    """Take an agent out (its threads' records stay). The agent the ticket started on stays."""
+    t = require_ticket(conn, ticket_id)
+    if agent == t.started_agent:
+        raise ConversationError("starting_agent", ticket_id)
+    cur = conn.execute(
+        "UPDATE ticket_agent SET removed_at = ? WHERE ticket_id = ? AND agent = ?"
+        " AND removed_at IS NULL",
+        (now(), ticket_id, agent),
+    )
+    if cur.rowcount:
+        add_ticket_event(conn, ticket_id, "agent_removed", source, agent=agent, user_id=user_id)
+    return cur.rowcount == 1
+
+
+def ticket_conversations(conn: sqlite3.Connection, ticket_id: str) -> list[Conversation]:
+    """Every thread of a ticket, oldest first."""
+    rows = conn.execute(
+        "SELECT * FROM conversation WHERE ticket_id = ? ORDER BY created_at, id", (ticket_id,)
+    ).fetchall()
+    return [_conversation(r) for r in rows]
+
+
+def latest_thread(conn: sqlite3.Connection, ticket_id: str, agent: str) -> Conversation | None:
+    """An agent's newest thread in a ticket (the one its roster row shows)."""
+    r = conn.execute(
+        "SELECT * FROM conversation WHERE ticket_id = ? AND member IS ?"
+        " ORDER BY created_at DESC, id DESC LIMIT 1",
+        (ticket_id, agent or None),
+    ).fetchone()
+    return _conversation(r) if r else None
+
+
+def thread_by_ref(conn: sqlite3.Connection, ticket_id: str, thread_ref: str) -> Conversation | None:
+    r = conn.execute(
+        "SELECT * FROM conversation WHERE ticket_id = ? AND thread_ref = ?",
+        (ticket_id, thread_ref),
+    ).fetchone()
+    return _conversation(r) if r else None
+
+
+def thread_refs(conn: sqlite3.Connection, ticket_id: str) -> list[str]:
+    rows = conn.execute("SELECT thread_ref FROM conversation WHERE ticket_id = ?", (ticket_id,))
+    return [r["thread_ref"] for r in rows]
+
+
+def running_threads(
+    conn: sqlite3.Connection, workspace: str, member: str | None
+) -> list[Conversation]:
+    """An agent's running conversations across every ticket of the project (busy elsewhere)."""
+    rows = conn.execute(
+        "SELECT c.* FROM conversation c JOIN folder_claim f ON f.conversation_id = c.id"
+        " WHERE c.workspace = ? AND c.member IS ? ORDER BY f.claimed_at",
+        (workspace, member),
+    ).fetchall()
+    return [_conversation(r) for r in rows]
+
+
+def set_ticket_title(
+    conn: sqlite3.Connection,
+    ticket_id: str,
+    title: str,
+    source: str,
+    *,
+    user_id: str | None = None,
+    event_source: str = "board",
+) -> None:
+    """One title for the ticket and every thread of it, changed together (FR-034). A user's
+    title settles it (FR-033)."""
+    settled = 1 if source in ("user", "migrated") else None
+    conn.execute(
+        "UPDATE ticket SET title = ?, title_source = ?,"
+        " title_settled = COALESCE(?, title_settled) WHERE id = ?",
+        (title, source, settled, ticket_id),
+    )
+    conn.execute(
+        "UPDATE conversation SET title = ?, title_source = ? WHERE ticket_id = ?",
+        (title, "user" if source == "user" else "first_message", ticket_id),
+    )
+    if source == "user":
+        add_ticket_event(conn, ticket_id, "renamed", event_source, user_id=user_id)
+
+
+def record_title_reply(conn: sqlite3.Connection, ticket_id: str, proposal: str | None) -> bool:
+    """One recorded reply of the ticket's starting thread (FR-031 to FR-033): a proposal is taken
+    after replies 1 to 3; the title then settles. Nothing changes once settled or user-titled.
+    True when the title changed."""
+    t = require_ticket(conn, ticket_id)
+    if t.title_settled or t.title_source == "user" or t.title_replies >= 3:
+        return False
+    n = t.title_replies + 1
+    conn.execute("UPDATE ticket SET title_replies = ? WHERE id = ?", (n, ticket_id))
+    changed = proposal is not None and proposal != t.title
+    if proposal is not None:
+        add_ticket_event(conn, ticket_id, "title_proposed", "hook:Stop", detail={"reply_n": n})
+        if changed:
+            set_ticket_title(conn, ticket_id, proposal, "session")
+    if n >= 3:
+        conn.execute("UPDATE ticket SET title_settled = 1 WHERE id = ?", (ticket_id,))
+        add_ticket_event(conn, ticket_id, "title_settled", "hook:Stop", detail={"reply_n": n})
+    return changed
+
+
+def set_ticket_state(
+    conn: sqlite3.Connection, ticket_id: str, state: str, *, source: str, user_id: str | None
+) -> bool:
+    """open / closed / archived (data-model.md transitions). False when it already was."""
+    t = require_ticket(conn, ticket_id)
+    if t.state == state:
+        return False
+    allowed = {("open", "closed"), ("closed", "open"), ("closed", "archived"),
+               ("archived", "closed"), ("open", "archived"), ("archived", "open")}  # fmt: skip
+    if (t.state, state) not in allowed:
+        raise ConversationError("bad_state", ticket_id)
+    at = now()
+    conn.execute(
+        "UPDATE ticket SET state = ?, closed_at = CASE WHEN ? = 'open' THEN NULL"
+        " ELSE COALESCE(closed_at, ?) END WHERE id = ?",
+        (state, state, at, ticket_id),
+    )
+    kind = {"open": "reopened" if t.state == "closed" else "unarchived", "closed": "closed",
+            "archived": "archived"}[state]  # fmt: skip
+    add_ticket_event(conn, ticket_id, kind, source, user_id=user_id, at=at)
+    return True
+
+
+EMPTY_GRACE_SECONDS = 60  # a ticket this new may still be starting: never dropped as empty
+
+_EMPTY_TICKETS = f"""
+SELECT t.id, t.number FROM ticket t
+WHERE t.workspace = ? AND t.last_activity_at < ? AND {_UNUSED}
+AND NOT EXISTS (SELECT 1 FROM conversation c WHERE c.ticket_id = t.id AND (
+    c.state = 'running'
+    OR EXISTS (SELECT 1 FROM pin p WHERE p.conversation_id = c.id)
+    OR EXISTS (SELECT 1 FROM plan_version v WHERE v.conversation_id = c.id)
+    OR EXISTS (SELECT 1 FROM file_version f WHERE f.conversation_id = c.id)
+    OR EXISTS (SELECT 1 FROM attachment a WHERE a.conversation_id = c.id)
+    OR EXISTS (SELECT 1 FROM folder_claim fc WHERE fc.conversation_id = c.id)
+    OR EXISTS (SELECT 1 FROM launch_conversation lc JOIN launch_record l ON l.id = lc.launch_id
+               WHERE lc.conversation_id = c.id AND lc.to_at IS NULL AND l.ended_at IS NULL)))
+ORDER BY t.number DESC
+"""  # noqa: S608 - fixed fragments only
+
+# What a dropped launch leaves behind, child tables first (foreign keys).
+_LAUNCH_ROWS = ("observation", "card_view", "composer_entry", "permission_answer",
+                "pending_dialog", "agent_request", "usage_sample", "usage_daily",
+                "launch_activation", "launch_conversation")  # fmt: skip
+_CONVERSATION_ROWS = ("room_message", "lifecycle_event", "search_doc", "session_lock",
+                      "plan_review", "usage_sample", "usage_daily", "launch_activation",
+                      "launch_conversation")  # fmt: skip
+
+
+def drop_empty_tickets(
+    conn: sqlite3.Connection, workspace: str, *, grace_seconds: int = EMPTY_GRACE_SECONDS
+) -> int:
+    """Drop every ticket nothing was ever written in (no message or reply, however typed, no
+    title of the user's, no roster change), with nothing pinned, attached or captured and no
+    session still working in it: e.g. the lead ``rub up`` starts, stopped before anyone used it.
+    Its conversations and their launches go with it, and when it
+    held the newest number the counter steps back, so the next ticket takes that number again
+    and the numbers stay without gaps. Returns how many tickets went.
+
+    A start creates its ticket, conversation, launch and claim in one transaction, so inside that
+    transaction (``grace_seconds=0``) no other start can be half made: a new ticket clears the
+    empty ones first and takes the number they leave (``launch.conversation``)."""
+    cutoff = (datetime.fromisoformat(now()) - timedelta(seconds=grace_seconds)).isoformat()
+    with transaction(conn):  # read and delete together: a message arriving between keeps it
+        dropped = conn.execute(_EMPTY_TICKETS, (workspace, cutoff)).fetchall()
+        for t in dropped:
+            convs = [r["id"] for r in conn.execute(
+                "SELECT id FROM conversation WHERE ticket_id = ?", (t["id"],))]  # fmt: skip
+            marks = ",".join("?" * len(convs))
+            launches = [r["launch_id"] for r in conn.execute(
+                f"SELECT DISTINCT launch_id FROM launch_conversation WHERE conversation_id IN ({marks})"  # noqa: S608, E501
+                f" AND launch_id NOT IN (SELECT launch_id FROM launch_conversation"
+                f" WHERE conversation_id NOT IN ({marks}))", convs + convs)]  # fmt: skip
+            lmarks = ",".join("?" * len(launches))
+            conn.execute(
+                f"UPDATE conversation SET origin_id = NULL WHERE origin_id IN ({marks})",  # noqa: S608
+                convs,
+            )
+            for table in _CONVERSATION_ROWS:
+                conn.execute(f"DELETE FROM {table} WHERE conversation_id IN ({marks})", convs)  # noqa: S608
+            # The account's plan reading outlives the launch that last reported it (SET NULL).
+            conn.execute(f"UPDATE plan_usage SET launch_id = NULL WHERE launch_id IN ({lmarks})",  # noqa: S608
+                         launches)  # fmt: skip
+            for table in _LAUNCH_ROWS:
+                conn.execute(f"DELETE FROM {table} WHERE launch_id IN ({lmarks})", launches)  # noqa: S608
+            conn.execute(f"DELETE FROM launch_record WHERE id IN ({lmarks})", launches)  # noqa: S608
+            conn.execute("DELETE FROM agent_request WHERE ticket_id = ?", (t["id"],))
+            conn.execute(f"DELETE FROM conversation WHERE id IN ({marks})", convs)  # noqa: S608
+            conn.execute("DELETE FROM ticket WHERE id = ?", (t["id"],))  # its roster and events
+            conn.execute(
+                "UPDATE ticket_counter SET next_number = ? WHERE workspace = ? AND next_number = ?",
+                (t["number"], workspace, t["number"] + 1),
+            )
+    if dropped and not conn.in_transaction:  # inside a start, its commit's checkpoint does it
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # gone from every file (see _wipe)
+    return len(dropped)
+
+
+def set_lead_may_add(conn: sqlite3.Connection, ticket_id: str, value: bool | None) -> None:
+    conn.execute(
+        "UPDATE ticket SET lead_may_add = ? WHERE id = ?",
+        (None if value is None else int(value), ticket_id),
+    )
+
+
+# --- agent requests (011 FR-014): the lead asks, the user decides -----------------------------
+
+
+def _request(r: sqlite3.Row) -> AgentRequest:
+    return AgentRequest(
+        id=r["id"], ticket_id=r["ticket_id"], agent=r["agent"], launch_id=r["launch_id"],
+        state=r["state"], choice=r["choice"], requested_at=r["requested_at"],
+        decided_at=r["decided_at"], decided_by=r["decided_by"],
+    )  # fmt: skip
+
+
+def create_agent_request(
+    conn: sqlite3.Connection, ticket_id: str, agent: str, launch_id: str
+) -> AgentRequest:
+    """A pending request, or the one already pending for this agent (asking twice is one ask)."""
+    existing = conn.execute(
+        "SELECT * FROM agent_request WHERE ticket_id = ? AND agent = ? AND state = 'pending'",
+        (ticket_id, agent),
+    ).fetchone()
+    if existing is not None:
+        return _request(existing)
+    rid, at = new_id(), now()
+    conn.execute(
+        "INSERT INTO agent_request (id, ticket_id, agent, launch_id, requested_at)"
+        " VALUES (?, ?, ?, ?, ?)",
+        (rid, ticket_id, agent, launch_id, at),
+    )
+    add_ticket_event(conn, ticket_id, "agent_requested", "lead", agent=agent,
+                     detail={"request": rid}, at=at)  # fmt: skip
+    touch_ticket(conn, ticket_id, at)
+    req = get_agent_request(conn, rid)
+    assert req is not None
+    return req
+
+
+def get_agent_request(conn: sqlite3.Connection, request_id: str) -> AgentRequest | None:
+    r = conn.execute("SELECT * FROM agent_request WHERE id = ?", (request_id,)).fetchone()
+    return _request(r) if r else None
+
+
+def decide_agent_request(
+    conn: sqlite3.Connection,
+    request_id: str,
+    *,
+    approve: bool,
+    choice: str | None,
+    user_id: str | None,
+    source: str,
+) -> AgentRequest:
+    """Approve (with how it starts) or decline a pending request; ``request_not_pending`` when
+    it was decided, expired or never existed."""
+    at = now()
+    cur = conn.execute(
+        "UPDATE agent_request SET state = ?, choice = ?, decided_at = ?, decided_by = ?"
+        " WHERE id = ? AND state = 'pending'",
+        ("approved" if approve else "declined", choice if approve else None, at, user_id,
+         request_id),
+    )  # fmt: skip
+    req = get_agent_request(conn, request_id)
+    if cur.rowcount != 1 or req is None:
+        raise ConversationError("request_not_pending", request_id)
+    add_ticket_event(conn, req.ticket_id, "request_approved" if approve else "request_declined",
+                     source, agent=req.agent, user_id=user_id,
+                     detail={"request": request_id, "choice": choice}, at=at)  # fmt: skip
+    return req
+
+
+def pending_agent_requests(conn: sqlite3.Connection, workspace: str) -> list[AgentRequest]:
+    rows = conn.execute(
+        "SELECT r.* FROM agent_request r JOIN ticket t ON t.id = r.ticket_id"
+        " WHERE t.workspace = ? AND r.state = 'pending' ORDER BY r.requested_at",
+        (workspace,),
+    ).fetchall()
+    return [_request(r) for r in rows]
+
+
+def expire_agent_requests(conn: sqlite3.Connection, at: str | None = None) -> int:
+    """Pending requests older than REQUEST_EXPIRY expire (the lead is told when it asks again)."""
+    cutoff = (datetime.fromisoformat(at or now()) - REQUEST_EXPIRY).isoformat()
+    rows = conn.execute(
+        "UPDATE agent_request SET state = 'expired', decided_at = ? WHERE state = 'pending'"
+        " AND julianday(requested_at) < julianday(?) RETURNING id, ticket_id, agent",
+        (at or now(), cutoff),
+    ).fetchall()
+    for r in rows:
+        add_ticket_event(conn, r["ticket_id"], "request_expired", "lead", agent=r["agent"],
+                         detail={"request": r["id"]})  # fmt: skip
+    return len(rows)

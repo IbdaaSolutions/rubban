@@ -715,8 +715,60 @@ def test_last_stop_needs_no_active_launch(conn: sqlite3.Connection) -> None:
 # --- 006: saved prompts, attachments, session locks (schema v13, T003, T005) ------------------
 
 
+def undo_v20(conn: sqlite3.Connection) -> None:
+    """Back to a v19 database: folder_claim keyed by folder again (one claim per folder)."""
+    conn.execute(
+        "CREATE TABLE folder_claim_v9 (folder TEXT NOT NULL PRIMARY KEY, conversation_id TEXT"
+        " NOT NULL REFERENCES conversation (id), launch_id TEXT NOT NULL REFERENCES"
+        " launch_record (id), claimed_at TEXT NOT NULL)"
+    )
+    conn.execute(
+        "INSERT OR IGNORE INTO folder_claim_v9 SELECT folder, conversation_id, launch_id,"
+        " claimed_at FROM folder_claim"
+    )
+    conn.execute("DROP TABLE folder_claim")
+    conn.execute("ALTER TABLE folder_claim_v9 RENAME TO folder_claim")
+    conn.execute("CREATE INDEX folder_claim_by_launch ON folder_claim (launch_id)")
+
+
+def undo_v19(conn: sqlite3.Connection) -> None:
+    """Back to a v18 database: the 011 tables go, and conversation is rebuilt without its
+    ticket columns (a column with a foreign key cannot be dropped in place)."""
+    undo_v20(conn)
+    conn.execute("DROP INDEX conversation_thread")
+    conn.execute("ALTER TABLE launch_record DROP COLUMN session_name")
+    sql = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'conversation'"
+    ).fetchone()[0]
+    cut = re.sub(r",\s*ticket_id TEXT REFERENCES ticket \(id\),\s*thread_ref TEXT NOT NULL"
+                 r" DEFAULT ''", "", sql)  # fmt: skip
+    assert cut != sql
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(conversation)")
+            if r["name"] not in ("ticket_id", "thread_ref")]  # fmt: skip
+    extra = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE tbl_name = 'conversation' AND sql IS NOT NULL"
+        " AND type IN ('index', 'trigger')"
+    ).fetchall()
+    conn.execute("PRAGMA foreign_keys=OFF")
+    conn.execute("PRAGMA legacy_alter_table=ON")  # other tables' triggers name conversation
+    try:
+        conn.execute(cut.replace("CREATE TABLE conversation", "CREATE TABLE conversation_v18", 1))
+        conn.execute(f"INSERT INTO conversation_v18 SELECT {', '.join(cols)} FROM conversation")
+        conn.execute("DROP TABLE conversation")
+        conn.execute("ALTER TABLE conversation_v18 RENAME TO conversation")
+        for (stmt,) in extra:
+            conn.execute(stmt)
+        for table in ("agent_request", "ticket_event", "ticket_agent", "ticket_prefix",
+                      "ticket_counter", "ticket"):  # fmt: skip
+            conn.execute(f"DROP TABLE {table}")
+    finally:
+        conn.execute("PRAGMA legacy_alter_table=OFF")
+        conn.execute("PRAGMA foreign_keys=ON")
+
+
 def undo_v18(conn: sqlite3.Connection) -> None:
     """Back to a v17 database, so a test can run migration 18 again."""
+    undo_v19(conn)
     conn.execute("DROP TABLE console_line")
 
 
@@ -2070,9 +2122,10 @@ def test_v17_keeps_every_launch_and_adds_the_mode_event(tmp_path: Path) -> None:
     conn.execute("PRAGMA user_version=16")
     before = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 18
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 20
     after = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
-    assert after.pop("permission_mode_event") is None and after == before
+    assert after.pop("permission_mode_event") is None and after.pop("session_name") is None
+    assert after == before
     repo.set_permission_mode(conn, lid, "auto", None, "PreToolUse")
     got = repo.get_launch(conn, lid)
     assert got is not None and got.permission_mode_event == "PreToolUse"
@@ -2092,7 +2145,7 @@ def test_v18_adds_the_console_record_and_keeps_every_launch(tmp_path: Path) -> N
     undo_v18(conn)
     conn.execute("PRAGMA user_version=17")
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 18
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 20
     after = conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone()
     assert dict(after) == before
     assert repo.console_lines(conn) == []
@@ -2116,3 +2169,132 @@ def test_v18_adds_the_console_record_and_keeps_every_launch(tmp_path: Path) -> N
         )
     with pytest.raises(ValueError):
         repo.record_console_line(conn, user_id=None, address="local", workspace=None)
+
+
+# --- 011: schema v19 (tickets) and v20 (several claims per folder), data-model.md ---
+
+
+def _conv(conn: sqlite3.Connection, ws: str, member: str | None, at: str, **kw: object) -> str:
+    from rubban.store import repo
+
+    return repo.create_conversation(
+        conn, workspace=ws, member=member, folder=f"/w/{member or 'lead'}", at=at,
+        **kw,  # pyright: ignore[reportArgumentType]
+    )  # fmt: skip
+
+
+def _tickets(conn: sqlite3.Connection) -> dict[str, tuple[str, int, str]]:
+    rows = conn.execute(
+        "SELECT c.id, t.workspace, t.number, c.thread_ref FROM conversation c"
+        " JOIN ticket t ON t.id = c.ticket_id"
+    ).fetchall()
+    return {r["id"]: (r["workspace"], r["number"], r["thread_ref"]) for r in rows}
+
+
+def test_v19_gives_every_conversation_a_ticket(conn: sqlite3.Connection) -> None:
+    """research R10: oldest first; a plan member and an after-/clear conversation join their
+    origin's ticket; everything else (a branch included) starts its own; numbers per project."""
+    t = "2026-10-0{}T10:00:00.000+00:00"
+    lead = _conv(conn, "alpha", None, t.format(1), title="Pricing page", title_source="user")
+    web = _conv(conn, "alpha", "web", t.format(2), origin="plan_member", origin_id=lead)
+    api = _conv(conn, "alpha", "api", t.format(3), title="api work")
+    clear = _conv(conn, "alpha", "api", t.format(4), origin="after_clear", origin_id=api)
+    branch = _conv(conn, "alpha", "api", t.format(5), origin="branch", origin_id=api,
+                   state="archived")  # fmt: skip
+    beta = _conv(conn, "beta", "api", t.format(6))
+    conn.execute("UPDATE conversation SET ticket_id = NULL, thread_ref = ''")
+    conn.execute("DELETE FROM ticket_agent")
+    conn.execute("DELETE FROM ticket")
+    db.migrate_v19_data(conn)
+    got = _tickets(conn)
+    assert got[lead] == ("alpha", 1, "") and got[web] == ("alpha", 1, "web")
+    assert got[api] == ("alpha", 2, "") and got[clear] == ("alpha", 2, "api-2")
+    assert got[branch] == ("alpha", 3, "") and got[beta] == ("beta", 1, "")
+    first = conn.execute("SELECT * FROM ticket WHERE workspace = 'alpha' AND number = 1").fetchone()
+    assert (first["title"], first["title_source"], first["title_settled"]) == (
+        "Pricing page", "user", 1)  # fmt: skip
+    assert first["started_agent"] == "" and first["state"] == "open"
+    roster = conn.execute(
+        "SELECT agent, added_how FROM ticket_agent WHERE ticket_id = ? ORDER BY agent",
+        (first["id"],),
+    ).fetchall()
+    assert [(r["agent"], r["added_how"]) for r in roster] == [("", "migrated"), ("web", "migrated")]
+    third = conn.execute("SELECT state FROM ticket WHERE workspace = 'alpha' AND number = 3")
+    assert third.fetchone()["state"] == "archived"  # all its conversations archived
+    counters = dict(conn.execute("SELECT workspace, next_number FROM ticket_counter").fetchall())
+    assert counters == {"alpha": 4, "beta": 2}
+    db.migrate_v19_data(conn)  # safe to run again
+    assert _tickets(conn) == got
+
+
+def test_v19_checks(conn: sqlite3.Connection) -> None:
+    def bad(sql: str, *args: object) -> None:
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(sql, args)
+
+    now = db.now()
+    ins = ("INSERT INTO ticket (id, workspace, number, title_source, state, started_agent,"
+           " created_at, last_activity_at) VALUES (?, 'a', ?, ?, ?, '', ?, ?)")  # fmt: skip
+    conn.execute(ins, ("t1", 1, "session", "open", now, now))
+    bad(ins, "t2", 1, "session", "open", now, now)  # number reused in the project
+    bad(ins, "t3", 0, "session", "open", now, now)
+    bad(ins, "t4", 2, "guessed", "open", now, now)
+    bad(ins, "t5", 2, "user", "deleted", now, now)
+    bad("UPDATE ticket SET title = ? WHERE id = 't1'", "x" * 201)
+    bad("UPDATE ticket SET title_replies = 4 WHERE id = 't1'")
+    bad("INSERT INTO ticket_agent (ticket_id, agent, added_at, added_by, added_how)"
+        " VALUES ('t1', 'api', ?, 'session', 'started')", now)  # fmt: skip
+    bad("INSERT INTO ticket_event (id, ticket_id, at, kind, source) VALUES"
+        " ('e', 't1', ?, 'title_guessed', 'cli')", now)  # fmt: skip
+    lid = _launch(conn, None)
+    req = ("INSERT INTO agent_request (id, ticket_id, agent, launch_id, requested_at)"
+           " VALUES (?, 't1', 'api', ?, ?)")  # fmt: skip
+    conn.execute(req, ("r1", lid, now))
+    bad(req, "r2", lid, now)  # one pending request per agent
+    bad("UPDATE agent_request SET state = 'approved' WHERE id = 'r1'")  # decided needs a time
+
+
+def test_v20_lets_a_folder_hold_up_to_its_limit(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    a, b, c = (_conv(conn, "alpha", "api", db.now()) for _ in range(3))
+    l1, l2, l3 = _launch(conn), _launch(conn), _launch(conn)
+    with repo.transaction(conn):
+        repo.claim_folder(conn, folder="/f", conversation_id=a, launch_id=l1, limit=2)
+    with repo.transaction(conn):
+        repo.claim_folder(conn, folder="/f", conversation_id=b, launch_id=l2, limit=2)
+    with pytest.raises(repo.FolderHeld) as e, repo.transaction(conn):
+        repo.claim_folder(conn, folder="/f", conversation_id=c, launch_id=l3, limit=2)
+    assert e.value.holders == (a, b) and e.value.holder == a
+    assert repo.folder_holders(conn, "/f") == [a, b]
+    repo.release_claim(conn, l1)
+    with repo.transaction(conn):
+        repo.claim_folder(conn, folder="/f", conversation_id=c, launch_id=l3, limit=2)
+    assert repo.folder_holders(conn, "/f") == [b, c]
+
+
+def test_v20_one_running_thread_per_agent_in_a_ticket(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    a, b, other = (_conv(conn, "alpha", "api", db.now()) for _ in range(3))
+    now = db.now()
+    for tid in ("t1", "t2"):
+        conn.execute(
+            "INSERT INTO ticket (id, workspace, number, started_agent, created_at,"
+            " last_activity_at) VALUES (?, 'alpha', ?, '', ?, ?)",
+            (tid, int(tid[1]), now, now),
+        )
+    conn.execute("UPDATE conversation SET ticket_id = 't1', thread_ref = ? WHERE id = ?",
+                 ("api", a))  # fmt: skip
+    conn.execute("UPDATE conversation SET ticket_id = 't1', thread_ref = ? WHERE id = ?",
+                 ("api-2", b))  # fmt: skip
+    conn.execute("UPDATE conversation SET ticket_id = 't2', thread_ref = '' WHERE id = ?",
+                 (other,))  # fmt: skip
+    l1, l2, l3 = _launch(conn), _launch(conn), _launch(conn)
+    with repo.transaction(conn):
+        repo.claim_folder(conn, folder="/f", conversation_id=a, launch_id=l1, limit=3)
+    with pytest.raises(repo.AlreadyInTicket) as e, repo.transaction(conn):
+        repo.claim_folder(conn, folder="/g", conversation_id=b, launch_id=l2, limit=3)
+    assert e.value.holder == a
+    with repo.transaction(conn):  # another ticket's thread of the same member: alongside
+        repo.claim_folder(conn, folder="/f", conversation_id=other, launch_id=l3, limit=3)

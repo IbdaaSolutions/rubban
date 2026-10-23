@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import type { Me } from "../api";
-import { href, parse } from "./router";
+import { currentAddress, currentRoute, href } from "./router";
 
 // 009: whether the rub console is offered here (the owner's ``me.console``) and whether its sheet
 // is open. The sheet opens over whatever page is shown, as its own history entry, so Back (or
@@ -46,7 +46,7 @@ export function setConsoleSwitch(next: ConsoleSwitch): void {
   // Rule 1: a reload on the console's entry opens it again (the service has it running).
   if (isOffered(offered) && !open && marks()?.rubbanConsole) {
     open = true;
-    openedAt = window.location.hash;
+    openedAt = currentAddress();
   }
   notify();
 }
@@ -80,9 +80,9 @@ const onPop = () => {
   if (wanted === open) return;
   if (wanted) {
     open = true;
-    openedAt = window.location.hash;
+    openedAt = currentAddress();
     notify();
-  } else closed(window.location.hash === openedAt); // rule 3: elsewhere, focus stays theirs
+  } else closed(currentAddress() === openedAt); // rule 3: elsewhere, focus stays theirs
 };
 if (typeof window !== "undefined") window.addEventListener("popstate", onPop);
 
@@ -102,7 +102,7 @@ export function openConsole(from: HTMLElement | null = null): void {
   opener = from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
   open = true;
   const state = marks();
-  const here = parse(window.location.hash);
+  const here = currentRoute();
   if (state?.rubbanTerminal || state?.rubbanConsole) {
     // Rules 1 and 2: this entry becomes the console's (a terminal opened here, or a stale mark).
     window.history.replaceState({ ...state, rubbanTerminal: false, rubbanConsole: true }, "", window.location.href);
@@ -113,7 +113,7 @@ export function openConsole(from: HTMLElement | null = null): void {
     window.history.pushState({ ...state, rubbanConsole: true }, "", window.location.href);
   }
   // The address it stays at: without ``/terminal``, which App drops when it replaces a terminal.
-  openedAt = here.name === "thread" && here.terminal ? href({ ...here, terminal: false }) : window.location.hash;
+  openedAt = here.name === "thread" && here.terminal ? href({ ...here, terminal: false }) : currentAddress();
   notify();
 }
 

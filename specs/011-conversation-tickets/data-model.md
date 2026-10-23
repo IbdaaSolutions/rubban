@@ -6,7 +6,7 @@ State database schema v18 → v20. Config: workspace TOML gains `[tickets]`.
 
 | Key | Type / default | Notes |
 |-----|----------------|-------|
-| `prefix` | 1–6 ASCII letters, upper-cased; default (only when free, else a digit is appended): initials of the slug's words split on `-`/`_` when there are 2–4 words, else the slug's first two letters; upper-cased, letters only (`my-web-app` → `MWA`, `rubban` → `RU`) | Unique among configured projects and their historical prefixes (see `ticket_ref_alias`). |
+| `prefix` | 1–6 ASCII letters, upper-cased; default (only when free, else a digit is appended): initials of the slug's words split on `-`/`_` when there are 2–4 words, else the slug's first two letters; upper-cased, letters only (`my-web-app` → `MWA`, `rubban` → `RU`) | Unique among configured projects and their historical prefixes (see `ticket_prefix`). |
 | `lead_may_add_agents` | bool, `false` | Project default for FR-014; a ticket may override. |
 | `folder_limit` | int 1–8, `3` | Running threads per folder (FR-020a), the lead's folder included. |
 
@@ -20,7 +20,7 @@ and the board's project settings, under `lock.config` (T1.12).
 |-------|-------|
 | `id` | UUIDv7, primary key. |
 | `workspace` | Project slug. |
-| `number` | Integer ≥ 1, unique per `workspace`; never reused. |
+| `number` | Integer ≥ 1, unique per `workspace`; never reused, except the newest number of a dropped unused ticket. |
 | `title` | ≤ 200 chars, `''` until the first message. |
 | `title_source` | `first_message`, `session`, `user`, `migrated`. |
 | `title_settled` | 0/1. Set to 1 by a user rename, after the starting thread's 3rd recorded reply, or by migration. |
@@ -34,17 +34,21 @@ and the board's project settings, under `lock.config` (T1.12).
 Unique `(workspace, number)`; index `(workspace, state, last_activity_at DESC)`.
 
 **Transitions**: `open → closed` (close: running threads stopped first) `→ open` (reopen);
-`closed → archived → closed`. A ticket with no message whose last conversation ends is deleted.
+`closed → archived → closed`. An unused `bootstrap` ticket (research R9) is hidden from lists
+while its lead runs. Once no session works in it, any ticket nothing was ever written in is
+dropped by the retention sweep and by every new ticket's start, in its own transaction, before it is numbered (`repo.drop_empty_tickets`), with its conversations and launches;
+the counter steps back when it held the newest number. No other ticket is deleted by Rubban.
 
 ### ticket_counter
 `workspace` PK, `next_number` (≥ 1). Incremented in the ticket-creating transaction.
 
-### ticket_ref_alias
-`(prefix, number)` PK → `ticket_id`. Written when a project's prefix changes, so old refs still
-resolve. **Prefixes are reserved across projects for good**: a prefix is free only if no project
-uses it now and no `ticket_ref_alias` row of another project holds it (checked against the state
-database by `rub project set` and the board's settings; a clash found on load is reported and the
-project keeps its old prefix).
+### ticket_prefix
+`prefix` PK → `workspace`, `first_used_at`. Every prefix a project has numbered tickets under,
+recorded when its first ticket is created and on `rub project set --ticket-prefix`. **Prefixes are
+reserved across projects for good**: a prefix is free only if no other project uses it now or has
+a row here. An old reference resolves through this table to its project, then by number (so no
+per-ticket alias rows are needed). A ticket refused because its prefix belongs to another project
+is `prefix_taken`.
 
 ### ticket_agent (roster)
 | Field | Notes |
@@ -89,7 +93,7 @@ without a `search_doc` rebuild.
 ### launch_record — added column
 `session_name` (the `--name` given; NULL for launches before v19).
 
-## v20 — folder_claim rebuild (`_REBUILDS[20] = "folder_claim"`)
+## v20 — folder_claim rebuild (in place: no table references it)
 
 | Field | Notes |
 |-------|-------|
@@ -98,7 +102,7 @@ without a `search_doc` rebuild.
 | `launch_id`, `claimed_at` | |
 
 Invariants checked in `claim_folder` inside the launch transaction:
-`count(folder) < folder_limit` else `folder_full`; no other running conversation with the same
+`count(folder) < folder_limit` else `folder_held` (002's refusal, now meaning "full", with every holder); no other running conversation with the same
 `(ticket_id, agent)` else `already_in_ticket`.
 
 ## Derived (not stored)
@@ -118,6 +122,7 @@ Invariants checked in `claim_folder` inside the launch transaction:
 ```text
 ticket 1─* conversation (thread_ref)      ticket 1─* ticket_agent      ticket 1─* ticket_event
 ticket 1─* agent_request                  conversation 1─0..1 folder_claim
+ticket_prefix *─1 project (by workspace)
 launch_record *─* conversation (launch_conversation, unchanged)
 ```
 

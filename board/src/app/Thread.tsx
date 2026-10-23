@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, ApiError, type CardData } from "../api";
+import { api, ApiError, type CardData, type TicketDetail } from "../api";
 import { Ltr } from "../components/Ltr";
 import { useLockLine } from "../components/LockMark";
 import { Menu } from "../components/Menu";
@@ -30,11 +30,27 @@ import { TeamStrip } from "../components/TeamStrip";
 import { setContextHidden, takeContextFocus, useContextHidden } from "./contextHidden";
 import { TOOL_ICONS } from "./Toolbar";
 import { openTool, toolsFor, useProjectTools } from "./workbench";
+import { RosterBadge, rosterHref, rosterShown } from "./Roster";
+import { TicketLine } from "./TicketLine";
+import { TicketDialog, TicketMenuItems, type TicketDialogKind } from "./TicketActions";
+import { agentStateKey, rosterAgent, rosterOrder, threadOf, ticketCard } from "./tickets";
 
 // One conversation (FR-088 to FR-092, FR-100, FR-103): the lead's room or one agent. The header
 // says what the session is doing; an action card says what it needs from you and lets you act;
-// the terminal opens over the board, never instead of it.
-export function Thread({ thread, variant = "full", owner = false }: { thread: string; variant?: "full" | "room-column"; owner?: boolean }) {
+// the terminal opens over the board, never instead of it. 011: inside a conversation (ticket) the
+// thread is that agent's thread in it: its session is the one running for this conversation only,
+// never the same member's session in another (FR-016), and the header names the conversation.
+export function Thread({
+  thread,
+  variant = "full",
+  owner = false,
+  ticket,
+}: {
+  thread: string;
+  variant?: "full" | "room-column";
+  owner?: boolean;
+  ticket?: TicketDetail;
+}) {
   const { t, i18n } = useTranslation();
   const { cards, workspace, threads, elapsed, threadMeta, project } = useLive();
   const [confirm, setConfirm] = useState(false);
@@ -42,14 +58,16 @@ export function Thread({ thread, variant = "full", owner = false }: { thread: st
   const [notice, setNotice] = useState<string | null>(null);
   // A failed clear is shown whatever else the thread shows (akhiq T090 cycle 5).
   const [clearFailed, setClearFailed] = useState(false);
-  const card = cardFor(cards, thread);
+  const agent = ticket ? rosterAgent(ticket, thread) : null;
+  const card = ticket ? ticketCard(cards, agent) : cardFor(cards, thread);
   const tools = useProjectTools(project); // 007: the project's, so a stopped session keeps them
-  const shown = shownFor(cards, workspace, thread);
+  const shown = ticket ? rosterShown(agent, card) : shownFor(cards, workspace, thread);
   const text = useStateText();
   const messages = threads[thread] ?? [];
   const [seenAt, setSeenAt] = useState(messages.length);
   const [naming, setNaming] = useState(false); // "Turn on Remote Control": asking for its name
   const [starting, setStarting] = useState(false); // New conversation, from ⋯ on a phone
+  const [ticketDialog, setTicketDialog] = useState<TicketDialogKind | null>(null); // 011
   const [drawer, setDrawer] = useState(false); // the live session, 768–1279: a drawer
   const layout = useLayout();
   const phone = useFoldedHead(); // a phone, or a very short screen (landscape): 010 FR-007
@@ -80,7 +98,7 @@ export function Thread({ thread, variant = "full", owner = false }: { thread: st
     setSeenAt(messages.length);
   } else if (!notice && messages.length !== seenAt) setSeenAt(messages.length);
   const members = (workspace?.members ?? []).map((m) => m.name);
-  const known = thread === ROOM || members.includes(thread);
+  const known = ticket ? agent !== null : thread === ROOM || members.includes(thread);
   const name = thread === ROOM ? t("room.lead") : thread; // as shown
   const role = thread === ROOM ? null : (workspace?.members?.find((m) => m.name === thread)?.role ?? null);
   const session = thread === ROOM ? "lead" : thread; // its own name: Remote Control's default title
@@ -275,7 +293,11 @@ export function Thread({ thread, variant = "full", owner = false }: { thread: st
             // A failed clear says so; the messages stay (akhiq T090 cycle 4 W10).
             (!project
               ? Promise.reject(new Error("no project"))
-              : thread === ROOM
+              : ticket
+                ? threadMeta[thread]?.conversation
+                  ? api.clearRecord(threadMeta[thread].conversation)
+                  : Promise.reject(new Error("no conversation"))
+                : thread === ROOM
                 ? api.roomClear(project)
                 : api.threadClear(project, thread)
             ).then(
@@ -298,6 +320,17 @@ export function Thread({ thread, variant = "full", owner = false }: { thread: st
       </>
     ) : (
       <>
+        {/* 011: the conversation's own actions (rename, close or reopen, the Lead's switch). */}
+        {ticket && variant === "full" && (
+          <TicketMenuItems
+            ticket={ticket}
+            owner={owner}
+            onOpen={(kind) => {
+              close();
+              setTicketDialog(kind);
+            }}
+          />
+        )}
         {phone && variant === "full" && (
           <>
             {/* A folded head at split width (a phone in landscape): its live session is here. */}
@@ -472,15 +505,23 @@ export function Thread({ thread, variant = "full", owner = false }: { thread: st
   return (
     <section className={`thread thread-${variant}${phone ? " is-folded" : ""}`} aria-labelledby="thread-title">
       <header className="thread-head">
-        <a className="button button-quiet icon-button thread-back" href={projectHref(project)} aria-label={t("deck.team")}>
-          <Icon name="back" />
-        </a>
+        {ticket ? (
+          // 011: back to the conversation's agents (a phone lists them on a screen of their own).
+          <a className="button button-quiet icon-button thread-back" href={rosterHref(ticket, thread, "open")} aria-label={t("roster.back")}>
+            <Icon name="back" />
+          </a>
+        ) : (
+          <a className="button button-quiet icon-button thread-back" href={projectHref(project)} aria-label={t("deck.team")}>
+            <Icon name="back" />
+          </a>
+        )}
         <div className="thread-title-block">
+          {ticket && <TicketLine ticket={ticket} />}
           <div className="thread-title-row">
             <h1 id="thread-title" className="thread-title">
               {thread === ROOM ? name : <Ltr value={name} />}
             </h1>
-            <StateBadge shown={shown} />
+            {ticket ? <RosterBadge agent={agent} card={card} /> : <StateBadge shown={shown} />}
             {/* 010 FR-021: a mode beyond default or plan; on a folded head a press says its source and age. */}
             <PermissionModeBadge mode={card?.permission_mode} variant={phone ? "press" : "inline"} />
           </div>
@@ -571,7 +612,7 @@ export function Thread({ thread, variant = "full", owner = false }: { thread: st
           }}
         >
           <div className="thread-sheet-facts">
-            <StateBadge shown={shown} />
+            {ticket ? <RosterBadge agent={agent} card={card} /> : <StateBadge shown={shown} />}
             {subItems}
           </div>
           <div className="thread-sheet-menu" role="group" aria-label={t("thread.more")}>
@@ -582,6 +623,8 @@ export function Thread({ thread, variant = "full", owner = false }: { thread: st
       {sheet === "about" && (
         <Modal variant="sheet" title={t("thread.about")} className="thread-sheet" onClose={() => setSheet(null)}>
           <p className="thread-about-text">{t(thread === ROOM ? "thread.record_room" : "thread.record_agent")}</p>
+          {/* FR-022: a conversation's threads are linked, never a full record of what was said. */}
+          {ticket && <p className="thread-about-text">{t("roster.linked_note")}</p>}
           {card?.terminal_available && (
             <button
               type="button"
@@ -597,6 +640,7 @@ export function Thread({ thread, variant = "full", owner = false }: { thread: st
           )}
         </Modal>
       )}
+      {ticketDialog && ticket && <TicketDialog kind={ticketDialog} ticket={ticket} onClose={() => setTicketDialog(null)} />}
       {starting && project && (
         <NewConversationDialog
           project={project}
@@ -657,7 +701,7 @@ export function Thread({ thread, variant = "full", owner = false }: { thread: st
           {notice}
         </p>
       )}
-      {thread === ROOM && layout === "phone" && (
+      {thread === ROOM && layout === "phone" && !ticket && (
         <TeamStrip
           items={members.map((m) => ({
             thread: m,
@@ -666,6 +710,25 @@ export function Thread({ thread, variant = "full", owner = false }: { thread: st
             href: threadHref(project, m),
             shown: shownFor(cards, workspace, m),
           }))}
+        />
+      )}
+      {/* 011: on a phone, the conversation's other agents, one tap away (never every member). */}
+      {ticket && layout === "phone" && rosterOrder(ticket).length > 1 && (
+        <TeamStrip
+          label={t("roster.heading")}
+          items={rosterOrder(ticket)
+            .filter((a) => threadOf(a.agent) !== thread)
+            .map((a) => {
+              const c = ticketCard(cards, a);
+              return {
+                thread: threadOf(a.agent),
+                name: a.agent === "" ? t("room.lead") : a.agent,
+                lead: a.agent === "",
+                href: rosterHref(ticket, threadOf(a.agent)),
+                shown: rosterShown(a, c),
+                word: c ? undefined : t(agentStateKey(a)),
+              };
+            })}
         />
       )}
       {messages.length === 0 ? (

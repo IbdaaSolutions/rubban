@@ -20,7 +20,7 @@ def test_lead_default_skip_and_standalone(env: paths.Locations, tmp_path: Path) 
     _root, f = write_ws(tmp_path)
     assert invoke("init", "--from", str(f))[0] == 0
 
-    assert invoke("up", "--no-lead")[0] == 0
+    assert invoke("up", "--all-members", "--no-lead")[0] == 0
     assert tmux.find("rub_demo_lead") is None
     assert lead_state() == "not_running"
 
@@ -40,7 +40,7 @@ def test_lead_disabled_in_config(env: paths.Locations, tmp_path: Path) -> None: 
     _root, f = write_ws(tmp_path)
     f.write_text(f.read_text().replace("[[members]]", "[lead]\nenabled = false\n\n[[members]]", 1))
     assert invoke("init", "--from", str(f))[0] == 0
-    assert invoke("up")[0] == 0
+    assert invoke("up", "--all-members")[0] == 0
     assert tmux.find("rub_demo_lead") is None
     assert lead_state() == "not_running"
     invoke("down")
@@ -49,7 +49,7 @@ def test_lead_disabled_in_config(env: paths.Locations, tmp_path: Path) -> None: 
 def test_lead_started_by_default(env: paths.Locations, tmp_path: Path) -> None:  # noqa: F811
     _root, f = write_ws(tmp_path)
     assert invoke("init", "--from", str(f))[0] == 0
-    code, out = invoke("up")
+    code, out = invoke("up", "--all-members")
     assert code == 0, out
     assert tmux.find("rub_demo_lead") is not None
     assert wait(lambda: lead_state() == "running")
@@ -57,24 +57,44 @@ def test_lead_started_by_default(env: paths.Locations, tmp_path: Path) -> None: 
     assert tmux.find("rub_demo_lead") is None
 
 
+def test_restarts_leave_no_empty_conversations_or_gaps(
+    env: paths.Locations,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """011: each ``rub up`` starts the lead in a new conversation; one nobody used is gone by the
+    next, which takes its number."""
+    from rubban.store import db
+
+    _root, f = write_ws(tmp_path)
+    assert invoke("init", "--from", str(f))[0] == 0
+    for _ in range(3):
+        assert invoke("up")[0] == 0
+        invoke("down")
+    conn = db.connect(env.database)
+    rows = conn.execute("SELECT number FROM ticket").fetchall()
+    assert [r[0] for r in rows] == [1]
+    assert conn.execute("SELECT COUNT(*) FROM conversation").fetchone()[0] == 1
+
+
 def test_dead_lead_is_restarted(env: paths.Locations, tmp_path: Path) -> None:  # noqa: F811
     import subprocess
 
     _root, f = write_ws(tmp_path)
     assert invoke("init", "--from", str(f))[0] == 0
-    assert invoke("up")[0] == 0
+    assert invoke("up", "--all-members")[0] == 0
     # The lead's claude exits; tmux keeps the dead pane (remain-on-exit).
     import os
 
     sock = os.environ["RUBBAN_TMUX_SOCKET"]
+    window = tmux.windows("rub_demo_lead")[0].name  # 011: the thread's own window
     subprocess.run(
-        ["tmux", "-L", sock, "respawn-pane", "-k", "-t", "=rub_demo_lead:=claude", "exit 0"],
+        ["tmux", "-L", sock, "respawn-pane", "-k", "-t", f"=rub_demo_lead:={window}", "exit 0"],
         check=True,
     )
-    assert wait(lambda: tmux.claude_dead("rub_demo_lead"))
+    assert wait(lambda: tmux.claude_dead("rub_demo_lead", window))
     code, out = invoke("lead", "start")
     assert code == 0 and "started" in out, out
-    assert not tmux.claude_dead("rub_demo_lead")
+    assert any(not w.dead for w in tmux.windows("rub_demo_lead"))
     invoke("down")
 
 
@@ -157,7 +177,7 @@ def test_up_reports_a_refused_lead_and_exits_partial(
     assert invoke("init", "--from", str(f))[0] == 0
     monkeypatch.setattr(lock, "LAUNCH_WAIT", 0.2)
     with lock.launching(env, "demo", "lead"):  # another start holds the lead right now
-        code, out = invoke("up")
+        code, out = invoke("up", "--all-members")
     assert code == 5, out  # PARTIAL, not 0
     assert "lead not started: refused (launch_busy)" in out
     with lock.launching(env, "demo", "lead"):

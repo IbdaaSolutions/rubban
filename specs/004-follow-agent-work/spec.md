@@ -126,7 +126,8 @@ order. The database holds only the handoff text and the reply.
 ### User Story 2 - Several conversations with the lead (Priority: P1)
 
 **Parked — not in this delivery.** It needs the D-26 change, which only the maintainer can
-approve. Delivered here: US3–US5.
+approve. Delivered here: US3–US5. **Delivered later by 011** (conversations as tickets, D-29 and
+D-30): each conversation has its own lead thread, several can run at once.
 
 The owner starts a second lead conversation from **New conversation** while the first is still
 running. The sidebar shows the lead's running conversations under Lead, each with its title.

@@ -9,7 +9,9 @@ Rubban-owned per-launch file (R7), never written into a member folder.
 - You are working on conversation `{{ref}}`. Your messaging address is `{{address}}`.
 - **Title**: end each of your first three replies with one line, alone, exactly
   `[[title: <a short title for this conversation, in the user's language>]]`. After the third
-  reply, stop adding it. Never put anything else on that line.
+  reply, stop adding it. Never put anything else on that line. The title line is data that Rubban
+  reads, not text shown in a terminal: write it in plain Unicode exactly as the words are spelled,
+  never through any display helper or script, and never ask permission for it (research H2).
 
 ## `ticket_lead_template.md` (lead threads only, after the above)
 

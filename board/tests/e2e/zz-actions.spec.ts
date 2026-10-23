@@ -105,13 +105,13 @@ test("Terminal from a tile, a queue item and the context pane opens that session
   await signIn(page, "/#/p/harbour");
   const ids = Object.fromEntries((await cardsOf(page, "harbour")).map((c) => [c.name, c.id]));
   await tile(page, "studio").getByRole("button", { name: `Terminal of ${iso("studio")}` }).click();
-  await expect(page).toHaveURL(new RegExp(`#/p/harbour/t/studio/terminal\\?card=${ids.studio}$`));
+  await expect(page).toHaveURL(new RegExp(`/harbour/agents/studio/terminal\\?card=${ids.studio}$`));
   await expect(page.locator("iframe.terminal-frame")).toBeVisible();
   await page.getByRole("button", { name: "Close terminal" }).click();
   await page.goto("/#/");
   const infra = page.locator(".queue li.queue-item", { has: page.locator('a.queue-link[data-project="harbour"][data-thread="infra"]') });
   await infra.getByRole("button", { name: `Terminal of ${iso("infra")}` }).click();
-  await expect(page).toHaveURL(new RegExp(`#/p/harbour/t/infra/terminal\\?card=${ids.infra}$`));
+  await expect(page).toHaveURL(new RegExp(`/harbour/agents/infra/terminal\\?card=${ids.infra}$`));
   await expect(page.locator("iframe.terminal-frame")).toBeVisible();
   await page.getByRole("button", { name: "Close terminal" }).click();
   // The context pane opens it in place, never by itself (research R7).
@@ -201,6 +201,8 @@ test("Compact asks first, then says it was sent (006 US4)", async ({ page }) => 
 test("attach an image, then send: the record shows its thumbnail (006 US2)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/studio");
   const composer = page.locator("form.composer");
+  // Attaching follows the card: after the Restart and Compact above, wait until it is offered.
+  await expect(composer.getByRole("button", { name: say("en", "attach.button") })).toBeEnabled({ timeout: 20_000 });
   await composer.locator("input[type=file]").setInputFiles({ name: "e2e-shot.png", mimeType: "image/png", buffer: PNG });
   await expect(composer.getByRole("list", { name: say("en", "attach.list_label") })).toContainText("e2e-shot.png");
   const text = `Look at this ${Date.now()}`;
@@ -272,12 +274,12 @@ test("start after stopping the holder, stop it, and a related one for what canno
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: /New conversation with/ });
   await dialog.getByRole("button", { name: "Start", exact: true }).click();
-  // Refused: infra's current conversation holds the folder. Stop it (asked first) and retry.
-  await dialog.getByRole("button", { name: "Stop it first" }).click({ timeout: 10_000 });
-  await dialog.getByRole("button", { name: "Stop it and try again" }).click();
+  // 011 FR-020: infra already runs (its seeded conversation): switch it here, which stops that
+  // one (its record kept) and starts this one.
+  await page.getByRole("button", { name: say("en", "choice.switch") }).click({ timeout: 10_000 }); // its own dialog
   await expect(dialog).toHaveCount(0, { timeout: 15_000 }); // started: the board went there
-  // Its record while starting, then its live thread (with the message box) once it is seen.
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/infra$/, { timeout: 15_000 });
+  // Its record while starting, then its conversation (with the message box) once it is seen.
+  await expect(page).toHaveURL(/\/harbour\/HA-\d+(-infra)?$/, { timeout: 15_000 });
   await expect.poll(async () => (await running()).map((c) => c.id), { timeout: 15_000 }).not.toContain(first?.id);
   const [started] = await running();
   expect(started).toBeTruthy();
@@ -296,7 +298,7 @@ test("start after stopping the holder, stop it, and a related one for what canno
   await page.getByRole("button", { name: "Start a related conversation" }).click();
   await expect.poll(async () => (await running()).length, { timeout: 15_000 }).toBe(1);
   const [related] = await running();
-  await expect(page).toHaveURL(new RegExp(`#/(p/harbour/t/infra|c/${related?.id})$`));
+  await expect(page).toHaveURL(new RegExp(`/(harbour/HA-\\d+(-infra)?|-/record/${related?.id})$`));
   const r = await page.request.get(`/api/v1/conversations/${related?.id}`);
   const { conversation } = (await r.json()) as { conversation: { origin: string; origin_id: string } };
   expect(conversation).toMatchObject({ origin: "related", origin_id: first?.id });
@@ -324,12 +326,12 @@ test("resume a stopped conversation into the live thread, then branch it (US2)",
   await expect(page.locator(".conversation-resumable")).toContainText("Can probably be resumed");
   await page.getByRole("button", { name: "Resume", exact: true }).click();
   // Its record while starting, then its live thread once the session is seen.
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/app$/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/\/harbour\/agents\/app$/, { timeout: 15_000 });
   await expect.poll(async () => (await list()).find((c) => c.id === past?.id)?.running, { timeout: 15_000 }).toBe(true);
   await page.goto(`/#/c/${past?.id}`);
   await expect(page.locator(".conversation-sub")).toContainText("Running");
   await page.getByRole("link", { name: "Go to the live conversation" }).click();
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/app$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/app$/);
   // Stop it again, then branch it: a new conversation from this one, which stays as it was.
   await page.goto(`/#/c/${past?.id}`);
   await page.getByRole("button", { name: "Stop the conversation", exact: true }).click();
@@ -338,7 +340,7 @@ test("resume a stopped conversation into the live thread, then branch it (US2)",
   await page.getByRole("button", { name: "Branch into a new conversation", exact: true }).click();
   await expect.poll(async () => (await list()).find((c) => c.origin === "branch")?.origin_id, { timeout: 15_000 }).toBe(past?.id);
   const branched = (await list()).find((c) => c.origin === "branch");
-  await expect(page).toHaveURL(new RegExp(`#/(p/harbour/t/app|c/${branched?.id})$`), { timeout: 15_000 });
+  await expect(page).toHaveURL(new RegExp(`/(harbour/agents/app|-/record/${branched?.id})$`), { timeout: 15_000 });
   expect((await list()).find((c) => c.id === past?.id)?.running).toBe(false);
 });
 
@@ -420,7 +422,8 @@ test("start in its own copy beside the running one, then stop it: the copy is yo
   expect((await items()).some((i) => i.worktree === "e2e-copy")).toBe(false);
   await where.getByRole("button", { name: "Let Claude Code create it and start" }).click();
   await expect(dialog).toHaveCount(0, { timeout: 15_000 });
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/[^/]+$/, { timeout: 15_000 }); // on to its live thread once seen
+  // On to its live thread once seen: 011, in its conversation (HA-n), on its agent's row.
+  await expect(page).toHaveURL(/\/harbour\/HA-\d+(-studio)?$/, { timeout: 15_000 });
   await expect.poll(async () => (await items()).find((i) => i.worktree === "e2e-copy" && (i.running || i.starting))?.id, { timeout: 15_000 }).toBeTruthy();
   const copy = (await items()).find((i) => i.worktree === "e2e-copy");
   expect((await items()).find((i) => i.id === main?.id)?.running).toBe(true); // untouched
@@ -432,6 +435,37 @@ test("start in its own copy beside the running one, then stop it: the copy is yo
   await page.getByRole("button", { name: "Stop the conversation", exact: true }).click();
   await expect(page.locator(".conversation-sub")).toContainText("Stopped", { timeout: 10_000 });
   await expect(page.locator(".copy-yours")).toContainText("Rubban never deletes, merges or cleans it");
+});
+
+// 011 FR-020, FR-023: app runs in HA-2; brought into HA-1 alongside it, both threads work in its
+// folder, and each says so in the roster and above its message box, naming the other.
+test("run an agent alongside its thread in another conversation: the shared folder is said (011)", async ({ page }) => {
+  await signIn(page, "/harbour/HA-1?pane=open");
+  const roster = page.locator("nav.threads section.roster");
+  await roster.getByRole("button", { name: "Show all agents" }).click();
+  await roster.locator("li.roster-item", { hasText: "app" }).getByRole("button", { name: `Add ${iso("app")} to this conversation` }).click();
+  const dialog = page.getByRole("dialog", { name: say("en", "choice.title", { name: "app" }) });
+  await dialog.getByRole("button", { name: say("en", "choice.alongside") }).click();
+  // Before it starts: the threads already there, and a confirmation (FR-023).
+  const shared = page.getByRole("dialog", { name: say("en", "shared_start.title", { name: "app" }) });
+  await expect(shared).toContainText(say("en", "shared_start.body"));
+  await shared.getByRole("button", { name: say("en", "shared_start.confirm") }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 20_000 });
+  const row = roster.locator("li.roster-item:not(.is-outside)", { hasText: "app" });
+  await expect(row.locator(".roster-thread bdi")).toHaveText("HA-1-app", { timeout: 15_000 });
+  await expect(row.locator(".shared-note")).toBeVisible({ timeout: 15_000 });
+  await row.locator("a.roster-row").click();
+  const note = page.locator("form.composer .shared-full");
+  await expect(note).toContainText(/HA-\d+/, { timeout: 15_000 }); // app's thread in its other conversation
+  await expect(note.locator("bdi").first()).not.toHaveText("HA-1-app");
+  await expect(note.locator(".shared-write").first()).not.toBeEmpty();
+  await axeClean(page);
+  // Dismissed for this thread on this device: gone, and still gone after a reload.
+  await note.getByRole("button", { name: say("en", "shared.dismiss") }).click();
+  await expect(page.locator("form.composer .shared-full")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "app" })).toBeVisible();
+  await expect(page.locator("form.composer .shared-full")).toHaveCount(0);
 });
 
 // 002 US5 (T078; FR-041, FR-042, FR-044), from plan.spec.ts: last of all, since they replace
@@ -466,8 +500,9 @@ test("review the exact plan, then start implementation: the plan fills the box, 
   await expect(start).toBeEnabled();
 
   // Start implementation for billing and studio. billing's plan conversation holds its folder:
-  // listed, then stopped after one confirmation. studio's normal one is never stopped here: its
-  // start is refused, reported on its own, without affecting billing.
+  // listed, then stopped after one confirmation. studio's normal one is never stopped here, and
+  // studio is busy in it, so studio is not started beside it (011 FR-020: only the user's own
+  // switch / run-alongside choice does that): busy_elsewhere, reported on its own row.
   await start.click();
   const dialog = page.getByRole("dialog", { name: "Start implementation" });
   await dialog.getByRole("checkbox", { name: "billing" }).check();
@@ -484,19 +519,16 @@ test("review the exact plan, then start implementation: the plan fills the box, 
   expect(results).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ member: "billing", outcome: "started" }),
-      expect.objectContaining({ member: "studio", outcome: "start_failed", code: "folder_held" }),
+      expect.objectContaining({ member: "studio", outcome: "start_failed", code: "busy_elsewhere" }),
     ]),
   );
   await expect(billingRow).toContainText("Started. Its message box holds the plan, not sent.");
   const studioRow = dialog.locator("li.plan-result", { hasText: "studio" });
   await expect(studioRow).toContainText("Not started: the new conversation couldn't be started.");
-  await expect(studioRow).toContainText("Another conversation is running in this folder");
-  await expect(studioRow.getByRole("link", { name: "Open that conversation" })).toBeVisible();
-  await expect(dialog).toContainText("Nothing was sent.");
 
   // The box holds the plan as the service gave it; nothing reached the session.
   await billingRow.getByRole("link", { name: "Open its message box" }).click();
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/billing$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/billing$/);
   const box = page.getByLabel(`Message to ${iso("billing")}`);
   await expect(box).toHaveValue(draft);
   expect(draft).toContain("checkout");
@@ -506,13 +538,19 @@ test("review the exact plan, then start implementation: the plan fills the box, 
 
 test("a lead plan with two members: each starts its own linked plan conversation (FR-041)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/history/room");
-  // docs is stopped (005); studio needs a free folder: stop what runs there now (as a user
-  // would, asked first elsewhere; here through the service).
+  // docs is stopped (005); studio must not be busy: stop what runs there now (as a user would,
+  // asked first elsewhere; here through the service).
   const me = (await (await page.request.get("/api/v1/me")).json()) as { csrf: string };
+  // Since 011 studio may run more than one thread (the implementation above started one beside
+  // its own): every one of them is stopped.
   for (const member of ["studio"]) {
-    const id = await conversationId(page, `member=${member}`, (i) => i.running);
-    const r = await page.request.post(`/api/v1/conversations/${id}/stop`, { headers: { "x-rubban-csrf": me.csrf } });
-    expect(r.status(), member).toBe(202);
+    const r0 = await page.request.get(`/api/v1/projects/harbour/conversations?member=${member}`);
+    const ids = ((await r0.json()) as { items: Listed[] }).items.filter((i) => i.running).map((i) => i.id);
+    expect(ids.length, member).toBeGreaterThan(0);
+    for (const id of ids) {
+      const r = await page.request.post(`/api/v1/conversations/${id}/stop`, { headers: { "x-rubban-csrf": me.csrf } });
+      expect(r.status(), member).toBe(202);
+    }
   }
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New conversation with the lead" });
@@ -524,9 +562,7 @@ test("a lead plan with two members: each starts its own linked plan conversation
     (r) => r.url().endsWith("/projects/harbour/conversations") && r.request().method() === "POST" && r.status() === 202,
   );
   await dialog.getByRole("button", { name: "Start", exact: true }).click();
-  // The lead's own conversation holds its folder: stop it (asked first) and try again.
-  await dialog.getByRole("button", { name: "Stop it first" }).click({ timeout: 10_000 });
-  await dialog.getByRole("button", { name: "Stop it and try again" }).click();
+  // 011: the Lead's new conversation starts beside its thread in HA-3 (its folder holds up to three).
   const body = (await (await started).json()) as {
     conversation: { id: string };
     members: { member: string; outcome: string; conversation: string }[];
@@ -541,14 +577,14 @@ test("a lead plan with two members: each starts its own linked plan conversation
   const docsPlan = body.members[0]?.conversation ?? "";
   await expect(results.locator("li", { hasText: "docs" }).getByRole("link", { name: "Open its conversation" })).toHaveAttribute(
     "href",
-    `#/c/${docsPlan}`,
+    `/-/record/${docsPlan}`,
   );
   // Each member's conversation is a plan conversation linked back to the lead's.
   await results.locator("li", { hasText: "docs" }).getByRole("link", { name: "Open its conversation" }).click();
-  await expect(page).toHaveURL(new RegExp(`#/c/${docsPlan}$`));
+  await expect(page).toHaveURL(new RegExp(`/-/record/${docsPlan}$`));
   await expect(page.getByRole("region", { name: "Plan", exact: true })).toBeVisible();
   const back = page.getByRole("link", { name: "Part of the lead's plan conversation: open it" });
-  await expect(back).toHaveAttribute("href", `#/c/${body.conversation.id}`);
+  await expect(back).toHaveAttribute("href", `/-/record/${body.conversation.id}`);
   const r = await page.request.get(`/api/v1/conversations/${docsPlan}`);
   const { conversation } = (await r.json()) as { conversation: { origin: string; origin_id: string; start_mode: string } };
   expect(conversation).toMatchObject({ origin: "plan_member", origin_id: body.conversation.id, start_mode: "plan" });

@@ -34,24 +34,24 @@ test("Arabic mirrors the layout; English does not", async ({ page }) => {
   await expect(page.locator("li.tile").first()).toBeVisible();
   expect(await glyphLeftOfName()).toBe(true);
   const rail = layoutOf(page) !== "phone"; // below 768, one screen at a time
-  // Every message starts at the reading start, yours too (005 FR-005): the left edge in English,
-  // the right in Arabic, inside the log's own padding.
-  const atStart = async (rtl: boolean) => {
+  // 011: your own messages sit at the reading end, as in a chat (005 FR-005 had them at the
+  // start): the right edge in English, the left in Arabic, inside the log's own padding.
+  const atEnd = async (rtl: boolean) => {
     const log = await box("[role=log]");
     const mine = await box("[role=log] .message-mine .message-body");
-    const fromStart = rtl ? log.x + log.width - (mine.x + mine.width) : mine.x - log.x;
-    return fromStart <= 24;
+    const fromEnd = rtl ? mine.x - log.x : log.x + log.width - (mine.x + mine.width);
+    return fromEnd <= 32; // the log's padding and its scroll bar
   };
   if (rail) {
-    await page.goto("/#/p/harbour/t/room");
+    await page.goto("/harbour/agents/lead?pane=agents"); // the Agents tab's list beside the Lead
     expect((await box("nav.threads")).x).toBeLessThan((await box("main.main")).x);
-    expect(await atStart(false)).toBe(true);
+    expect(await atEnd(false)).toBe(true);
   }
   await useLanguage(page, "ar");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   if (rail) {
     expect((await box("nav.threads")).x).toBeGreaterThan((await box("main.main")).x); // the rail at the start edge
-    expect(await atStart(true)).toBe(true);
+    expect(await atEnd(true)).toBe(true);
     await expect(page.locator("a.agent-row bdi[dir='ltr']").first()).toBeVisible();
   }
   await page.goto("/#/p/harbour");
@@ -143,7 +143,7 @@ test("the back arrow is mirrored once, by the text itself (akhiq T090 cycle 5)",
 test("Arabic: the rail's key hints stay left to right (XI)", async ({ page }, info) => {
   test.skip(info.project.name !== "wide", "the hints show in the wide layout");
   await prefer(page, "ar");
-  await signIn(page, "/#/p/harbour/t/studio");
+  await signIn(page, "/harbour/agents/studio?pane=agents"); // the Agents tab's list (FR-011b)
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   const hints = page.locator(".threads kbd.key-hint");
   await expect(hints.first()).toBeVisible();
@@ -178,7 +178,7 @@ test("Arabic at 390: queue, deck, thread and bottom tabs right to left, with no 
   expect((await tabs.first().boundingBox())?.x ?? 0).toBeGreaterThan((await tabs.last().boundingBox())?.x ?? 0);
   // The deck.
   await tabs.nth(1).click();
-  await expect(page).toHaveURL(/#\/p\/harbour$/);
+  await expect(page).toHaveURL(/\/harbour$/);
   await expect(page.locator(".deck-grid li.tile")).toHaveCount(6);
   expect((await box("li.tile .tile-state .state svg")).x).toBeGreaterThan((await box("li.tile .tile-state .state-word")).x);
   await noOverflow(page);
@@ -197,7 +197,7 @@ test("Arabic at 390: queue, deck, thread and bottom tabs right to left, with no 
   await axeClean(page);
   // The Lead's thread, with the team above it.
   await tabs.nth(2).click();
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/room$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/lead$/);
   await expect(page.locator(".team-strip")).toBeVisible();
   await noOverflow(page);
 });
@@ -212,6 +212,7 @@ test("Arabic at 390: saved prompts and the lock line, right to left, 44px, axe c
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   // 010 FR-008: on a phone the prompts are behind one button in the box's row, as a bottom sheet.
   const fold = page.getByRole("button", { name: say("ar", "prompts.title") });
+  await expect(fold).toBeVisible(); // a reload (a clean address) draws the page anew
   expect((await fold.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await fold.click();
   const sheet = page.locator("dialog.saved-prompts-sheet");

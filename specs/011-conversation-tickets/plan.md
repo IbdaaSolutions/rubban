@@ -89,7 +89,7 @@ src/rubban/
 ├── store/repo.py               # tickets, refs, counter, roster, events, requests; claim_folder limit; title mirror
 ├── store/tickets.py            # new: pure ref parsing/formatting, thread_ref allocation, title marker parsing
 ├── launch/argv.py              # --name = address; combined append-prompt file
-├── launch/conversation.py      # start in ticket; per-thread tmux window; lock per address; folder_full/already_in_ticket
+├── launch/conversation.py      # start in ticket; per-thread tmux window; lock per address; folder_held/already_in_ticket
 ├── launch/lead.py              # generic CLAUDE.md; per-ticket instructions file
 ├── launch/ticket_template.md   # new (model-facing, contracts/session-instructions.md)
 ├── launch/ticket_lead_template.md  # new
@@ -133,7 +133,7 @@ docs/decisions.md (D-29, D-30), README.md, examples/*.toml
    `ticket_id`, `thread_ref=''`, address = ref. Adding an agent = roster row + `conv.start` with
    `thread_ref = allocate(member)` and address `ref-member`.
 2. **Claims**: `claim_folder(conn, folder, conversation, ticket, agent, limit)` counts and checks
-   in the launch transaction (R3); refusals become `LaunchRefusedError(folder_full |
+   in the launch transaction (R3); refusals become `LaunchRefusedError(folder_held |
    already_in_ticket)`; exit 4 / HTTP 409 with holders.
 3. **One-per-member lookups**: replace `find_session_launch(ws, member)`, `running_in_window`,
    `thread_conversation` uses with conversation-scoped lookups; keep a project-wide "running

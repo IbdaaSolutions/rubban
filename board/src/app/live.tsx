@@ -10,17 +10,19 @@ import {
   type ProjectSummary,
   type RoomMessage,
   type StopRecord,
+  type TicketDetail,
   type ThreadMeta,
   type WorkspaceInfo,
 } from "../api";
 import { displayState, type Shown } from "../components/displayState";
 import { useTicker } from "../components/ticker";
+import { ROOM } from "./tickets";
 
 // One live connection for the whole signed-in board (FR-088): opening a thread, the terminal or
 // the users page never drops it. Threads arrive per changed thread and are merged here. The feed
 // shows one project at a time (002 US3): the viewer says which with {"type":"view"}; until that
 // project's own snapshot arrives nothing of another project is shown as if it were this one's.
-export const ROOM = "room"; // the lead's thread; members' threads are named after them
+export { ROOM }; // the lead's thread; members' threads are named after them (tickets.ts)
 
 export interface Live {
   cards: CardData[] | null;
@@ -47,8 +49,11 @@ export interface Live {
   spacesRevision: string | null;
   /** The project whose workspace, cards and threads are shown (null: none yet, or none runs). */
   project: string | null;
-  /** View another project (null: the service's default, the oldest running one). */
-  view: (project: string | null) => void;
+  /** View another project (null: the service's default, the oldest running one), and in it one
+   *  ticket (011): threads are then that ticket's roster's, each its own conversation in it. */
+  view: (project: string | null, ticket?: string | null) => void;
+  /** 011: the ticket being viewed, as the service last sent it (null: none viewed, or not yet). */
+  ticket: TicketDetail | null;
   /** The latest conversation whose list fields changed (rename, archive, pin, clear), as this
    *  viewer sees it; n goes up with each, so views update that row or record in place. */
   changed: { conversation: ConversationItem; n: number } | null;
@@ -74,6 +79,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [changed, setChanged] = useState<Live["changed"]>(null);
   const [summaryRevision, setSummaryRevision] = useState(0);
   const [plan, setPlan] = useState<Live["plan"]>(null);
+  const [ticket, setTicket] = useState<TicketDetail | null>(null);
   const clockOffset = useRef(0); // service clock minus this device's, from hello
   // Stable, so views can depend on it without reloading on every update.
   const serviceNow = useCallback(() => new Date(Date.now() + clockOffset.current), []);
@@ -84,6 +90,10 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const connection = useRef<LiveConnection | null>(null);
   const wanted = useRef<string | null>(null); // the project asked for; null: the default
   const shown = useRef<string | null>(null); // the project the shown data belongs to
+  const wantedTicket = useRef<string | null>(null); // 011: the ticket asked for; null: none
+  // Threads keyed by roster agent belong to one ticket: none are taken until its own snapshot
+  // (whose ticket message comes before its threads) says the service views that ticket too.
+  const ticketSynced = useRef(true);
 
   useEffect(() => {
     receivedAt.current = Date.now();
@@ -117,7 +127,11 @@ export function LiveProvider({ children }: { children: ReactNode }) {
           setCards(m.cards);
           setRevision((n) => n + 1);
         }
-        if (m.type === "threads" && mine(m.project)) {
+        if (m.type === "ticket" && mine(m.project) && m.ticket.id === wantedTicket.current) {
+          ticketSynced.current = true;
+          setTicket(m.ticket);
+        }
+        if (m.type === "threads" && mine(m.project) && ticketSynced.current) {
           setThreads((old) => ({ ...old, ...m.threads }));
           if (m.meta) setThreadMeta((old) => ({ ...old, ...m.meta }));
           setRevision((n) => n + 1);
@@ -128,7 +142,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         if (up) setRevision((n) => n + 1); // back online: what was loaded may be out of date
       },
       (send) => {
-        if (wanted.current !== null) send({ type: "view", project: wanted.current }); // per connection
+        // per connection
+        if (wanted.current !== null) send({ type: "view", project: wanted.current, ticket: wantedTicket.current });
       },
     );
     return () => {
@@ -136,9 +151,18 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const view = useCallback((project: string | null) => {
-    if (project === wanted.current) return;
+  const view = useCallback((project: string | null, ticketId: string | null = null) => {
+    if (project === wanted.current && ticketId === wantedTicket.current) return;
+    const otherTicket = ticketId !== wantedTicket.current;
     wanted.current = project;
+    wantedTicket.current = ticketId;
+    if (otherTicket) {
+      // Another ticket's threads (or every member's) are not this one's: gone until it arrives.
+      ticketSynced.current = ticketId === null;
+      setTicket(null);
+      setThreads({});
+      setThreadMeta({});
+    }
     if (project === null || project !== shown.current) {
       // What is shown belongs to another project: gone until this one's snapshot arrives.
       shown.current = null;
@@ -147,7 +171,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       setThreads({});
       setThreadMeta({});
     }
-    connection.current?.send({ type: "view", project });
+    connection.current?.send({ type: "view", project, ticket: ticketId });
   }, []);
 
   const setDraft = useCallback(
@@ -188,8 +212,9 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       changed,
       summaryRevision,
       plan,
+      ticket,
     }),
-    [cards, workspace, threads, online, drafts, setDraft, threadMeta, revision, serviceNow, projects, spacesRevision, project, view, changed, summaryRevision, plan],
+    [cards, workspace, threads, online, drafts, setDraft, threadMeta, revision, serviceNow, projects, spacesRevision, project, view, changed, summaryRevision, plan, ticket],
   );
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
 }

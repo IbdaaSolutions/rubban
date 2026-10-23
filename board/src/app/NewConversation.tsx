@@ -3,12 +3,14 @@ import { useTranslation } from "react-i18next";
 
 import { Icon } from "../components/Icon";
 
-import { api, ApiError, type ConversationItem, type ImplementResult, type Preset, type ProjectDetail, type StartMode } from "../api";
+import { api, ApiError, type BusyLaunchChoice, type ConversationItem, type ImplementResult, type Preset, type ProjectDetail, type StartMode } from "../api";
 import { Ltr } from "../components/Ltr";
 import { Modal } from "../components/Modal";
+import { busyOf } from "./AgentChoice";
 import { destination, isHeld, Refusal, refusalText, useLaunch, whereShown } from "./ConversationActions";
 import { RemoteControlChoice, remoteDefaultOf, useLaunchRemoteControl } from "./RemoteControl";
 import { ROOM, useLive } from "./live";
+import { navigate, recordHref } from "./router";
 
 // Start a new conversation with a member or the lead (002 US2, FR-010, FR-011): Normal or Plan
 // first, or one of the project's presets (FR-019), shown in full before it is used. No permission
@@ -110,7 +112,7 @@ export function NewConversationDialog({
   const pending = error ? copyPath(error.err) : null;
   // A held folder's notice carries its own ways on (open, stop and retry, cancel): a plain Start
   // would only be refused again, and a second Cancel would say the same thing twice.
-  const held = error !== null && isHeld(error.err);
+  const held = error !== null && (isHeld(error.err) || busyOf(error.err) !== null);
 
   const close = () => {
     setWarned(null);
@@ -122,20 +124,21 @@ export function NewConversationDialog({
   const start = (confirmCopy = false) => {
     if (rc.blocked) return; // the field says why
     void run(
-      () =>
+      (choice: BusyLaunchChoice = null) =>
         api.startConversation(
           project,
           thread === ROOM ? { lead: true } : { member: thread },
           chosen ? { preset: chosen.name } : planWith && withMembers.length > 0 ? { mode, with: withMembers } : { mode },
           member?.worktrees && copy ? { worktree: copy, confirm: confirmCopy } : null,
           rc.choice(),
+          choice,
         ),
       (res) => {
         if (res.members?.length) setJoined({ lead: res.conversation, members: res.members }); // each said apart
         else if (res.warning) setWarned(res.conversation); // said before going there
         else {
           close();
-          window.location.hash = destination(res.conversation);
+          navigate(destination(res.conversation));
         }
       },
     );
@@ -167,12 +170,12 @@ export function NewConversationDialog({
                     <span className="choice-hint">{refusalText(t, new ApiError(0, r.code ?? "unknown_error", r.params ?? {}))}</span>
                   )}
                   {r.outcome === "started" && r.conversation && (
-                    <a className="button" href={`#/c/${encodeURIComponent(r.conversation)}`} onClick={close}>
+                    <a className="button" href={recordHref(r.conversation)} onClick={close}>
                       {t("new.with_open")}
                     </a>
                   )}
                   {r.outcome !== "started" && r.params?.conversation && (
-                    <a className="button" href={`#/c/${encodeURIComponent(r.params.conversation)}`} onClick={close}>
+                    <a className="button" href={recordHref(r.params.conversation)} onClick={close}>
                       {t("conversation.open_holder")}
                     </a>
                   )}
@@ -286,7 +289,7 @@ export function NewConversationDialog({
                 </div>
               </div>
             ) : (
-              error && <Refusal error={error.err} retry={error.retry} onCancel={held ? close : undefined} />
+              error && <Refusal error={error.err} retry={error.retry} choose={error.choose} onCancel={held ? close : undefined} />
             )}
             {busy && (
               <p className="thread-record-note" role="status">

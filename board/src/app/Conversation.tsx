@@ -14,7 +14,8 @@ import { ConversationMenu } from "./Organise";
 import { ModeBadge, PlanPanel, usePlanReplyMark } from "./PlanPanel";
 import { useLiveRefresh } from "./refresh";
 import { Timeline } from "./Timeline";
-import { go, historyHref, threadHref } from "./router";
+import { ticketOfConversation } from "./ticketRoute";
+import { go, historyHref, recordHref, threadHref } from "./router";
 
 // One conversation's record (002 US1, FR-003, FR-006; Constitution VI): the user's messages and
 // the session's final replies, labelled as a record of replies. A running conversation's live
@@ -115,7 +116,17 @@ export function Conversation({ id }: { id: string }) {
     if (follow.current !== id) return;
     if (conversation.running) {
       follow.current = null;
-      go({ name: "thread", project: conversation.project, thread: threadOf(conversation), terminal: false }, true);
+      // 011: into its conversation (ticket), on its agent's row; where none is found, its live
+      // thread as before.
+      const c = conversation;
+      void ticketOfConversation(c).then((at) =>
+        go(
+          at
+            ? { name: "ticket", project: c.project, ref: at.ref, thread: at.thread }
+            : { name: "thread", project: c.project, thread: threadOf(c), terminal: false },
+          true,
+        ),
+      );
     } else if (!conversation.starting) follow.current = null;
   }, [conversation, id]);
 
@@ -199,7 +210,7 @@ export function Conversation({ id }: { id: string }) {
       <ConversationActions conversation={conversation} onChanged={setConversation} />
       {conversation.origin === "plan_member" && conversation.origin_id && (
         <p className="thread-record-note">
-          <a href={`#/c/${encodeURIComponent(conversation.origin_id)}`}>{t("plan.member_of_lead")}</a>
+          <a href={recordHref(conversation.origin_id)}>{t("plan.member_of_lead")}</a>
         </p>
       )}
       {state !== "running" && state !== "starting" && <CopyIsYours conversation={conversation} />}

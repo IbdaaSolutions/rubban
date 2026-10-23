@@ -45,7 +45,7 @@ test("a member's history: running first, then date groups and months (FR-004)", 
   const phone = layoutOf(page) === "phone";
   if (phone) await head.getByRole("button", { name: "More actions" }).click(); // History is in ⋯ there, a sheet (010)
   await (phone ? page.locator("dialog.thread-sheet") : head).getByRole("link", { name: "History", exact: true }).click();
-  await expect(page).toHaveURL(/#\/p\/harbour\/history\/app$/);
+  await expect(page).toHaveURL(/\/harbour\/history\/app$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Conversations with ${iso("app")}`);
   const groups = page.locator("section.date-group h2");
   await expect(groups.first()).toHaveText("Running now"); // the running one is listed first
@@ -137,7 +137,7 @@ test("a past conversation opens as a record of replies (US1 scenario 2)", async 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page, "/#/p/harbour/history/app");
   await row(page, "Upgrade the database driver").click();
-  await expect(page).toHaveURL(/#\/c\/[^/]+$/);
+  await expect(page).toHaveURL(/\/-\/record\/[^/]+$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Upgrade the database driver");
   await expect(page.locator(".thread-record-note", { hasText: "A record of replies" })).toBeVisible();
   await expect(page.locator(".conversation-state-note")).toHaveText(/stopped/);
@@ -148,12 +148,12 @@ test("a past conversation opens as a record of replies (US1 scenario 2)", async 
   await axeClean(page);
   // Back leads to the history it came from.
   await page.getByRole("link", { name: "History" }).click();
-  await expect(page).toHaveURL(/#\/p\/harbour\/history\/app$/);
+  await expect(page).toHaveURL(/\/harbour\/history\/app$/);
   // The running conversation has its live thread one action away.
   await group(page, "Running now").locator("a.conv-row").click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add a GET /prices endpoint with tests.");
   await page.getByRole("link", { name: "Go to the live conversation" }).click();
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/app$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/app$/);
   await expect(page.getByRole("heading", { level: 1, name: "app" })).toBeVisible();
 });
 
@@ -173,6 +173,7 @@ test("Arabic: groups and months from locale data, right to left, axe clean", asy
   await noOverflow(page);
   await axeClean(page);
   await page.goto("/#/p/harbour/history/app");
+  await expect(page.locator("html")).toHaveAttribute("lang", "ar"); // a reload: the language is set again first
   const month = await monthOf(page, "member=app", "Upgrade the database driver");
   await expect(group(page, month)).toContainText("Upgrade the database driver");
   await expect(row(page, "Upgrade the database driver")).toContainText("متوقفة");
@@ -208,7 +209,7 @@ async function studioSettled(page: Page) {
 test("an open record follows the live session, with no reload (G003, Constitution V)", async ({ page }, info) => {
   await signIn(page, "/#/p/harbour/history/studio");
   await group(page, "Running now").locator("a.conv-row").click();
-  await expect(page).toHaveURL(/#\/c\/[^/]+$/);
+  await expect(page).toHaveURL(/\/-\/record\/[^/]+$/);
   const text = `History follows ${info.project.name} ${Date.now()}`;
   await writeToStudio(page, text);
   await expect(page.getByRole("log")).toContainText(text, { timeout: 10_000 });
@@ -232,21 +233,20 @@ test("a failed refresh keeps the list but says it is not current (G003)", async 
 // The demo's running app conversation, titled by the first thing the user sent it (FR-032).
 const HOLDER = "Add a GET /prices endpoint with tests.";
 
-// 002 US2 (T051), the parts that change nothing: every demo session holds its folder, so a start
-// or a related conversation is refused there before anything launches. The flows that do start
-// and stop sessions run once, last, in zz-actions.spec.ts.
+// 002 US2 (T051), the parts that change nothing: app runs in conversation HA-2, so a start or a
+// related conversation for it is refused before anything launches, and (011 FR-020) the user
+// chooses: switch it here or run it alongside. The flows that do start and stop sessions run
+// once, last, in zz-actions.spec.ts.
 for (const [locale, w] of [
   ["en", { open: "New conversation", title: `New conversation with ${iso("app")}`, plan: "Plan first", start: "Start",
-    held: "is running in this folder", openHolder: "Open that conversation",
-    stopFirst: "Stop it first", stopAgain: "Stop it and try again", cancel: "Cancel",
+    cancel: "Cancel",
     expired: "Can't be resumed: Claude Code no longer keeps this conversation.",
     related: "Start a related conversation", resume: "Resume", stop: "Stop the conversation",
     confirmStop: "Stop this conversation?", branch: "Branch into a new conversation",
     available: "Can probably be resumed: Claude Code still keeps this conversation.",
     neverBound: "Can't be resumed: Rubban never learned which Claude Code session it was." }],
   ["ar", { open: "محادثة جديدة", title: `محادثة جديدة مع ${iso("app")}`, plan: "التخطيط أولًا", start: "ابدأ",
-    held: "في هذا المجلد", openHolder: "افتح تلك المحادثة",
-    stopFirst: "أوقفها أولًا", stopAgain: "أوقفها وحاول مجددًا", cancel: "إلغاء",
+    cancel: "إلغاء",
     expired: "لا يمكن استئنافها: لم يعد Claude Code يحتفظ بهذه المحادثة.",
     related: "ابدأ محادثة مرتبطة بها", resume: "استأنف", stop: "أوقف المحادثة",
     confirmStop: "أتريد إيقاف هذه المحادثة؟", branch: "تفرّع إلى محادثة جديدة",
@@ -271,16 +271,26 @@ for (const [locale, w] of [
     await axeClean(page);
     await dialog.getByRole("button", { name: w.start, exact: true }).click();
     const refusal = dialog.getByRole("alert");
-    await expect(refusal).toContainText(w.held, { timeout: 10_000 });
-    await expect(refusal).toContainText(iso(HOLDER)); // which conversation holds it, by its title
-    await expect(refusal.getByRole("link", { name: w.openHolder })).toHaveAttribute("href", /^#\/c\/.+/);
-    // The notice is the one way on (which buttons it leaves: tests/unit/live-refresh.test.tsx).
-    await refusal.getByRole("button", { name: w.stopFirst }).click();
-    await expect(refusal.getByRole("button", { name: w.stopAgain })).toBeFocused(); // asks first
+    // 011 FR-020: app is busy in HA-2; the choice names it, by its reference and its title.
+    await expect(refusal).toContainText(say(locale, "choice.busy_elsewhere", { name: "app", refs: "HA-2" }), { timeout: 10_000 });
+    // The choice opens over it as its own dialog: switch, or run alongside (confirmed once more).
+    const choice = page.getByRole("dialog", { name: say(locale, "choice.title", { name: "app" }) });
+    const holders = choice.getByRole("list", { name: say(locale, "choice.holders") });
+    await expect(holders.locator("bdi[dir='ltr']")).toHaveText("HA-2");
+    await expect(holders).toContainText(HOLDER);
+    await expect(choice.getByRole("button", { name: say(locale, "choice.switch") })).toBeVisible();
+    await choice.getByRole("button", { name: say(locale, "choice.alongside") }).click();
+    const shared = page.getByRole("dialog", { name: say(locale, "shared_start.title", { name: "app" }) });
+    await expect(shared).toContainText(say(locale, "shared_start.body"));
+    await expect(shared.locator("bdi[dir='ltr']")).toHaveText("HA-2");
     await noOverflow(page);
     await axeClean(page);
-    await refusal.getByRole("button", { name: w.cancel }).click(); // nothing was stopped
+    await page.keyboard.press("Escape"); // nothing starts
+    await expect(shared).toHaveCount(0);
     await page.keyboard.press("Escape");
+    await expect(choice).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: w.start, exact: true })).toHaveCount(0);
+    await refusal.getByRole("button", { name: w.cancel }).click(); // nothing was stopped or started
     await expect(dialog).toHaveCount(0);
     await expect(opener).toBeFocused();
     // The holder is still running: the service says so, not the board.
@@ -298,7 +308,10 @@ for (const [locale, w] of [
     await expect(page.locator(".conversation-resumable")).toHaveText(w.expired);
     await expect(page.getByRole("button", { name: w.resume, exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: w.related }).click();
-    await expect(page.locator(".conversation-actions").getByRole("alert")).toContainText(w.held, { timeout: 10_000 });
+    await expect(page.locator(".conversation-actions").getByRole("alert")).toContainText(
+      say(locale, "choice.busy_elsewhere", { name: "app", refs: "HA-2" }),
+      { timeout: 10_000 },
+    );
     await noOverflow(page);
     await axeClean(page);
     // A running conversation: Stop, after a confirmation that can be declined.

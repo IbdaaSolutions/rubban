@@ -15,7 +15,7 @@ from rubban.service import auth, usage
 from rubban.service.composer import retry_block
 from rubban.service.ingest import from_board
 from rubban.service.state import Card, Obs, derive
-from rubban.store import repo
+from rubban.store import repo, tickets
 
 NEEDS_YOU = ("waiting_on_me", "ready_to_review")
 
@@ -192,7 +192,11 @@ def project_summary(
     launches = [lch for lch in active if repo.last_liveness(conn, lch.id) != "pane_dead"]
     expected = (len(ws.members) + (1 if ws.lead.enabled else 0)) if ws is not None else 0
     running = len({lch.name for lch in launches})
-    state = "stopped" if running == 0 else "running" if running >= expected else "partly"
+    # 011 FR-015: members start when a conversation calls them, so the lead (when enabled) is
+    # what a running project needs; "partly" says it is down while something else runs.
+    lead_down = ws is not None and ws.lead.enabled and all(
+        lch.kind != "lead_session" for lch in launches)  # fmt: skip
+    state = "stopped" if running == 0 else "partly" if lead_down else "running"
     needs: list[dict[str, object]] = []
     rows: dict[str, list[dict[str, object]]] = {}
     if ws is not None:
@@ -210,11 +214,13 @@ def project_summary(
             )
             item = _state(conn, launch, card, obs, now, control,
                           composer_enabled=composer_enabled, names=names)  # fmt: skip
+            item["ref"] = _thread_ref(conn, ws, launch)  # 011 FR-018: which conversation
             if launch.id in alive and needs_you(card):
                 needs.append(item)
-            row = {k: v for k, v in item.items() if k != "tool"}
+            row = {k: v for k, v in item.items() if k not in ("tool", "ref")}
             rows.setdefault(launch.name, []).append(row | {"stopped": None, "model": launch.model})
         needs.sort(key=_queue_order)
+        needs += [_request_item(conn, ws, r) for r in repo.pending_agent_requests(conn, name)]
     sessions: list[dict[str, object]] = []
     if ws is not None:
         configured = [("lead", "lead_session")] if ws.lead.enabled else []
@@ -240,4 +246,34 @@ def project_summary(
         "project": name, "space": space, "state": state, "configured": ws is not None,
         "needs_you": len(needs), "needs_you_items": needs, "sessions": sessions,
         "running_sessions": running, "expected_sessions": expected, "last_activity_at": last,
+    }  # fmt: skip
+
+
+def _thread_ref(conn: sqlite3.Connection, ws: cfg.Workspace, launch: repo.Launch) -> str | None:
+    """The thread id of the conversation a launch works in now (011), None before tickets."""
+    current = repo.current_session(conn, launch.id)
+    c = repo.get_conversation(conn, current[0]) if current else None
+    t = repo.get_ticket(conn, c.ticket_id) if c is not None and c.ticket_id else None
+    return tickets.thread_id(ws.ticket_prefix, t.number, c.thread_ref) if c and t else None
+
+
+def _request_item(
+    conn: sqlite3.Connection, ws: cfg.Workspace, r: repo.AgentRequest
+) -> dict[str, object]:
+    """A lead's pending request for a member (011 FR-014), as a Needs you item: not a card's,
+    so it says what it is (``kind``), which conversation, and who holds the member now."""
+    t = repo.require_ticket(conn, r.ticket_id)
+    holders: list[dict[str, object]] = []
+    for c in repo.running_threads(conn, ws.name, r.agent):
+        if c.ticket_id != t.id and c.worktree is None:
+            other = repo.get_ticket(conn, c.ticket_id) if c.ticket_id else None
+            ref = tickets.thread_id(ws.ticket_prefix, other.number, c.thread_ref) if other else None
+            holders.append({"conversation": c.id, "ref": ref, "title": c.title})
+    m = ws.member(r.agent)
+    full = m is not None and len(repo.folder_holders(conn, str(m.path))) >= ws.tickets.folder_limit
+    code = "folder_held" if full else "busy_elsewhere" if holders else None
+    return {
+        "kind": "agent_request", "request": r.id, "ticket": t.id, "code": code,
+        "ref": tickets.format_ref(ws.ticket_prefix, t.number), "title": t.title,
+        "agent": r.agent, "requested_at": r.requested_at, "holders": holders,
     }  # fmt: skip

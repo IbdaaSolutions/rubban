@@ -107,6 +107,7 @@ export function sourceText(t: (key: string, options?: Record<string, unknown>) =
   if (src.startsWith("board:")) return t("source.board_action"); // e.g. its Interrupt
   if (src === "rubban" || src === "launch") return t(`source.${src}`);
   if (src === "cli" || src === "tmux" || src === "pane_text") return t(`source.${src}`);
+  if (src === "roster") return t("source.roster"); // 011: when it joined or left a conversation
   return t("source.unknown");
 }
 

@@ -12,7 +12,7 @@ import { FileViewer } from "../../src/app/FileViewer";
 import { LiveContext, type Live } from "../../src/app/live";
 import type { Shown } from "../../src/components/displayState";
 import { ProgressLine } from "../../src/components/ProgressLine";
-import { Messages } from "../../src/app/Messages";
+import { Messages, titleProposal } from "../../src/app/Messages";
 import { Report } from "../../src/app/Usage";
 import { Markdown, safeUrl } from "../../src/components/Markdown";
 import { INTERPOLATION } from "../../src/i18n";
@@ -213,10 +213,27 @@ test("Copy copies exactly the stored reply text", async () => {
   expect(screen.getByRole("status").textContent).toBe(i18next.t("message.copied"));
 });
 
-test("Copy says so when the clipboard is unavailable", () => {
+// Over plain http from another device there is no clipboard API: Copy selects the stored text
+// in an off-screen box and copies that, and says so only when that fails too.
+test("Copy works without the clipboard API, and says so when it cannot copy", () => {
   vi.stubGlobal("navigator", { ...navigator, clipboard: undefined });
-  render(<Messages thread="app" messages={[message({ text: "hi" })]} />);
-  fireEvent.click(screen.getByRole("button", { name: i18next.t("message.copy") }));
+  const stored = "line one\n**two**";
+  let selected = "";
+  const execCommand = vi.fn(() => {
+    selected = document.querySelector<HTMLTextAreaElement>(".copy-scratch")?.value ?? "";
+    return true;
+  });
+  Object.defineProperty(document, "execCommand", { value: execCommand, configurable: true });
+  render(<Messages thread="app" messages={[message({ text: stored })]} />);
+  const button = screen.getByRole("button", { name: i18next.t("message.copy") });
+  fireEvent.click(button);
+  expect(execCommand).toHaveBeenCalledWith("copy");
+  expect(selected).toBe(stored);
+  expect(screen.getByRole("status").textContent).toBe(i18next.t("message.copied"));
+  expect(document.querySelector(".copy-scratch")).toBeNull(); // the box is gone again
+  expect(document.activeElement).toBe(button); // focus goes back to Copy
+  execCommand.mockReturnValue(false);
+  fireEvent.click(button);
   expect(screen.getByRole("status").textContent).toBe(i18next.t("message.copy_failed"));
 });
 
@@ -226,6 +243,26 @@ test("your own messages stay plain text, with no Copy button", () => {
   expect(container.querySelector(".markdown, h4, strong, b")).toBeNull();
   expect(container.querySelector(".message-text")?.textContent).toBe(text);
   expect(screen.queryByRole("button", { name: i18next.t("message.copy") })).toBeNull();
+});
+
+// 011 FR-031: a reply's title proposal is drawn as a tag; the reply itself is never changed.
+test("a reply's last-line title proposal shows as a tag, kept as received; Copy copies it exactly", async () => {
+  const stored = "Done: the prices endpoint works.\n\n[[title: Prices endpoint, v2]]\n";
+  expect(titleProposal(stored)).toEqual({ before: "Done: the prices endpoint works.\n", line: "[[title: Prices endpoint, v2]]", title: "Prices endpoint, v2" });
+  expect(titleProposal("[[title: x]] and more")).toBeNull(); // only a line that is exactly the marker
+  expect(titleProposal("text\n[[title: x]]\nafter")).toBeNull(); // only the last line
+  const writeText = vi.fn(() => Promise.resolve());
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  const { container } = render(<Messages thread="app" messages={[message({ text: stored })]} />);
+  const tag = container.querySelector(".message-title-tag");
+  expect(tag?.textContent).toContain(i18next.t("message.title_proposed", { title: "Prices endpoint, v2" }));
+  expect(tag?.textContent).toContain("[[title: Prices endpoint, v2]]"); // the characters stay in the page
+  expect(container.querySelector(".markdown")?.textContent).not.toContain("[[title:");
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: i18next.t("message.copy") }));
+    await Promise.resolve();
+  });
+  expect(writeText).toHaveBeenCalledWith(stored);
 });
 
 // 008: a cost Claude Code did not report is null and shows as "—", never $0.
@@ -297,6 +334,7 @@ const liveAt = (now: () => Date = () => NOW): Live => ({
   changed: null,
   summaryRevision: 0,
   plan: null,
+  ticket: null,
 });
 const working: Shown = { state: "working", source: "hook:PreToolUse", ageSeconds: 5, at: null, reason: null };
 const stale: Shown = { state: "stale", source: "hook:PreToolUse", ageSeconds: 2460, at: null, reason: "stale" };

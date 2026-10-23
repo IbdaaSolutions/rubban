@@ -40,8 +40,15 @@ def argvs(tmp_path: Path) -> list[list[str]]:
     return [json.loads(line)["argv"] for line in log.read_text().splitlines()]
 
 
-def window_alive(session: str, window: str = "claude") -> bool:
-    return any(w.name == window and not w.dead for w in tmux.windows(session))
+def window_alive(session: str, window: str | None = None) -> bool:
+    """A live window in ``session``: the named one, else any (011: each thread has its own)."""
+    return any((window is None or w.name == window) and not w.dead for w in tmux.windows(session))
+
+
+def _address(conn: sqlite3.Connection, s: conv.Started) -> str:
+    launch = repo.get_launch(conn, s.launch_id)
+    assert launch is not None and launch.session_name is not None
+    return launch.session_name
 
 
 def started(tmp_path: Path, n: int) -> bool:
@@ -65,18 +72,66 @@ def test_start_passes_the_chosen_session_id_and_claims_the_folder(
     assert kinds == ["started"]
 
 
+def _limit(ws: cfg.Workspace, n: int) -> cfg.Workspace:
+    """The project with ``[tickets] folder_limit = n`` (011 FR-020a)."""
+    return ws.model_copy(update={"tickets": cfg.TicketsCfg(folder_limit=n)})
+
+
 def test_a_second_start_in_the_same_folder_is_refused(
     locs: paths.Locations, ws: cfg.Workspace
 ) -> None:
+    """At the folder's limit (one here) a start is refused, naming the holder."""
     conn = db.connect(locs.database)
+    ws = _limit(ws, 1)
     first = conv.start(locs, conn, ws, member="api")
     assert wait(lambda: window_alive("rub_demo_api"))
     with pytest.raises(conv.LaunchRefusedError) as exc:
-        conv.start(locs, conn, ws, member="api")
+        conv.start(locs, conn, ws, member="api", alongside=True)
     assert exc.value.code == "folder_held"
     assert exc.value.params["conversation"] == first.conversation_id
+    assert exc.value.params["member"] == "api"  # the board names whose start it was
     count = conn.execute("SELECT COUNT(*) FROM conversation").fetchone()[0]
-    assert count == 1  # a refused start leaves nothing behind
+    assert count == 1  # a refused start leaves nothing behind, no ticket either
+    assert conn.execute("SELECT COUNT(*) FROM ticket").fetchone()[0] == 1
+
+
+def test_tickets_run_one_member_alongside_in_its_folder(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """011 D-30: two tickets run the same member in its one folder, each in its own window
+    with its own address; stopping one leaves the other; one ticket never runs two."""
+    conn = db.connect(locs.database)
+    one = conv.start(locs, conn, ws, member="api")
+    with pytest.raises(conv.LaunchRefusedError) as busy:  # FR-020: the user chooses first
+        conv.start(locs, conn, ws, member="api")
+    assert busy.value.code == "busy_elsewhere"
+    assert busy.value.params["holders"] == [one.conversation_id]
+    two = conv.start(locs, conn, ws, member="api", alongside=True)
+    assert started(tmp_path, 2)
+    folder = str(ws.members[0].path.resolve())
+    assert repo.folder_holders(conn, folder) == [one.conversation_id, two.conversation_id]
+    a, b = repo.get_launch(conn, one.launch_id), repo.get_launch(conn, two.launch_id)
+    assert a is not None and b is not None
+    assert (a.tmux_window, a.session_name) == ("DE-1", "DE-1")
+    assert (b.tmux_window, b.session_name) == ("DE-2", "DE-2")
+    assert wait(
+        lambda: window_alive("rub_demo_api", "DE-1") and window_alive("rub_demo_api", "DE-2")
+    )
+    first = repo.get_conversation(conn, one.conversation_id)
+    assert first is not None and first.ticket_id is not None
+    with pytest.raises(conv.LaunchRefusedError) as exc:  # the same ticket, the same agent
+        conv.start(locs, conn, ws, member="api", ticket=first.ticket_id, alongside=True)
+    assert exc.value.code == "already_in_ticket"
+    assert conv.stop(conn, ws, one.conversation_id)
+    assert wait(lambda: not window_alive("rub_demo_api", "DE-1"))
+    assert window_alive("rub_demo_api", "DE-2")
+    assert repo.folder_holders(conn, folder) == [two.conversation_id]
+    again = conv.start(locs, conn, ws, member="api", ticket=first.ticket_id, alongside=True)
+    c = repo.get_conversation(conn, again.conversation_id)
+    assert c is not None and c.thread_ref == "api-2" and c.ticket_id == first.ticket_id
+    launch = repo.get_launch(conn, again.launch_id)
+    assert launch is not None and (launch.tmux_window, launch.session_name) == (
+        "DE-1-api-2", "DE-1-api")  # fmt: skip
 
 
 def test_stop_then_resume_continues_the_same_conversation(
@@ -206,6 +261,7 @@ def test_two_concurrent_starts_of_one_member_never_both_run(
     import threading
 
     results: list[str] = []
+    ws = _limit(ws, 1)
 
     def go() -> None:
         conn = db.connect(locs.database)
@@ -223,7 +279,7 @@ def test_two_concurrent_starts_of_one_member_never_both_run(
     for t in threads:
         t.join(30)
     assert results.count("started") == 1, results
-    assert set(results) <= {"started", "folder_held"}
+    assert set(results) <= {"started", "folder_held", "busy_elsewhere"}
     conn = db.connect(locs.database)
     assert conn.execute("SELECT COUNT(*) FROM folder_claim").fetchone()[0] == 1
     live = conn.execute(
@@ -506,6 +562,20 @@ def test_implement_stops_only_the_holder_the_user_confirmed(
     assert repo.is_live(conn, plan["web"])
 
 
+def test_implement_never_runs_a_member_beside_another_conversation_by_itself(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """011 FR-020: the folder may hold three, but a member working in another conversation
+    starts for this one only by the user's choice; implementing a plan is not that choice."""
+    conn, lead, plan = _plan_with_members(locs, ws, tmp_path)
+    conv.stop(conn, ws, plan["api"], locs=locs)
+    elsewhere = conv.start(locs, conn, ws, member="api").conversation_id  # another conversation
+    results = conv.implement(locs, conn, ws, lead, {"api": elsewhere})
+    assert [(r.member, r.outcome, r.code) for r in results] == [
+        ("api", "start_failed", "busy_elsewhere")]  # fmt: skip
+    assert repo.is_live(conn, elsewhere)  # not stopped: it was never a plan conversation
+
+
 # --- the project brief (US6; T081, FR-051, FR-052, Codex G006-5) -----------------------------
 
 
@@ -539,15 +609,22 @@ def test_only_ticked_members_and_the_lead_get_the_brief(
     lead = conv.start(locs, conn, ws, member=None)
     assert started(tmp_path, 3)
     by_name = {_flag(a, "name")[0]: a for a in argvs(tmp_path)}
+    of = {s: by_name[_address(conn, s)] for s in (api, web, lead)}  # 011: --name is the address
     snap = copies / api.launch_id
-    assert _flag(by_name["api"], "append-system-prompt-file") == [str(snap / "instructions.md")]
-    assert _flag(by_name["api"], "add-dir") == [str(snap / "docs")]
+    # 011: one appended file per launch (only the last one applies): the brief, then the
+    # conversation's own section.
+    prompt = Path(_flag(of[api], "append-system-prompt-file")[0]).read_text()
+    assert prompt.startswith("# Brief\nUse metric units.\n\n## This conversation: DE-1")
+    assert _flag(of[api], "add-dir") == [str(snap / "docs")]
     assert (snap / "instructions.md").read_text() == "# Brief\nUse metric units."
     snap = copies / lead.launch_id
-    assert _flag(by_name["web"], "append-system-prompt-file") == []  # not ticked: nothing
-    assert _flag(by_name["web"], "add-dir") == []
-    assert _flag(by_name["lead"], "append-system-prompt-file") == []  # imported instead
-    assert _flag(by_name["lead"], "add-dir") == [str(snap / "docs")]
+    web_prompt = Path(_flag(of[web], "append-system-prompt-file")[0]).read_text()
+    assert "metric" not in web_prompt and web_prompt.startswith("## This conversation: DE-2")
+    assert _flag(of[web], "add-dir") == []  # not ticked: no brief at all
+    lead_prompt = Path(_flag(of[lead], "append-system-prompt-file")[0]).read_text()
+    assert "metric" not in lead_prompt  # imported from its own folder instead
+    assert "ticket request-agent" in lead_prompt  # how the lead asks for a member (R6)
+    assert _flag(of[lead], "add-dir") == [str(snap / "docs")]
     roster = (conv.lead_dir(locs, "demo") / "CLAUDE.md").read_text()
     assert "@brief.md" in roster and str(snap / "docs") in roster
     assert (conv.lead_dir(locs, "demo") / "brief.md").read_text() == "# Brief\nUse metric units."
@@ -578,10 +655,9 @@ def test_resuming_under_a_newer_brief_keeps_the_started_revision(
     launch = repo.get_launch(conn, again.launch_id)
     assert c is not None and c.brief_revision_started == 2
     assert launch is not None and launch.brief_revision == 4
-    assert _flag(argvs(tmp_path)[1], "append-system-prompt-file") == [
-        str(locs.brief_snapshots("demo") / brief.LAUNCH / again.launch_id / "instructions.md")
-    ]  # fmt: skip
-    assert Path(_flag(argvs(tmp_path)[1], "append-system-prompt-file")[0]).read_text() == "v4"
+    resumed = Path(_flag(argvs(tmp_path)[1], "append-system-prompt-file")[0])
+    assert resumed.name == f"{again.launch_id}.prompt.md"  # 011: brief, then its ticket section
+    assert resumed.read_text().startswith("v4\n\n## This conversation:")
     conv.stop(conn, ws, s.conversation_id)
     unticked = ws.model_copy(update={"members": tuple(
         m.model_copy(update={"brief": False}) for m in ws.members)})  # fmt: skip
@@ -597,8 +673,9 @@ def test_resuming_under_a_newer_brief_keeps_the_started_revision(
     conv.stop(conn, unticked, plain.conversation_id)
     conv.resume(locs, conn, unticked, plain.conversation_id, allow_unknown=True)
     assert started(tmp_path, 5)
-    given = ("--append-system-prompt", "--add-dir")
-    assert not any(a.startswith(given) for a in argvs(tmp_path)[4])
+    assert not any(a.startswith("--add-dir") for a in argvs(tmp_path)[4])
+    last = Path(_flag(argvs(tmp_path)[4], "append-system-prompt-file")[0]).read_text()
+    assert "v4" not in last and last.startswith("## This conversation:")  # its section only
 
 
 def test_a_preset_with_brief_gives_it_to_the_launch_it_starts(
@@ -668,9 +745,11 @@ def test_copy_conversations_run_beside_the_members_own_folder(
     two = conv.start(locs, conn, ws, member="api", worktree="fix-2")
     assert started(tmp_path, 3)
     by_name = {_flag(a, "name")[0]: a for a in argvs(tmp_path)}
-    assert set(by_name) == {"api", "api-fix-1", "api-fix-2"}  # its messaging address
-    assert _flag(by_name["api-fix-1"], "worktree") == ["fix-1"]
-    assert _flag(by_name["api"], "worktree") == []
+    # its messaging address: each start is a ticket of its own (011), a copy adds its name
+    assert set(by_name) == {"DE-1", "DE-2-fix-1", "DE-3-fix-2"}
+    assert {_address(conn, s) for s in (own, one, two)} == set(by_name)
+    assert _flag(by_name["DE-2-fix-1"], "worktree") == ["fix-1"]
+    assert _flag(by_name["DE-1"], "worktree") == []
     for s, slug in ((one, "fix-1"), (two, "fix-2")):
         launch = repo.get_launch(conn, s.launch_id)
         c = repo.get_conversation(conn, s.conversation_id)
@@ -761,7 +840,7 @@ def test_a_refused_second_lead_never_rewrites_the_running_leads_files(
     """Codex final-2: the roster and brief copy are written only once the launch holds the
     lead's folder."""
     conn = db.connect(locs.database)
-    ws = _with_brief(locs, ws, conn)
+    ws = _limit(_with_brief(locs, ws, conn), 1)
     conv.start(locs, conn, ws, member=None)
     assert wait(lambda: window_alive("rub_demo_lead"))
     lead = conv.lead_dir(locs, "demo")
@@ -838,7 +917,7 @@ def test_project_start_reports_the_real_refusal(  # akhiq review E2
     conn = db.connect(locs.database)
     monkeypatch.setattr(lock, "LAUNCH_WAIT", 0.2)
     with lock.launching(locs, "demo", "api"):
-        result = project_mod.start_project(locs, conn, ws, no_lead=True)
+        result = project_mod.start_project(locs, conn, ws, no_lead=True, all_members=True)
     assert result.members["api"] == "failed:launch_busy"  # not a guessed tmux failure
     assert result.members["web"] == "started"
 
@@ -971,3 +1050,38 @@ def test_an_older_cli_gets_no_status_line_and_says_so(
     conn = db.connect(locs.database)
     s = conv.start(locs, conn, ws, member="api")
     assert _status(repo.get_launch(conn, s.launch_id)) == ("too_old", None)
+
+
+def test_only_the_lead_is_given_its_launch_secret(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """011 research R6, least privilege: a member's session (and every script its repository
+    runs) never sees a launch secret; the lead's does, to prove itself to `rub ticket`."""
+    conn = db.connect(locs.database)
+    lead = conv.start(locs, conn, ws, member=None)
+    api = conv.start(locs, conn, ws, member="api")
+    assert started(tmp_path, 2)
+    import subprocess
+
+    def start_command(session: str, window: str) -> str:
+        return subprocess.run(
+            [*tmux._base(), "display-message", "-p", "-t", f"={session}:={window}",  # pyright: ignore[reportPrivateUsage]
+             "#{pane_start_command}"], capture_output=True, text=True, check=True,
+        ).stdout  # fmt: skip
+
+    envs = {name: start_command(f"rub_demo_{name}", _address(conn, s))
+            for name, s in (("lead", lead), ("api", api))}  # fmt: skip
+    assert conv.TOKEN_ENV in envs["lead"] and conv.LAUNCH_ENV in envs["lead"]
+    assert conv.TOKEN_ENV not in envs["api"] and conv.LAUNCH_ENV not in envs["api"]
+
+
+def test_a_running_conversation_without_a_ticket_still_makes_its_member_busy(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """011 FR-020: a new ticket has no thread yet, so any running one is elsewhere."""
+    conn = db.connect(locs.database)
+    old = conv.start(locs, conn, ws, member="api").conversation_id
+    conn.execute("UPDATE conversation SET ticket_id = NULL WHERE id = ?", (old,))
+    with pytest.raises(conv.LaunchRefusedError) as exc:
+        conv.start(locs, conn, ws, member="api")
+    assert (exc.value.code, exc.value.params["holders"]) == ("busy_elsewhere", [old])

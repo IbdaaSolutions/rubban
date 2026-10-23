@@ -117,8 +117,9 @@ test("needs you first, with the reason; the header and title count it (FR-089)",
   await expect(badge(billing)).toHaveAttribute("data-state", "rate_limited"); // a failure, never calm (FR-096)
   await expect(billing).toContainText("Claude Code reported a usage limit");
   if (!isPhone(page)) {
-    await page.goto("/#/p/harbour/t/room");
-    await expect(rail(page).locator("section").first()).toHaveAttribute("aria-labelledby", "needs-you");
+    // 011: the Agents tab's list, with Needs you pinned below it (FR-011b, FR-018a).
+    await page.goto("/harbour/agents/lead?pane=agents");
+    await expect(railNeeds(page)).toHaveClass(/needs-pinned/);
     // Another session's permission is answerable from the rail, as a compact card (005 FR-008).
     await expect(railNeeds(page).locator(".perm[data-form=compact]")).toContainText(/site\p{Cf}* wants permission to use \p{Cf}*Bash/u);
     const row = railNeeds(page).locator("a.agent-row", { hasText: "billing" });
@@ -140,7 +141,7 @@ test("agents keep workspace order and show state as shape + word (FR-088)", asyn
   await expect(app.locator("svg")).toBeAttached();
   await expect(app).toContainText("Working"); // the word, for screen readers too
   if (!isPhone(page)) {
-    await page.goto("/#/p/harbour/t/room");
+    await page.goto("/harbour/agents/lead?pane=agents");
     await expect(railAgents(page).locator(".thread-row-name")).toHaveText(MEMBERS);
     const row = badge(agentRow(page, "app"));
     await expect(row).toHaveAttribute("data-state", "working");
@@ -327,8 +328,14 @@ test("an agent conversation: send, see it once, read the reply; drafts survive n
   await expect(log.locator(".message-mine", { hasText: text }).locator(".message-target")).toHaveText("studio");
   // A draft is kept when you look elsewhere and come back.
   await box.fill("unsent draft");
-  await page.goto("/#/p/harbour/t/room");
-  await page.goto("/#/p/harbour/t/studio");
+  // Elsewhere in the board and back (no reload: a draft lives in this page, FR-091).
+  await page.evaluate(() => {
+    window.history.pushState(null, "", "/harbour/agents/lead"); // as a link of the board does
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await expect(page.getByRole("heading", { level: 1, name: "Lead" })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/harbour\/agents\/studio$/);
   await expect(page.getByPlaceholder(`Message ${iso("studio")}`)).toHaveValue("unsent draft");
   await page.getByPlaceholder(`Message ${iso("studio")}`).fill("");
 });
@@ -364,7 +371,7 @@ test("the terminal opens only on request, over the board, and closes back to the
   test.skip(!HAS_TTYD, "ttyd is not installed here");
   await expect(open).toBeVisible(); // after live data
   await open.click();
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/studio\/terminal(\?card=[^/]+)?$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/studio\/terminal(\?card=[^/]+)?$/);
   const frame = page.locator("iframe.terminal-frame");
   await expect(frame).toBeVisible();
   const wide = (page.viewportSize()?.width ?? 0) >= 1280; // the wide layout (layout.ts)
@@ -375,13 +382,13 @@ test("the terminal opens only on request, over the board, and closes back to the
     await expect(page.locator("dialog.terminal-sheet[open]")).toBeVisible();
   }
   await page.getByRole("button", { name: "Close terminal" }).click();
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/studio$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/studio$/);
   await expect(open).toBeFocused();
   // Closing steps back: Back now leaves the thread, it never reopens the terminal.
   await page.goBack();
   await expect(page.locator("iframe.terminal-frame")).toHaveCount(0);
   await page.goForward();
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/studio$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/studio$/);
   // Back also closes it, and focus returns to the button.
   await open.click();
   await expect(frame).toBeVisible();
@@ -409,7 +416,7 @@ test("phone: the team, then a conversation, with a compact header and the bottom
   await expect(page.locator(".deck-grid")).toHaveCount(0);
   await expect(page.locator(".bottom-tabs")).toBeVisible();
   await head(page).getByRole("link", { name: "Team" }).click(); // the way back up
-  await expect(page).toHaveURL(/#\/p\/harbour$/);
+  await expect(page).toHaveURL(/\/harbour$/);
   await expect(page.locator(".deck-grid")).toBeVisible();
 });
 
@@ -675,7 +682,7 @@ test("a session with no signal needs you too; one Rubban stopped does not (FR-10
   await expect(badge(infra)).toHaveAttribute("data-state", "stale");
   await expect(band(page).locator(".band-item", { hasText: "docs" })).toHaveCount(0); // its own stop, said on its tile
   if (!isPhone(page)) {
-    await page.goto("/#/p/harbour/t/room");
+    await page.goto("/harbour/agents/lead?pane=agents");
     await expect(railNeeds(page).locator("a.agent-row", { hasText: "infra" })).toBeVisible();
     await expect(railNeeds(page).locator("a.agent-row", { hasText: "docs" })).toHaveCount(0);
   }
@@ -699,7 +706,7 @@ test("message snippets read from their own start in either direction", async ({ 
   await signIn(page);
   await expect(tile(page, "studio").locator(".tile-last")).toHaveAttribute("dir", "auto");
   if (!isPhone(page)) {
-    await page.goto("/#/p/harbour/t/room");
+    await page.goto("/harbour/agents/lead?pane=agents");
     await expect(rail(page).locator(".thread-row-snippet").first()).toHaveCSS("unicode-bidi", "plaintext");
   }
 });
@@ -977,7 +984,7 @@ test("tabs: three open and close without stopping anything (T051)", async ({ pag
   await expect(tabs).toHaveText([/app/, /site/]);
   await page.getByRole("button", { name: `Close ${iso("site")}` }).click(); // the open one: on to the next
   await expect(tabs).toHaveText([/app/]);
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/app$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/app$/);
   expect(sent).toEqual([]); // closing a tab stops nothing (FR-017)
   // The sessions still run.
   const cards = ((await (await page.request.get("/api/v1/cards?project=harbour")).json()) as { cards: { name: string; lane: string }[] }).cards;
@@ -990,14 +997,14 @@ test("Alt+1 opens the first agent and Alt+0 the Lead; in the message box it does
   await expect(page.getByRole("heading", { level: 1, name: "studio" })).toBeVisible();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Alt+Digit1");
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/app$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/app$/);
   await page.keyboard.press("Alt+Digit0");
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/room$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/lead$/);
   await page.goto("/#/p/harbour/t/studio");
   const box = page.getByPlaceholder(`Message ${iso("studio")}`);
   await box.fill("draft");
   await box.press("Alt+Digit1");
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/studio$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/studio$/);
   await expect(box).toHaveValue("draft"); // typed nothing
   await box.fill("");
 });
@@ -1054,21 +1061,21 @@ test("phones: bottom tabs Needs you · Team · Lead · More, each a 44px target 
   for (const tab of await tabs.all()) expect((await tab.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await expect(tabs.nth(1)).toHaveAttribute("aria-current", "page");
   await tabs.nth(2).click();
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/room$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/lead$/);
   await expect(tabs.nth(2)).toHaveAttribute("aria-current", "page");
   await expect(page.locator(".team-strip")).toBeVisible(); // the team above the Lead's record
   await tabs.nth(3).click();
-  await expect(page).toHaveURL(/#\/more$/);
+  await expect(page).toHaveURL(/\/-\/more$/);
   await expect(page.getByRole("heading", { level: 1, name: "More" })).toBeVisible();
   await expect(page.locator(".more-foot")).toContainText("Board connected");
   await tabs.nth(0).click();
-  await expect(page).toHaveURL(/#\/$/);
+  await expect(page).toHaveURL(/:\d+\/$/);
   await expect(page.locator("#queue-needs")).toBeVisible();
   // A thread waiting on you is the longest screen: the tabs stay on top of it, tappable.
   await page.goto("/#/p/harbour/t/site");
   await expect(page.locator(".perm[data-form=full]")).toBeVisible();
   await tabs.nth(1).click({ timeout: 5_000 });
-  await expect(page).toHaveURL(/#\/p\/harbour$/);
+  await expect(page).toHaveURL(/\/harbour$/);
   await noOverflow(page);
   await axeClean(page);
 });
@@ -1178,7 +1185,7 @@ test("008: the usage page at 1440 and 390: cards, a chart as a table, the conver
   if (layoutOf(page) === "phone") {
     await expect(convs.locator("table")).toHaveCount(0);
     expect(await convs.locator("ul.usage-conv-list > li a.usage-conv").count()).toBeGreaterThan(1);
-    await expect(convs.locator("a.usage-conv").first()).toHaveAttribute("href", /^#\/c\//);
+    await expect(convs.locator("a.usage-conv").first()).toHaveAttribute("href", /^\/-\/record\//);
   } else {
     expect(await convs.locator("table.usage-conv-table tbody tr").count()).toBeGreaterThan(1);
   }
@@ -1254,7 +1261,8 @@ async function storedReply(page: Page): Promise<string> {
 }
 
 test("004 F1: an agent's progress shows on its thread, rail row and tile while it works, then goes", async ({ page }) => {
-  await signIn(page, "/#/p/harbour/t/studio");
+  // The Agents tab's list beside it (a phone shows the thread alone).
+  await signIn(page, isPhone(page) ? "/harbour/agents/studio" : "/harbour/agents/studio?pane=agents");
   await expect(agentLog(page).or(page.getByText("No messages yet."))).toBeVisible();
   // The hooks Claude Code sends as a turn runs, through the real rub-hook path, held open here so
   // each place can be looked at.
@@ -1959,7 +1967,7 @@ test("010 deck: each tile is one link with nothing inside it, its controls besid
   expect(sorted(await deckRanks(page))).toBe(true);
   // Pressing the tile's body opens its thread.
   await tile(page, "docs").locator(".tile-state").click();
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/docs$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/docs$/);
   await page.goto("/#/p/harbour");
   await expect(page.locator(".deck-grid li.tile")).toHaveCount(6);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-${info.project.name}.png`, fullPage: true });
@@ -2002,7 +2010,7 @@ test("010 deck: idle agents with nothing to show fold into one roster row of lin
   if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches))
     expect((await target.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await target.click();
-  await expect(page).toHaveURL(/#\/p\/harbour\/t\/studio$/);
+  await expect(page).toHaveURL(/\/harbour\/agents\/studio$/);
 });
 
 // 010 T061 (FR-021, US8): a mode set in Claude Code beyond default or plan shows as a badge, with
@@ -2041,4 +2049,396 @@ test("010 permission mode: Auto mode on the tile, the thread head and the queue;
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/mode-queue-${info.project.name}.png` });
   await noOverflow(page);
   await axeClean(page);
+});
+
+// --- 011 US1: a conversation (a ticket) lists only its agents ----------------------------------
+// The demo's tickets (tests/fixtures/board_demo.py): HA-3 (Lead + site, newest), HA-2 (on app),
+// HA-1 "Release plan for version 2" (Lead's stopped thread; docs not started; infra busy elsewhere).
+
+const roster = (page: Page) => page.locator("nav.threads section.roster"); // in any language
+const rosterRow = (page: Page, name: string) =>
+  roster(page).locator("li.roster-item", { has: page.locator(".thread-row-name", { hasText: exact(name) }) });
+const rosterNames = (page: Page) => roster(page).locator("li.roster-item:not(.is-outside) .thread-row-name");
+
+test("a conversation lists only its agents, with their threads and real states (011 FR-011, FR-016)", async ({ page }) => {
+  await signIn(page, "/harbour/HA-1?pane=open"); // its agents, opened in the pane
+  await expect(rosterNames(page)).toHaveText(["Lead", "docs", "infra"]); // the agent it started on first
+  await expect(roster(page)).toContainText(say("en", "roster.linked_note")); // FR-022
+  const lead = rosterRow(page, "Lead");
+  await expect(lead.locator("[data-roster]")).toHaveAttribute("data-roster", "stopped");
+  await expect(lead.locator(".roster-thread bdi[dir='ltr']")).toHaveText("HA-1");
+  await expect(lead.locator(".roster-first")).toHaveText(say("en", "roster.started_here"));
+  await expect(lead.getByRole("button", { name: say("en", "roster.row_menu", { name: "Lead" }) })).toHaveCount(0); // stays in it
+  await expect(rosterRow(page, "infra")).toContainText("Busy in another conversation");
+  await expect(rosterRow(page, "docs")).toContainText("Not started");
+  await expect(rosterRow(page, "docs")).toContainText("No thread yet");
+  // No configured member outside it is listed until asked; then apart, each with Add.
+  for (const m of ["app", "site", "studio", "billing"]) await expect(rosterRow(page, m)).toHaveCount(0);
+  await roster(page).getByRole("button", { name: "Show all agents" }).click();
+  await expect(roster(page).getByRole("button", { name: "Show all agents" })).toHaveAttribute("aria-pressed", "true");
+  for (const m of ["app", "site", "studio", "billing"]) {
+    await expect(rosterRow(page, m)).toHaveClass(/is-outside/);
+    await expect(rosterRow(page, m)).toContainText("Not in this conversation");
+    await expect(rosterRow(page, m).getByRole("button", { name: `Add ${iso(m)} to this conversation` })).toBeVisible();
+  }
+  await expect(rosterNames(page)).toHaveText(["Lead", "docs", "infra"]);
+  await noOverflow(page);
+  await axeClean(page);
+  // Opening an agent outside it starts nothing (FR-017): it says so and offers Add.
+  await rosterRow(page, "app").locator("a.roster-row").click();
+  await expect(page).toHaveURL(/\/harbour\/HA-1\?agent=app$/);
+  await expect(page.locator("main")).toContainText(say("en", "roster.not_in", { name: "app", ref: "HA-1" }));
+  const t = (await (await page.request.get("/api/v1/projects/harbour/tickets")).json()) as { items: { ref: string; roster: unknown[] }[] };
+  expect(t.items.find((x) => x.ref === "HA-1")?.roster).toHaveLength(3);
+  await noOverflow(page);
+  await axeClean(page);
+});
+
+test("a thread shows which conversation it is in: reference, title and where the title came from (FR-035)", async ({ page }) => {
+  await signIn(page, "/harbour/HA-3-site");
+  await expect(page.getByRole("heading", { level: 1, name: "site" })).toBeVisible();
+  const line = head(page).locator(".ticket-line");
+  await expect(line.locator(".ticket-ref bdi[dir='ltr']")).toHaveText("HA-3");
+  await expect(line.locator(".ticket-title")).toHaveText("Where are we with the pricing page?");
+  await expect(line.locator(".ticket-title-source")).toHaveText(say("en", "roster.title_source.first_message"));
+  // Its session is the one running for this conversation: site waits on you here.
+  await expect(badge(head(page))).toHaveAttribute("data-state", "waiting_on_me");
+  if (isPhone(page)) {
+    // The phone's strip names the conversation's other agents only.
+    const strip = page.getByRole("navigation", { name: say("en", "roster.heading") });
+    await expect(strip.locator(".team-chip strong")).toHaveText(["Lead"]);
+  } else {
+    await expect(rosterNames(page)).toHaveText(["Lead", "site"]);
+    await expect(rosterRow(page, "site").locator("a.roster-row")).toHaveAttribute("aria-current", "page");
+  }
+  await noOverflow(page);
+  await axeClean(page);
+});
+
+test("a reference opens its conversation; the project reopens the one last open here (FR-005, FR-011a)", async ({ page }) => {
+  await signIn(page, "/harbour/ha-3-site"); // a thread's own reference, as typed: written as shown
+  await expect(page).toHaveURL(/\/harbour\/HA-3-site$/);
+  await page.goto("/harbour/2"); // a bare number, within the project
+  await expect(page).toHaveURL(/\/harbour\/HA-2$/);
+  await expect(page.getByRole("heading", { level: 1, name: "app" })).toBeVisible(); // the agent it started on
+  await page.goto("/harbour/HA-1?pane=open");
+  await expect(rosterNames(page)).toHaveText(["Lead", "docs", "infra"]);
+  await page.goto("/harbour/continue"); // the last one open on this device, for this user
+  await expect(page).toHaveURL(/\/harbour\/HA-1$/);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Lead" })).toBeVisible();
+  // Without one remembered: the most recently active.
+  await page.evaluate(() => localStorage.clear());
+  await page.goto("/harbour/continue");
+  await expect(page).toHaveURL(/\/harbour\/HA-3$/);
+  // Every way into the project's threads opens it there: Home's project link, for one.
+  await page.goto("/");
+  await page.locator("li.project-card", { has: page.locator("#project-harbour") }).getByRole("link", { name: "harbour" }).click();
+  await expect(page).toHaveURL(/\/harbour\/HA-3$/);
+  await page.goto("/#/p/harbour/c/HA-99"); // an old address, still read
+  await expect(page.locator("main")).toContainText(say("en", "roster.not_found", { ref: "HA-99" }));
+});
+
+test("Arabic: the conversation's agents read right to left; references and names stay left to right", async ({ page }) => {
+  await prefer(page, "ar");
+  await signIn(page, "/harbour/HA-1?pane=open"); // its agents, opened in the pane
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expect(roster(page).locator("#roster-heading")).toHaveText(say("ar", "roster.heading"));
+  await expect(rosterRow(page, "infra")).toContainText(say("ar", "roster.state.busy_elsewhere"));
+  await expect(rosterRow(page, "docs").locator(".thread-row-name bdi[dir='ltr']")).toHaveText("docs");
+  await expect(rosterRow(page, say("ar", "room.lead")).locator(".roster-thread bdi[dir='ltr']")).toHaveText("HA-1");
+  await roster(page).getByRole("button", { name: say("ar", "roster.show_all") }).click();
+  await expect(rosterRow(page, "app").getByRole("button", { name: say("ar", "roster.add_label", { name: "app" }) })).toBeVisible();
+  // The row's start is the reading start: on the right in Arabic.
+  const row = await rosterRow(page, "docs").locator("a.roster-row").boundingBox();
+  const glyph = await rosterRow(page, "docs").locator(".thread-row-glyph").boundingBox();
+  expect((glyph?.x ?? 0) + (glyph?.width ?? 0)).toBeGreaterThan((row?.x ?? 0) + (row?.width ?? 0) / 2);
+  await noOverflow(page);
+  await axeClean(page);
+});
+
+test("removing an agent asks first, keeps its records and lists it with the others (FR-012)", async ({ page }) => {
+  await signIn(page, "/harbour/HA-1?pane=open"); // its agents, opened in the pane
+  await rosterRow(page, "docs").getByRole("button", { name: `Actions for ${iso("docs")}` }).click();
+  await page.getByRole("button", { name: "Remove from this conversation" }).click();
+  const confirm = page.locator(".roster-menu .confirm");
+  await expect(confirm.locator(".confirm-text")).toHaveText(say("en", "roster.remove_confirm", { name: "docs" }));
+  await confirm.getByRole("button", { name: "Remove from this conversation" }).click();
+  await expect(roster(page).locator(".roster-result")).toHaveText(say("en", "roster.removed", { name: "docs" }));
+  await expect(rosterNames(page)).toHaveText(["Lead", "infra"]); // docs left
+  await roster(page).getByRole("button", { name: "Show all agents" }).click();
+  await expect(rosterRow(page, "docs")).toHaveClass(/is-outside/);
+});
+
+// --- 011 US2/US4/US5: a busy agent's choice, the Lead's requests, the conversation's own actions --
+
+test("adding a busy agent offers switch or run alongside, naming where it runs; nothing starts (FR-020)", async ({ page }) => {
+  await signIn(page, "/harbour/HA-1?pane=open"); // its agents, opened in the pane
+  await roster(page).getByRole("button", { name: "Show all agents" }).click();
+  await rosterRow(page, "app").getByRole("button", { name: `Add ${iso("app")} to this conversation` }).click();
+  const dialog = page.getByRole("dialog", { name: say("en", "choice.title", { name: "app" }) });
+  await expect(dialog).toContainText(say("en", "choice.busy_elsewhere", { name: "app", refs: "HA-2" }));
+  await expect(dialog.getByRole("list", { name: say("en", "choice.holders") }).locator("bdi[dir='ltr']")).toHaveText("HA-2");
+  await expect(dialog.getByRole("button", { name: say("en", "choice.switch") })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: say("en", "choice.alongside") })).toBeVisible();
+  await expect(dialog).toContainText(say("en", "choice.alongside_hint", { name: "app" })); // be careful asking for changes
+  await noOverflow(page);
+  await axeClean(page);
+  // Running alongside is confirmed in its own dialog, naming what already runs there (FR-023).
+  await dialog.getByRole("button", { name: say("en", "choice.alongside") }).click();
+  const shared = page.getByRole("dialog", { name: say("en", "shared_start.title", { name: "app" }) });
+  await expect(shared.locator(".busy-holders bdi[dir='ltr']")).toHaveText("HA-2");
+  await expect(shared.locator(".shared-write")).toHaveText(/./); // what Rubban knows of it, or "not known"
+  await expect(shared.getByRole("button", { name: "Cancel" })).toBeFocused(); // the safe choice first
+  await axeClean(page);
+  await shared.getByRole("button", { name: "Cancel" }).click();
+  await expect(shared).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  const t = (await (await page.request.get("/api/v1/projects/harbour/tickets")).json()) as { items: { ref: string; roster: { agent: string }[] }[] };
+  expect(t.items.find((x) => x.ref === "HA-1")?.roster.map((a) => a.agent)).not.toContain("app");
+});
+
+test("a mention of an agent busy elsewhere opens the same choice and pastes nothing (FR-020)", async ({ page }) => {
+  await signIn(page, "/harbour/HA-3"); // the Lead: the thread it started on
+  const text = `Ask app ${Date.now()}`;
+  await page.locator("form.composer").getByRole("button", { name: say("en", "composer.mention") }).click();
+  await page.getByRole("option", { name: "@app" }).click();
+  await page.getByLabel(say("en", "room.message_label")).fill(text);
+  await page.getByRole("button", { name: say("en", "room.send"), exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: say("en", "choice.title", { name: "app" }) });
+  await expect(dialog).toContainText(say("en", "choice.busy_elsewhere", { name: "app", refs: "HA-2" }), { timeout: 15_000 });
+  await axeClean(page);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByLabel(say("en", "room.message_label"))).toHaveValue(text); // still in the box
+  await expect(page.getByRole("log")).not.toContainText(text); // never sent
+});
+
+test("the Lead's request waits in Needs you; deciding it is its own action (FR-014)", async ({ page }) => {
+  // The demo's Lead never asks: one request is shown to the board as the service would send it.
+  const item = {
+    kind: "agent_request", request: "rq-e2e", ticket: "t-e2e", ref: "HA-3", title: "Where are we with the pricing page?",
+    agent: "docs", requested_at: new Date(Date.now() - 60_000).toISOString(), holders: [],
+  };
+  await page.routeWebSocket("**/api/v1/live", (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => {
+      if (typeof m !== "string") return ws.send(m);
+      const data = JSON.parse(m) as { type?: string; projects?: { project: string; needs_you: number; needs_you_items: unknown[] }[] };
+      if (data.type === "summary")
+        for (const p of data.projects ?? [])
+          if (p.project === "harbour") {
+            p.needs_you_items = [...p.needs_you_items, item];
+            p.needs_you += 1;
+          }
+      ws.send(JSON.stringify(data));
+    });
+  });
+  let decided: unknown = null;
+  await page.route("**/api/v1/agent-requests/rq-e2e", async (route) => {
+    decided = route.request().postDataJSON();
+    await route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ request: "rq-e2e", decision: "decline" }) });
+  });
+  await signIn(page, "/");
+  const row = page.locator("li.queue-item", { hasText: say("en", "queue.title.agent_request", { agent: "docs" }) });
+  await expect(row).toContainText(say("en", "queue.kind.agent_request"));
+  await expect(row.locator(".queue-ref bdi")).toHaveText("HA-3");
+  await row.locator("a.queue-link").click();
+  await expect(page).toHaveURL(/\/-\/queue\/harbour\/rq-e2e$/);
+  const detail = page.locator(".request-detail");
+  await expect(detail.getByRole("heading", { level: 1 })).toHaveText(say("en", "queue.title.agent_request", { agent: "docs" }));
+  await expect(detail).toContainText(say("en", "request.what", { agent: "docs", ref: "HA-3" }));
+  await expect(detail.getByRole("button", { name: say("en", "request.approve"), exact: true })).toBeVisible();
+  await noOverflow(page);
+  await axeClean(page);
+  await detail.getByRole("button", { name: say("en", "request.decline") }).click();
+  await expect.poll(() => decided).toEqual({ decision: "decline", choice: "start" });
+});
+
+test("a conversation's ⋯: rename it everywhere, close and reopen it, and who may bring agents in (T028, T034, FR-014a)", async ({ page }) => {
+  await signIn(page, "/harbour/HA-1");
+  const more = async () => {
+    if (isPhone(page)) {
+      await head(page).getByRole("button", { name: "More actions" }).click();
+      return page.locator("dialog.thread-sheet .thread-sheet-menu");
+    }
+    await head(page).getByRole("button", { name: "More actions" }).click();
+    return head(page).locator(".menu-panel");
+  };
+  // Rename: the header follows at once (the live conversation message).
+  await (await more()).getByRole("button", { name: say("en", "ticket_menu.rename") }).click();
+  const rename = page.getByRole("dialog", { name: say("en", "ticket_menu.rename_title", { ref: "HA-1" }) });
+  await rename.getByLabel(say("en", "organise.title_label")).fill("Release plan, version 2");
+  await rename.getByRole("button", { name: say("en", "organise.save") }).click();
+  await expect(head(page).locator(".ticket-title")).toHaveText("Release plan, version 2");
+  await expect(head(page).locator(".ticket-title-source")).toHaveText(say("en", "roster.title_source.user"));
+  await (await more()).getByRole("button", { name: say("en", "ticket_menu.rename") }).click();
+  await rename.getByLabel(say("en", "organise.title_label")).fill("Release plan for version 2"); // as the history specs know it
+  await rename.getByRole("button", { name: say("en", "organise.save") }).click();
+  await expect(head(page).locator(".ticket-title")).toHaveText("Release plan for version 2");
+  // Close: nothing runs in it, and it says so; then it reads as closed.
+  await (await more()).getByRole("button", { name: say("en", "ticket_menu.close") }).click();
+  const close = page.getByRole("dialog", { name: say("en", "ticket_menu.close_title", { ref: "HA-1" }) });
+  await expect(close).toContainText(say("en", "ticket_menu.close_none"));
+  await axeClean(page);
+  await close.getByRole("button", { name: say("en", "ticket_menu.close_confirm") }).click();
+  await expect(head(page).locator(".ticket-state")).toHaveText(say("en", "roster.ticket_state.closed"));
+  // Reopen alone starts nothing.
+  await (await more()).getByRole("button", { name: say("en", "ticket_menu.reopen_open") }).click();
+  const reopen = page.getByRole("dialog", { name: say("en", "ticket_menu.reopen_title", { ref: "HA-1" }) });
+  await expect(reopen.getByRole("button", { name: say("en", "ticket_menu.reopen_resume") })).toBeVisible();
+  await reopen.getByRole("button", { name: say("en", "ticket_menu.reopen"), exact: true }).click();
+  await expect(head(page).locator(".ticket-state")).toHaveCount(0);
+  // The Lead's switch: never in Claude Code's mode words; the choice shows what it now is.
+  await (await more()).getByRole("button", { name: say("en", "lead_add.open") }).click();
+  const lead = page.getByRole("dialog", { name: say("en", "lead_add.title") });
+  expect(await lead.innerText()).not.toMatch(/\b(auto|accept edits|plan mode|bypass)\b/i);
+  await expect(lead.locator(".mode-flag, .permission-mode, .mode-badge")).toHaveCount(0); // no mode badge, of either kind
+  await lead.getByRole("radio", { name: say("en", "settings_project.lead_may_add") }).check();
+  await axeClean(page);
+  await lead.getByRole("button", { name: say("en", "organise.save") }).click();
+  await expect((await more()).locator(".menu-note", { hasText: say("en", "lead_add.state_on") })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // ⌘K: a reference opens its conversation, first of all.
+  await page.goto("/#/p/harbour/t/room");
+  await expect(head(page)).toBeVisible(); // the board is up before its keys are pressed
+  await page.keyboard.press("Control+k");
+  await page.getByRole("combobox", { name: say("en", "palette.label") }).fill("ha-2");
+  await expect(page.getByRole("option").first()).toContainText(say("en", "palette.open_ref", { ref: "ha-2" }));
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/harbour\/HA-2$/);
+});
+
+test("project settings: who may bring agents in and conversations per folder (FR-014, FR-020a)", async ({ page }) => {
+  await signIn(page, "/#/p/harbour/settings");
+  const section = page.locator("section.settings-section", { has: page.getByRole("heading", { name: say("en", "settings_project.conversations") }) });
+  await expect(section.getByLabel(say("en", "settings_project.lead_may_add"))).toBeVisible();
+  await expect(section.getByLabel(say("en", "settings_project.folder_limit"))).toBeVisible();
+  expect(await section.innerText()).not.toMatch(/\b(auto|accept edits|plan mode|bypass)\b/i);
+  await noOverflow(page);
+  await axeClean(page);
+});
+
+test("in a conversation a stopped agent's state says where it comes from and how old it is (Constitution V)", async ({ page }) => {
+  await signIn(page, "/harbour/HA-1");
+  // HA-1's Lead thread was stopped by `rub` six days ago: said as on the Lead's own thread.
+  const facts = await threadFacts(page);
+  await expect(facts).toContainText(say("en", "display.stopped_by.cli"));
+  await expect(facts).toContainText(/rub command.*days? ago/);
+  await closeSheet(page);
+  if (!isPhone(page)) await expect(rosterRow(page, "Lead").locator(".thread-row-age")).toHaveText(/days? ago/);
+  // An agent with no thread here says when it joined, from the conversation's agents.
+  if (!isPhone(page)) await expect(rosterRow(page, "infra").locator(".thread-row-age")).toHaveText(/ago/);
+});
+
+// --- 011 T041/T042: clean addresses, and the left pane drawn from them (FR-005a, FR-011b) ---------
+
+const paneTab = (page: Page, name: string) =>
+  page.getByRole("navigation", { name: say("en", "pane.label") }).getByRole("link", { name, exact: true });
+
+test("a deep link opens the same conversation, thread and pane depth, and so does a refresh (FR-005a)", async ({ page }) => {
+  // On a phone the thread is the screen; the pane is its own screen when the address asks.
+  const where = isPhone(page) ? "/harbour/HA-3-site?pane=open" : "/harbour/HA-3-site";
+  await signIn(page, where);
+  for (const pass of ["first", "refresh"]) {
+    if (pass === "refresh") await page.reload();
+    await expect(page).toHaveURL(new RegExp(`${where.replace(/[?]/g, "\\?")}$`));
+    await expect(paneTab(page, "Conversations")).toHaveAttribute("aria-current", "page");
+    await expect(rosterNames(page)).toHaveText(["Lead", "site"]);
+    await expect(rosterRow(page, "site").locator("a.roster-row")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("link", { name: say("en", "pane.back_conversations") })).toBeVisible();
+    if (!isPhone(page)) await expect(page.getByRole("heading", { level: 1, name: "site" })).toBeVisible();
+  }
+  await noOverflow(page);
+  await axeClean(page);
+});
+
+test("an old #/ address is replaced once by its clean form (FR-005a)", async ({ page }) => {
+  await signIn(page, "/#/p/harbour/c/HA-3/site");
+  await expect(page).toHaveURL(/\/harbour\/HA-3-site$/);
+  expect(new URL(page.url()).hash).toBe("");
+  await page.goto("/#/p/harbour/t/room");
+  await expect(page).toHaveURL(/\/harbour\/agents\/lead$/);
+  await page.goto("/#/search?q=prices");
+  await expect(page).toHaveURL(/\/-\/search\?q=prices$/);
+});
+
+test("the pane's tabs: conversations with their agents and what needs you, agents with where they run (FR-011b)", async ({ page }) => {
+  await signIn(page, "/harbour/HA-3?pane=conversations");
+  await expect(paneTab(page, "Conversations")).toHaveAttribute("aria-current", "page");
+  const list = page.locator("nav.threads section.pane-list");
+  const ha3 = list.locator("a.conv-pick", { has: page.locator(".ticket-ref", { hasText: "HA-3" }) });
+  await expect(ha3).toContainText("Where are we with the pricing page?");
+  await expect(ha3.locator(".pane-chip")).toHaveCount(2); // the Lead and site
+  await expect(ha3.locator(".pane-needs")).toBeVisible(); // site waits on you there, said in words
+  await expect(list.locator("a.conv-pick .ticket-ref")).toContainText(["HA-3", "HA-2"]);
+  await noOverflow(page);
+  await axeClean(page);
+  // Choosing one opens its agents, with ← back to the list; the address says so.
+  await ha3.click();
+  await expect(page).toHaveURL(isPhone(page) ? /\/harbour\/HA-3\?pane=open$/ : /\/harbour\/HA-3$/);
+  await expect(rosterNames(page)).toHaveText(["Lead", "site"]);
+  await page.getByRole("link", { name: say("en", "pane.back_conversations") }).click();
+  await expect(page).toHaveURL(/pane=conversations$/);
+  // Agents: every member, each with the conversations it runs in; one opens its threads.
+  await paneTab(page, "Agents").click();
+  await expect(page).toHaveURL(/pane=agents$/);
+  const site = page.locator("nav.threads a.agent-row", { has: page.locator(".thread-row-name", { hasText: exact("site") }) }).last();
+  await expect(site.locator(".pane-runs-in")).toContainText("HA-3-site");
+  await site.click();
+  await expect(page).toHaveURL(isPhone(page) ? /\/harbour\/agents\/site\?pane=open$/ : /\/harbour\/agents\/site$/);
+  await page.reload(); // the depth is the address's
+  await expect(paneTab(page, "Agents")).toHaveAttribute("aria-current", "page");
+  const threads = page.locator("nav.threads section.pane-list");
+  await expect(threads.locator(".ticket-ref", { hasText: "HA-3-site" })).toBeVisible();
+  await expect(page.getByRole("link", { name: say("en", "pane.back_agents") })).toBeVisible();
+  await noOverflow(page);
+  await axeClean(page);
+});
+
+test("Needs you is pinned below the tabs and folds to one line, kept on this device (FR-018a)", async ({ page }) => {
+  await signIn(page, "/harbour/HA-3?pane=conversations");
+  const toggle = page.locator("nav.threads .needs-toggle");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#needs-rows")).toBeVisible();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#needs-rows")).toHaveCount(0);
+  await expect(toggle).toContainText(/Needs you\s*\d+/); // the one line: its count
+  await page.reload();
+  await expect(page.locator("nav.threads .needs-toggle")).toHaveAttribute("aria-expanded", "false");
+  await page.locator("nav.threads .needs-toggle").click(); // opened again for the specs after this one
+  await expect(page.locator("#needs-rows")).toBeVisible();
+  await axeClean(page);
+});
+
+test("Arabic: the pane's tabs and lists read right to left; references stay left to right", async ({ page }) => {
+  await prefer(page, "ar");
+  await signIn(page, "/harbour/HA-3?pane=conversations");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  const tabs = page.getByRole("navigation", { name: say("ar", "pane.label") });
+  await expect(tabs.getByRole("link", { name: say("ar", "nav.threads") })).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("nav.threads a.conv-pick .ticket-ref bdi[dir='ltr']").first()).toBeVisible();
+  await noOverflow(page);
+  await axeClean(page);
+  await prefer(page, "en"); // the specs after this file start in English
+});
+
+test("your own messages sit at the inline end, replies at the start, in either direction", async ({ page }) => {
+  for (const locale of ["en", "ar"]) {
+    await prefer(page, locale);
+    await signIn(page, "/harbour/agents/studio");
+    const mine = page.locator(".message-mine").first();
+    const reply = page.locator(".message-agent").first();
+    await expect(mine).toBeVisible();
+    await expect(reply).toBeVisible();
+    const [m, r] = await Promise.all([mine.locator(".message-body").boundingBox(), reply.locator(".message-body").boundingBox()]);
+    const end = (b: typeof m) => (b?.x ?? 0) + (b?.width ?? 0);
+    // Left to right: yours starts further right, at the end; right to left: the mirror.
+    if (locale === "en") expect(m?.x ?? 0).toBeGreaterThan((r?.x ?? 0) + 1);
+    else expect(end(m)).toBeLessThan(end(r) - 1);
+    await expect(mine.locator(".message-meta")).toHaveCSS("justify-content", "flex-end"); // its author line goes with it
+  }
+  await prefer(page, "en");
 });

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
@@ -126,9 +126,7 @@ export function Messages({
                 </p>
               ) : (
                 <>
-                  <div className="message-text message-md">
-                    <Markdown text={m.text} />
-                  </div>
+                  <ReplyText text={m.text} />
                   {m.text !== "" && <CopyReply text={m.text} />}
                 </>
               ))
@@ -152,6 +150,67 @@ export function Messages({
   );
 }
 
+// 011 FR-031: a session proposes its conversation's title on a reply's last line. The reply is
+// never changed: the line stays in the page, as received, and is drawn as a small tag saying what
+// it is. Copy still copies the reply exactly (below).
+const TITLE_LINE = /^\[\[title:\s*(.+?)\s*\]\]$/;
+
+/** The reply's last non-empty line when it is exactly a title proposal: its text and the title. */
+export function titleProposal(text: string): { before: string; line: string; title: string } | null {
+  const lines = text.split("\n");
+  let i = lines.length - 1;
+  while (i >= 0 && (lines[i] ?? "").trim() === "") i--;
+  const line = i >= 0 ? (lines[i] ?? "") : "";
+  const m = TITLE_LINE.exec(line.trim());
+  if (!m?.[1]) return null;
+  return { before: lines.slice(0, i).join("\n"), line, title: m[1] };
+}
+
+function ReplyText({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const proposal = titleProposal(text);
+  if (!proposal)
+    return (
+      <div className="message-text message-md">
+        <Markdown text={text} />
+      </div>
+    );
+  return (
+    <div className="message-text message-md">
+      {proposal.before.trim() !== "" && <Markdown text={proposal.before} />}
+      <p className="message-title-tag">
+        {/* As received, kept in the page; the tag below says it in the reader's words. */}
+        <span className="visually-hidden" aria-hidden="true">
+          {proposal.line}
+        </span>
+        <Icon name="record" size={14} />
+        <span>{t("message.title_proposed", { title: proposal.title })}</span>
+      </p>
+    </div>
+  );
+}
+
+/** The clipboard API exists only in a secure context (https or localhost), so a board opened
+ *  over plain http from another device copies through a selected, off-screen text box. */
+function copyBySelection(text: string, back: HTMLElement): boolean {
+  const box = document.createElement("textarea");
+  box.value = text;
+  box.setAttribute("readonly", "");
+  box.className = "copy-scratch";
+  document.body.append(box);
+  box.select();
+  box.setSelectionRange(0, text.length); // iOS Safari selects nothing with select() alone
+  let done: boolean;
+  try {
+    done = document.execCommand("copy");
+  } catch {
+    done = false;
+  }
+  box.remove();
+  back.focus();
+  return done;
+}
+
 /** Copies the reply exactly as stored (004 US5): never the rendered text. */
 function CopyReply({ text }: { text: string }) {
   const { t } = useTranslation();
@@ -161,16 +220,15 @@ function CopyReply({ text }: { text: string }) {
     const timer = setTimeout(() => setState("idle"), 2000);
     return () => clearTimeout(timer);
   }, [state]);
-  const copy = () => {
+  const copy = (e: MouseEvent<HTMLButtonElement>) => {
+    const button = e.currentTarget;
+    const fallback = () => setState(copyBySelection(text, button) ? "copied" : "failed");
     const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
     if (!clipboard) {
-      setState("failed");
+      fallback();
       return;
     }
-    clipboard.writeText(text).then(
-      () => setState("copied"),
-      () => setState("failed"),
-    );
+    clipboard.writeText(text).then(() => setState("copied"), fallback);
   };
   return (
     <p className="message-actions">

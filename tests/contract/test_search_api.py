@@ -118,3 +118,16 @@ def test_search_by_space_keeps_to_that_spaces_projects(  # Codex G006-6, FR-061
     r = e.client.get("/api/v1/search", params={"q": "refunds", "space": "nope"})
     assert (r.status_code, r.json()["error"]) == (404, {"code": "unknown_space",
                                                          "params": {"name": "nope"}})  # fmt: skip
+
+
+def test_a_hit_names_its_conversations_reference(seeded) -> None:  # type: ignore[no-untyped-def]
+    """011 FR-050: a hit says which conversation (and thread) it is in; none before tickets."""
+    e, a, _ = seeded
+    with repo.transaction(e.board.conn):
+        t = repo.create_ticket(e.board.conn, workspace="demo", prefix="DE", started_agent="")
+    e.board.conn.execute("UPDATE conversation SET ticket_id = ?, thread_ref = 'api' WHERE id = ?",
+                         (t.id, a))  # fmt: skip
+    hits = e.client.get("/api/v1/search", params={"q": "refund"}).json()["hits"]
+    assert {h["ref"] for h in hits} == {"DE-1-api"}
+    arabic = e.client.get("/api/v1/search", params={"q": "الاسترداد"}).json()["hits"]
+    assert [h["ref"] for h in arabic] == [None]  # a conversation with no ticket
