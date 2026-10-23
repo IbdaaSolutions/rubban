@@ -1,4 +1,15 @@
 <!--
+## Sync Impact Report (v1.6.0, approved by the maintainer 2026-10-23)
+
+**Version Change:** 1.5.0 → 1.6.0 (MINOR: Principle III gains the chosen lead folder)
+**Modified principles:** III — the lead may run in a folder the owner explicitly picks for that
+project (e.g. a project root whose CLAUDE.md already coordinates the repositories below it),
+recorded and shown, never written into by Rubban, its inherited files decided as for a member,
+overlaps with members warned and confirmed. Raised by an external review (Codex) of
+012-workspace-onboarding; approved by the maintainer ("Approve amendment") during
+/speckit-specify (spec FR-035 to FR-039).
+**Templates:** none edited.
+
 ## Sync Impact Report (v1.5.0, approved by the maintainer 2026-10-20)
 
 **Version Change:** 1.4.0 → 1.5.0 (MINOR: Principle VI gains the plan exception; Principle II
@@ -131,8 +142,14 @@ each member's own rules, and is outside this principle.
 - Each member agent MUST start with its working directory set to that member's
   path, so it loads that member's own instructions, agents, skills, hooks,
   settings and spec-kit constitution.
-- The lead session MUST run from a Rubban-owned directory. Unless the user
-  explicitly chooses otherwise, it MUST NOT load any member's instruction files.
+- The lead session MUST run from a Rubban-owned directory, unless the owner
+  explicitly picks another folder for that project's lead. That choice MUST be
+  recorded and shown (`rub status` and the board); Rubban MUST NOT create or
+  change any file in that folder; the folder's inherited instruction files are
+  decided as for a member; and any overlap with a member's folder (the same
+  folder, or one inside or around it) MUST be warned about and confirmed.
+- Unless the user explicitly chooses otherwise, the lead MUST NOT load any
+  member's instruction files.
 - Context inherited from parent directories (e.g. a workspace-root CLAUDE.md
   loaded by a nested member) MUST be an explicit, per-member, visible
   decision: included or excluded. Never an accident of folder layout.
@@ -419,4 +436,4 @@ and Arabic (`ar`), but nothing in code may assume that set or its size.
 - Every plan and review MUST check compliance. Unjustified violations block
   completion.
 
-**Version**: 1.5.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-20
+**Version**: 1.6.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-23
