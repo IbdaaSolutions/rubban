@@ -70,3 +70,13 @@ def test_the_rub_console_is_the_owners() -> None:
     assert Action.CONSOLE in OWNER_ONLY
     assert not authorize(user(owner=False), Action.CONSOLE)
     assert authorize(user(owner=True), Action.CONSOLE)
+
+
+def test_012_setup_is_the_owners() -> None:
+    """012 (FR-026, FR-031, FR-032): setting up and managing projects, agents, scan folders, the
+    readiness check and the danger zone change Rubban's own configuration, like project settings.
+    A signed-out caller never reaches authorize: the route's guard refuses it first (FR-064)."""
+    assert Action.SETUP == "setup"
+    assert Action.SETUP in OWNER_ONLY
+    assert authorize(user(owner=True), Action.SETUP)
+    assert not authorize(user(owner=False), Action.SETUP)

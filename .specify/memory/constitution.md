@@ -1,4 +1,15 @@
 <!--
+## Sync Impact Report (v1.7.0, approved by the maintainer 2026-10-23)
+
+**Version Change:** 1.6.0 → 1.7.0 (MINOR: the Development Workflow test rules are narrowed)
+**Modified rules:** Development Workflow — "every gate MUST be shown to fail on a known-bad
+input" now applies to gates (lint, types, secret scan, locale parity), proven once when wired
+and recorded in the akhiq profile; feature tests are not re-proven by breaking code on purpose,
+and tests for principles I, II, IV, VIII, X and XI are kept few (one or two per rule). Raised
+by the maintainer during 012-workspace-onboarding: the per-test break-the-code proofs and large
+test sets made implementation far too slow and costly.
+**Templates:** none edited.
+
 ## Sync Impact Report (v1.6.0, approved by the maintainer 2026-10-23)
 
 **Version Change:** 1.5.0 → 1.6.0 (MINOR: Principle III gains the chosen lead folder)
@@ -407,16 +418,19 @@ and Arabic (`ar`), but nothing in code may assume that set or its size.
   (`type(scope): description`) and contain no private information
   (Principle X).
 - Behaviour that touches principles I, II, IV, VIII, X or XI MUST have
-  automated tests proving the rule holds. Examples:
+  automated tests proving the rule holds. Keep them few: one or two per
+  rule, on the main path, not a case per input. Examples:
   - launch arguments never contain skip-permission flags by default;
   - nothing is written under a member path;
   - every listener requires auth;
   - the secret scan runs;
   - locale key parity holds;
   - no user-visible literals in code.
-- A verification step that cannot fail is worse than none, because it is
-  trusted. Every gate MUST be shown to fail on a known-bad input before it is
-  relied on.
+- A gate (lint, types, secret scan, locale parity) that cannot fail is worse
+  than none, because it is trusted. Each gate is shown to fail on a known-bad
+  input once, when it is wired, and that proof is recorded in the akhiq
+  profile. Tests written for a feature are not re-proven by breaking the code
+  on purpose.
 - Versions named in a plan (Claude Code, runtimes, libraries) MUST be checked
   against the installed tool or lockfile, or against current upstream release
   data. They are never taken from memory. Dependencies track their latest
@@ -436,4 +450,4 @@ and Arabic (`ar`), but nothing in code may assume that set or its size.
 - Every plan and review MUST check compliance. Unjustified violations block
   completion.
 
-**Version**: 1.6.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-23
+**Version**: 1.7.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-23

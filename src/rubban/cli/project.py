@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from pathlib import Path
 from typing import cast
 
 import typer
-from pydantic import ValidationError
 
 from rubban import paths
 from rubban.cli.common import (
@@ -23,17 +23,18 @@ from rubban.cli.common import (
     locations,
     ready,
     ready_all,
+    refused,
     resolve_workspace_name,
-    save,
     say,
+    with_overlaps,
+    workspace_file,
 )
 from rubban.config import models as cfg
 from rubban.config import spaces
-from rubban.launch import lock
 from rubban.messages import msg
-from rubban.service import runner, summary
+from rubban.service import manage, runner, summary
 from rubban.service.reconcile import Reconciler
-from rubban.store import db, repo
+from rubban.store import db
 
 HELP = {"help_option_names": ["-h", "--help"]}
 
@@ -143,38 +144,37 @@ def project_set(
     locs = locations()
     locs = ready(locs, load_workspace(locs, workspace))
     name = resolve_workspace_name(locs, workspace)
-    # Read-change-save under the project's config lock, reading afresh inside it, as the
-    # board's settings do: a CLI change and a board change never overwrite each other.
-    with lock.config(locs, name):
-        ws = load_workspace(locs, name)
-        history: dict[str, object] = ws.history.model_dump()  # a partial change keeps the rest
+
+    # ``manage`` reads afresh under the project's locks, as the board's settings do: a CLI
+    # change and a board change never overwrite each other; a new prefix is reserved for good.
+    def change(data: dict[str, object]) -> None:
+        history = cast(dict[str, object], data["history"])  # a partial change keeps the rest
         if max_age_days is not None:
             history["max_age_days"] = max_age_days
         if max_messages is not None:
             history["max_messages"] = max_messages
-        update: dict[str, object] = {"history": history}
         if board_start is not None:
-            update["board"] = {"start_conversations": board_start == "on"}
+            cast(dict[str, object], data["board"])["start_conversations"] = board_start == "on"
         if remote_control is not None:
-            update["remote_control"] = remote_control == "on"
+            data["remote_control"] = remote_control == "on"
         if lead_remote_control is not None:
             follow = {"on": True, "off": False, "project": None}[lead_remote_control]
-            update["lead"] = ws.lead.model_dump() | {"remote_control": follow}
-        tickets_cfg: dict[str, object] = ws.tickets.model_dump()
+            cast(dict[str, object], data["lead"])["remote_control"] = follow
+        tickets_cfg = cast(dict[str, object], data["tickets"])
         if ticket_prefix is not None:
             tickets_cfg["prefix"] = ticket_prefix
         if lead_may_add_agents is not None:
             tickets_cfg["lead_may_add_agents"] = lead_may_add_agents == "on"
         if folder_limit is not None:
             tickets_cfg["folder_limit"] = folder_limit
-        update["tickets"] = tickets_cfg
-        try:
-            new = cfg.Workspace.model_validate(ws.model_dump(by_alias=True) | update)
-        except ValidationError:
+
+    try:
+        new = manage.change_project(locs, name, change, source="cli").workspace
+    except manage.ManageError as exc:
+        if exc.validation:
             fail(Exit.USAGE, "cli:project.out_of_range")
-        if ticket_prefix is not None:
-            _reserve_prefix(locs, new)
-        save(locs, new)
+        refused(exc)
+    assert new is not None
     say(
         "cli:project.history",
         name=new.name,
@@ -194,18 +194,68 @@ def project_set(
         say("cli:remote_control.new_sessions_only")
 
 
-def _reserve_prefix(locs: paths.Locations, ws: cfg.Workspace) -> None:
-    """A project's new prefix, reserved for good (011 FR-003): refused when another project
-    uses it now or numbered conversations under it before (``prefix_taken``)."""
-    others = [cfg.load_workspace(locs.workspaces / f"{n}.toml")
-              for n in cfg.list_workspaces(locs) if n != ws.name]  # fmt: skip
-    if cfg.prefix_clashes([*others, ws]):
-        fail(Exit.CONFLICT, "cli:conv.refused.prefix_taken")
-    conn = db.connect(locs.database)
+# --- 012: archive, restore and remove a project (FR-021 to FR-024, contracts/cli.md) -----------
+
+
+def _project(name: str) -> paths.Locations:
+    """Rubban's folders checked against every project (an archived one's too) first."""
+    if not cfg.SLUG_RE.fullmatch(name) or not workspace_file(locations(), name).exists():
+        fail(Exit.USAGE, "cli:manage.not_found")
+    locs, _names = ready_all(locations(), include_archived=True)
+    return locs
+
+
+@project_app.command("archive", help=msg("cli:help.project_archive"))
+def project_archive(name: str = typer.Argument(..., help=msg("cli:help.arg_project"))) -> None:
+    """Not listed and never started until restored; refused while any of its sessions runs."""
     try:
-        with repo.transaction(conn):
-            repo.reserve_prefix(conn, ws.name, ws.ticket_prefix)
-    except repo.ConversationError:
-        fail(Exit.CONFLICT, "cli:conv.refused.prefix_taken")
-    finally:
-        conn.close()
+        manage.archive_project(_project(name), name, source="cli")
+    except manage.ManageError as exc:
+        refused(exc)
+    say("cli:project.archived", name=name)
+
+
+@project_app.command("restore", help=msg("cli:help.project_restore"))
+def project_restore(name: str = typer.Argument(..., help=msg("cli:help.arg_project"))) -> None:
+    try:
+        manage.restore_project(_project(name), name, source="cli")
+    except manage.ManageError as exc:
+        refused(exc)
+    say("cli:project.restored", name=name)
+
+
+@project_app.command("rm", help=msg("cli:help.project_rm"))
+def project_rm(
+    name: str = typer.Argument(..., help=msg("cli:help.arg_project")),
+    clear_records: bool = typer.Option(
+        False, "--clear-records", help=msg("cli:help.option_clear_records")
+    ),
+) -> None:
+    """The project file goes; its records stay, labelled removed, with its retention (FR-024)."""
+    try:
+        manage.remove_project(_project(name), name, source="cli", clear_records=clear_records)
+    except manage.ManageError as exc:
+        refused(exc)
+    say("cli:project.removed", name=name)
+
+
+# --- 012: the lead's folder (FR-035 to FR-039) ---------------------------------------------------
+
+
+def lead_folder(workspace: str | None, path: Path | None, rubban: bool, yes: bool) -> None:
+    """``rub lead folder PATH | --rubban``: a folder the user chose, with the overlap warnings
+    the board shows (asked to confirm; ``--yes`` for scripts), or Rubban's own folder again.
+    Rubban never writes in a chosen folder (Constitution II, III v1.6.0)."""
+    if (path is None) != rubban:
+        fail(Exit.USAGE, "cli:lead.folder_usage")
+    locs = locations()
+    locs = ready(locs, load_workspace(locs, workspace))
+    name = resolve_workspace_name(locs, workspace)
+    folder = None if rubban else cast(Path, path).expanduser().absolute()
+    with_overlaps(lambda c: manage.set_lead(locs, name, folder=folder, source="cli",
+                                            confirmed=c), yes)  # fmt: skip
+    if folder is None:
+        say("cli:lead.folder_rubban_set")
+    else:
+        say("cli:lead.folder_set", path=folder.resolve())
+        say("cli:lead.folder_next_start")

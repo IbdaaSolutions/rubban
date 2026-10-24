@@ -8,13 +8,14 @@ import { Modal } from "../components/Modal";
 import { countOptions, formatCount } from "../components/numbers";
 import { locales, setLanguage } from "../i18n";
 import { useLayout } from "./layout";
-import { needsYou, ROOM, useLive } from "./live";
+import { useLive } from "./live";
+import { entryId, queueOf } from "./Queue";
 import { useNeedsYouCount } from "./needsCount";
 import { PaletteButton } from "./CommandPalette";
 import { openConsole, useConsoleOffered, useConsoleUnavailable } from "./consoleStore";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import { prefWriter } from "./prefs";
-import { go, projectHref, threadHref } from "./router";
+import { go, itemHref, projectHref } from "./router";
 import { applyPalette, applyTheme, knownPalette, PALETTES, type Palette, type Theme } from "./theme";
 
 const ACCOUNT_EVENT = "rubban:account-menu"; // IconNav's and More's Settings (005)
@@ -58,7 +59,7 @@ export function PaletteSwatches({ value, onChange }: { value: Palette; onChange:
 // (010 FR-015).
 export function Header({ me }: { me: Me }) {
   const { t, i18n } = useTranslation();
-  const { cards, online, project } = useLive();
+  const { online, projects } = useLive();
   const phone = useLayout() === "phone";
   const [theme, setTheme] = useState<Theme>(me.theme);
   const [palette, setPalette] = useState<Palette>(() => knownPalette(me.palette));
@@ -70,11 +71,8 @@ export function Header({ me }: { me: Me }) {
   // One write at a time, the newest choice last (010 review): see prefs.ts.
   const [writer] = useState(() => prefWriter((change) => api.updateMe(change), (saved) => setUnsaved(!saved)));
   const save = (change: { theme?: Theme; locale?: string; palette?: Palette }) => writer.write(change);
-  // One count for the pill and the tab title. Offline, the cards are last known, not current,
-  // so nothing is counted (akhiq T090 cycles 5-6).
-  const waiting = online ? (cards ?? []).filter(needsYou) : [];
-  // The count is every project's, as the phone's Needs you tab counts (010 FR-014); the pill
-  // opens this project's first, else Home's queue.
+  // One count for the pill and the tab title, every project's, as the phone's Needs you tab
+  // counts (010 FR-014); offline nothing is counted (akhiq T090 cycles 5-6).
   const count = useNeedsYouCount();
 
   useEffect(() => {
@@ -111,7 +109,8 @@ export function Header({ me }: { me: Me }) {
     }
     save({ locale: code });
   };
-  const first = waiting[0];
+  // 012 US9: the count opens the first item waiting (Home's queue order) over the page.
+  const first = online && projects ? queueOf(projects)[0] : undefined;
   const initial = (
     <span className="avatar" aria-hidden="true">
       {(Array.from(me.display_name || me.username)[0] ?? "").toUpperCase()}
@@ -191,6 +190,30 @@ export function Header({ me }: { me: Me }) {
           {t("spaces.title")}
         </button>
       )}
+      {me.is_owner && (
+        <button
+          type="button"
+          className="menu-item"
+          onClick={() => {
+            close();
+            go({ name: "readiness" });
+          }}
+        >
+          {t("readiness.title")}
+        </button>
+      )}
+      {me.is_owner && (
+        <button
+          type="button"
+          className="menu-item"
+          onClick={() => {
+            close();
+            go({ name: "danger" });
+          }}
+        >
+          {t("danger.title")}
+        </button>
+      )}
       {consoleOffered && (
         <button
           type="button"
@@ -238,7 +261,7 @@ export function Header({ me }: { me: Me }) {
         {!online || count === null ? null : count > 0 ? (
           <a
             className="pill pill-attention"
-            href={first ? threadHref(project, first.kind === "lead_session" ? ROOM : first.name) : projectHref(null)}
+            href={first ? itemHref(entryId(first)) : projectHref(null)}
           >
             {/* Phones show the count alone (room for the switcher); the sentence is always read. */}
             <span className="pill-count" aria-hidden="true">

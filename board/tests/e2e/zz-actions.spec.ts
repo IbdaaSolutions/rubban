@@ -3,7 +3,7 @@
 // projects run one after another, in that order), so every other test sees the seeded state.
 import { expect, test, type Page } from "@playwright/test";
 
-import { axeClean, HAS_TTYD, hook, iso, paneText, prefer, rewriteCards, say, sayCount, settled, signIn } from "./demo";
+import { axeClean, HAS_TTYD, hook, iso, paneText, PASSWORD, prefer, rewriteCards, say, sayCount, settled, signIn } from "./demo";
 
 const tile = (page: Page, name: string) => page.locator("li.tile", { has: page.locator(`h3[id="tile-${name}"]`) });
 type Card = { id: string; name: string; permission: { request: string; digest: string } | null };
@@ -588,4 +588,37 @@ test("a lead plan with two members: each starts its own linked plan conversation
   const r = await page.request.get(`/api/v1/conversations/${docsPlan}`);
   const { conversation } = (await r.json()) as { conversation: { origin: string; origin_id: string; start_mode: string } };
   expect(conversation).toMatchObject({ origin: "plan_member", origin_id: body.conversation.id, start_mode: "plan" });
+});
+
+// 012 US8 (T041, FR-031 to FR-033): the danger zone goes ahead only with the owner's password and
+// the word the page asks for; a wrong one deletes nothing. A reset would end the shared demo, so
+// only its gate is tested here; Delete removed records now runs and says what it deleted.
+test("012: the danger zone deletes nothing on a wrong word or password; delete removed records says how many", async ({ page }) => {
+  await signIn(page, "/-/danger");
+  const main = page.locator("main");
+  await expect(main.getByRole("heading", { level: 1, name: say("en", "danger.title") })).toBeVisible();
+  for (const action of ["purge", "reset"] as const) {
+    const section = main.getByRole("region", { name: say("en", `danger.${action}.title`) });
+    await expect(section).toContainText(say("en", `danger.${action}.deletes`));
+    await expect(section).toContainText(say("en", `danger.${action}.keeps`));
+    const go = section.getByRole("button", { name: say("en", `danger.${action}.go`), exact: true });
+    // The word is not the page's: the button stays off, nothing is sent.
+    await section.getByLabel(say("en", "danger.password")).fill(PASSWORD);
+    await section.getByLabel(say("en", "danger.type_word", { word: say("en", "danger.confirm_word") })).fill("nope");
+    await expect(go).toBeDisabled();
+    // The word is right but the password is not: the service refuses and deletes nothing.
+    await section.getByLabel(say("en", "danger.type_word", { word: say("en", "danger.confirm_word") })).fill(say("en", "danger.confirm_word"));
+    await section.getByLabel(say("en", "danger.password")).fill("not-the-password");
+    const answer = page.waitForResponse((r) => r.url().includes("/api/v1/danger/"));
+    await go.click();
+    expect((await answer).status()).toBe(403);
+    await expect(section.getByRole("alert")).toHaveText(say("en", "errors.bad_password"));
+  }
+  await expect(page.locator("header.header")).toBeVisible(); // still signed in: nothing was reset
+  const purge = main.getByRole("region", { name: say("en", "danger.purge.title") });
+  await purge.getByLabel(say("en", "danger.password")).fill(PASSWORD);
+  await purge.getByLabel(say("en", "danger.type_word", { word: say("en", "danger.confirm_word") })).fill(say("en", "danger.confirm_word"));
+  await purge.getByRole("button", { name: say("en", "danger.purge.go"), exact: true }).click();
+  await expect(purge.getByRole("status")).toContainText(/./);
+  await axeClean(page);
 });

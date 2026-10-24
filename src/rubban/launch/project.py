@@ -64,7 +64,17 @@ def start_member(
         except conv.LaunchRefusedError as exc:
             return MemberStart(refusal_outcome(exc.code), _holder(conn, exc))
         outcome = "resumed" if resume is not None else "started"
-    conv.add_side_windows(conn, ws, member, tmux.session_name(ws.name, member.name))
+    # Side windows are a launch too (012 FR-015): under the launch guard, for the member as
+    # the project file says now, never for one archived or removed meanwhile.
+    try:
+        with conv.launch_guard(locs, ws.name, member.name):
+            current = conv.fresh_workspace(locs, ws, member.name).member(member.name)
+            assert current is not None  # require_active found it
+            conv.add_side_windows(conn, ws, current, tmux.session_name(ws.name, member.name))
+    except conv.LaunchRefusedError as exc:
+        return MemberStart(refusal_outcome(exc.code))
+    except lock.WorkspaceLockedError:
+        return MemberStart(refusal_outcome("launch_busy"))
     return MemberStart(outcome)
 
 
@@ -113,6 +123,7 @@ def start_project(
     starts a new one when there is none ("started_new")."""
     if origin == "board" and not ws.board.start_conversations:
         raise conv.LaunchRefusedError("board_start_disabled")
+    conv.require_active(ws, None)  # FR-021 (each launch checks the file again, FR-015)
     version = conv.claude_version() if resume_last else None
     result = ProjectStart()
     # 011 FR-015: members start when a conversation calls them; a project with no lead has
@@ -121,6 +132,8 @@ def start_project(
     for m in ws.members:
         if not all_members and not (only and m.name in only):
             continue
+        if m.archived_at is not None and not (only and m.name in only):
+            continue  # FR-015: an archived agent is not started (named, it is refused)
         cid = last_resumable(conn, ws, m.name, version) if resume_last else None
         try:
             started = start_member(locs, conn, ws, m, origin, resume=cid)

@@ -1,0 +1,831 @@
+/* 012: the setup link's page and the setup wizard (Setup.tsx, Wizard.tsx, AgentEditor.tsx,
+   FolderPicker.tsx). Mobile first, logical properties only, design tokens only (XII). State is
+   always said in words; marks and borders only repeat it. */
+
+/* --- shared bits ---------------------------------------------------------------------------- */
+
+.field-hint {
+  font-size: var(--text-xs);
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.field-error {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--error);
+  background: var(--error-bg);
+  border-radius: var(--radius-sm);
+  padding: var(--space-1) var(--space-2);
+}
+
+.field input[aria-invalid="true"],
+.field textarea[aria-invalid="true"],
+.field select[aria-invalid="true"] {
+  border-color: var(--error);
+  border-width: 2px;
+}
+
+.field textarea {
+  resize: vertical;
+}
+
+.mono,
+.path {
+  font-family: var(--font-mono);
+}
+
+/* A path is a left-to-right island in every page direction (XI): wrapped lines start at its own
+   start (the left), never ragged against an Arabic page's edge. A path on a line of its own is a
+   box as wide as the path, at the line's start; inside a sentence it stays inline. */
+.path {
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  direction: ltr;
+  text-align: start;
+  unicode-bidi: isolate;
+  max-inline-size: 100%;
+}
+
+.scan-folder > .path,
+.candidate-what > .path,
+.agent-editor-head > .path,
+.inherited-what > .path,
+.wizard-agent-summary .path,
+.readiness-what > .path {
+  inline-size: fit-content;
+}
+
+.notice-block {
+  margin: 0;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+}
+
+/* --- the setup link's page ------------------------------------------------------------------- */
+
+.setup-panel {
+  gap: var(--space-3);
+}
+
+/* The page's one h1: shown at every width (the header hides its own wordmark on phones). */
+.setup .wordmark {
+  display: inline-flex;
+}
+
+.setup-heading {
+  margin: 0;
+  font-size: var(--text-xl);
+}
+
+.setup-form,
+.setup-refused {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.setup-form > p,
+.setup-refused > p {
+  margin: 0;
+}
+
+.setup-command {
+  font-family: var(--font-mono);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--sunk);
+}
+
+/* --- the wizard ------------------------------------------------------------------------------ */
+
+.wizard-body {
+  padding-inline: var(--space-4);
+}
+
+/* One readable column, in the middle of a wide screen (never against one edge with the rest
+   empty); the step strip above it may use the whole width. */
+.wizard-body > * {
+  max-inline-size: 44rem;
+  margin-inline: auto;
+}
+
+.wizard-body > .wizard-progress {
+  max-inline-size: none;
+}
+
+/* A long path or name never widens the page: every line of text in the wizard wraps, inside a
+   word when it must (a path has no spaces), and no box is wider than its column. */
+.wizard-step,
+.wizard-step p,
+.wizard-step li,
+.wizard-step dd,
+.wizard .thread-record-note,
+.wizard-notice,
+.scan-summary,
+.candidate-what,
+.inherited-item,
+.inherited-what,
+.inherited-fixed,
+.filter-toggle > span {
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+
+/* On a phone the step names would take the screen: the heading says "Step n of 7" instead. */
+.wizard-progress {
+  display: none;
+}
+
+.wizard-progress ol {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.wizard-progress-item > span,
+.wizard-progress-item > .button {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--touch);
+  padding-inline: var(--space-1);
+  white-space: nowrap;
+}
+
+.wizard-progress-item > span {
+  color: var(--ink-soft);
+}
+
+.wizard-progress-item[data-state="current"] > span {
+  color: var(--ink);
+  font-weight: 600;
+  border-block-end: var(--rule) solid var(--selected-rule);
+}
+
+@media (min-width: 48rem) {
+  .wizard-progress {
+    display: block;
+    margin-block-end: var(--space-2);
+  }
+}
+
+.wizard-step-title {
+  margin-block: var(--space-3);
+  font-size: var(--text-lg);
+}
+
+.wizard-step-title:focus {
+  outline: none;
+}
+
+.wizard-step-title:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.wizard-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.wizard-step > p {
+  margin: 0;
+}
+
+.wizard-step .thread-record-note,
+.wizard-step .thread-notice,
+.agent-editor .thread-record-note {
+  padding-inline: 0;
+}
+
+/* Notes inside the wizard are plain lines of text, not the record's ruled rows. */
+.wizard .thread-record-note,
+.folder-picker .thread-record-note {
+  display: block;
+  padding-block: 0;
+  border-block-end: 0;
+}
+
+.wizard-step .notice-block,
+.wizard-nav .notice-block {
+  padding-inline: var(--space-3);
+}
+
+.wizard-step .thread-result,
+.wizard-body > .thread-result {
+  margin-inline: 0;
+}
+
+.wizard-subtitle {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.wizard-notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.wizard-notice > p {
+  margin: 0;
+}
+
+/* A checkbox beside a label of two lines or more sits on its first line, and the row stays in
+   the middle of its touch height (1lh: the label's own line, as the box takes the label's font). */
+.wizard .filter-toggle,
+.agent-editor .filter-toggle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  align-content: center;
+}
+
+.wizard .filter-toggle input,
+.agent-editor .filter-toggle input {
+  font: inherit;
+  margin: 0;
+  margin-block-start: calc((1lh - 1.1rem) / 2);
+}
+
+.inherited-item .filter-toggle input {
+  margin-block-start: calc((1lh - 1.25rem) / 2);
+}
+
+/* the project folder: each choice whole */
+.wizard-roots {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wizard-roots > legend {
+  padding: 0;
+  margin-block-end: var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.wizard-root {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  align-content: center;
+  gap: var(--space-2);
+  min-block-size: var(--touch);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.wizard-root:has(input:checked) {
+  border-color: var(--selected-rule);
+}
+
+.wizard-root input {
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  margin: 0;
+  margin-block-start: calc((1lh - 1.1rem) / 2);
+  font: inherit;
+  accent-color: var(--accent);
+}
+
+.wizard-root .path {
+  font-size: var(--text-sm);
+}
+
+.wizard-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block: var(--space-5) var(--space-4);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--line);
+}
+
+/* readiness */
+.readiness-list,
+.scan-folders,
+.candidate-list,
+.inherited-list,
+.folder-list,
+.wizard-agent-summary,
+.scan-entries,
+.overlap-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.readiness-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.readiness-line[data-result="missing"],
+.readiness-line[data-result="too_old"] {
+  border-inline-start: var(--rule) solid var(--attention);
+}
+
+.readiness-mark {
+  flex: none;
+  inline-size: 1.5rem;
+  text-align: center;
+  font-weight: 600;
+}
+
+.readiness-what {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+/* scan folders */
+.scan-folder,
+.candidate,
+.inherited-item,
+.wizard-agent-summary > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  min-inline-size: 0;
+}
+
+.scan-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.scan-summary > p {
+  margin: 0;
+}
+
+.scan-entries {
+  font-size: var(--text-xs);
+  color: var(--ink-soft);
+}
+
+.scan-entries-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.wizard-add-folder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* candidates */
+.candidate[data-inside="true"] {
+  margin-inline-start: var(--space-4);
+}
+
+/* The tick and "Use as the lead's folder" side by side; the button wraps below on a narrow phone. */
+.candidate-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.candidate-head > .button {
+  min-block-size: var(--touch);
+}
+
+/* The lead's folder: said in words (the mark), with an accent rule beside it, never colour alone. */
+.candidate[data-lead="true"] {
+  border-inline-start: var(--rule) solid var(--accent);
+}
+
+.candidate-lead-mark {
+  margin: 0;
+  align-self: flex-start;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.candidate-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--touch);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.candidate-pick input,
+.inherited-item input {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  accent-color: var(--accent);
+}
+
+.candidate-what,
+.inherited-what {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.signal-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.signal {
+  font-size: var(--text-xs);
+}
+
+/* folder picker */
+.folder-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px dashed var(--control-line);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+}
+
+.folder-picker-title {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.folder-picker-at {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.folder-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.folder-open {
+  justify-content: flex-start;
+  color: var(--ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.folder-glyph {
+  flex: none;
+}
+
+.folder-closed {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--touch);
+  padding-inline: var(--space-4);
+  color: var(--ink-soft);
+}
+
+.folder-state {
+  font-size: var(--text-xs);
+  font-style: italic;
+}
+
+/* agent editor */
+.agent-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  min-inline-size: 0;
+}
+
+.agent-editor-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.agent-editor-title {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.agent-editor-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  min-inline-size: 0;
+}
+
+.agent-editor-group > legend {
+  padding-inline: var(--space-1);
+  font-weight: 600;
+  font-size: var(--text-sm);
+}
+
+.agent-editor-group > p {
+  margin: 0;
+}
+
+.side-window {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block-end: var(--space-2);
+  border-block-end: 1px solid var(--line);
+}
+
+.side-window > p {
+  margin: 0;
+}
+
+.inherited-fixed {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.inherited-state {
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+/* create */
+.wizard-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.wizard-fact-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-block-end: var(--space-2);
+  border-block-end: 1px solid var(--line);
+}
+
+.wizard-fact-row > dt {
+  font-size: var(--text-xs);
+  color: var(--ink-soft);
+}
+
+.wizard-fact-row > dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.wizard-fact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.wizard-fact > p {
+  margin: 0;
+}
+
+.overlap-list {
+  padding-inline-start: var(--space-3);
+  list-style: disc;
+}
+
+.wizard-done {
+  padding-block: var(--space-3);
+}
+
+@media (min-width: 48rem) {
+  .wizard-fact-row {
+    flex-direction: row;
+    gap: var(--space-3);
+  }
+
+  .wizard-fact-row > dt {
+    flex: 0 0 40%;
+  }
+
+  .side-window {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+    align-items: end;
+  }
+
+  .side-window > p {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 012 US3-US5, US7: the Agents page, overlap warnings, archived projects. */
+.agent-cards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.agent-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-card > section,
+.agent-edit,
+.agent-add,
+.scan-folder-picker,
+.agent-running {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.agent-card-name {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.agent-card .path,
+.overlap-item > .path,
+.archived-projects .path {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+}
+
+.observation {
+  align-items: center;
+}
+
+/* A chip's mark and its word, in the reading direction's order (the mark first, at the start):
+   each its own flex item, the glyph isolated so a neutral mark never joins the word's run. */
+.chip-marked {
+  gap: var(--space-1);
+}
+
+.chip-mark,
+.readiness-mark {
+  unicode-bidi: isolate;
+}
+
+.observation-src {
+  color: var(--ink-soft);
+}
+
+/* A running thread of an agent: each a 44px-high tag with its label (never an empty circle). */
+.agent-threads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-thread {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--touch);
+  min-inline-size: var(--touch);
+  padding-inline: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+/* An LTR path on a line of its own in an RTL card sits at the card's start edge. */
+.agent-card .path,
+.settings-section .path,
+.action-card .path,
+.folder-picker .path {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+}
+
+.observation-state[data-state="missing"],
+.observation-state[data-state="unreadable"],
+.observation-state[data-state="refused"] {
+  border-color: var(--line-strong);
+  font-weight: 600;
+}
+
+.overlap-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.overlap-note .overlap-list {
+  list-style: none;
+  padding-inline-start: 0;
+}
+
+.archived-projects {
+  margin-block-start: var(--space-4);
+}
+
+.settings-danger {
+  border-color: var(--line-strong);
+}
+
+/* Settings → Readiness (012 US6) and Danger zone (US8) */
+.readiness-project {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-start: var(--space-3);
+}
+
+.readiness-project-name {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.danger-action {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-inline-start: var(--rule) solid var(--attention);
+  border-radius: var(--radius-sm);
+}
+
+.danger-action > h2,
+.danger-action > p,
+.danger-sub {
+  margin: 0;
+}
+
+.danger-sub {
+  font-size: var(--text-sm);
+}
+
+.danger-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.danger-counts {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+}

@@ -26,6 +26,7 @@ import { insertAtCaret, SavedPrompts } from "./SavedPrompts";
 import { BusyChoiceDialog, busyOf, type Busy } from "./AgentChoice";
 import { SharedFolderNote } from "./SharedFolderNote";
 import { rosterAgent } from "./tickets";
+import { NeedsInline } from "./NeedsYouOverlay";
 
 // Writing into a thread (FR-091, FR-094). Text goes exactly as typed. Each send has an honest
 // result; a failed send keeps the draft. Nothing is queued or retried by itself. While a session
@@ -267,7 +268,15 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
     }
   };
 
-  if (disabled) return <ComposerOff thread={thread} name={name} app={card?.remote_control != null} />;
+  // 012 FR-040: what needs you in this conversation, above the message box as it arrives.
+  const inline = <NeedsInline card={card?.id ?? null} />;
+  if (disabled)
+    return (
+      <>
+        {inline}
+        <ComposerOff thread={thread} name={name} app={card?.remote_control != null} />
+      </>
+    );
 
   const reason =
     blocked === "locked" && lockLine
@@ -298,7 +307,9 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
   const stateOf = (m: string) => t(`display.${shownFor(cards, workspace, m).state}`);
 
   return (
-    <form className={phone ? "composer is-phone" : "composer"} onSubmit={send}>
+    <>
+      {inline}
+      <form className={phone ? "composer is-phone" : "composer"} onSubmit={send}>
       {room && (
         <div className="recipients">
           <span className="recipients-label">{t("composer.to")}</span>
@@ -455,7 +466,8 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
       <p id={`${id}-status`} className={`composer-status${state.kind === "failed" ? " is-error" : ""}`} role="status">
         {line ?? (!phone && <span className="composer-hint">{t("composer.hint")}</span>)}
       </p>
-    </form>
+      </form>
+    </>
   );
 }
 

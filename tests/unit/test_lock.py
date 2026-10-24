@@ -90,3 +90,40 @@ def test_a_001_active_workspace_is_adopted_after_upgrade(locs: paths.Locations) 
     paths.write_private_file(locs.state / "active.lock", b"demo")
     assert lock.running(locs) == ["demo"]
     assert not (locs.state / "active.lock").exists()
+
+
+def _barrier_try(state: str, mode: str, q: mp.Queue[str]) -> None:
+    """Another process's one attempt at the barrier (flock is per open file, so this is what a
+    second process sees)."""
+    loc = paths.Locations(
+        config=paths.Path(state) / "c", state=paths.Path(state), runtime=paths.Path(state) / "r"
+    )
+    try:
+        with lock.reset_barrier(loc, "shared" if mode == "shared" else "exclusive"):
+            q.put("ok")
+    except lock.ResettingError:
+        q.put("resetting")
+    except lock.BarrierBusyError:
+        q.put("busy")
+
+
+def _barrier_from_another_process(locs: paths.Locations, mode: str) -> str:
+    ctx = mp.get_context("spawn")
+    q: mp.Queue[str] = ctx.Queue()
+    p = ctx.Process(target=_barrier_try, args=(str(locs.state), mode, q))
+    p.start()
+    p.join(30)
+    return q.get(timeout=5)
+
+
+def test_012_reset_barrier_shares_work_and_excludes_a_reset(locs: paths.Locations) -> None:
+    """012 research R11: work holds it shared (many at once); a reset holds it exclusive, so new
+    work is refused (503 ``resetting``) and a reset cannot begin while work runs."""
+    with lock.reset_barrier(locs, "shared"):
+        assert _barrier_from_another_process(locs, "shared") == "ok"
+        assert _barrier_from_another_process(locs, "exclusive") == "busy"
+    with lock.reset_barrier(locs, "exclusive"):
+        assert _barrier_from_another_process(locs, "shared") == "resetting"
+        assert _barrier_from_another_process(locs, "exclusive") == "busy"
+    assert _barrier_from_another_process(locs, "exclusive") == "ok"
+    assert (locs.state / "reset.lock").stat().st_mode & 0o077 == 0

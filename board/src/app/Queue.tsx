@@ -235,7 +235,7 @@ export function Queue({
     // Retry only where the card says it may be pressed now; never guessed when it is not said.
     const retry = e.kind === "rate_limited" && facts.retryBlock === null;
     return (
-      <li key={key} className={`queue-item${isSelected ? " is-selected" : ""}${e.kind === "permission" ? " is-attention" : ""}`}>
+      <li key={key} className={`queue-item${isSelected ? " is-selected" : ""}${e.kind === "permission" ? " is-attention" : ""}${retry ? " has-retry" : ""}`}>
         <a
           className="queue-link"
           href={queueHref(e)}

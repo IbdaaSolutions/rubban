@@ -7196,6 +7196,3782 @@
         "en": "Not run: give the whole command first, then its options and arguments (for example: conv rename ID TITLE).",
         "note": "New (009 rub console). Shown when options or words come between a command group and its sub-command (conv -- attach x). الخيار as elsewhere in cli for an option; وسائط for arguments is new to the catalogue (open). conv rename ID TITLE kept as an LTR literal. Unconfirmed."
       }
+    ],
+    "workspace_onboarding_012": [
+      {
+        "key": "board:auth.confirm_password",
+        "ar": "تأكيد كلمة المرور",
+        "en": "Confirm password",
+        "note": "New (012 FR-007 confirm box under the Password field). Noun phrase like auth.password; reuses كلمة المرور. Unconfirmed."
+      },
+      {
+        "key": "board:auth.password_mismatch",
+        "ar": "كلمتا المرور غير متطابقتين. اكتبها هنا مرة أخرى.",
+        "en": "The two passwords aren't the same. Type it again.",
+        "note": "New (012 FR-007 inline error under the confirm box). Dual كلمتا المرور; هنا points at the confirm box the error sits under. Unconfirmed."
+      },
+      {
+        "key": "cli:manage.not_found",
+        "ar": "هذا المشروع غير موجود.",
+        "en": "That project does not exist.",
+        "note": "New (012 manage refusals). Unconfirmed."
+      },
+      {
+        "key": "cli:manage.agent_live",
+        "ar": "لم يتغيّر شيء: لدى {{name}} ما يعمل الآن أو يجري تشغيله (محادثة أو نافذة جانبية أو طلب إشراك). أوقف ذلك أولًا ثم أعد المحاولة.",
+        "en": "Nothing was changed: {{name}} has work running or starting (a conversation, a side window or a request to bring it in). Stop it first, then try again.",
+        "note": "New (012 manage refusals). Worded so nothing agrees in gender with {{name}} (a member, or lead). طلب إشراك reuses إشراك from board agent_request. Unconfirmed."
+      },
+      {
+        "key": "cli:manage.project_live",
+        "ar": "لم يتغيّر شيء: في هذا المشروع جلسات تعمل الآن أو يجري تشغيلها ({{sessions}}). أوقفها أولًا ثم أعد المحاولة.",
+        "en": "Nothing was changed: sessions of this project are running or starting ({{sessions}}). Stop them first, then try again.",
+        "note": "New (012 manage refusals). Unconfirmed."
+      },
+      {
+        "key": "cli:manage.name_held",
+        "ar": "الاسم {{name}} ما زال محجوزًا: فهو اسم سابق لعضو أُعيدت تسميته، أو تحمله سجلّات محفوظة. اختر اسمًا آخر.",
+        "en": "The name {{name}} is still held: it is a renamed member's former name, or kept records use it. Choose another name.",
+        "note": "New (012 manage refusals). محجوز = held; the CLI already says مستخدم for a taken name (cli:init bad_name), so name_taken uses مستخدم. Note board:errors.user_exists uses محجوز for a taken username. Unconfirmed."
+      },
+      {
+        "key": "cli:manage.name_taken",
+        "ar": "الاسم {{name}} مستخدم بالفعل. اختر اسمًا آخر.",
+        "en": "The name {{name}} is already in use. Choose another name.",
+        "note": "New (012 manage refusals). Unconfirmed."
+      },
+      {
+        "key": "cli:manage.stale",
+        "ar": "تغيّر المشروع في الأثناء، فلم يُحفظ شيء. اطّلع عليه كما هو الآن ثم أعد المحاولة.",
+        "en": "The project changed meanwhile, so nothing was saved. Look at it as it is now, then try again.",
+        "note": "New (012 manage refusals). Unconfirmed."
+      },
+      {
+        "key": "cli:manage.resetting",
+        "ar": "تجري الآن إعادة تعيين ربّان، فلم يتغيّر شيء. أعد المحاولة بعد انتهائها.",
+        "en": "Rubban is being reset right now, so nothing was changed. Try again when the reset is done.",
+        "note": "New (012 manage refusals). New term: reset (rub reset) = إعادة تعيين; distinct from يتجدّد (a plan window resetting). Unconfirmed."
+      },
+      {
+        "key": "cli:manage.liveness_unknown",
+        "ar": "تعذّر على ربّان أن يعرف هل لدى {{name}} جلسة تعمل (لم يُجب tmux)، فلم يتغيّر شيء. أعد المحاولة.",
+        "en": "Rubban could not tell whether {{name}} has a session running (tmux did not answer), so nothing was changed. Try again.",
+        "note": "New (012 manage refusals). Unconfirmed."
+      },
+      {
+        "key": "cli:manage.rename_unfinished",
+        "ar": "لم تكتمل إعادة تسمية في {{project}}، ولا يمكن تغيير أي شيء آخر في هذا المشروع حتى تكتمل. أعد المحاولة، أو تحقّق بالأمر: rub status",
+        "en": "A rename in {{project}} isn't finished, and nothing else in that project can be changed until it is. Try again, or check with: rub status",
+        "note": "New (012 manage refusals); reworded in the 012 review: it now covers a rename whose database step cannot be finished as well as one whose journal cannot be read, so it no longer says what failed (no {{reason}} in the wording; the code may pass one). تحقّق بالأمر: rub status follows cli:down.tmux_failed. Unconfirmed."
+      },
+      {
+        "key": "cli:manage.lead_folder_missing",
+        "ar": "لا يصلح {{path}} مجلدًا للقائدة: فهو غير موجود أو لا يمكن فتحه.",
+        "en": "{{path}} can't be the lead's folder: it does not exist or can't be opened.",
+        "note": "New (012 manage refusals). Unconfirmed."
+      },
+      {
+        "key": "cli:manage.lead_folder_rubban",
+        "ar": "لا يصلح هذا المجلد مجلدًا للقائدة: فهو من المجلدات التي يحفظ فيها ربّان ملفاته. اختر غيره، أو اترك القائدة في المجلد الذي يخصّصه لها ربّان: rub lead folder --rubban",
+        "en": "That folder can't be the lead's: it is one of the folders where Rubban keeps its own files. Choose another, or leave the lead in the folder Rubban gives it: rub lead folder --rubban",
+        "note": "New (012 manage refusals). Rubban's own files folders vs the folder Rubban gives the lead (lead.folder unset) kept apart by wording. Unconfirmed."
+      },
+      {
+        "key": "cli:manage.path_changed",
+        "ar": "لم يعد {{path}} موجودًا: نُقل أو حُذف منذ الفحص. افحص من جديد ثم أعد المحاولة.",
+        "en": "{{path}} is no longer there: it was moved or deleted since the scan. Scan again, then try again.",
+        "note": "New (012 manage refusals). Unconfirmed."
+      },
+      {
+        "key": "cli:manage.outside_scan_folders",
+        "ar": "هذا المجلد خارج المجلدات المسموح لربّان بفحصها. أضف أولًا مجلدًا يحتويه: rub folders add <المسار>",
+        "en": "That folder is outside the folders Rubban may scan. First add a folder that holds it: rub folders add <path>",
+        "note": "New (012 manage refusals). New term: scan folders = المجلدات المسموح لربّان بفحصها (فحص as in cli:member.rescanned). Unconfirmed."
+      },
+      {
+        "key": "cli:manage.bad_field",
+        "ar": "لا يمكن تغيير هذه الإعدادات بهذه الطريقة: {{fields}}.",
+        "en": "These settings can't be changed this way: {{fields}}.",
+        "note": "New (012 manage refusals). Unconfirmed."
+      },
+      {
+        "key": "cli:manage.path_not_absolute",
+        "ar": "اكتب المسار كاملًا بدءًا بـ / أو ~: {{path}}",
+        "en": "Give the full path, starting with / or ~: {{path}}",
+        "note": "New (012 manage refusals). Unconfirmed."
+      },
+      {
+        "key": "cli:conv.refused.agent_archived",
+        "ar": "{{member}} مؤرشف، فلم يبدأ شيء. أخرِجه من الأرشيف أولًا.",
+        "en": "{{member}} is archived, so nothing was started. Restore it first.",
+        "note": "New (012 T007 launch guard). archive term as in conv.archived (أخرِج من الأرشيف); reset as cli:manage.resetting. Unconfirmed."
+      },
+      {
+        "key": "cli:conv.refused.agent_removed",
+        "ar": "لم يعد {{member}} في هذا المشروع، فلم يبدأ شيء.",
+        "en": "{{member}} is no longer in this project, so nothing was started.",
+        "note": "New (012 T007 launch guard). archive term as in conv.archived (أخرِج من الأرشيف); reset as cli:manage.resetting. Unconfirmed."
+      },
+      {
+        "key": "cli:conv.refused.project_archived",
+        "ar": "هذا المشروع مؤرشف، فلا يبدأ فيه شيء. أخرِجه من الأرشيف أولًا.",
+        "en": "This project is archived, so nothing in it starts. Restore it first.",
+        "note": "New (012 T007 launch guard). archive term as in conv.archived (أخرِج من الأرشيف); reset as cli:manage.resetting. Unconfirmed."
+      },
+      {
+        "key": "cli:conv.refused.resetting",
+        "ar": "تجري الآن إعادة تعيين ربّان، فلم يبدأ شيء. أعد المحاولة بعد انتهائها.",
+        "en": "Rubban is being reset right now, so nothing was started. Try again when the reset is done.",
+        "note": "New (012 T007 launch guard). archive term as in conv.archived (أخرِج من الأرشيف); reset as cli:manage.resetting. Unconfirmed."
+      },
+      {
+        "key": "board:errors.agent_archived",
+        "ar": "هذا الوكيل مؤرشف، فلا يمكن بدؤه. أخرِجه من الأرشيف أولًا.",
+        "en": "This agent is archived, so it can't be started. Restore it first.",
+        "note": "New (012 T007 launch guard). archive term as in conv.archived (أخرِج من الأرشيف); reset as cli:manage.resetting. Unconfirmed."
+      },
+      {
+        "key": "board:errors.agent_removed",
+        "ar": "لم يعد هذا الوكيل في المشروع، فلا يمكن بدؤه.",
+        "en": "This agent is no longer in the project, so it can't be started.",
+        "note": "New (012 T007 launch guard). archive term as in conv.archived (أخرِج من الأرشيف); reset as cli:manage.resetting. Unconfirmed."
+      },
+      {
+        "key": "board:errors.project_archived",
+        "ar": "هذا المشروع مؤرشف، فلا يمكن بدء شيء فيه. أخرِجه من الأرشيف أولًا.",
+        "en": "This project is archived, so nothing in it can be started. Restore it first.",
+        "note": "New (012 T007 launch guard). archive term as in conv.archived (أخرِج من الأرشيف); reset as cli:manage.resetting. Unconfirmed."
+      },
+      {
+        "key": "board:errors.resetting",
+        "ar": "تجري الآن إعادة تعيين ربّان، فلا يبدأ شيء. أعد المحاولة بعد انتهائها.",
+        "en": "Rubban is being reset right now, so nothing can start. Try again when the reset is done.",
+        "note": "New (012 T007 launch guard). archive term as in conv.archived (أخرِج من الأرشيف); reset as cli:manage.resetting. Unconfirmed."
+      },
+      {
+        "key": "cli:manage.list_separator",
+        "ar": "، ",
+        "en": ", ",
+        "note": "New (012 review). Joins the names in a CLI refusal's list (sessions, workspaces): the Arabic comma U+060C and a space, never the Latin comma. Unconfirmed."
+      },
+      {
+        "key": "cli:help.up",
+        "ar": "شغّل اللوحة، ومع --workspace شغّل معها الجلسة القائدة لذلك المشروع (ويبدأ كل عضو حين تستدعيه محادثة).",
+        "en": "Start the board. With --workspace, also start that project's lead (members start when a conversation calls them).",
+        "note": "Changed (012 FR-001): rub up alone starts the board. Unconfirmed."
+      },
+      {
+        "key": "cli:help.down",
+        "ar": "أوقف جلسات مشروع واحد (--workspace)، أو كل المشاريع ثم اللوحة (--all)، أو اللوحة وحدها (--board). ومن دون أيٍّ منها يعرض ما يعمل الآن ولا يوقف شيئًا.",
+        "en": "Stop one project's sessions (--workspace), every project and then the board (--all), or only the board (--board). With none of these, show what is running and stop nothing.",
+        "note": "Changed (012 FR-003). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_keep_service",
+        "ar": "مع --all: اترك اللوحة تعمل.",
+        "en": "With --all: leave the board running.",
+        "note": "Changed (012 FR-003): only meaningful with --all now; اللوحة, the board term. Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_down_all",
+        "ar": "أوقف كل المشاريع العاملة، ثم اللوحة.",
+        "en": "Stop every running project, then the board.",
+        "note": "Changed (012 FR-003). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_down_board",
+        "ar": "أوقف اللوحة وحدها، ويبقى الوكلاء العاملون على حالهم.",
+        "en": "Stop only the board; running agents keep running.",
+        "note": "New (012 FR-003). Unconfirmed."
+      },
+      {
+        "key": "cli:up.needs_workspace",
+        "ar": "الخيارات --all-members و--only و--no-lead و--resume-last تخصّ مشروعًا بعينه، فسمِّه بالخيار --workspace (-w). أما rub up وحده فيشغّل اللوحة فقط.",
+        "en": "--all-members, --only, --no-lead and --resume-last belong to a project: name it with --workspace (-w). On its own, rub up starts only the board.",
+        "note": "New (012 FR-001). سمِّه = name it (the project). Unconfirmed."
+      },
+      {
+        "key": "cli:up.board_at",
+        "ar": "لوحة ربّان على العنوان {{url}}",
+        "en": "Rubban's board is at {{url}}",
+        "note": "New (012 FR-001, contracts/cli.md setup output first line). Unconfirmed."
+      },
+      {
+        "key": "cli:up.no_project_started",
+        "ar": "لم يُشغَّل أي مشروع. شغّل مشروعًا بالأمر: rub up -w <project>",
+        "en": "No project was started. Start one with: rub up -w <project>",
+        "note": "Reworded (012 review W1): no longer promises starting a project from the board (the wizard is Phase 4); only rub up -w. Unconfirmed."
+      },
+      {
+        "key": "cli:down.board_alone",
+        "ar": "استخدم --board وحده: فهو يوقف اللوحة فقط ولا يوقف أي مشروع.",
+        "en": "Use --board on its own: it stops only the board, never a project.",
+        "note": "New (012 FR-003). Unconfirmed."
+      },
+      {
+        "key": "cli:down.running",
+        "ar": "يعمل الآن: {{names}}",
+        "en": "Running: {{names}}",
+        "note": "New (012 FR-003). {{names}} joined with manage.list_separator. Unconfirmed."
+      },
+      {
+        "key": "cli:down.board_running",
+        "ar": "اللوحة تعمل على العنوان {{url}}",
+        "en": "The board is running at {{url}}",
+        "note": "New (012 FR-003). Unconfirmed."
+      },
+      {
+        "key": "cli:down.board_not_running",
+        "ar": "اللوحة لا تعمل.",
+        "en": "The board is not running.",
+        "note": "New (012 FR-003). Unconfirmed."
+      },
+      {
+        "key": "cli:down.nothing_stopped",
+        "ar": "لم يُوقَف شيء. لإيقاف مشروع واحد: rub down -w <project>، ولإيقاف كل المشاريع ثم اللوحة: rub down --all، ولإيقاف اللوحة وحدها: rub down --board.",
+        "en": "Nothing was stopped. Stop one project with rub down -w <project>, every project and then the board with rub down --all, or only the board with rub down --board.",
+        "note": "New (012 FR-003). Unconfirmed."
+      },
+      {
+        "key": "cli:down.board_kept",
+        "ar": "تبقى اللوحة عاملة (لإيقافها: rub down --board).",
+        "en": "The board keeps running (stop it with: rub down --board).",
+        "note": "New (012 FR-003). عاملة agrees with اللوحة (feminine). Unconfirmed."
+      },
+      {
+        "key": "cli:down.agents_kept",
+        "ar": "بقي الوكلاء العاملون على حالهم، وتعود اللوحة لعرضهم حين تُشغَّل من جديد (rub up).",
+        "en": "Running agents were left as they are; the board shows them again once it is started (rub up).",
+        "note": "New (012 FR-003, Principle VI). الوكلاء, the agent term. Unconfirmed."
+      },
+      {
+        "key": "board:home.first_title",
+        "ar": "لا مشاريع بعد",
+        "en": "No projects yet",
+        "note": "New (012 US1 first start). Same pattern as home.no_activity (لا ... بعد). Unconfirmed."
+      },
+      {
+        "key": "board:home.first_body_owner",
+        "ar": "ربّان يعمل الآن بانتظار مشروعه الأول. حين تضيف مشروعًا تختار مجلداته والوكلاء الذين يعملون فيها.",
+        "en": "Rubban is running and waiting for its first project. When you add one, you choose its folders and the agents that work in them.",
+        "note": "New (012 US1, owner). الوكلاء, the agent term; فيها refers to the folders. Unconfirmed."
+      },
+      {
+        "key": "board:home.first_body",
+        "ar": "ربّان يعمل الآن بانتظار مشروعه الأول. مالك اللوحة هو من يضيف المشاريع، وستظهر هنا عند إضافتها.",
+        "en": "Rubban is running and waiting for its first project. The board's owner adds projects, and they will appear here once added.",
+        "note": "New (012 US1, non-owner). المالك, the owner term (users.owner_badge). Unconfirmed."
+      },
+      {
+        "key": "board:home.first_body_offline",
+        "ar": "تعذّر الوصول إلى ربّان الآن. لم تكن فيه مشاريع عند آخر اتصال به، وستتحدّث هذه الصفحة حين يعود الاتصال.",
+        "en": "Rubban can't be reached right now. It had no projects when last reached; this page updates once the connection is back.",
+        "note": "New (012 US1, Principle V: first start while the live feed is down; replaces the 'Rubban is running' claim for owner and non-owner alike). Opens like errors.network (تعذّر الوصول إلى ربّان); عند آخر اتصال به keeps the last-known state marked as such. Unconfirmed."
+      },
+      {
+        "key": "board:home.add_project",
+        "ar": "أضف مشروعًا",
+        "en": "Add project",
+        "note": "New (012 US1/US2). Imperative like the catalogue's other add buttons (أضف ملاحظة); also the wizard page heading. Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_workspace",
+        "ar": "المشروع المقصود. تأخذ معظم الأوامر المشروع الوحيد حين لا يوجد غيره؛ أما up وserve وdown فلا تختار مشروعًا أبدًا، فسمِّه لتشغيله أو إيقافه.",
+        "en": "Project to act on. Most commands use the only project when just one exists; up, serve and down never pick one, so name it to start or stop a project.",
+        "note": "Reworded (012 review W2): -w names the project; up, serve and down never pick one. Same verbs as up.needs_workspace (سمِّه) and help.up (شغّل). Unconfirmed."
+      },
+      {
+        "key": "cli:up.no_account",
+        "ar": "لا يستطيع أحد تسجيل الدخول إلى اللوحة بعد. أضف مالكها بالأمر: rub user add <name>",
+        "en": "No one can sign in to the board yet. Add its owner with: rub user add <name>",
+        "note": "New (012 review W1): printed by rub up / rub serve while no board user exists. المالك, the owner term (user.added_owner); أضف as help.user_add; ends introducing the command like conv.search_no_owner (بالأمر). Unconfirmed."
+      },
+      {
+        "key": "cli:down.keep_service_needs_all",
+        "ar": "الخيار --keep-service لا يُستخدم إلا مع --all؛ فالأمر rub down -w <project> يُبقي اللوحة عاملة في كل الأحوال.",
+        "en": "--keep-service goes only with --all: rub down -w <project> keeps the board running anyway.",
+        "note": "New (012 review W5): usage error. تبقى اللوحة عاملة as down.board_kept. Unconfirmed."
+      },
+      {
+        "key": "cli:serve.cannot_listen",
+        "ar": "تعذّر على اللوحة الاستماع على المنفذ {{port}}: ربما يستخدمه برنامج آخر. اختر منفذًا آخر في القسم [listen] من {{config}}.",
+        "en": "The board could not listen on port {{port}}: another program may be using it. Choose another port under [listen] in {{config}}.",
+        "note": "New (012 review W3): rub serve when the board's port is held. New term: المنفذ for a network port (none in the catalogue before). [listen] and the path are not translated. Unconfirmed."
+      },
+      {
+        "key": "cli:up.setup_link",
+        "ar": "لا حساب بعد. افتح هذا الرابط خلال 15 دقيقة لإنشاء حساب المالك (لا يعمل إلا مرة واحدة):\n  {{link}}\nأو أنشئه بالأمر: rub user add <name>",
+        "en": "No account yet. Open this link within 15 minutes to create the owner account (it works once):\n  {{link}}\nOr run: rub user add <name>",
+        "note": "New (012 T014, FR-007): printed by rub up / rub serve while no owner exists, replacing up.no_account there (no_account stays for when no board address can be named). Three lines; the link line is an LTR literal. حساب المالك reuses المالك (user.added_owner); الرابط here is a web link, as board terminal.off (رابط تطبيق Claude), although cli also says رابط for a symlink. 15 دقيقة is written out (no count parameter), matching the code's 15-minute expiry; أنشئه refers back to the account. Unconfirmed."
+      },
+      {
+        "key": "cli:help.folders",
+        "ar": "اختر المجلدات التي يُسمح لربّان بفحصها بحثًا عن مجلدات الوكلاء. وهي القائمة نفسها التي يستخدمها إعداد اللوحة.",
+        "en": "Choose the folders Rubban may scan for agent folders. The board's setup uses the same list.",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed. scan folder = المجلدات المسموح لربّان بفحصها, the wording cli:manage.outside_scan_folders already uses."
+      },
+      {
+        "key": "cli:help.folders_add",
+        "ar": "اسمح لربّان بفحص مجلد وكل ما بداخله.",
+        "en": "Let Rubban scan a folder and everything inside it.",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.folders_rm",
+        "ar": "أوقف فحص ربّان لمجلد. ويواصل الوكلاء الموجودون فيه عملهم.",
+        "en": "Stop Rubban scanning a folder. Agents already inside it keep working.",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.folders_list",
+        "ar": "اعرض المجلدات المسموح لربّان بفحصها.",
+        "en": "Show the folders Rubban may scan.",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.arg_folder",
+        "ar": "مسار المجلد (يصحّ أيضًا ~ والمسار النسبي إلى المجلد الحالي).",
+        "en": "A folder's path (~ and paths relative to here work too).",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:folders.added",
+        "ar": "صار مسموحًا لربّان أن يفحص {{path}}.",
+        "en": "Rubban may now scan {{path}}.",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:folders.removed",
+        "ar": "لم يعد ربّان يفحص {{path}}. ويواصل الوكلاء الموجودون فيه عملهم.",
+        "en": "Rubban no longer scans {{path}}. Agents already inside it keep working.",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:folders.none",
+        "ar": "لا مجلدات بعد. أضف مجلدًا بالأمر: rub folders add <المسار>",
+        "en": "No folders yet. Add one with: rub folders add <path>",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:folders.item_board",
+        "ar": "{{path}} (أُضيف من اللوحة، {{at}})",
+        "en": "{{path}} (added from the board, {{at}})",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:folders.item_cli",
+        "ar": "{{path}} (أُضيف من سطر الأوامر، {{at}})",
+        "en": "{{path}} (added from the command line, {{at}})",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:folders.refused_no_app",
+        "ar": "رفض النظام وصول ربّان إلى {{path}}. على جهاز Mac، اسمح للتطبيق الذي شغّلت منه ربّان من إعدادات النظام، ثم الخصوصية والأمن، ثم الملفات والمجلدات، ثم أعد المحاولة.",
+        "en": "The system refused Rubban access to {{path}}. On a Mac, allow the app you started Rubban from in System Settings, Privacy & Security, Files and Folders, then try again.",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed. Apple's own Arabic labels for the settings path (إعدادات النظام، الخصوصية والأمن، الملفات والمجلدات) to be checked on a Mac set to Arabic; written as a sequence with ثم instead of arrows, which flip in RTL."
+      },
+      {
+        "key": "cli:manage.not_a_folder",
+        "ar": "{{path}} ليس مجلدًا، أو أنه غير موجود.",
+        "en": "{{path}} is not a folder, or it does not exist.",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:manage.rubban_folder",
+        "ar": "لا يفحص ربّان {{path}} أبدًا: ففيه ملفات ربّان نفسه أو إعدادات Claude Code أو بيانات اعتماد. اختر مجلدًا آخر.",
+        "en": "Rubban never scans {{path}}: it holds Rubban's own files, Claude Code's settings or credentials. Choose another folder.",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed. credentials = بيانات اعتماد (first use in the CLI catalogue)."
+      },
+      {
+        "key": "cli:manage.refused_by_system",
+        "ar": "رفض macOS وصول {{hint_app}} إلى {{path}}. اسمح لـ {{hint_app}} من إعدادات النظام، ثم الخصوصية والأمن، ثم الملفات والمجلدات، ثم أعد المحاولة.",
+        "en": "macOS refused {{hint_app}} access to {{path}}. Allow {{hint_app}} in System Settings, Privacy & Security, Files and Folders, then try again.",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed. {{hint_app}} is an app identifier (e.g. a terminal), left untranslated; لـ is written apart from it since it is Latin text."
+      },
+      {
+        "key": "cli:manage.folder_unreadable",
+        "ar": "لا يستطيع ربّان فتح {{path}}: فأذوناته لا تسمح لحساب المستخدم الخاص بك بقراءته. غيّرها ثم أعد المحاولة.",
+        "en": "Rubban can't open {{path}}: its permissions don't let your user account read it. Change them, then try again.",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:manage.scan_folder_unknown",
+        "ar": "{{path}} ليس من المجلدات المسموح لربّان بفحصها. اعرضها بالأمر: rub folders list",
+        "en": "{{path}} is not one of the folders Rubban may scan. See them with: rub folders list",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:manage.overlap_unconfirmed",
+        "ar": "لم يُحفظ شيء: مجلد القائدة ومجلد أحد الوكلاء متداخلان، ويلزم تأكيد ذلك أولًا.",
+        "en": "Nothing was saved: the lead's folder and an agent's folder overlap, and that must be confirmed first.",
+        "note": "New (012 T018 scan folders). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:setup.title",
+        "ar": "إنشاء حساب المالك",
+        "en": "Create the owner account",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Heading as a verbal noun (headings), حساب المالك as cli:up.setup_link."
+      },
+      {
+        "key": "board:setup.intro",
+        "ar": "هذا الحساب هو مالك ربّان على الجهاز المضيف، ومنه تُضاف المشاريع والمستخدمون. والرابط الذي فتحته لا يعمل إلا مرة واحدة، فاختر اسم المستخدم وكلمة المرور الآن.",
+        "en": "This account owns Rubban on this computer: it adds projects and users. The link you opened works once, so choose your username and password now.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Says الجهاز المضيف (host) rather than هذا الجهاز: the setup link may be opened from another device, where 'this computer' would point at the wrong machine."
+      },
+      {
+        "key": "board:setup.password_hint_zero",
+        "ar": "لا حدّ أدنى لطولها.",
+        "en": "At least {{count}} characters.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. حرف as errors.password_too_short (open question 'character'). 12 today, so the many form shows."
+      },
+      {
+        "key": "board:setup.password_hint_one",
+        "ar": "حرف واحد على الأقل.",
+        "en": "At least {{count}} character.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. حرف as errors.password_too_short (open question 'character'). 12 today, so the many form shows."
+      },
+      {
+        "key": "board:setup.password_hint_two",
+        "ar": "حرفان على الأقل.",
+        "en": "At least {{count}} characters.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. حرف as errors.password_too_short (open question 'character'). 12 today, so the many form shows."
+      },
+      {
+        "key": "board:setup.password_hint_few",
+        "ar": "{{count}} أحرف على الأقل.",
+        "en": "At least {{count}} characters.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. حرف as errors.password_too_short (open question 'character'). 12 today, so the many form shows."
+      },
+      {
+        "key": "board:setup.password_hint_many",
+        "ar": "{{count}} حرفًا على الأقل.",
+        "en": "At least {{count}} characters.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. حرف as errors.password_too_short (open question 'character'). 12 today, so the many form shows."
+      },
+      {
+        "key": "board:setup.password_hint_other",
+        "ar": "{{count}} حرف على الأقل.",
+        "en": "At least {{count}} characters.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. حرف as errors.password_too_short (open question 'character'). 12 today, so the many form shows."
+      },
+      {
+        "key": "board:setup.create",
+        "ar": "أنشئ الحساب",
+        "en": "Create account",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:setup.creating",
+        "ar": "جارٍ إنشاء الحساب…",
+        "en": "Creating…",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Pattern of auth.signing_in."
+      },
+      {
+        "key": "board:errors.setup_invalid",
+        "ar": "لا يمكن استخدام رابط الإعداد هذا: فقد استُخدم من قبل، أو انتهت صلاحيته، أو حلّ محلّه رابط أحدث. لم يُنشأ أي شيء. وللحصول على رابط جديد، شغّل {{command}} مجددًا على الجهاز الذي يعمل عليه ربّان، أو سجّل الدخول إن كان لديك حساب بالفعل.",
+        "en": "This setup link can't be used: it was already used, it expired, or a newer one replaced it. Nothing was created. For a new link, run {{command}} again on the computer Rubban runs on, or sign in if an account already exists.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. {{command}} is the code island rub up. New term: رابط الإعداد (setup link). Reworded in the 012 phase 4 review: adds the sign-in way out (سجّل الدخول, as auth.sign_in) for when an account already exists; a Sign in button follows. Unconfirmed."
+      },
+      {
+        "key": "board:errors.owner_exists",
+        "ar": "لربّان مالك بالفعل، فلا يُنشئ هذا الرابط أي حساب. سجّل الدخول بدلًا من ذلك.",
+        "en": "Rubban already has an owner, so this link creates no account. Sign in instead.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.username_required",
+        "ar": "اختر اسم مستخدم.",
+        "en": "Choose a username.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.not_a_folder",
+        "ar": "المسار {{path}} ليس مجلدًا، أو أنه غير موجود.",
+        "en": "{{path}} is not a folder, or it does not exist.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:manage.not_a_folder, opened with المسار so the line starts with an Arabic word."
+      },
+      {
+        "key": "board:errors.rubban_folder",
+        "ar": "لا يفحص ربّان {{path}} أبدًا: ففيه ملفات ربّان نفسه أو إعدادات Claude Code أو بيانات اعتماد تسجيل الدخول. اختر مجلدًا آخر.",
+        "en": "Rubban never looks inside {{path}}: it holds Rubban's own files, Claude Code's settings or sign-in credentials. Choose another folder.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:manage.rubban_folder; 'look inside' (scan) = فحص, the CLI's term."
+      },
+      {
+        "key": "board:errors.refused_by_system",
+        "ar": "رفض macOS وصول {{hint_app}} إلى {{path}}. اسمح لـ {{hint_app}} من إعدادات النظام، ثم الخصوصية والأمن، ثم الملفات والمجلدات، ثم حاول مجددًا.",
+        "en": "macOS refused {{hint_app}} access to {{path}}. Allow {{hint_app}} in System Settings, Privacy & Security, Files and Folders, then try again.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:manage.refused_by_system, with the board's try again (حاول مجددًا). Apple's Arabic labels still to check on a Mac set to Arabic."
+      },
+      {
+        "key": "board:errors.refused_by_system_no_app",
+        "ar": "رفض النظام وصول ربّان إلى {{path}}. على جهاز Mac، اسمح للتطبيق الذي شغّلت منه ربّان من إعدادات النظام، ثم الخصوصية والأمن، ثم الملفات والمجلدات، ثم حاول مجددًا.",
+        "en": "The system refused Rubban access to {{path}}. On a Mac, allow the app you started Rubban from in System Settings, Privacy & Security, Files and Folders, then try again.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:folders.refused_no_app, with حاول مجددًا."
+      },
+      {
+        "key": "board:errors.folder_unreadable",
+        "ar": "لا يستطيع ربّان فتح {{path}}: فأذوناته لا تسمح لحساب المستخدم الخاص بك بقراءته. غيّرها ثم حاول مجددًا.",
+        "en": "Rubban can't open {{path}}: its permissions don't let your user account read it. Change them, then try again.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.scan_folder_unknown",
+        "ar": "المجلد {{path}} ليس من المجلدات المسموح لربّان بفحصها.",
+        "en": "{{path}} is not one of the folders Rubban may look inside.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Scan folders = المجلدات المسموح لربّان بفحصها (cli:manage.outside_scan_folders)."
+      },
+      {
+        "key": "board:errors.outside_scan_folders",
+        "ar": "هذا المجلد خارج المجلدات المسموح لربّان بفحصها. أضف أولًا مجلدًا يحتويه.",
+        "en": "That folder is outside the folders Rubban may look inside. Add a folder that holds it first.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.path_not_absolute",
+        "ar": "اكتب المسار كاملًا بدءًا بـ /: {{path}}",
+        "en": "Give the full path, starting with /: {{path}}",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:manage.path_not_absolute without ~ (the board takes / only)."
+      },
+      {
+        "key": "board:errors.path_changed",
+        "ar": "لم يعد {{path}} موجودًا: نُقل أو حُذف منذ الفحص. أعد الفحص ثم حاول مجددًا.",
+        "en": "{{path}} is no longer there: it was moved or deleted since the scan. Scan again, then try again.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.overlap_unconfirmed",
+        "ar": "لم يُنشأ شيء بعد: مجلد القائدة ومجلد أحد الوكلاء متداخلان. اطّلع على كل تداخل أدناه، ثم أكّد لإنشاء المشروع.",
+        "en": "Nothing was created yet: the lead's folder and an agent's folder overlap. Look at each below, then confirm to create the project.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. New term: تداخل / متداخلان (overlap), as cli:manage.overlap_unconfirmed."
+      },
+      {
+        "key": "board:errors.name_taken",
+        "ar": "الاسم {{name}} مستخدم بالفعل. اختر اسمًا آخر.",
+        "en": "The name {{name}} is already in use. Choose another name.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:manage.name_taken."
+      },
+      {
+        "key": "board:errors.prefix_taken",
+        "ar": "البادئة {{prefix}} يستخدمها مشروع آخر بالفعل. اختر غيرها.",
+        "en": "Another project already uses the prefix {{prefix}}. Choose another.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. بادئة (prefix) as cli:help.option_ticket_prefix and cli:manage.prefix_taken."
+      },
+      {
+        "key": "board:errors.unsafe_location",
+        "ar": "لن يستخدم ربّان {{path}}: فملفاته هو ستقع داخله، أو يستطيع مستخدمون آخرون تغييره. اختر مجلدًا آخر.",
+        "en": "Rubban won't use {{path}}: its own files would be inside it, or other users could change it. Choose another folder.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.member_name_reserved",
+        "ar": "هذا الاسم محجوز لربّان (lead، all، room). اختر اسمًا آخر.",
+        "en": "That name is kept for Rubban (lead, all, room). Choose another.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Latin names listed with the Arabic comma, never joined by و onto a Latin word."
+      },
+      {
+        "key": "board:errors.project_name_reserved",
+        "ar": "هذا الاسم محجوز لعناوين ربّان نفسه على اللوحة. اختر اسمًا آخر.",
+        "en": "That name is kept for Rubban's own addresses. Choose another.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. عناوين = web addresses (cli:up.board_at says العنوان for the board's URL)."
+      },
+      {
+        "key": "board:errors.string_too_long",
+        "ar": "إحدى القيم أطول من المسموح. اختصرها ثم حاول مجددًا.",
+        "en": "A value is too long. Shorten it, then try again.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.string_too_short",
+        "ar": "إحدى القيم فارغة. املأها ثم حاول مجددًا.",
+        "en": "A value is empty. Fill it in, then try again.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.string_pattern_mismatch",
+        "ar": "أحد الأسماء لا يتبع قاعدته: حروف لاتينية صغيرة وأرقام وشرطات. صحّحه ثم حاول مجددًا.",
+        "en": "A name doesn't follow its rule: lowercase Latin letters, digits and hyphens. Fix it, then try again.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.no_agents",
+        "ar": "يحتاج المشروع إلى وكيل واحد على الأقل، أو إلى قائدته.",
+        "en": "A project needs at least one agent or its lead.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.member_names_not_unique",
+        "ar": "لوكيلين الاسم نفسه. أعطِ كل وكيل اسمًا خاصًا به.",
+        "en": "Two agents have the same name. Give each its own.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.member_paths_not_unique",
+        "ar": "وكيلان يستخدمان المجلد نفسه. يحتاج كل وكيل إلى مجلد خاص به.",
+        "en": "Two agents use the same folder. Each agent needs its own.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.start_command_bypass",
+        "ar": "لا يشغّل ربّان نافذة جانبية تتخطى أسئلة الأذونات في Claude. شغّل تلك الجلسة وكيلًا بدلًا من ذلك، حيث تعرضها اللوحة.",
+        "en": "Rubban never runs a side window that skips Claude's permission prompts. Run that session as an agent instead, where the board shows it.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:init.member.command_bypass, with وكيلًا for the board's agent."
+      },
+      {
+        "key": "board:errors.start_command_names_not_unique",
+        "ar": "تحتاج كل نافذة جانبية إلى اسم خاص بها، ولا يجوز أن يكون اسم أيٍّ منها claude.",
+        "en": "Each side window needs its own name, and none may be called claude.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.start_command_name_reserved",
+        "ar": "الأسماء التي تبدأ بـ wt- محجوزة للنسخ المنفصلة. اختر اسمًا آخر.",
+        "en": "Names starting with wt- are kept for separate copies. Choose another.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. النسخ المنفصلة, the worktree copy term."
+      },
+      {
+        "key": "board:errors.bypass_permissions_not_supported",
+        "ar": "لا يبدأ ربّان أبدًا وكيلًا يتخطى أسئلة الأذونات في Claude.",
+        "en": "Rubban never starts an agent that skips Claude's permission prompts.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.ticket_prefix_invalid",
+        "ar": "استخدم من 1 إلى 6 حروف لاتينية.",
+        "en": "Use 1 to 6 Latin letters.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.lead_folder_rubban",
+        "ar": "لا يصلح هذا المجلد مجلدًا للقائدة: فربّان يحفظ فيه ملفاته. اختر غيره، أو اترك القائدة في المجلد الذي يخصّصه لها ربّان.",
+        "en": "That folder can't be the lead's: Rubban keeps its own files there. Choose another, or leave the lead in the folder Rubban gives it.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:manage.lead_folder_rubban without the command."
+      },
+      {
+        "key": "board:errors.extra_forbidden",
+        "ar": "في هذا الطلب إعداد لا يعرفه ربّان. أعد تحميل الصفحة ثم حاول مجددًا.",
+        "en": "That request has a setting Rubban doesn't know. Reload the page, then try again.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.steps",
+        "ar": "خطوات الإعداد",
+        "en": "Setup steps",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.progress",
+        "ar": "الخطوة {{n}} من {{count}}: {{step}}",
+        "en": "Step {{n}} of {{count}}: {{step}}",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. count is passed as text, so no plural forms; the numbers follow الخطوة … من, which needs no counted noun."
+      },
+      {
+        "key": "board:wizard.step.readiness",
+        "ar": "التحقّق من الجهاز المضيف",
+        "en": "Check the computer",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Step names are verbal nouns or plain nouns. الجهاز المضيف rather than هذا الجهاز: the owner may be on another device."
+      },
+      {
+        "key": "board:wizard.step.folders",
+        "ar": "مجلدات الفحص",
+        "en": "Folders to look in",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Short form of the agreed term المجلدات المسموح لربّان بفحصها, for the step list (narrow screens). Debatable."
+      },
+      {
+        "key": "board:wizard.step.agents",
+        "ar": "اختيار الوكلاء",
+        "en": "Choose agents",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.step.review",
+        "ar": "مراجعة كل وكيل",
+        "en": "Review each agent",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. مراجعة here means checking, as in plan review; see open question 'revision vs review'."
+      },
+      {
+        "key": "board:wizard.step.lead",
+        "ar": "القائدة",
+        "en": "Lead",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.step.project",
+        "ar": "المشروع",
+        "en": "Project",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.step.create",
+        "ar": "الإنشاء",
+        "en": "Create",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.back",
+        "ar": "رجوع",
+        "en": "Back",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Reuses the step-dialog pair of plan.implement (رجوع / متابعة); open question 'button form' applies."
+      },
+      {
+        "key": "board:wizard.next",
+        "ar": "متابعة",
+        "en": "Next",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. See wizard.back."
+      },
+      {
+        "key": "board:wizard.try_again",
+        "ar": "حاول مجددًا",
+        "en": "Try again",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. The board's try again term."
+      },
+      {
+        "key": "board:wizard.need_someone",
+        "ar": "اختر وكيلًا واحدًا على الأقل، أو أبقِ القائدة مفعّلة.",
+        "en": "Choose at least one agent, or keep the lead on.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.fix_agents",
+        "ar": "صحّح إعدادات الوكلاء المعلَّمة أعلاه لتتابع.",
+        "en": "Fix the agent settings marked above to go on.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.fix_fields",
+        "ar": "صحّح الحقول المعلَّمة أعلاه لتتابع.",
+        "en": "Fix the fields marked above to go on.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.readiness.note",
+        "ar": "ما يستطيع ربّان التحقّق منه على الجهاز المضيف قبل أن يبدأ أي عمل. وإن نقص شيء فلن يمنعك ذلك من إعداد المشروع، وحين تشغّله يُبيَّن لك ما يلزم.",
+        "en": "What Rubban can check on this computer before any work starts. Something missing doesn't stop you setting up the project; starting it then says what is needed.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.readiness.checking",
+        "ar": "جارٍ التحقّق…",
+        "en": "Checking…",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.readiness.again",
+        "ar": "تحقّق مجددًا",
+        "en": "Check again",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.readiness.group.board",
+        "ar": "اللوحة",
+        "en": "The board",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.readiness.group.agents",
+        "ar": "أدوات يحتاجها الوكلاء",
+        "en": "Tools agents need",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.readiness.group.terminal",
+        "ar": "الطرفية في المتصفح",
+        "en": "The terminal on the board",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Reuses الطرفية في المتصفح (the web terminal, terminal.missing and tool_help.partner)."
+      },
+      {
+        "key": "board:wizard.readiness.check.listen",
+        "ar": "عنوان اللوحة",
+        "en": "Board address",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.readiness.mode.loopback",
+        "ar": "متاحة من الجهاز المضيف وحده",
+        "en": "Reachable from this computer only",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Feminine, agreeing with اللوحة."
+      },
+      {
+        "key": "board:wizard.readiness.mode.private",
+        "ar": "متاحة من الجهاز المضيف ومن شبكتك الخاصة",
+        "en": "Reachable on this computer and your private network",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. New term: الشبكة الخاصة (private network)."
+      },
+      {
+        "key": "board:wizard.readiness.mode.addresses",
+        "ar": "متاحة على العناوين المحددة في إعدادات ربّان",
+        "en": "Reachable on the addresses in Rubban's settings",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.readiness.result.found",
+        "ar": "مثبّتة: الإصدار {{found}} (المطلوب {{needed}} أو أحدث)",
+        "en": "Found: version {{found}} (needs {{needed}} or later)",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Feminine, agreeing with أداة (the tool); إصدار as footer.* (Claude Code version)."
+      },
+      {
+        "key": "board:wizard.readiness.result.too_old",
+        "ar": "قديمة جدًا: الإصدار {{found}}، والمطلوب {{needed}} أو أحدث",
+        "en": "Too old: version {{found}}, needs {{needed}} or later",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.readiness.result.missing",
+        "ar": "غير مثبّتة (المطلوب {{needed}} أو أحدث)",
+        "en": "Not installed (needs {{needed}} or later)",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.readiness.result.unknown",
+        "ar": "غير معروف: لم يصل جواب في الوقت المحدد، أو لم يُذكر الإصدار",
+        "en": "Not known: it didn't say its version",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Worded with no tool as subject: the board also uses it as the fallback for an unknown listening mode."
+      },
+      {
+        "key": "board:wizard.readiness.from.settings",
+        "ar": "من إعدادات ربّان",
+        "en": "from Rubban's settings",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.readiness.from.service",
+        "ar": "كما سجّلته اللوحة العاملة",
+        "en": "as the running board recorded it",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.readiness.from_command",
+        "ar": "من الأمر {{command}}",
+        "en": "from {{command}}",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.readiness.seen",
+        "ar": "{{source}}، آخر تحقّق {{age}}",
+        "en": "{{source}}, checked {{age}}",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. {{age}} is a relative time from locale data (منذ 3 دقائق); آخر تحقّق reads with any of its forms."
+      },
+      {
+        "key": "board:wizard.folders.note",
+        "ar": "لا يبحث ربّان عن مجلدات الوكلاء إلا داخل المجلدات التي تضيفها هنا. ولا يقرأ إلا ما يستطيع حساب المستخدم الخاص بك قراءته دون كلمة مرور، ولا يكتب فيها شيئًا.",
+        "en": "Rubban looks for agent folders only inside the folders you add here. It reads only what your user account can read without a password, and it writes nothing in them.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.add_label",
+        "ar": "مجلد يُسمح لربّان بفحصه",
+        "en": "Folder to look in",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.add_hint",
+        "ar": "المسار كاملًا، بدءًا بـ /",
+        "en": "The full path, starting with /",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.add",
+        "ar": "أضف المجلد",
+        "en": "Add folder",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.added",
+        "ar": "صار مسموحًا لربّان أن يفحص {{path}}.",
+        "en": "Rubban may now look inside {{path}}.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:folders.added."
+      },
+      {
+        "key": "board:wizard.folders.none",
+        "ar": "لا مجلدات بعد. أضف المجلد الذي يضم مستودعاتك.",
+        "en": "No folders yet. Add the folder that holds your repositories.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.list",
+        "ar": "المجلدات المسموح لربّان بفحصها",
+        "en": "Folders Rubban may look inside",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.scan",
+        "ar": "افحص",
+        "en": "Look inside",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.scanning",
+        "ar": "جارٍ الفحص…",
+        "en": "Looking…",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.browse",
+        "ar": "اختر مجلدًا بداخله",
+        "en": "Choose a folder inside",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.scan_here",
+        "ar": "افحص هذا المجلد",
+        "en": "Look inside this folder",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.remove",
+        "ar": "أزِل",
+        "en": "Remove",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. أزِل (remove from the list), not احذف: the folder itself is not deleted."
+      },
+      {
+        "key": "board:wizard.folders.confirm_remove",
+        "ar": "أتريد إيقاف فحص {{path}}؟ يواصل الوكلاء الموجودون فيه عملهم.",
+        "en": "Stop looking inside {{path}}? Agents already in it keep working.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:folders.removed."
+      },
+      {
+        "key": "board:wizard.folders.show_folded",
+        "ar": "اعرض أيضًا المجلدات التي داخل المستودعات",
+        "en": "Also list folders inside repositories",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.show_folded_note",
+        "ar": "لا حاجة إليه عادةً: فجلسة المستودع تقرأ ملفات المجلدات التي بداخله. ويسري على الفحص التالي.",
+        "en": "Usually not needed: a session in a repository already loads the files of the folders inside it. Applies to the next look.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.found_total_zero",
+        "ar": "لم يُعثر على أي مجلد بعد.",
+        "en": "{{count}} folders found so far, ready to choose from.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.found_total_one",
+        "ar": "عُثر حتى الآن على مجلد واحد جاهز للاختيار.",
+        "en": "{{count}} folder found so far, ready to choose from.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.found_total_two",
+        "ar": "عُثر حتى الآن على مجلدين جاهزين للاختيار.",
+        "en": "{{count}} folders found so far, ready to choose from.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.found_total_few",
+        "ar": "عُثر حتى الآن على {{count}} مجلدات جاهزة للاختيار.",
+        "en": "{{count}} folders found so far, ready to choose from.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.found_total_many",
+        "ar": "عُثر حتى الآن على {{count}} مجلدًا جاهزًا للاختيار.",
+        "en": "{{count}} folders found so far, ready to choose from.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.folders.found_total_other",
+        "ar": "عُثر حتى الآن على {{count}} مجلد جاهز للاختيار.",
+        "en": "{{count}} folders found so far, ready to choose from.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.scan.found_zero",
+        "ar": "لم يُعثر على أي مجلد في {{folder}}.",
+        "en": "{{count}} folders found in {{folder}}.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.scan.found_one",
+        "ar": "عُثر على مجلد واحد في {{folder}}.",
+        "en": "{{count}} folder found in {{folder}}.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.scan.found_two",
+        "ar": "عُثر على مجلدين في {{folder}}.",
+        "en": "{{count}} folders found in {{folder}}.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.scan.found_few",
+        "ar": "عُثر على {{count}} مجلدات في {{folder}}.",
+        "en": "{{count}} folders found in {{folder}}.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.scan.found_many",
+        "ar": "عُثر على {{count}} مجلدًا في {{folder}}.",
+        "en": "{{count}} folders found in {{folder}}.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.scan.found_other",
+        "ar": "عُثر على {{count}} مجلد في {{folder}}.",
+        "en": "{{count}} folders found in {{folder}}.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.scan.stopped.depth",
+        "ar": "توقّف الفحص مبكرًا: فهو لا ينزل إلا بضعة مستويات من المجلدات. اختر مجلدًا بداخله لتفحص أعمق.",
+        "en": "The look stopped early: it goes only a few folders deep. Choose a folder inside to look deeper.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.scan.stopped.count",
+        "ar": "توقّف الفحص مبكرًا: في هذا المجلد مجلدات أكثر من أن تُفحص دفعة واحدة. اختر مجلدًا بداخله.",
+        "en": "The look stopped early: this folder holds too many folders to look through at once. Choose a folder inside.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.scan.stopped.time",
+        "ar": "توقّف الفحص مبكرًا: فقد استغرق وقتًا طويلًا. اختر مجلدًا بداخله لتفحصه.",
+        "en": "The look stopped early: it took too long. Choose a folder inside to look there.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.scan.entry.refused",
+        "ar": "{{path}}: رفض النظام الوصول إليه.",
+        "en": "{{path}}: the system refused access.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.scan.entry.missing",
+        "ar": "{{path}}: اختفى أثناء الفحص.",
+        "en": "{{path}}: gone while Rubban looked.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:folder_picker.title",
+        "ar": "اختر مجلدًا",
+        "en": "Choose a folder",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:folder_picker.current",
+        "ar": "المجلد الحالي:",
+        "en": "Now in:",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:folder_picker.up",
+        "ar": "انتقل إلى المجلد الأعلى",
+        "en": "Up one folder",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:folder_picker.empty",
+        "ar": "لا مجلدات بداخله.",
+        "en": "No folders inside.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:folder_picker.list",
+        "ar": "المجلدات التي بداخله",
+        "en": "Folders inside",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:folder_picker.state.refused",
+        "ar": "رفض النظام الوصول",
+        "en": "refused by the system",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:folder_picker.state.unreadable",
+        "ar": "لا يمكن قراءته",
+        "en": "can't be read",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:folder_signal.git",
+        "ar": "مستودع git",
+        "en": "git repository",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:signals.git."
+      },
+      {
+        "key": "board:folder_signal.claude_md",
+        "ar": "CLAUDE.md",
+        "en": "CLAUDE.md",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. A file name, not translated (cli:signals.claude_md)."
+      },
+      {
+        "key": "board:folder_signal.agents_md",
+        "ar": "AGENTS.md",
+        "en": "AGENTS.md",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. A file name, not translated."
+      },
+      {
+        "key": "board:folder_signal.claude_dir",
+        "ar": "إعدادات Claude",
+        "en": "Claude settings",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:signals.claude_dir."
+      },
+      {
+        "key": "board:folder_signal.specify",
+        "ar": "spec-kit",
+        "en": "spec-kit",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. A tool name, not translated."
+      },
+      {
+        "key": "board:inherited_kind.claude_md",
+        "ar": "CLAUDE.md",
+        "en": "CLAUDE.md",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. A file name, not translated."
+      },
+      {
+        "key": "board:inherited_kind.claude_local_md",
+        "ar": "CLAUDE.local.md",
+        "en": "CLAUDE.local.md",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. A file name, not translated."
+      },
+      {
+        "key": "board:inherited_kind.agents_md",
+        "ar": "AGENTS.md",
+        "en": "AGENTS.md",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. A file name, not translated."
+      },
+      {
+        "key": "board:inherited_kind.rules",
+        "ar": "ملف قواعد",
+        "en": "rules file",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:kinds.rules."
+      },
+      {
+        "key": "board:inherited_kind.import",
+        "ar": "ملف مستورَد",
+        "en": "imported file",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:kinds.import."
+      },
+      {
+        "key": "board:wizard.agents.note",
+        "ar": "اختر المجلدات التي تريدها وكلاء، وفي الخطوة التالية تراجع كل واحد منها.",
+        "en": "Tick the folders that become agents. You review each one in the next step.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Tick = اختر, as the board already words ticking (new.with_hint, spaces.elsewhere); the CLI says حدّد."
+      },
+      {
+        "key": "board:wizard.agents.none",
+        "ar": "لم يُعثر على مجلدات بعد. افحص مجلدًا أولًا.",
+        "en": "No folders found yet. Look inside a folder first.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.agents.chosen_zero",
+        "ar": "لم تختر أي وكيل.",
+        "en": "{{count}} agents chosen.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.agents.chosen_one",
+        "ar": "اخترت وكيلًا واحدًا.",
+        "en": "{{count}} agent chosen.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.agents.chosen_two",
+        "ar": "اخترت وكيلين.",
+        "en": "{{count}} agents chosen.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.agents.chosen_few",
+        "ar": "اخترت {{count}} وكلاء.",
+        "en": "{{count}} agents chosen.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.agents.chosen_many",
+        "ar": "اخترت {{count}} وكيلًا.",
+        "en": "{{count}} agents chosen.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.agents.chosen_other",
+        "ar": "اخترت {{count}} وكيل.",
+        "en": "{{count}} agents chosen.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.agents.list",
+        "ar": "المجلدات التي عُثر عليها",
+        "en": "Folders found",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.agents.signals",
+        "ar": "ما وُجد هنا",
+        "en": "Found here",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.agents.inside",
+        "ar": "داخل {{path}}",
+        "en": "Inside {{path}}",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.agents.already_in",
+        "ar": "يستخدمه {{agent}} في مشروع {{project}}، ويمكن للمشاريع أن تتشارك المجلد نفسه.",
+        "en": "In use by {{agent}} in {{project}}. Projects may share a folder.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Reworded in the 012 phase 4 review: sharing a folder across projects is allowed, so the note now informs rather than warns; مشروع added before {{project}} as in wizard.create.overlap. Unconfirmed."
+      },
+      {
+        "key": "board:wizard.agents.never_opened",
+        "ar": "لم يُفتح Claude Code في هذا المجلد قط: عند أول تشغيل سيسألك إن كنت تثق به.",
+        "en": "New to Claude Code: its first start asks you to trust the folder.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Trust wording as cli:init.member.never_opened."
+      },
+      {
+        "key": "board:wizard.review.note",
+        "ar": "راجع كل وكيل قبل إنشائه. لا يُحفظ شيء إلا عند الإنشاء.",
+        "en": "Check each agent before it is created. Nothing is saved until Create.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.review.none",
+        "ar": "لم تختر أي وكيل: سيكون في المشروع قائدته وحدها.",
+        "en": "No agents chosen: the project will have its lead only.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.name",
+        "ar": "الاسم",
+        "en": "Name",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.name_hint",
+        "ar": "من 1 إلى 32 حرفًا لاتينيًا صغيرًا أو رقمًا أو شرطة، يبدأ بحرف أو رقم.",
+        "en": "1–32 lowercase Latin letters, digits or hyphens, starting with a letter or digit.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:init.member.bad_name; the limit is fixed text, so the noun agrees with 32."
+      },
+      {
+        "key": "board:agent_editor.name_invalid",
+        "ar": "استخدم حروفًا لاتينية صغيرة وأرقامًا وشرطات فقط، على أن يبدأ الاسم بحرف أو رقم.",
+        "en": "Use only lowercase Latin letters, digits and hyphens, starting with a letter or digit.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.role",
+        "ar": "الدور",
+        "en": "Role",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:init.member.role."
+      },
+      {
+        "key": "board:agent_editor.role_hint",
+        "ar": "ما الذي يتولّاه هذا الوكيل. تقرؤه القائدة.",
+        "en": "What this agent is responsible for. The lead reads it.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.role_too_long_zero",
+        "ar": "اختصر وصف الدور.",
+        "en": "Keep the role under {{count}} characters.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. 500 today, which takes the other form (500 حرف). حرف as setup.password_hint."
+      },
+      {
+        "key": "board:agent_editor.role_too_long_one",
+        "ar": "اجعل وصف الدور أقل من حرف واحد.",
+        "en": "Keep the role under {{count}} character.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. 500 today, which takes the other form (500 حرف). حرف as setup.password_hint."
+      },
+      {
+        "key": "board:agent_editor.role_too_long_two",
+        "ar": "اجعل وصف الدور أقل من حرفين.",
+        "en": "Keep the role under {{count}} characters.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. 500 today, which takes the other form (500 حرف). حرف as setup.password_hint."
+      },
+      {
+        "key": "board:agent_editor.role_too_long_few",
+        "ar": "اجعل وصف الدور أقل من {{count}} أحرف.",
+        "en": "Keep the role under {{count}} characters.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. 500 today, which takes the other form (500 حرف). حرف as setup.password_hint."
+      },
+      {
+        "key": "board:agent_editor.role_too_long_many",
+        "ar": "اجعل وصف الدور أقل من {{count}} حرفًا.",
+        "en": "Keep the role under {{count}} characters.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. 500 today, which takes the other form (500 حرف). حرف as setup.password_hint."
+      },
+      {
+        "key": "board:agent_editor.role_too_long_other",
+        "ar": "اجعل وصف الدور أقل من {{count}} حرف.",
+        "en": "Keep the role under {{count}} characters.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. 500 today, which takes the other form (500 حرف). حرف as setup.password_hint."
+      },
+      {
+        "key": "board:agent_editor.model_hint",
+        "ar": "اتركه فارغًا لاستخدام النموذج الافتراضي في Claude Code.",
+        "en": "Leave empty for Claude Code's default.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. presets.model_default wording."
+      },
+      {
+        "key": "board:agent_editor.windows",
+        "ar": "النوافذ الجانبية",
+        "en": "Side windows",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. نافذة جانبية as cli:init.member.add_command."
+      },
+      {
+        "key": "board:agent_editor.windows_note",
+        "ar": "أوامر تعمل بجانب جلسة الوكيل، كلٌّ منها في نافذته الخاصة، مثل خادم التطوير.",
+        "en": "Commands that run beside the agent's session, each in its own window, such as a dev server.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.window_label",
+        "ar": "النافذة الجانبية {{n}}",
+        "en": "Side window {{n}}",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.window_name",
+        "ar": "اسم النافذة",
+        "en": "Window name",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:init.member.command_name."
+      },
+      {
+        "key": "board:agent_editor.window_command",
+        "ar": "الأمر",
+        "en": "Command",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.window_add",
+        "ar": "أضف نافذة جانبية",
+        "en": "Add a side window",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.window_remove",
+        "ar": "أزِل النافذة",
+        "en": "Remove window",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.window_name_invalid",
+        "ar": "يبدأ اسم النافذة بحرف، ويتكوّن من حروف لاتينية صغيرة أو أرقام أو شرطات.",
+        "en": "Window names start with a letter: lowercase Latin letters, digits or hyphens.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. As cli:init.member.bad_command_name, with the agreed حروف لاتينية."
+      },
+      {
+        "key": "board:agent_editor.window_command_empty",
+        "ar": "اكتب الأمر الذي تشغّله هذه النافذة.",
+        "en": "Write the command this window runs.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.never_opened_label",
+        "ar": "لم يُفتح Claude Code في هذا المجلد قط.",
+        "en": "New to Claude Code.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.never_opened",
+        "ar": "عند أول تشغيل للوكيل سيسألك Claude Code إن كنت تثق بالمجلد، ولن يجيب ربّان عنك أبدًا.",
+        "en": "Its first start will ask you to trust the folder; Rubban never answers that for you.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.inherited",
+        "ar": "ملفات تعليمات من خارج المجلد",
+        "en": "Instruction files from outside the folder",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.inherited_none",
+        "ar": "لا شيء: الجلسة هنا لا تقرأ إلا تعليمات مجلدها.",
+        "en": "None: a session here loads only its own folder's instructions.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.inherited_note",
+        "ar": "اختر الملفات التي تريد الإبقاء عليها. وكل ملف لا تختاره يُستبعد عند تشغيل الوكيل.",
+        "en": "Tick the files to keep. Every file you leave unticked is excluded when the agent starts.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Keep / exclude as cli:init.inherit.tick (الإبقاء على / يُستبعد)."
+      },
+      {
+        "key": "board:agent_editor.keep",
+        "ar": "أبقِ على هذا الملف ({{kind}})",
+        "en": "Keep this {{kind}}",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. {{kind}} goes in brackets: an inline Arabic noun (ملف قواعد) can't take هذا … in the same slot as a file name."
+      },
+      {
+        "key": "board:agent_editor.always_loaded",
+        "ar": "يُقرأ دائمًا: {{kind}}.",
+        "en": "Always loaded: {{kind}}.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.why.import",
+        "ar": "يأتي مع الملف الذي يستورده.",
+        "en": "It comes with the file that imports it.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.why.user_rules",
+        "ar": "هذه قواعدك على مستوى المستخدم، ولا يستطيع ربّان التحقق من استبعادها.",
+        "en": "These are your user-level rules; Rubban can't verify excluding them.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.why.other",
+        "ar": "لا يستطيع ربّان استبعاده.",
+        "en": "Rubban can't exclude it.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.origin_user",
+        "ar": "من إعداداتك على مستوى المستخدم",
+        "en": "From your user-level settings",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.origin_parent",
+        "ar": "من {{path}}",
+        "en": "From {{path}}",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.effect.hides_member_agents_md",
+        "ar": "ما دام هذا الملف يُقرأ، فلن يُقرأ ملف AGENTS.md الخاص بالوكيل.",
+        "en": "While this file loads, the agent's own AGENTS.md is not read.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.effect.fallback_only",
+        "ar": "لا يُقرأ إلا إذا لم يُبقَ على أي ملف CLAUDE.md لهذا الوكيل.",
+        "en": "Read only if no CLAUDE.md file is kept for this agent.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.state_kept",
+        "ar": "يُبقى عليه",
+        "en": "Kept",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. State as a present passive (at launch); debatable."
+      },
+      {
+        "key": "board:agent_editor.state_excluded",
+        "ar": "يُستبعد",
+        "en": "Excluded",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.untick",
+        "ar": "لا تجعل هذا المجلد وكيلًا",
+        "en": "Don't make this an agent",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.lead.enabled",
+        "ar": "لهذا المشروع قائدة",
+        "en": "This project has a lead",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.lead.note",
+        "ar": "تنسّق القائدة عمل الوكلاء، وهي من تتحدث معها عن المشروع كله.",
+        "en": "The lead coordinates the agents and is who you talk to about the whole project.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.lead.folder",
+        "ar": "أين تعمل القائدة",
+        "en": "Where the lead works",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.lead.folder_rubban",
+        "ar": "في مجلد يخصّصه لها ربّان، خارج مجلدات الوكلاء كلها.",
+        "en": "In a folder Rubban keeps for it, outside every agent's folder.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.project.name",
+        "ar": "اسم المشروع",
+        "en": "Project name",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.project.name_hint",
+        "ar": "من 1 إلى 32 حرفًا لاتينيًا صغيرًا أو رقمًا أو شرطة. ويظهر في عناوين اللوحة.",
+        "en": "1–32 lowercase Latin letters, digits or hyphens. It appears in the board's addresses.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.project.name_invalid",
+        "ar": "استخدم حروفًا لاتينية صغيرة وأرقامًا وشرطات فقط، على أن يبدأ الاسم بحرف أو رقم.",
+        "en": "Use only lowercase Latin letters, digits and hyphens, starting with a letter or digit.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.project.root",
+        "ar": "مجلد المشروع",
+        "en": "Project folder",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.project.root_hint",
+        "ar": "المقترح: أقرب مجلد يضم كل الوكلاء، ويمكنك اختيار مجلد أعلى منه.",
+        "en": "Suggested: the nearest folder that holds every agent. You can pick a folder above it.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.project.root_needed",
+        "ar": "اختر مجلد المشروع.",
+        "en": "Choose the project folder.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.project.prefix",
+        "ar": "بادئة المحادثات",
+        "en": "Conversation prefix",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. بادئة as the CLI."
+      },
+      {
+        "key": "board:wizard.project.prefix_hint",
+        "ar": "من 1 إلى 6 حروف لاتينية، لا يستخدمها مشروع آخر. وتُرقَّم المحادثات بعدها هكذا: {{example}} وما يليها.",
+        "en": "1–6 Latin letters, unique among projects. Conversations are then called {{example}} and so on.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. تُرقَّم follows cli:manage.prefix_taken (يرقّم بها محادثاته)."
+      },
+      {
+        "key": "board:wizard.project.settings",
+        "ar": "طريقة عمل المشروع",
+        "en": "How the project runs",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.project.settings_note",
+        "ar": "تبدأ هذه الإعدادات كما تظهر هنا، وتجد كل ما سواها في إعدادات المشروع بعد إنشائه.",
+        "en": "These start as shown. Everything else is in the project's settings once it exists.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.project.agents_count_zero",
+        "ar": "لن يُنشأ معه أي وكيل.",
+        "en": "{{count}} agents will be created with it.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.project.agents_count_one",
+        "ar": "سيُنشأ معه وكيل واحد.",
+        "en": "{{count}} agent will be created with it.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.project.agents_count_two",
+        "ar": "سيُنشأ معه وكيلان.",
+        "en": "{{count}} agents will be created with it.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.project.agents_count_few",
+        "ar": "سيُنشأ معه {{count}} وكلاء.",
+        "en": "{{count}} agents will be created with it.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.project.agents_count_many",
+        "ar": "سيُنشأ معه {{count}} وكيلًا.",
+        "en": "{{count}} agents will be created with it.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.project.agents_count_other",
+        "ar": "سيُنشأ معه {{count}} وكيل.",
+        "en": "{{count}} agents will be created with it.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.create.note",
+        "ar": "هذا كل ما يكتبه الإنشاء، وفي إعدادات ربّان وحدها. ولا يتغيّر شيء في مجلداتك.",
+        "en": "This is everything Create writes, in Rubban's own settings only. Nothing in your folders changes.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.create.lead_on",
+        "ar": "مفعّلة، في مجلد يخصّصه لها ربّان",
+        "en": "On, in a folder Rubban keeps for it",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.create.lead_off",
+        "ar": "بلا قائدة",
+        "en": "No lead",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.create.agents",
+        "ar": "الوكلاء",
+        "en": "Agents",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.create.no_role",
+        "ar": "لم يُكتب دور",
+        "en": "No role written",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.create.agent_facts",
+        "ar": "النموذج: {{model}} · النوافذ الجانبية: {{windows}} · الملفات المُبقى عليها من الخارج: {{kept}}",
+        "en": "Model: {{model}} · side windows: {{windows}} · files kept from outside: {{kept}}",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Label: value pairs so the bare numbers need no plural forms."
+      },
+      {
+        "key": "board:wizard.create.overlap",
+        "ar": "مجلد {{subject}} ({{subject_path}}) ومجلد {{agent}} من مشروع {{project}} ({{path}})",
+        "en": "{{subject}} in {{subject_path}} and {{agent}} of {{project}} in {{path}}",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Worded with مجلد … ومجلد … so nothing agrees in gender with {{subject}} (an agent or القائدة)."
+      },
+      {
+        "key": "board:wizard.create.confirm_overlaps",
+        "ar": "أكّد وأنشئ المشروع",
+        "en": "Confirm and create",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.create.go",
+        "ar": "أنشئ المشروع",
+        "en": "Create project",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.create.creating",
+        "ar": "جارٍ الإنشاء…",
+        "en": "Creating…",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.done.title",
+        "ar": "المشروع {{name}} جاهز",
+        "en": "{{name}} is ready",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.done.body",
+        "ar": "لا يعمل شيء بعد. شغّله الآن، أو لاحقًا من صفحة المشاريع.",
+        "en": "Nothing runs yet. Start it now, or later from Projects.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. شغّل as home.start; المشاريع as home.title."
+      },
+      {
+        "key": "board:wizard.done.start",
+        "ar": "شغّله الآن",
+        "en": "Start now",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.done.open",
+        "ar": "افتح المشروع",
+        "en": "Open the project",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.done.started",
+        "ar": "يعمل المشروع الآن.",
+        "en": "Started.",
+        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.readiness.mode.unknown",
+        "ar": "غير معروف: لم تُبيّن اللوحة من أين يمكن الوصول إليها",
+        "en": "Not known: the board didn't say where it can be reached from",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. غير معروف agrees with عنوان اللوحة (the check's label); the verb is feminine for اللوحة."
+      },
+      {
+        "key": "board:wizard.create.outside_scan_folders",
+        "ar": "لم يُنشأ أي شيء: أحد المجلدات المختارة لم يعد داخل المجلدات المسموح لربّان بفحصها. راجع الوكلاء المختارين، ثم أنشئ المشروع مجددًا.",
+        "en": "Nothing was created: a chosen folder is no longer inside the folders Rubban may look inside. Check the agents chosen, then create again.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. Scan folders term as cli:manage.outside_scan_folders; لم يُنشأ أي شيء as errors.setup_invalid."
+      },
+      {
+        "key": "board:wizard.create.path_changed_agent",
+        "ar": "لم يُنشأ أي شيء: مجلد {{agent}} ({{path}}) لم يعد موجودًا، فأُلغي اختياره. أعد الفحص لتعثر عليه في مكانه الحالي.",
+        "en": "Nothing was created: the folder of {{agent}}, {{path}}, is no longer there, so it is no longer chosen. Look inside its folder again to find it where it is now.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. Pattern مجلد {{agent}} ({{path}}) as wizard.create.overlap. 'Look inside its folder again' composed as أعد الفحص (rescan), as errors.path_changed."
+      },
+      {
+        "key": "board:wizard.review.refused",
+        "ar": "لم يُنشأ أي شيء: إعدادات {{agent}} تحتاج إلى تعديل.",
+        "en": "Nothing was created: the settings of {{agent}} need a change.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:wizard.scan.show_entries",
+        "ar": "اعرضها",
+        "en": "Show them",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. Imperative button, as show_older/show_earlier (اعرض)."
+      },
+      {
+        "key": "board:wizard.scan.hide_entries",
+        "ar": "أخفِها",
+        "en": "Hide them",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. Imperative button."
+      },
+      {
+        "key": "board:wizard.agents.dropped_zero",
+        "ar": "لم يُلغَ اختيار أي وكيل.",
+        "en": "{{count}} agents are no longer chosen: their folders are no longer inside a folder Rubban may look inside.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. أُلغي اختيار = unticked (the agent is no longer chosen). zero is never shown (the notice needs at least one)."
+      },
+      {
+        "key": "board:wizard.scan.entries_count_zero",
+        "ar": "لم يتعذّر فحص أي مجلد.",
+        "en": "{{count}} folders couldn't be looked inside.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. تعذّر فحص: couldn't be looked inside, فحص as the rest of the wizard. zero is never shown (only above 3)."
+      },
+      {
+        "key": "board:wizard.agents.dropped_one",
+        "ar": "أُلغي اختيار وكيل واحد: فمجلده لم يعد داخل المجلدات المسموح لربّان بفحصها.",
+        "en": "{{count}} agent is no longer chosen: its folder is no longer inside a folder Rubban may look inside.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. أُلغي اختيار = unticked; scan folders term as cli:manage.outside_scan_folders."
+      },
+      {
+        "key": "board:wizard.scan.entries_count_one",
+        "ar": "تعذّر فحص مجلد واحد.",
+        "en": "{{count}} folder couldn't be looked inside.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. تعذّر فحص: couldn't be looked inside, فحص as the rest of the wizard."
+      },
+      {
+        "key": "board:wizard.agents.dropped_two",
+        "ar": "أُلغي اختيار وكيلين: فمجلداهما لم يعودا داخل المجلدات المسموح لربّان بفحصها.",
+        "en": "{{count}} agents are no longer chosen: their folders are no longer inside a folder Rubban may look inside.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. أُلغي اختيار = unticked; scan folders term as cli:manage.outside_scan_folders."
+      },
+      {
+        "key": "board:wizard.scan.entries_count_two",
+        "ar": "تعذّر فحص مجلدين.",
+        "en": "{{count}} folders couldn't be looked inside.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. تعذّر فحص: couldn't be looked inside, فحص as the rest of the wizard."
+      },
+      {
+        "key": "board:wizard.agents.dropped_few",
+        "ar": "أُلغي اختيار {{count}} وكلاء: فمجلداتهم لم تعد داخل المجلدات المسموح لربّان بفحصها.",
+        "en": "{{count}} agents are no longer chosen: their folders are no longer inside a folder Rubban may look inside.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. أُلغي اختيار = unticked; scan folders term as cli:manage.outside_scan_folders."
+      },
+      {
+        "key": "board:wizard.scan.entries_count_few",
+        "ar": "تعذّر فحص {{count}} مجلدات.",
+        "en": "{{count}} folders couldn't be looked inside.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. تعذّر فحص: couldn't be looked inside, فحص as the rest of the wizard."
+      },
+      {
+        "key": "board:wizard.agents.dropped_many",
+        "ar": "أُلغي اختيار {{count}} وكيلًا: فمجلداتهم لم تعد داخل المجلدات المسموح لربّان بفحصها.",
+        "en": "{{count}} agents are no longer chosen: their folders are no longer inside a folder Rubban may look inside.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. أُلغي اختيار = unticked; scan folders term as cli:manage.outside_scan_folders."
+      },
+      {
+        "key": "board:wizard.scan.entries_count_many",
+        "ar": "تعذّر فحص {{count}} مجلدًا.",
+        "en": "{{count}} folders couldn't be looked inside.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. تعذّر فحص: couldn't be looked inside, فحص as the rest of the wizard."
+      },
+      {
+        "key": "board:wizard.agents.dropped_other",
+        "ar": "أُلغي اختيار {{count}} وكيل: فمجلداتهم لم تعد داخل المجلدات المسموح لربّان بفحصها.",
+        "en": "{{count}} agents are no longer chosen: their folders are no longer inside a folder Rubban may look inside.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. أُلغي اختيار = unticked; scan folders term as cli:manage.outside_scan_folders."
+      },
+      {
+        "key": "board:wizard.scan.entries_count_other",
+        "ar": "تعذّر فحص {{count}} مجلد.",
+        "en": "{{count}} folders couldn't be looked inside.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. تعذّر فحص: couldn't be looked inside, فحص as the rest of the wizard."
+      },
+      {
+        "key": "board:errors.unsafe_location_reason.location_inside_protected_tree",
+        "ar": "لن يستخدم ربّان {{path}}: فملفاته هو ستقع داخل مشروع أو داخل مجلد أحد الوكلاء. اختر مجلدًا آخر.",
+        "en": "Rubban won't use {{path}}: its own files would be inside a project or an agent's folder. Choose another folder.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. Starts like errors.unsafe_location. The concept also covers Rubban's own source; the wording names project and agent folder only, like the English."
+      },
+      {
+        "key": "board:errors.unsafe_location_reason.unsafe_parent",
+        "ar": "لن يستخدم ربّان {{path}}: فأحد المجلدات التي فوقه يستطيع مستخدمون آخرون تغييره. اختر مجلدًا آخر.",
+        "en": "Rubban won't use {{path}}: other users could change a folder above it. Choose another folder.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.unsafe_location_reason.not_a_real_directory",
+        "ar": "لن يستخدم ربّان {{path}}: فهو رابط أو ملف، وليس مجلدًا حقيقيًا. اختر مجلدًا آخر.",
+        "en": "Rubban won't use {{path}}: it is a link or a file, not a real folder. Choose another folder.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. رابط = a filesystem link, as cli:errors.location.not_a_real_directory; may be confused with رابط الإعداد (open)."
+      },
+      {
+        "key": "board:errors.unsafe_location_reason.wrong_owner",
+        "ar": "لن يستخدم ربّان {{path}}: فهو ملك مستخدم آخر. اختر مجلدًا آخر.",
+        "en": "Rubban won't use {{path}}: it belongs to another user. Choose another folder.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:errors.unsafe_location_reason.wrong_mode",
+        "ar": "لن يستخدم ربّان {{path}}: فأذوناته تسمح لمستخدمين آخرين بالوصول إليه. اجعله خاصًا بك، أو اختر مجلدًا آخر.",
+        "en": "Rubban won't use {{path}}: its permissions let other users in. Make it private, or choose another folder.",
+        "note": "New (012 phase 4 review fixes). Composed in Arabic, unconfirmed. أذونات = file permissions, as board:errors.folder_unreadable; the CLI's same reason says صلاحيات (inconsistency, open)."
+      },
+      {
+        "key": "cli:help.member_rename",
+        "ar": "غيّر اسم عضو. تبقى محادثاته ومراجعه القديمة صالحة.",
+        "en": "Rename a member. Its conversations and old references keep working.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.member_archive",
+        "ar": "أرشِف عضوًا: تُحفظ إعداداته وسجلّاته، لكنه لا يُشغَّل حتى تُخرجه من الأرشيف.",
+        "en": "Archive a member: kept with its settings and records, but never started until restored.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.member_restore",
+        "ar": "أخرِج عضوًا من الأرشيف كما كان.",
+        "en": "Bring an archived member back as it was.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.member_relocate",
+        "ar": "انقل عضوًا إلى مجلد آخر.",
+        "en": "Move a member to another folder.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.member_refresh",
+        "ar": "اعتمد ما في مجلد العضو الآن مرجعًا لما يُكتشف فيه.",
+        "en": "Accept what is in a member's folder now as its detected signals.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.option_clear_records",
+        "ar": "احذف سجلّاته أيضًا الآن، بدل الاحتفاظ بها موسومة بأنها محذوفة.",
+        "en": "Also delete its records now, instead of keeping them labelled removed.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.option_overlap_yes",
+        "ar": "أكّد تداخل المجلدات دون سؤال (للسكربتات).",
+        "en": "Confirm overlapping folders without asking (for scripts).",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.project_archive",
+        "ar": "أرشِف مشروعًا: يختفي من القوائم ولا يُشغَّل حتى تُخرجه من الأرشيف.",
+        "en": "Archive a project: hidden from lists and never started until restored.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.project_restore",
+        "ar": "أخرِج مشروعًا من الأرشيف.",
+        "en": "Bring an archived project back.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.project_rm",
+        "ar": "احذف مشروعًا. لا تُمسّ مجلداته، وتُحفظ سجلّاته موسومة بأنها محذوفة حتى تنقضي مدّتها.",
+        "en": "Remove a project. Its folders are not touched; its records are kept, labelled removed, until they age out.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.lead_folder",
+        "ar": "اختر المجلد الذي تعمل فيه القائدة، أو أعِدها إلى المجلد الذي يخصّصه لها ربّان (--rubban).",
+        "en": "Choose the folder the lead runs in, or give it back Rubban's own folder (--rubban).",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.arg_lead_folder",
+        "ar": "المجلد الذي تعمل فيه القائدة.",
+        "en": "The folder the lead runs in.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.option_lead_rubban",
+        "ar": "شغّل القائدة في المجلد الذي يخصّصه لها ربّان (الافتراضي).",
+        "en": "Run the lead in the folder Rubban gives it (the default).",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.option_init_lead_folder",
+        "ar": "شغّل القائدة في هذا المجلد بدل المجلد الذي يخصّصه لها ربّان.",
+        "en": "Run the lead in this folder instead of the one Rubban gives it.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:init.lead_folder",
+        "ar": "ستعمل القائدة في {{path}}. لن يكتب ربّان فيه شيئًا.",
+        "en": "The lead will run in {{path}}. Rubban writes nothing there.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:lead.folder_set",
+        "ar": "صارت القائدة تعمل في {{path}}. لن يكتب ربّان فيه شيئًا.",
+        "en": "The lead now runs in {{path}}. Rubban writes nothing there.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:lead.folder_rubban_set",
+        "ar": "عادت القائدة تعمل في المجلد الذي يخصّصه لها ربّان.",
+        "en": "The lead runs in the folder Rubban gives it again.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:lead.folder_next_start",
+        "ar": "يسري هذا من تشغيل القائدة التالي؛ أما القائدة العاملة الآن فتبقى في مجلدها.",
+        "en": "This applies from the lead's next start; a running lead keeps its folder.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:lead.folder_usage",
+        "ar": "حدّد مجلدًا أو ‎--rubban‎، لا الاثنين ولا أيًّا منهما: rub lead folder PATH أو rub lead folder --rubban",
+        "en": "Give either a folder or --rubban: rub lead folder PATH, or rub lead folder --rubban",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:lead.overlap",
+        "ar": "يعمل {{subject}} و{{agent}} (من المشروع {{project}}) في مجلدين متداخلين: {{kind}} ({{path}}).",
+        "en": "{{subject}} and {{agent}} (project {{project}}) work in overlapping folders: {{kind}} ({{path}}).",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:lead.overlap_kind.equal",
+        "ar": "المجلد نفسه",
+        "en": "the same folder",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:lead.overlap_kind.ancestor",
+        "ar": "أحدهما يحوي الآخر",
+        "en": "one holds the other",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:lead.overlap_kind.descendant",
+        "ar": "أحدهما داخل الآخر",
+        "en": "one is inside the other",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:lead.overlap_confirm",
+        "ar": "سيقرأ كلاهما التعليمات في المجلد المشترك، وقد يعدّلان الملفات نفسها. أتُبقي على الاثنين؟",
+        "en": "Both will read the instructions in the shared folder and may change the same files. Keep both?",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:lead.overlap_cancelled",
+        "ar": "لم يتغيّر شيء.",
+        "en": "Nothing was changed.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:member.renamed",
+        "ar": "صار اسم العضو {{old}} الآن {{new}}. ما زالت محادثاته ومراجعه القديمة صالحة.",
+        "en": "Member {{old}} is now {{new}}. Its conversations and old references still work.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:member.archived",
+        "ar": "أُرشِف العضو {{name}}. إعداداته وسجلّاته محفوظة؛ ولإخراجه من الأرشيف: rub member restore {{name}}",
+        "en": "Member {{name}} archived. Its settings and records are kept; bring it back with: rub member restore {{name}}",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:member.restored",
+        "ar": "عاد العضو {{name}}.",
+        "en": "Member {{name}} is back.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:member.relocated",
+        "ar": "صار العضو {{name}} يعمل في {{path}}.",
+        "en": "Member {{name}} now works in {{path}}.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:member.relocate_undecided",
+        "ar": "  ملف موروث جديد، مستبعَد حتى تختار إبقاءه: {{path}}",
+        "en": "  new inherited file, excluded until you keep it: {{path}}",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:member.relocate_rescan",
+        "ar": "لإبقاء أيٍّ منها شغّل: rub member rescan {{name}}",
+        "en": "To keep any of them, run: rub member rescan {{name}}",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:member.refreshed",
+        "ar": "صار ما في مجلد {{name}} الآن هو المرجع المعتمد له.",
+        "en": "What is in the folder of {{name}} now is its accepted baseline.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:member.records_kept",
+        "ar": "تُحفظ سجلّاته موسومة بأنها محذوفة حتى تنقضي مدّتها، ويبقى اسمه محجوزًا إلى ذلك الحين.",
+        "en": "Its records are kept, labelled removed, until they age out; its name stays taken until then.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:project.archived",
+        "ar": "أُرشِف المشروع {{name}}. لن يظهر في القوائم ولن يُشغَّل؛ ولإخراجه من الأرشيف: rub project restore {{name}}",
+        "en": "Project {{name}} archived. It is hidden from lists and never starts; bring it back with: rub project restore {{name}}",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:project.restored",
+        "ar": "عاد المشروع {{name}}.",
+        "en": "Project {{name}} is back.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:project.removed",
+        "ar": "حُذف المشروع {{name}}. لم تُمسّ مجلداته، وتُحفظ سجلّاته موسومة بأنها محذوفة حتى تنقضي مدّتها.",
+        "en": "Project {{name}} removed. Its folders were not touched; its records are kept, labelled removed, until they age out.",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:status.lead_folder_rubban",
+        "ar": "مجلد القائدة: المجلد الذي يخصّصه لها ربّان",
+        "en": "lead folder: the one Rubban gives it",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:status.lead_folder_chosen",
+        "ar": "مجلد القائدة: {{path}} (اختيار المستخدم)",
+        "en": "lead folder: {{path}} (chosen)",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:conv.refused.lead_folder_missing",
+        "ar": "لم يبدأ شيء: مجلد القائدة {{path}} غير موجود أو يتعذّر فتحه. اختر غيره: rub lead folder PATH، أو استعمل مجلد ربّان: rub lead folder --rubban",
+        "en": "Nothing was started: the lead's folder {{path}} is missing or can't be opened. Choose another with: rub lead folder PATH, or use Rubban's own: rub lead folder --rubban",
+        "note": "New (012 T021-T034 CLI: lead folder, member/project lifecycle). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.doctor",
+        "ar": "تحقّق ممّا يحتاجه ربّان على هذا الجهاز: الأدوات، وعنوان اللوحة، وهل سبق أن عمل Claude Code في مجلد كل عضو ومجلد القائدة. يكتفي بالإبلاغ ولا يمنع شيئًا.",
+        "en": "Check what Rubban needs on this machine: the tools, the board's address, and whether Claude Code has run in each member's and the lead's folder. It only reports; it never blocks anything.",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.purge_removed",
+        "ar": "احذف نهائيًا السجلّات المحفوظة لكل عضو ومشروع محذوف. يطلب منك كتابة كلمة للتأكيد.",
+        "en": "Permanently delete the kept records of every removed member and project. Asks you to type a confirmation word.",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:help.reset",
+        "ar": "أوقف اللوحة وكل المشاريع، ثم احذف نهائيًا كل ما يحفظه ربّان ليعود كما كان أول مرة. تبقى اللوحة متوقفة. يطلب منك كتابة كلمة للتأكيد.",
+        "en": "Stop the board and every project, then permanently delete everything Rubban stores, as on first start. The board stays stopped. Asks you to type a confirmation word.",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.checked_at",
+        "ar": "الجاهزية، فُحصت في {{at}}",
+        "en": "Readiness, checked {{at}}",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.group.board",
+        "ar": "اللوحة",
+        "en": "Board",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.group.agents",
+        "ar": "تشغيل الأعضاء والقائدة",
+        "en": "Starting members and the lead",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.group.terminal",
+        "ar": "الطرفية في المتصفح",
+        "en": "Web terminal",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.group.folders",
+        "ar": "مجلدات الأعضاء والقائدة",
+        "en": "Member and lead folders",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.listen",
+        "ar": "  العنوان: {{address}} ({{mode}}؛ المصدر: {{source}}، فُحص في {{at}})",
+        "en": "  Address: {{address}} ({{mode}}; from {{source}}, checked {{at}})",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.mode.loopback",
+        "ar": "هذا الجهاز وحده",
+        "en": "this machine only",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.mode.private",
+        "ar": "هذا الجهاز وعناوينه في الشبكة الخاصة",
+        "en": "this machine and its private network addresses",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.mode.addresses",
+        "ar": "العناوين المذكورة في الإعدادات",
+        "en": "the addresses listed in the settings",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.source.settings",
+        "ar": "إعدادات الخدمة",
+        "en": "the service settings",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.source.service",
+        "ar": "الخدمة العاملة",
+        "en": "the running service",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.source.claude_project_history",
+        "ar": "سجلّ مشاريع Claude Code",
+        "en": "Claude Code's project history",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.source.filesystem",
+        "ar": "المجلد نفسه",
+        "en": "the folder itself",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.tool.found",
+        "ar": "  {{tool}}: وُجد الإصدار {{found}}، والمطلوب {{needed}} أو أحدث (سُئل بالأمر {{source}}، فُحص في {{at}})",
+        "en": "  {{tool}}: version {{found}} found, {{needed}} or later needed (asked with {{source}}, checked {{at}})",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.tool.too_old",
+        "ar": "  {{tool}}: الإصدار {{found}} قديم، والمطلوب {{needed}} أو أحدث (سُئل بالأمر {{source}}، فُحص في {{at}})",
+        "en": "  {{tool}}: version {{found}} is too old, {{needed}} or later needed (asked with {{source}}, checked {{at}})",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.tool.missing",
+        "ar": "  {{tool}}: غير موجود في PATH؛ والمطلوب {{needed}} أو أحدث (فُحص في {{at}})",
+        "en": "  {{tool}}: not found on PATH; {{needed}} or later needed (checked {{at}})",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.tool.unknown",
+        "ar": "  {{tool}}: غير معروف، لم يذكر إصداره في الوقت المحدد (سُئل بالأمر {{source}}، فُحص في {{at}})",
+        "en": "  {{tool}}: unknown, it did not tell its version in time (asked with {{source}}, checked {{at}})",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.folder",
+        "ar": "  {{project}} / {{agent}}: {{state}}؛ هل عمل Claude Code هنا: {{seen}} (المصدر: {{source}}، فُحص في {{at}})",
+        "en": "  {{project}} / {{agent}}: {{state}}; Claude Code ran here: {{seen}} (from {{source}}, checked {{at}})",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.state.present",
+        "ar": "موجود",
+        "en": "present",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.state.missing",
+        "ar": "مفقود",
+        "en": "missing",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.state.unreadable",
+        "ar": "أذوناته لا تسمح لربّان بقراءته",
+        "en": "its permissions don't let Rubban read it",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.state.refused",
+        "ar": "رفض النظام الوصول إليه",
+        "en": "the system refused access",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.seen.yes",
+        "ar": "نعم، من قبل",
+        "en": "seen before",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.seen.no",
+        "ar": "ليس بعد",
+        "en": "not yet",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.seen.unknown",
+        "ar": "غير معروف",
+        "en": "unknown",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:doctor.no_folders",
+        "ar": "  لا مشروع بعد، فلا مجلدات لفحصها.",
+        "en": "  No project yet, so there are no folders to check.",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:danger.confirm_word",
+        "ar": "احذف",
+        "en": "delete",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:danger.type_word",
+        "ar": "اكتب {{word}} للمتابعة (وأي شيء آخر يلغي العملية)",
+        "en": "Type {{word}} to go ahead (anything else cancels)",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:danger.not_confirmed",
+        "ar": "أُلغيت العملية: الكلمة لم تطابق، فلم يُحذف شيء.",
+        "en": "Cancelled: the word did not match, so nothing was deleted.",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:danger.purge_explain",
+        "ar": "سيُحذف نهائيًا ما حُفظ من سجلّات كل عضو ومشروع محذوف: خيوطهم برسائلها وردودها وخططها ومرفقاتها وملاحظاتها، والمحادثات التي كان العضو المحذوف وحده فيها. أمّا المحادثة التي شاركه فيها أعضاء آخرون فتبقى، ويظهر فيها أنه محذوف. لا يُحذف شيء من الأعضاء والمشاريع الحالية، ولا يُمسّ أي مجلد لعضو أو للقائدة.",
+        "en": "This permanently deletes the kept records of every removed member and project: their threads with messages, replies, plans, attachments and notes, and the conversations in which a removed member was the only one. A conversation shared with other members stays, showing the removed member as removed. Nothing of current members or projects is deleted, and no member or lead folder is touched.",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:danger.purged",
+        "ar": "حُذف: أعضاء محذوفون {{agents}}، مشاريع محذوفة {{projects}}، خيوط {{threads}}، محادثات {{tickets}}، مرفقات {{attachments}}.",
+        "en": "Deleted: removed members {{agents}}, removed projects {{projects}}, threads {{threads}}, conversations {{tickets}}, attachments {{attachments}}.",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:danger.reset_explain",
+        "ar": "ستُوقَف اللوحة وكل المشاريع، ثم يُحذف نهائيًا كل ما يحفظه ربّان: المشاريع والأعضاء، والمحادثات والخيوط، والخطط والمرفقات، وسجلّ التغييرات، والمجلدات المسموح لربّان بفحصها، والحسابات وجلسات الدخول. يبقى الملف rubban.toml (إعدادات الاستماع والطرفية في المتصفح ووحدة تحكم rub). لا يُمسّ أي مجلد لعضو أو للقائدة، ولا شيء من بيانات Claude Code نفسه.",
+        "en": "This stops the board and every project, then permanently deletes everything Rubban stores: projects and members, conversations, threads, plans, attachments, change records, the folders Rubban may scan, accounts and sign-ins. Kept: rubban.toml (listening, terminal and console settings). No member or lead folder is touched, nor anything of Claude Code's own.",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:danger.reset_blocked",
+        "ar": "لم يُحذف شيء: هذه الجلسات لم تتوقف: {{sessions}}. أوقفها ثم شغّل rub reset من جديد.",
+        "en": "Nothing was deleted: these sessions did not stop: {{sessions}}. Stop them, then run rub reset again.",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:danger.reset_unknown",
+        "ar": "لم يُحذف شيء: تعذّرت قراءة tmux، فلا يعرف ربّان هل توقفت كل الجلسات. شغّل rub reset من جديد حين يستجيب tmux.",
+        "en": "Nothing was deleted: tmux could not be read, so Rubban cannot tell whether every session stopped. Run rub reset again once tmux answers.",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "cli:danger.reset_done",
+        "ar": "أُعيد تعيين ربّان. بقي: {{kept}}. اللوحة متوقفة؛ والأمر rub up يشغّلها كأول مرة، مع رابط لإنشاء حساب المالك.",
+        "en": "Rubban was reset. Kept: {{kept}}. The board is stopped; rub up starts it at first start, with a link to create the owner account.",
+        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
+      },
+      {
+        "key": "board:overlap.title",
+        "ar": "هذا المجلد متداخل مع مجلد وكيل آخر",
+        "en": "This folder overlaps another agent's folder",
+        "note": "New (012 board: overlap). متداخل/تداخل as errors.overlap_unconfirmed. Worded for same, inside and around alike. Unconfirmed."
+      },
+      {
+        "key": "board:overlap.kind.same",
+        "ar": "هو مجلد {{agent}} نفسه",
+        "en": "Same folder as {{agent}}",
+        "note": "New (012 board: overlap). {{agent}} may be the Lead (room.lead): nothing agrees with it in gender. Unconfirmed."
+      },
+      {
+        "key": "board:overlap.kind.inside",
+        "ar": "يقع داخل مجلد {{agent}}",
+        "en": "Inside the folder of {{agent}}",
+        "note": "New (012 board: overlap). Unconfirmed."
+      },
+      {
+        "key": "board:overlap.kind.around",
+        "ar": "يضمّ مجلد {{agent}}",
+        "en": "Holds the folder of {{agent}}",
+        "note": "New (012 board: overlap). يضمّ as wizard.project.root_hint. Unconfirmed."
+      },
+      {
+        "key": "board:overlap.other_project",
+        "ar": "يستخدمه {{agent}} في مشروع {{project}}",
+        "en": "Used by {{agent}} in project {{project}}",
+        "note": "New (012 board: overlap). As wizard.agents.already_in. Unconfirmed."
+      },
+      {
+        "key": "board:overlap.same_means",
+        "ar": "يقرأ الاثنان التعليمات نفسها، ويتشاركان حدّ هذا المجلد من الخيوط العاملة.",
+        "en": "Both load the same instructions and share this folder's limit of running threads.",
+        "note": "New (012 board: overlap). الخيوط العاملة as settings_project.folder_limit. Unconfirmed."
+      },
+      {
+        "key": "board:overlap.nested_means",
+        "ar": "قد تقرأ القائدة ملفات تعليمات ذلك الوكيل حين تقرأ ملفاته.",
+        "en": "The lead may load that agent's instruction files when it reads its files.",
+        "note": "New (012 board: overlap). Unconfirmed."
+      },
+      {
+        "key": "board:overlap.drop",
+        "ar": "أزِل {{agent}}",
+        "en": "Drop {{agent}}",
+        "note": "New (012 board: overlap). Debatable: أزِل is also the agent Remove button; in the wizard it means take it off the list (as wizard.folders.remove). Unconfirmed."
+      },
+      {
+        "key": "board:overlap.keep_both",
+        "ar": "أبقِ على الاثنين",
+        "en": "Keep both",
+        "note": "New (012 board: overlap). Unconfirmed."
+      },
+      {
+        "key": "board:overlap.pick_another",
+        "ar": "اختر مجلدًا آخر",
+        "en": "Pick another folder",
+        "note": "New (012 board: overlap). Unconfirmed."
+      },
+      {
+        "key": "board:wizard.lead.where_rubban",
+        "ar": "مجلد يخصّصه لها ربّان",
+        "en": "Rubban's own folder",
+        "note": "New (012 board: wizard). As wizard.lead.folder_rubban; also the value shown for where the lead works. Unconfirmed."
+      },
+      {
+        "key": "board:wizard.lead.where_chosen",
+        "ar": "مجلد أختاره أنا",
+        "en": "A folder I choose",
+        "note": "New (012 board: wizard). Unconfirmed."
+      },
+      {
+        "key": "board:wizard.lead.chosen_note",
+        "ar": "تقرأ القائدة ملف CLAUDE.md وإعدادات ذلك المجلد نفسه، كما لو فتحت Claude Code فيه. ولا يكتب ربّان فيه شيئًا.",
+        "en": "The lead loads that folder's own CLAUDE.md and settings, as when you open Claude Code there. Rubban writes nothing in it.",
+        "note": "New (012 board: wizard). Unconfirmed."
+      },
+      {
+        "key": "board:wizard.lead.chosen_at",
+        "ar": "مجلد القائدة",
+        "en": "The lead's folder",
+        "note": "New (012 board: wizard). Unconfirmed."
+      },
+      {
+        "key": "board:wizard.lead.pick_title",
+        "ar": "اختر مجلد القائدة",
+        "en": "Choose the lead's folder",
+        "note": "New (012 board: wizard). Unconfirmed."
+      },
+      {
+        "key": "board:wizard.lead.use_folder",
+        "ar": "اجعل هذا المجلد مجلد القائدة",
+        "en": "Use this folder for the lead",
+        "note": "New (012 board: wizard). Unconfirmed."
+      },
+      {
+        "key": "board:thread.roster_changed",
+        "ar": "تغيّر الوكلاء منذ بدأت القائدة عملها، وستأخذ محادثتها التالية القائمة الجديدة.",
+        "en": "The agents changed since this lead started. Its next conversation gets the new list.",
+        "note": "New (012 board: thread). Unconfirmed."
+      },
+      {
+        "key": "board:plan.document.not_shown_chosen",
+        "ar": "لا تظهر وثائق الخطة حين تعمل القائدة في مجلد اخترته أنت، أما ردود خطتها فتظهر هنا.",
+        "en": "Plan documents are not shown while the lead works in a folder you chose. Its plan replies still show here.",
+        "note": "New (012 board: plan). Worded as agents.lead_plans_not_shown (one concept). Unconfirmed."
+      },
+      {
+        "key": "board:agents.title",
+        "ar": "الوكلاء",
+        "en": "Agents",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.read_only",
+        "ar": "تغيير الوكلاء للمالك وحده.",
+        "en": "Only the owner can change agents.",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.stale",
+        "ar": "تغيّرت هذه الإعدادات في مكان آخر منذ فتحتها. تظهر الآن الإعدادات الحالية، فأعد تعديلك.",
+        "en": "These settings changed elsewhere since you opened them. The current settings are shown; make your change again.",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.list",
+        "ar": "وكلاء المشروع",
+        "en": "The project's agents",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.none",
+        "ar": "لا وكلاء. تعمل القائدة وحدها.",
+        "en": "No agents. The lead works alone.",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.archived",
+        "ar": "الوكلاء المؤرشفون",
+        "en": "Archived agents",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.changes_link",
+        "ar": "اطّلع على التغييرات التي أُجريت على هذا المشروع",
+        "en": "See the changes made to this project",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.not_observed",
+        "ar": "لم يُتحقّق من المجلد بعد",
+        "en": "Folder not checked yet",
+        "note": "New (012 board: agents). تحقّق as wizard.readiness.seen (آخر تحقّق). Unconfirmed."
+      },
+      {
+        "key": "board:agents.observed_label",
+        "ar": "ما رآه ربّان في المجلد آخر مرة",
+        "en": "What Rubban last saw in the folder",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.folder_state.present",
+        "ar": "المجلد موجود",
+        "en": "The folder is there",
+        "note": "New (012 board: agents). Same wording as readiness.state.present (one concept). Unconfirmed."
+      },
+      {
+        "key": "board:agents.folder_state.missing",
+        "ar": "المجلد مفقود",
+        "en": "The folder is missing",
+        "note": "New (012 board: agents). Same as readiness.state.missing; مفقود as cli doctor.state.missing. Unconfirmed."
+      },
+      {
+        "key": "board:agents.folder_state.unreadable",
+        "ar": "أذونات المجلد لا تسمح لربّان بفتحه",
+        "en": "Its permissions don't let Rubban open it",
+        "note": "New (012 board: agents). Short form of readiness.state.unreadable, same words. Unconfirmed."
+      },
+      {
+        "key": "board:agents.folder_state.refused",
+        "ar": "رفض النظام وصول ربّان إلى المجلد",
+        "en": "The system refused Rubban access to it",
+        "note": "New (012 board: agents). Same as readiness.state.refused. Unconfirmed."
+      },
+      {
+        "key": "board:agents.signals_changed",
+        "ar": "تغيّر منذ آخر اعتماد",
+        "en": "Changed since last accepted",
+        "note": "New (012 board: agents). اعتماد = accepting what is detected, as cli help.member_refresh (اعتمد). Unconfirmed."
+      },
+      {
+        "key": "board:agents.undecided_zero",
+        "ar": "لا ملفات تعليمات جديدة تنتظر قرارك",
+        "en": "{{count}} new instruction files to decide",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.undecided_one",
+        "ar": "ملف تعليمات جديد ينتظر قرارك",
+        "en": "{{count}} new instruction file to decide",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.undecided_two",
+        "ar": "ملفا تعليمات جديدان ينتظران قرارك",
+        "en": "{{count}} new instruction files to decide",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.undecided_few",
+        "ar": "{{count}} ملفات تعليمات جديدة تنتظر قرارك",
+        "en": "{{count}} new instruction files to decide",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.undecided_many",
+        "ar": "{{count}} ملفًا جديدًا من ملفات التعليمات ينتظر قرارك",
+        "en": "{{count}} new instruction files to decide",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.undecided_other",
+        "ar": "{{count}} ملف تعليمات جديد ينتظر قرارك",
+        "en": "{{count}} new instruction files to decide",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.seen_before.yes",
+        "ar": "عمل Claude Code هنا من قبل",
+        "en": "Claude Code has run here before",
+        "note": "New (012 board: agents). Same wording as readiness.seen.yes (هنا for في هذا المجلد); as cli doctor.folder (هل عمل Claude Code هنا). Never says trusted. Unconfirmed."
+      },
+      {
+        "key": "board:agents.seen_before.no",
+        "ar": "لم يعمل Claude Code هنا بعد",
+        "en": "Claude Code hasn't run here yet",
+        "note": "New (012 board: agents). As readiness.seen.no. Unconfirmed."
+      },
+      {
+        "key": "board:agents.seen_before.unknown",
+        "ar": "غير معروف هل عمل Claude Code هنا",
+        "en": "Not known whether Claude Code has run here",
+        "note": "New (012 board: agents). As readiness.seen.unknown. Unconfirmed."
+      },
+      {
+        "key": "board:agents.observed_at",
+        "ar": "آخر تحقّق {{age}}",
+        "en": "Checked {{age}}",
+        "note": "New (012 board: agents). As wizard.readiness.seen; {{age}} is a relative time from locale data. Unconfirmed."
+      },
+      {
+        "key": "board:agents.observed_unknown",
+        "ar": "وقت التحقّق غير معروف",
+        "en": "Time of check not known",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.live_side_windows_zero",
+        "ar": "لا نوافذ جانبية مفتوحة",
+        "en": "{{count}} side windows open: {{names}}",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.live_side_windows_one",
+        "ar": "نافذة جانبية واحدة مفتوحة: {{names}}",
+        "en": "{{count}} side window open: {{names}}",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.live_side_windows_two",
+        "ar": "نافذتان جانبيتان مفتوحتان: {{names}}",
+        "en": "{{count}} side windows open: {{names}}",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.live_side_windows_few",
+        "ar": "{{count}} نوافذ جانبية مفتوحة: {{names}}",
+        "en": "{{count}} side windows open: {{names}}",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.live_side_windows_many",
+        "ar": "{{count}} نافذة جانبية مفتوحة: {{names}}",
+        "en": "{{count}} side windows open: {{names}}",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.live_side_windows_other",
+        "ar": "{{count}} نافذة جانبية مفتوحة: {{names}}",
+        "en": "{{count}} side windows open: {{names}}",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.live_requests_zero",
+        "ar": "لا طلبات تنتظر لإشراكه في محادثة",
+        "en": "{{count}} requests to bring it into a conversation are waiting",
+        "note": "New (012 board: agents). إشراك as the agent_request family and cli:manage.agent_live (طلب إشراك). Unconfirmed."
+      },
+      {
+        "key": "board:agents.live_requests_one",
+        "ar": "ينتظر طلب واحد لإشراكه في محادثة",
+        "en": "{{count}} request to bring it into a conversation is waiting",
+        "note": "New (012 board: agents). إشراك as the agent_request family and cli:manage.agent_live (طلب إشراك). Unconfirmed."
+      },
+      {
+        "key": "board:agents.live_requests_two",
+        "ar": "ينتظر طلبان لإشراكه في محادثات",
+        "en": "{{count}} requests to bring it into a conversation are waiting",
+        "note": "New (012 board: agents). إشراك as the agent_request family and cli:manage.agent_live (طلب إشراك). Unconfirmed."
+      },
+      {
+        "key": "board:agents.live_requests_few",
+        "ar": "تنتظر {{count}} طلبات لإشراكه في محادثات",
+        "en": "{{count}} requests to bring it into a conversation are waiting",
+        "note": "New (012 board: agents). إشراك as the agent_request family and cli:manage.agent_live (طلب إشراك). Unconfirmed."
+      },
+      {
+        "key": "board:agents.live_requests_many",
+        "ar": "ينتظر {{count}} طلبًا لإشراكه في محادثات",
+        "en": "{{count}} requests to bring it into a conversation are waiting",
+        "note": "New (012 board: agents). إشراك as the agent_request family and cli:manage.agent_live (طلب إشراك). Unconfirmed."
+      },
+      {
+        "key": "board:agents.live_requests_other",
+        "ar": "ينتظر {{count}} طلب لإشراكه في محادثات",
+        "en": "{{count}} requests to bring it into a conversation are waiting",
+        "note": "New (012 board: agents). إشراك as the agent_request family and cli:manage.agent_live (طلب إشراك). Unconfirmed."
+      },
+      {
+        "key": "board:agents.live_starting",
+        "ar": "يجري تشغيله الآن.",
+        "en": "A start is in progress.",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.stop_thread",
+        "ar": "أوقف {{ref}}",
+        "en": "Stop {{ref}}",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.not_running",
+        "ar": "لا يعمل",
+        "en": "Not running",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.running_zero",
+        "ar": "لا يعمل في أي محادثة",
+        "en": "Running in {{count}} conversations:",
+        "note": "New (012 board: agents). Followed by a button per running thread. Unconfirmed."
+      },
+      {
+        "key": "board:agents.running_one",
+        "ar": "يعمل في محادثة واحدة:",
+        "en": "Running in {{count}} conversation:",
+        "note": "New (012 board: agents). Followed by a button per running thread. Unconfirmed."
+      },
+      {
+        "key": "board:agents.running_two",
+        "ar": "يعمل في محادثتين:",
+        "en": "Running in {{count}} conversations:",
+        "note": "New (012 board: agents). Followed by a button per running thread. Unconfirmed."
+      },
+      {
+        "key": "board:agents.running_few",
+        "ar": "يعمل في {{count}} محادثات:",
+        "en": "Running in {{count}} conversations:",
+        "note": "New (012 board: agents). Followed by a button per running thread. Unconfirmed."
+      },
+      {
+        "key": "board:agents.running_many",
+        "ar": "يعمل في {{count}} محادثة:",
+        "en": "Running in {{count}} conversations:",
+        "note": "New (012 board: agents). Followed by a button per running thread. Unconfirmed."
+      },
+      {
+        "key": "board:agents.running_other",
+        "ar": "يعمل في {{count}} محادثة:",
+        "en": "Running in {{count}} conversations:",
+        "note": "New (012 board: agents). Followed by a button per running thread. Unconfirmed."
+      },
+      {
+        "key": "board:agents.earlier_settings",
+        "ar": "حُفظ. تحتفظ خيوطه العاملة بالإعدادات التي بدأت بها، وتأخذ الخيوط الجديدة بالتعديل.",
+        "en": "Saved. Its running threads keep the settings they started with; new threads use the change.",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.folder",
+        "ar": "المجلد",
+        "en": "Folder",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.loads",
+        "ar": "التعليمات الموروثة",
+        "en": "Inherited instructions",
+        "note": "New (012 board: agents). New on the board: موروثة (inherited) as the CLI (ملفات التعليمات الموروثة); the agent editor says ملفات تعليمات من خارج المجلد for the same files. English label changed from the draft 'Loads' so label and value read together. Unconfirmed."
+      },
+      {
+        "key": "board:agents.loads_value_zero",
+        "ar": "لم يُبقَ على أي ملف تعليمات موروث",
+        "en": "{{count}} inherited instruction files kept",
+        "note": "New (012 board: agents). يُبقى عليه as agent_editor.state_kept. Unconfirmed."
+      },
+      {
+        "key": "board:agents.loads_value_one",
+        "ar": "أُبقي على ملف تعليمات موروث واحد",
+        "en": "{{count}} inherited instruction file kept",
+        "note": "New (012 board: agents). يُبقى عليه as agent_editor.state_kept. Unconfirmed."
+      },
+      {
+        "key": "board:agents.loads_value_two",
+        "ar": "أُبقي على ملفَّي تعليمات موروثين",
+        "en": "{{count}} inherited instruction files kept",
+        "note": "New (012 board: agents). يُبقى عليه as agent_editor.state_kept. Unconfirmed."
+      },
+      {
+        "key": "board:agents.loads_value_few",
+        "ar": "أُبقي على {{count}} ملفات تعليمات موروثة",
+        "en": "{{count}} inherited instruction files kept",
+        "note": "New (012 board: agents). يُبقى عليه as agent_editor.state_kept. Unconfirmed."
+      },
+      {
+        "key": "board:agents.loads_value_many",
+        "ar": "أُبقي على {{count}} ملفًا من ملفات التعليمات الموروثة",
+        "en": "{{count}} inherited instruction files kept",
+        "note": "New (012 board: agents). يُبقى عليه as agent_editor.state_kept. Unconfirmed."
+      },
+      {
+        "key": "board:agents.loads_value_other",
+        "ar": "أُبقي على {{count}} ملف تعليمات موروث",
+        "en": "{{count}} inherited instruction files kept",
+        "note": "New (012 board: agents). يُبقى عليه as agent_editor.state_kept. Unconfirmed."
+      },
+      {
+        "key": "board:agents.decide",
+        "ar": "قرّر بشأن الملفات الجديدة",
+        "en": "Decide on the new files",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.relocate",
+        "ar": "حدّد المكان الجديد",
+        "en": "Relocate",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.refresh",
+        "ar": "اعتمد ما يُكتشف الآن",
+        "en": "Accept what is detected now",
+        "note": "New (012 board: agents). As cli help.member_refresh. English changed from the draft 'Refresh detected'. Unconfirmed."
+      },
+      {
+        "key": "board:agents.archive",
+        "ar": "أرشِف",
+        "en": "Archive",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.remove",
+        "ar": "أزِل",
+        "en": "Remove",
+        "note": "New (012 board: agents). Debatable term: the board uses أزِل/إزالة/مُزال for removing an agent or project (nothing in its folder changes, records may stay), keeping احذف for deleting records. The CLI says أخرِج for a member and احذف for a project. Unconfirmed."
+      },
+      {
+        "key": "board:agents.refresh_note",
+        "ar": "مجرد العرض لا يعتمد أي تغيير، أما الاعتماد فيسجّل ما يُكتشف الآن مرجعًا جديدًا.",
+        "en": "Viewing never accepts a change. Accepting records what is detected now as the new starting point.",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.edit_live_note",
+        "ar": "هذا الوكيل يعمل الآن. تحتفظ خيوطه العاملة بإعداداتها، وتنتظر إعادة التسمية حتى تتوقف.",
+        "en": "This agent is running. Running threads keep their settings; a rename waits until they stop.",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.relocate_note",
+        "ar": "اختر مكان المجلد الجديد داخل المجلدات المسموح لربّان بفحصها، ثم يُعاد القرار في ملفاته الموروثة.",
+        "en": "Choose the folder's new place inside the folders Rubban may look inside. Its inherited files are decided again.",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.relocate_here",
+        "ar": "انقل الوكيل إلى هنا",
+        "en": "Move the agent here",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.confirm_archive",
+        "ar": "أتريد أرشفة {{name}}؟ تبقى إعداداته وسجلّاته، ويمكن إخراجه من الأرشيف.",
+        "en": "Archive {{name}}? It keeps its settings and records and can be restored.",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.confirm_remove",
+        "ar": "أتريد إزالة {{name}} من هذا المشروع؟ لا يتغيّر شيء في مجلده.",
+        "en": "Remove {{name}} from this project? Nothing in its folder changes.",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.records",
+        "ar": "محادثاته",
+        "en": "Its conversations",
+        "note": "New (012 board: agents). Also the legend in the project Remove confirm (masculine fits وكيل and مشروع). Unconfirmed."
+      },
+      {
+        "key": "board:agents.records_keep",
+        "ar": "أبقِ عليها (تبقى مقروءة، ويبقى الاسم محجوزًا)",
+        "en": "Keep them (readable; the name stays taken)",
+        "note": "New (012 board: agents). محجوز as cli member.records_kept. Unconfirmed."
+      },
+      {
+        "key": "board:agents.records_clear",
+        "ar": "احذفها",
+        "en": "Delete them",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.remove_note",
+        "ar": "الإزالة لا تمسّ المجلد ولا بيانات Claude Code ولا بيانات اعتمادك أبدًا.",
+        "en": "Removing never touches the folder, Claude Code's data or your credentials.",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.archived_note",
+        "ar": "مؤرشف: لا يمكن تشغيله أو طلب إشراكه حتى يُخرَج من الأرشيف.",
+        "en": "Archived: it can't be started or asked for until restored.",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.restore",
+        "ar": "أخرِج من الأرشيف",
+        "en": "Restore",
+        "note": "New (012 board: agents). Archive terms as the catalogue (أرشِف / مؤرشف / أخرِج من الأرشيف). Unconfirmed."
+      },
+      {
+        "key": "board:agents.add",
+        "ar": "أضف وكيلًا",
+        "en": "Add agent",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.add_here",
+        "ar": "أضف وكيلًا لهذا المجلد",
+        "en": "Add an agent for this folder",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.lead_state",
+        "ar": "القائدة",
+        "en": "Lead",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.lead_plans_not_shown",
+        "ar": "لا تظهر وثائق الخطة حين تعمل القائدة في مجلد اخترته أنت، أما ردود خطتها فتظهر.",
+        "en": "Plan documents are not shown while the lead works in a folder you chose; its plan replies are.",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.lead_choose_folder",
+        "ar": "اختر مجلدًا",
+        "en": "Choose a folder",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.lead_use_rubban",
+        "ar": "استخدم المجلد الذي يخصّصه لها ربّان",
+        "en": "Use Rubban's own folder",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.undecided_file",
+        "ar": "جديد، ينتظر قرارك",
+        "en": "New, waiting for your decision",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.settings_note",
+        "ar": "أضف الوكلاء أو عدّلهم أو أرشِفهم أو أزِلهم، واختر أين تعمل القائدة.",
+        "en": "Add, edit, archive or remove agents, and choose where the lead works.",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:agents.open",
+        "ar": "افتح صفحة الوكلاء",
+        "en": "Open agents",
+        "note": "New (012 board: agents). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_from",
+        "ar": "المصدر",
+        "en": "From",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_source.board",
+        "ar": "اللوحة",
+        "en": "Board",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_source.cli",
+        "ar": "سطر الأوامر",
+        "en": "Command line",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_source.unknown",
+        "ar": "غير معروف",
+        "en": "Not known",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.member_add",
+        "ar": "أُضيف وكيل",
+        "en": "Agent added",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.member_rename",
+        "ar": "أُعيدت تسمية وكيل",
+        "en": "Agent renamed",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.member_archive",
+        "ar": "أُرشِف وكيل",
+        "en": "Agent archived",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.member_restore",
+        "ar": "أُخرِج وكيل من الأرشيف",
+        "en": "Agent restored",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.member_remove",
+        "ar": "أُزيل وكيل",
+        "en": "Agent removed",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.member_relocate",
+        "ar": "نُقل مجلد وكيل",
+        "en": "Agent's folder moved",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.member_edit",
+        "ar": "عُدّل وكيل",
+        "en": "Agent edited",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.lead_folder",
+        "ar": "مجلد القائدة",
+        "en": "Lead's folder",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.lead_inherit",
+        "ar": "الملفات الموروثة للقائدة",
+        "en": "Lead's inherited files",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.lead_enabled",
+        "ar": "تفعيل القائدة أو إيقافها",
+        "en": "Lead on or off",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.lead_model",
+        "ar": "نموذج القائدة",
+        "en": "Lead's model",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.lead_remote_control",
+        "ar": "ميزة Remote Control للقائدة",
+        "en": "Lead's Remote Control",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.project_create",
+        "ar": "أُنشئ المشروع",
+        "en": "Project created",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.project_archive",
+        "ar": "أُرشِف المشروع",
+        "en": "Project archived",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.project_restore",
+        "ar": "أُخرِج المشروع من الأرشيف",
+        "en": "Project restored",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.project_remove",
+        "ar": "أُزيل المشروع",
+        "en": "Project removed",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.scan_folder_add",
+        "ar": "أُضيف مجلد إلى المجلدات المسموح لربّان بفحصها",
+        "en": "Folder added to the folders Rubban may look inside",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.scan_folder_rm",
+        "ar": "أُزيل مجلد من المجلدات المسموح لربّان بفحصها",
+        "en": "Folder removed from the folders Rubban may look inside",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.tickets_prefix",
+        "ar": "بادئة المحادثات",
+        "en": "Conversation prefix",
+        "note": "New (012 board: settings_project). Unconfirmed."
+      },
+      {
+        "key": "board:project_life.title",
+        "ar": "أرشفة هذا المشروع أو إزالته",
+        "en": "Archive or remove this project",
+        "note": "New (012 board: project_life). Unconfirmed."
+      },
+      {
+        "key": "board:project_life.note",
+        "ar": "الأرشفة تُخفي المشروع من الصفحة الرئيسية وتُبقي على كل شيء، ويمكنك إخراجه من الأرشيف من الصفحة الرئيسية. أما الإزالة فتُخرجه من ربّان. وكلتاهما تتطلّب إيقافه أولًا.",
+        "en": "Archiving hides the project from Home and keeps everything; restore it from Home. Removing takes it out of Rubban. Both need it stopped first.",
+        "note": "New (012 board: project_life). Unconfirmed."
+      },
+      {
+        "key": "board:project_life.archive",
+        "ar": "أرشِف المشروع",
+        "en": "Archive project",
+        "note": "New (012 board: project_life). Unconfirmed."
+      },
+      {
+        "key": "board:project_life.remove",
+        "ar": "أزِل المشروع",
+        "en": "Remove project",
+        "note": "New (012 board: project_life). Unconfirmed."
+      },
+      {
+        "key": "board:project_life.confirm_archive",
+        "ar": "أتريد أرشفة {{name}}؟",
+        "en": "Archive {{name}}?",
+        "note": "New (012 board: project_life). Unconfirmed."
+      },
+      {
+        "key": "board:project_life.confirm_remove",
+        "ar": "أتريد إزالة {{name}} من ربّان؟ لا يتغيّر شيء في مجلداته.",
+        "en": "Remove {{name}} from Rubban? Nothing in its folders changes.",
+        "note": "New (012 board: project_life). Unconfirmed."
+      },
+      {
+        "key": "board:project_life.records_keep",
+        "ar": "أبقِ على محادثاته (تبقى مقروءة، ويبقى الاسم محجوزًا)",
+        "en": "Keep its conversations (readable; the name stays taken)",
+        "note": "New (012 board: project_life). Unconfirmed."
+      },
+      {
+        "key": "board:project_life.records_clear",
+        "ar": "احذف محادثاته",
+        "en": "Delete its conversations",
+        "note": "New (012 board: project_life). Unconfirmed."
+      },
+      {
+        "key": "board:project_life.live_sessions_zero",
+        "ar": "لا جلسات تعمل",
+        "en": "{{count}} sessions running: {{names}}",
+        "note": "New (012 board: project_life). Unconfirmed."
+      },
+      {
+        "key": "board:project_life.live_sessions_one",
+        "ar": "جلسة واحدة تعمل: {{names}}",
+        "en": "{{count}} session running: {{names}}",
+        "note": "New (012 board: project_life). Unconfirmed."
+      },
+      {
+        "key": "board:project_life.live_sessions_two",
+        "ar": "جلستان تعملان: {{names}}",
+        "en": "{{count}} sessions running: {{names}}",
+        "note": "New (012 board: project_life). Unconfirmed."
+      },
+      {
+        "key": "board:project_life.live_sessions_few",
+        "ar": "{{count}} جلسات تعمل: {{names}}",
+        "en": "{{count}} sessions running: {{names}}",
+        "note": "New (012 board: project_life). Unconfirmed."
+      },
+      {
+        "key": "board:project_life.live_sessions_many",
+        "ar": "{{count}} جلسة تعمل: {{names}}",
+        "en": "{{count}} sessions running: {{names}}",
+        "note": "New (012 board: project_life). Unconfirmed."
+      },
+      {
+        "key": "board:project_life.live_sessions_other",
+        "ar": "{{count}} جلسة تعمل: {{names}}",
+        "en": "{{count}} sessions running: {{names}}",
+        "note": "New (012 board: project_life). Unconfirmed."
+      },
+      {
+        "key": "board:project_life.stop",
+        "ar": "أوقف المشروع",
+        "en": "Stop the project",
+        "note": "New (012 board: project_life). As home.stop. Unconfirmed."
+      },
+      {
+        "key": "board:home.archived",
+        "ar": "المشاريع المؤرشفة",
+        "en": "Archived projects",
+        "note": "New (012 board: home). Unconfirmed."
+      },
+      {
+        "key": "board:home.archived_none",
+        "ar": "لا مشاريع مؤرشفة.",
+        "en": "No archived projects.",
+        "note": "New (012 board: home). Unconfirmed."
+      },
+      {
+        "key": "board:home.archived_note",
+        "ar": "مؤرشف: لا يُشغَّل من اللوحة ولا من سطر الأوامر حتى يُخرَج من الأرشيف.",
+        "en": "Archived: not started from the board or the command line until restored.",
+        "note": "New (012 board: home). Unconfirmed."
+      },
+      {
+        "key": "board:home.restore",
+        "ar": "أخرِج من الأرشيف",
+        "en": "Restore",
+        "note": "New (012 board: home). Unconfirmed."
+      },
+      {
+        "key": "board:home.restore_named",
+        "ar": "أخرِج {{name}} من الأرشيف",
+        "en": "Restore {{name}}",
+        "note": "New (012 board: home). Unconfirmed."
+      },
+      {
+        "key": "board:spaces.archived_here",
+        "ar": "مؤرشفة، وتعود إلى هذه المساحة حين تُخرَج من الأرشيف: {{names}}",
+        "en": "Archived, back in this space when restored: {{names}}",
+        "note": "New (012 board: spaces). Unconfirmed."
+      },
+      {
+        "key": "board:conversation.resumable.no_folder_moved",
+        "ar": "لا يمكن استئنافها: نُقل مجلد الوكيل، ولا يستأنف Claude Code المحادثة إلا في المجلد الذي عملت فيه.",
+        "en": "Can't be resumed: the agent's folder moved, and Claude Code resumes a conversation only in the folder it ran in.",
+        "note": "New (012 board: conversation). Resume refusal reason folder_moved (FR-018), worded with its siblings conversation.resumable.no_*. Unconfirmed."
+      },
+      {
+        "key": "board:in_place.close",
+        "ar": "أغلق",
+        "en": "Close",
+        "note": "New (012 board: in_place). Unconfirmed."
+      },
+      {
+        "key": "board:in_place.inline_label",
+        "ar": "ما ينتظرك في هذه المحادثة",
+        "en": "What needs you in this conversation",
+        "note": "New (012 board: in_place). ينتظرك as Needs you (بانتظارك). Unconfirmed."
+      },
+      {
+        "key": "board:in_place.open",
+        "ar": "افتح",
+        "en": "Open",
+        "note": "New (012 board: in_place). Unconfirmed."
+      },
+      {
+        "key": "board:readiness.title",
+        "ar": "الجاهزية",
+        "en": "Readiness",
+        "note": "New (012 board: readiness). As cli doctor.checked_at. Unconfirmed."
+      },
+      {
+        "key": "board:readiness.note",
+        "ar": "ما يستطيع ربّان التحقّق منه على الجهاز المضيف وفي مجلد كل وكيل ومجلد القائدة، ومتى جرى التحقّق من كلٍّ منها. وما تعذّر التحقّق منه يظهر بأنه غير معروف.",
+        "en": "What Rubban can check on this computer and in each agent's and lead's folder, and when each was checked. Something that could not be checked says unknown.",
+        "note": "New (012 board: readiness). Unconfirmed."
+      },
+      {
+        "key": "board:readiness.folders_title",
+        "ar": "مجلدات الوكلاء والقائدة",
+        "en": "Agent and lead folders",
+        "note": "New (012 board: readiness). Unconfirmed."
+      },
+      {
+        "key": "board:readiness.folders_empty",
+        "ar": "لا مجلدات وكلاء أو قائدة للتحقّق منها بعد: لا يوجد مشروع.",
+        "en": "No agent or lead folders to check yet: there is no project.",
+        "note": "New (012 board: readiness). Unconfirmed."
+      },
+      {
+        "key": "board:readiness.folders_of",
+        "ar": "مجلدات المشروع {{project}}",
+        "en": "Folders of project {{project}}",
+        "note": "New (012 board: readiness). Unconfirmed."
+      },
+      {
+        "key": "board:readiness.state.present",
+        "ar": "المجلد موجود",
+        "en": "The folder is there",
+        "note": "New (012 board: readiness). Same as agents.folder_state.present. Unconfirmed."
+      },
+      {
+        "key": "board:readiness.state.missing",
+        "ar": "المجلد مفقود",
+        "en": "The folder is missing",
+        "note": "New (012 board: readiness). Same as agents.folder_state.missing. Unconfirmed."
+      },
+      {
+        "key": "board:readiness.state.unreadable",
+        "ar": "لا يستطيع ربّان فتح هذا المجلد: فأذوناته لا تسمح له بفتحه",
+        "en": "Rubban can't open this folder: its permissions don't let Rubban open it",
+        "note": "New (012 board: readiness). Same words as agents.folder_state.unreadable. Unconfirmed."
+      },
+      {
+        "key": "board:readiness.state.refused",
+        "ar": "رفض النظام وصول ربّان إلى هذا المجلد",
+        "en": "The system refused Rubban access to this folder",
+        "note": "New (012 board: readiness). Same as agents.folder_state.refused. Unconfirmed."
+      },
+      {
+        "key": "board:readiness.state.unknown",
+        "ar": "غير معروف هل المجلد موجود",
+        "en": "Not known whether the folder is there",
+        "note": "New (012 board: readiness). Unconfirmed."
+      },
+      {
+        "key": "board:readiness.seen.yes",
+        "ar": "عمل Claude Code في هذا المجلد من قبل",
+        "en": "Claude Code has run in this folder before",
+        "note": "New (012 board: readiness). Same as agents.seen_before.yes. Unconfirmed."
+      },
+      {
+        "key": "board:readiness.seen.no",
+        "ar": "لم يعمل Claude Code في هذا المجلد بعد: سيطرح سؤال الثقة مرة واحدة في طرفية هذا الوكيل عند أول تشغيل",
+        "en": "Claude Code hasn't run in this folder yet: it will ask its one-time trust question in this agent's terminal the first time",
+        "note": "New (012 board: readiness). سؤال الثقة as cli up.lead_trust. Same opening as agents.seen_before.no. Unconfirmed."
+      },
+      {
+        "key": "board:readiness.seen.unknown",
+        "ar": "غير معروف هل عمل Claude Code في هذا المجلد",
+        "en": "Not known whether Claude Code has run in this folder",
+        "note": "New (012 board: readiness). Same as agents.seen_before.unknown. Unconfirmed."
+      },
+      {
+        "key": "board:readiness.from.filesystem",
+        "ar": "من المجلد نفسه",
+        "en": "from the folder itself",
+        "note": "New (012 board: readiness). As cli doctor.source.filesystem. Unconfirmed."
+      },
+      {
+        "key": "board:readiness.from.claude_project_history",
+        "ar": "من سجلّ مشاريع Claude Code",
+        "en": "from Claude Code's project history",
+        "note": "New (012 board: readiness). As cli doctor.source.claude_project_history. Unconfirmed."
+      },
+      {
+        "key": "board:danger.title",
+        "ar": "منطقة الخطر",
+        "en": "Danger zone",
+        "note": "New (012 board: danger). New term. Unconfirmed."
+      },
+      {
+        "key": "board:danger.note",
+        "ar": "للمالك وحده. ما يُحذف هنا يُحذف نهائيًا ولا يمكن استرجاعه.",
+        "en": "For the owner only. What is deleted here is deleted for good and can't be brought back.",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.deletes",
+        "ar": "يحذف",
+        "en": "Deletes",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.keeps",
+        "ar": "يُبقي على",
+        "en": "Keeps",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.password",
+        "ar": "كلمة مرورك",
+        "en": "Your password",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.confirm_word",
+        "ar": "احذف",
+        "en": "delete",
+        "note": "New (012 board: danger). The word the owner types; the service compares the typed text with it. Same word as cli danger.confirm_word. No diacritics so every Arabic keyboard types it the same. Unconfirmed."
+      },
+      {
+        "key": "board:danger.type_word",
+        "ar": "للتأكيد، اكتب {{word}}",
+        "en": "To confirm, type {{word}}",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.title",
+        "ar": "احذف الآن سجلّات الوكلاء والمشاريع المُزالة",
+        "en": "Delete removed records now",
+        "note": "New (012 board: danger). مُزال (removed) follows the board's remove term; the CLI says محذوف here. Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.deletes",
+        "ar": "السجلّات التي احتفظ بها ربّان لكل وكيل مُزال ولكل مشروع مُزال: خيوط كل وكيل مُزال برسائلها وردودها وخططها ومرفقاتها وملاحظاتها، وكل محادثة كان الوكيل المُزال وكيلها الوحيد، وكل ما سُجّل لمشروع مُزال.",
+        "en": "The records Rubban kept of every removed agent and removed project: each removed agent's threads with their messages, replies, plans, attachments and notes; a conversation in which a removed agent was the only agent; everything recorded for a removed project.",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.keeps",
+        "ar": "كل ما سوى ذلك: الوكلاء والمشاريع النشطة والمؤرشفة وسجلّاتها. وتبقى المحادثة التي شارك فيها وكلاء آخرون، ويظهر فيها الوكيل المُزال بأنه أُزيل دون أن يبقى شيء من خيطه. ولا يُمسّ مجلد أي وكيل ولا مجلد القائدة، ولا شيء من Claude Code.",
+        "en": "Everything else: active and archived agents and projects, and their records. A conversation shared with other agents stays, with the removed agent shown as removed and nothing of its thread left. No agent's or lead's folder and nothing of Claude Code is touched.",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.go",
+        "ar": "احذف هذه السجلّات نهائيًا",
+        "en": "Delete removed records",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.working",
+        "ar": "جارٍ الحذف…",
+        "en": "Deleting…",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.done",
+        "ar": "حُذف نهائيًا:",
+        "en": "Deleted for good:",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.nothing",
+        "ar": "لم تكن هناك سجلّات لوكلاء أو مشاريع مُزالة لحذفها.",
+        "en": "There were no removed records to delete.",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.done_unknown",
+        "ar": "تمّ الحذف. لم يذكر ربّان عدد السجلّات التي حذفها.",
+        "en": "Done. Rubban didn't say how many records it deleted.",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.agents_zero",
+        "ar": "لا وكلاء مُزالون",
+        "en": "{{count}} removed agents",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.agents_one",
+        "ar": "وكيل مُزال واحد",
+        "en": "{{count}} removed agent",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.agents_two",
+        "ar": "وكيلان مُزالان",
+        "en": "{{count}} removed agents",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.agents_few",
+        "ar": "{{count}} وكلاء مُزالون",
+        "en": "{{count}} removed agents",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.agents_many",
+        "ar": "{{count}} وكيلًا مُزالًا",
+        "en": "{{count}} removed agents",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.agents_other",
+        "ar": "{{count}} وكيل مُزال",
+        "en": "{{count}} removed agents",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.projects_zero",
+        "ar": "لا مشاريع مُزالة",
+        "en": "{{count}} removed projects",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.projects_one",
+        "ar": "مشروع مُزال واحد",
+        "en": "{{count}} removed project",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.projects_two",
+        "ar": "مشروعان مُزالان",
+        "en": "{{count}} removed projects",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.projects_few",
+        "ar": "{{count}} مشاريع مُزالة",
+        "en": "{{count}} removed projects",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.projects_many",
+        "ar": "{{count}} مشروعًا مُزالًا",
+        "en": "{{count}} removed projects",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.projects_other",
+        "ar": "{{count}} مشروع مُزال",
+        "en": "{{count}} removed projects",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.threads_zero",
+        "ar": "لا خيوط",
+        "en": "{{count}} threads",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.threads_one",
+        "ar": "خيط واحد",
+        "en": "{{count}} thread",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.threads_two",
+        "ar": "خيطان",
+        "en": "{{count}} threads",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.threads_few",
+        "ar": "{{count}} خيوط",
+        "en": "{{count}} threads",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.threads_many",
+        "ar": "{{count}} خيطًا",
+        "en": "{{count}} threads",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.threads_other",
+        "ar": "{{count}} خيط",
+        "en": "{{count}} threads",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.tickets_zero",
+        "ar": "لا محادثات",
+        "en": "{{count}} conversations",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.tickets_one",
+        "ar": "محادثة واحدة",
+        "en": "{{count}} conversation",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.tickets_two",
+        "ar": "محادثتان",
+        "en": "{{count}} conversations",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.tickets_few",
+        "ar": "{{count}} محادثات",
+        "en": "{{count}} conversations",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.tickets_many",
+        "ar": "{{count}} محادثة",
+        "en": "{{count}} conversations",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.tickets_other",
+        "ar": "{{count}} محادثة",
+        "en": "{{count}} conversations",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.attachments_zero",
+        "ar": "لا مرفقات",
+        "en": "{{count}} attachments",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.attachments_one",
+        "ar": "مرفق واحد",
+        "en": "{{count}} attachment",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.attachments_two",
+        "ar": "مرفقان",
+        "en": "{{count}} attachments",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.attachments_few",
+        "ar": "{{count}} مرفقات",
+        "en": "{{count}} attachments",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.attachments_many",
+        "ar": "{{count}} مرفقًا",
+        "en": "{{count}} attachments",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.purge.count.attachments_other",
+        "ar": "{{count}} مرفق",
+        "en": "{{count}} attachments",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.reset.title",
+        "ar": "إعادة تعيين ربّان",
+        "en": "Reset Rubban",
+        "note": "New (012 board: danger). إعادة تعيين as cli:manage.resetting. Unconfirmed."
+      },
+      {
+        "key": "board:danger.reset.deletes",
+        "ar": "يوقف كل المشاريع وكل جلسات وحدة تحكم rub أولًا، ثم يحذف كل ما يحفظه ربّان: المشاريع والوكلاء، والمحادثات والخيوط، والخطط والمرفقات، وسجلّ التغييرات، والمجلدات المسموح لربّان بفحصها، وكل الحسابات وكل جلسات الدخول.",
+        "en": "Stops every project and every rub console session first, then deletes everything Rubban stores: projects and agents, conversations, threads, plans, attachments, change records, the folders Rubban may look inside, every account and every sign-in.",
+        "note": "Changed (012 final fixes): now also stops every rub console session first. Console term وحدة تحكم rub as console.*; جلسات وحدة تحكم rub for the console's sessions. Unconfirmed."
+      },
+      {
+        "key": "board:danger.reset.keeps",
+        "ar": "إعدادات ربّان على الجهاز المضيف (العنوان الذي تستمع عليه اللوحة، وإعدادات الطرفية ووحدة التحكم)، وقائمة الأسماء الخاصة المحظورة (private-denylist.txt)، ومجلد كل وكيل ومجلد القائدة، وكل ما يخصّ Claude Code.",
+        "en": "Rubban's settings on this computer (where the board listens, how the terminal and the console are set up), the private denylist (private-denylist.txt), every agent's and lead's folder, and everything of Claude Code.",
+        "note": "Changed (012 final fixes): names private-denylist.txt (untranslated, LTR); the console is now worded as إعدادات الطرفية ووحدة التحكم so it reads as settings, not as console sessions surviving. قائمة الأسماء الخاصة المحظورة is a new term for the private denylist (no earlier Arabic term). Unconfirmed."
+      },
+      {
+        "key": "board:danger.reset.after",
+        "ar": "بعد ذلك يعود ربّان كما كان عند أول تشغيل: يُسجَّل خروج كل الأجهزة، ويطبع الأمر {{command}} على الجهاز الذي يعمل عليه ربّان رابط إعداد جديدًا.",
+        "en": "Afterwards Rubban is as it was at its first start: every device is signed out, and {{command}} on the computer Rubban runs on prints a new setup link.",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.reset.go",
+        "ar": "أعد تعيين ربّان",
+        "en": "Reset Rubban",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:danger.reset.working",
+        "ar": "جارٍ إعادة التعيين…",
+        "en": "Resetting…",
+        "note": "New (012 board: danger). Unconfirmed."
+      },
+      {
+        "key": "board:reset_state.title",
+        "ar": "تجري إعادة تعيين ربّان",
+        "en": "Rubban is being reset",
+        "note": "New (012 board: reset_state). Unconfirmed."
+      },
+      {
+        "key": "board:reset_state.body",
+        "ar": "تُوقَف المشاريع كلها، ثم يُحذف كل ما يحفظه ربّان.",
+        "en": "Every project is being stopped, then everything Rubban stores is deleted.",
+        "note": "New (012 board: reset_state). Unconfirmed."
+      },
+      {
+        "key": "board:reset_state.phase.stopping",
+        "ar": "جارٍ إيقاف كل المشاريع. لم يُحذف شيء بعد.",
+        "en": "Stopping every project. Nothing has been deleted yet.",
+        "note": "New (012 board: reset_state). Unconfirmed."
+      },
+      {
+        "key": "board:reset_state.phase.deleting",
+        "ar": "توقّفت المشاريع كلها. جارٍ حذف كل ما يحفظه ربّان.",
+        "en": "Every project has stopped. Deleting everything Rubban stores.",
+        "note": "New (012 board: reset_state). Unconfirmed."
+      },
+      {
+        "key": "board:reset_state.note",
+        "ar": "تتحدّث هذه الصفحة من تلقاء نفسها.",
+        "en": "This page updates by itself.",
+        "note": "New (012 board: reset_state). Unconfirmed."
+      },
+      {
+        "key": "board:reset_state.back",
+        "ar": "عُد إلى اللوحة",
+        "en": "Back to the board",
+        "note": "New (012 board: reset_state). Back term عُد إلى. Unconfirmed."
+      },
+      {
+        "key": "board:reset_state.done_title",
+        "ar": "أُعيد تعيين ربّان",
+        "en": "Rubban has been reset",
+        "note": "New (012 board: reset_state). Unconfirmed."
+      },
+      {
+        "key": "board:reset_state.done_body",
+        "ar": "حُذف كل ما كان يحفظه ربّان، ومعه كل الحسابات، فلا يستطيع أحد تسجيل الدخول. ولإعداد ربّان من جديد، شغّل {{command}} على الجهاز الذي يعمل عليه ربّان، فيطبع رابط إعداد جديدًا.",
+        "en": "Everything Rubban stored has been deleted, every account too, so no one can sign in. To set Rubban up again, run {{command}} on the computer Rubban runs on: it prints a new setup link.",
+        "note": "New (012 board: reset_state). Unconfirmed."
+      },
+      {
+        "key": "board:reset_state.after_start.interrupted",
+        "ar": "توقّفت إعادة تعيين ربّان قبل أن تحذف أي شيء. لم يُحذف شيء، وكل شيء كما كان.",
+        "en": "A reset of Rubban was cut short before it deleted anything. Nothing was deleted; everything is as it was.",
+        "note": "New (012 board: reset_state). Unconfirmed."
+      },
+      {
+        "key": "board:reset_state.after_start.finished",
+        "ar": "توقّفت إعادة تعيين ربّان أثناء الحذف، فأكملها ربّان حين بدأ من جديد.",
+        "en": "A reset of Rubban was cut short while deleting; Rubban finished it when it started again.",
+        "note": "New (012 board: reset_state). Unconfirmed."
+      },
+      {
+        "key": "board:errors.agent_live",
+        "ar": "هذا الوكيل يعمل الآن. أوقف أولًا ما يعمل له:",
+        "en": "This agent is running. Stop what runs for it first:",
+        "note": "New (012 board: errors). Unconfirmed."
+      },
+      {
+        "key": "board:errors.project_live",
+        "ar": "هذا المشروع يعمل الآن. أوقفه أولًا.",
+        "en": "This project is running. Stop it first.",
+        "note": "New (012 board: errors). Unconfirmed."
+      },
+      {
+        "key": "board:errors.stale",
+        "ar": "تغيّرت هذه الإعدادات في مكان آخر منذ فتحتها.",
+        "en": "These settings changed elsewhere since you opened them.",
+        "note": "New (012 board: errors). Unconfirmed."
+      },
+      {
+        "key": "board:errors.name_held",
+        "ar": "الاسم {{name}} ما زال محجوزًا في هذا المشروع: تحمله محادثات محفوظة أو روابط قديمة. اختر اسمًا آخر.",
+        "en": "The name {{name}} is still held by kept conversations or old links in this project. Choose another name.",
+        "note": "New (012 board: errors). محجوز as cli:manage.name_held. Unconfirmed."
+      },
+      {
+        "key": "board:errors.rename_unfinished",
+        "ar": "لم تكتمل إعادة تسمية في {{project}}، ولا يمكن تغيير أي شيء آخر في هذا المشروع حتى تكتمل. حاول مجددًا، أو تحقّق بالأمر: rub status",
+        "en": "A rename in {{project}} isn't finished, and nothing else in that project can be changed until it is. Try again, or check with: rub status",
+        "note": "New (012 board: errors). {{project}} is the project name, an LTR island (bidi-isolated). Wording follows cli:manage.rename_unfinished, with the board's حاول مجددًا. Unconfirmed."
+      },
+      {
+        "key": "board:errors.liveness_unknown",
+        "ar": "تعذّر على ربّان أن يعرف هل لدى {{name}} جلسة تعمل (لم يُجب tmux)، فلم يتغيّر شيء. حاول مجددًا.",
+        "en": "Rubban couldn't tell whether {{name}} has a session running (tmux didn't answer), so nothing was changed. Try again.",
+        "note": "New (012 board: errors). As cli:manage.liveness_unknown. Unconfirmed."
+      },
+      {
+        "key": "board:errors.lead_folder_missing",
+        "ar": "لا يصلح {{path}} مجلدًا للقائدة: فهو غير موجود أو لا يمكن فتحه.",
+        "en": "{{path}} can't be the lead's folder: it doesn't exist or can't be opened.",
+        "note": "New (012 board: errors). As cli:manage.lead_folder_missing. Unconfirmed."
+      },
+      {
+        "key": "board:errors.path_taken",
+        "ar": "يستخدم وكيل آخر في هذا المشروع المجلد {{path}} بالفعل.",
+        "en": "Another agent of this project already uses {{path}}.",
+        "note": "New (012 board: errors). Unconfirmed."
+      },
+      {
+        "key": "board:errors.path_missing",
+        "ar": "المجلد {{path}} غير موجود.",
+        "en": "The folder {{path}} doesn't exist.",
+        "note": "New (012 board: errors). Unconfirmed."
+      },
+      {
+        "key": "board:errors.bad_field",
+        "ar": "لا يمكن تغيير هذه الإعدادات من هنا: {{fields}}. أعد تحميل الصفحة ثم حاول مجددًا.",
+        "en": "These settings can't be changed here: {{fields}}. Reload the page, then try again.",
+        "note": "New (012 board: errors). {{fields}} is a list of setting names joined by Intl.ListFormat in the reader's locale; names are LTR islands. Follows cli:manage.bad_field with من هنا. Unconfirmed."
+      },
+      {
+        "key": "board:errors.bad_password",
+        "ar": "كلمة المرور غير صحيحة. لم يُحذف شيء.",
+        "en": "That password isn't right. Nothing was deleted.",
+        "note": "New (012 board: errors). Unconfirmed."
+      },
+      {
+        "key": "board:errors.bad_confirm",
+        "ar": "الكلمة التي كتبتها ليست الكلمة المطلوبة. لم يُحذف شيء.",
+        "en": "The word you typed isn't the one asked for. Nothing was deleted.",
+        "note": "New (012 board: errors). Unconfirmed."
+      },
+      {
+        "key": "board:errors.reset_blocked_zero",
+        "ar": "لم تتوقف بعض الجلسات، فلم يُحذف شيء. أوقفها ثم حاول مجددًا.",
+        "en": "{{count}} sessions didn't stop ({{sessions}}), so nothing was deleted. Stop them, then try again.",
+        "note": "New (012 board: errors). {{sessions}} is a list joined by Intl.ListFormat in the reader's locale. Unconfirmed."
+      },
+      {
+        "key": "board:errors.reset_blocked_one",
+        "ar": "لم تتوقف الجلسة {{sessions}}، فلم يُحذف شيء. أوقفها ثم حاول مجددًا.",
+        "en": "Session {{sessions}} didn't stop, so nothing was deleted. Stop it, then try again.",
+        "note": "New (012 board: errors). {{sessions}} is a list joined by Intl.ListFormat in the reader's locale. Unconfirmed."
+      },
+      {
+        "key": "board:errors.reset_blocked_two",
+        "ar": "لم تتوقف جلستان ({{sessions}})، فلم يُحذف شيء. أوقفهما ثم حاول مجددًا.",
+        "en": "{{count}} sessions didn't stop ({{sessions}}), so nothing was deleted. Stop them, then try again.",
+        "note": "New (012 board: errors). {{sessions}} is a list joined by Intl.ListFormat in the reader's locale. Unconfirmed."
+      },
+      {
+        "key": "board:errors.reset_blocked_few",
+        "ar": "لم تتوقف {{count}} جلسات ({{sessions}})، فلم يُحذف شيء. أوقفها ثم حاول مجددًا.",
+        "en": "{{count}} sessions didn't stop ({{sessions}}), so nothing was deleted. Stop them, then try again.",
+        "note": "New (012 board: errors). {{sessions}} is a list joined by Intl.ListFormat in the reader's locale. Unconfirmed."
+      },
+      {
+        "key": "board:errors.reset_blocked_many",
+        "ar": "لم تتوقف {{count}} جلسة ({{sessions}})، فلم يُحذف شيء. أوقفها ثم حاول مجددًا.",
+        "en": "{{count}} sessions didn't stop ({{sessions}}), so nothing was deleted. Stop them, then try again.",
+        "note": "New (012 board: errors). {{sessions}} is a list joined by Intl.ListFormat in the reader's locale. Unconfirmed."
+      },
+      {
+        "key": "board:errors.reset_blocked_other",
+        "ar": "لم تتوقف {{count}} جلسة ({{sessions}})، فلم يُحذف شيء. أوقفها ثم حاول مجددًا.",
+        "en": "{{count}} sessions didn't stop ({{sessions}}), so nothing was deleted. Stop them, then try again.",
+        "note": "New (012 board: errors). {{sessions}} is a list joined by Intl.ListFormat in the reader's locale. Unconfirmed."
+      },
+      {
+        "key": "board:errors.reset_blocked_unknown",
+        "ar": "تعذّر على ربّان أن يعرف أي الجلسات ما زالت تعمل، فلم يُحذف شيء. حاول مجددًا بعد لحظة.",
+        "en": "Rubban couldn't tell which sessions are still running, so nothing was deleted. Try again in a moment.",
+        "note": "New (012 board: errors). Unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.options",
+        "ar": "كيف تبدأ جلساته",
+        "en": "How its sessions start",
+        "note": "New (012 final fixes): fieldset legend over brief / worktrees / Remote Control in the agent's Edit form. Masculine pronoun for الوكيل. Unconfirmed."
+      },
+      {
+        "key": "board:agent_editor.rc_project",
+        "ar": "كالمشروع",
+        "en": "As the project",
+        "note": "New (012 final fixes): Remote Control option 'follow the project'. كالمشروع matches the prefix of settings_project.member_rc_project_on/_off. Unconfirmed."
+      },
+      {
+        "key": "board:deck.archived_tag",
+        "ar": "مؤرشف",
+        "en": "Archived",
+        "note": "New (012 final fixes): tag on an archived agent's tile/roster row. Masculine مؤرشف as agents.archived_note (agent), not مؤرشفة (conversation/ticket states). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.lead_detected",
+        "ar": "ما وُجد في مجلد القائدة",
+        "en": "What was found in the lead's folder",
+        "note": "New (012 final fixes): change label for refreshed folder signals of the lead's folder. ما وُجد matches wizard.agents.signals; مجلد القائدة as change_key.lead_folder. Unconfirmed."
+      },
+      {
+        "key": "board:wizard.agents.use_as_lead",
+        "ar": "اجعله مجلد القائدة",
+        "en": "Use as the lead's folder",
+        "note": "New (012 lead folder from the agents step). Row button; same wording as wizard.lead.use_folder, shortened for the row. Unconfirmed."
+      },
+      {
+        "key": "board:wizard.agents.use_as_agent",
+        "ar": "اجعله وكيلًا بدلًا من ذلك",
+        "en": "Use as an agent instead",
+        "note": "New (012). Undo button on the lead's row; بدلًا من ذلك carries 'instead'; kept free of the mark text مجلد القائدة so the row's mark and button stay distinct. Unconfirmed."
+      },
+      {
+        "key": "board:wizard.agents.lead_mark",
+        "ar": "مجلد القائدة",
+        "en": "The lead's folder",
+        "note": "New (012). Row badge; identical to wizard.lead.chosen_at (one concept, one term). Unconfirmed."
+      },
+      {
+        "key": "board:wizard.agents.lead_note",
+        "ar": "أو اجعل أحد هذه المجلدات مجلد القائدة: تعمل القائدة فيه، ولا يكون وكيلًا.",
+        "en": "Or make one of them the lead's folder: the lead works there, and that folder is not an agent.",
+        "note": "New (012). Follows wizard.agents.note; أحد هذه المجلدات = the found folders. Unconfirmed."
+      }
     ]
   },
   "carried_from_001": {

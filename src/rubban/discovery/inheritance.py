@@ -4,7 +4,10 @@ Claude Code loads, from the working directory and every directory above it: ``CL
 ``.claude/CLAUDE.md``, ``CLAUDE.local.md`` and ``.claude/rules/**/*.md``; the user-level
 ``~/.claude/CLAUDE.md`` and ``~/.claude/rules/**/*.md``; and ``AGENTS.md`` only as a fallback
 when no CLAUDE.md is in effect (research 2.1, 2.7, E2, E12, E22). This module lists the
-sources that come from *outside* the member folder so the user can tick what to keep.
+sources that come from *outside* the member folder so the user can tick what to keep. The
+user level is Claude Code's config folder, ``CLAUDE_CONFIG_DIR`` when set, else ``~/.claude``
+(the folder the discovery skip set and resumability use), so a scratch config folder never
+shows the real one. Only instruction files are looked at, never credentials (Constitution I).
 
 Excludable (verified with ``claudeMdExcludes``, research E1, E11, E19, E22): CLAUDE.md files,
 CLAUDE.local.md, AGENTS.md and rules files. Imports follow the file that imports them (E20).
@@ -19,6 +22,8 @@ import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
+
+from rubban.launch import resumable
 
 # @path imports; "\ " escapes a space inside a path (Claude Code import syntax).
 _IMPORT = re.compile(r"(?:^|\s)@((?:\\ |[~./\w])(?:\\ |[^\s])*)")
@@ -99,14 +104,19 @@ def _imports(file: Path, seen: set[Path], depth: int = 0) -> list[tuple[Path, Pa
     return out
 
 
-def _rules(folder: Path) -> list[Path]:
-    rules = folder / ".claude" / "rules"
+def _rules(claude_folder: Path) -> list[Path]:
+    """``<claude_folder>/rules/**/*.md``: a folder's ``.claude`` or the user-level folder."""
+    rules = claude_folder / "rules"
     return sorted(p.resolve() for p in rules.rglob("*.md")) if rules.is_dir() else []
 
 
-def scan(member: Path, home: Path | None = None) -> list[Source]:
+def scan(member: Path, home: Path | None = None, claude_dir: Path | None = None) -> list[Source]:
+    """``claude_dir`` is the user-level folder; by default ``CLAUDE_CONFIG_DIR`` or ``~/.claude``
+    (an explicit ``home`` without it means ``home/.claude``, so tests never see the host's)."""
     member = member.resolve()
-    home = (home or Path.home()).resolve()
+    if claude_dir is None:
+        claude_dir = home / ".claude" if home is not None else resumable.claude_home()
+    user_dir = claude_dir.expanduser().resolve()
     own_claude = any(
         (member / n).is_file() for n in ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md")
     )
@@ -124,17 +134,17 @@ def scan(member: Path, home: Path | None = None) -> list[Source]:
             f = d / rel
             if f.is_file():
                 primary.append(Source(f.resolve(), kind, origin, hides))
-        if d != home:
-            primary.extend(Source(r, Kind.RULES, origin) for r in _rules(d))
+        if (d / ".claude").resolve() != user_dir:  # those are the user-level rules below
+            primary.extend(Source(r, Kind.RULES, origin) for r in _rules(d / ".claude"))
         agents = d / "AGENTS.md"
         if agents.is_file():
             primary.append(
                 Source(agents.resolve(), Kind.AGENTS_MD, origin, (Effect.FALLBACK_ONLY,))
             )
-    user_md = home / ".claude" / "CLAUDE.md"
+    user_md = user_dir / "CLAUDE.md"
     if user_md.is_file():
         primary.append(Source(user_md.resolve(), Kind.CLAUDE_MD, "user"))
-    primary.extend(Source(r, Kind.RULES, "user") for r in _rules(home))
+    primary.extend(Source(r, Kind.RULES, "user") for r in _rules(user_dir))
 
     # Files Claude Code loads on its own keep their own (excludable) entry; an import of such a
     # file adds nothing. Only files reachable solely through imports are listed as imports.
@@ -151,6 +161,32 @@ def scan(member: Path, home: Path | None = None) -> list[Source]:
             Source(t, Kind.IMPORT, src.origin, (), via) for t, via in _imports(src.path, seen)
         )
     return sources
+
+
+def why_fixed(s: Source) -> str:
+    """Why a source cannot be excluded (``rub init``'s ``cli:init.inherit.why.<code>``)."""
+    return "user_rules" if s.kind is Kind.RULES else s.kind.value
+
+
+def view(sources: list[Source]) -> list[dict[str, object]]:
+    """The checklist ``rub init`` shows, as data (``GET /inherited``, contracts/api.md): each
+    source with its kind, origin (``user`` or ``parent:<dir>``), effects and whether it can be
+    excluded; the reason when it cannot, the importing file for an import. Codes, never prose."""
+    out: list[dict[str, object]] = []
+    for s in sources:
+        item: dict[str, object] = {
+            "path": str(s.path),
+            "kind": s.kind.value,
+            "origin": s.origin,
+            "effects": [e.value for e in s.effects],
+            "excludable": s.excludable,
+        }
+        if not s.excludable:
+            item["why"] = why_fixed(s)
+        if s.via is not None:
+            item["via"] = str(s.via)
+        out.append(item)
+    return out
 
 
 def excludes_for(sources: list[Source], ticked: set[Path]) -> list[Path]:

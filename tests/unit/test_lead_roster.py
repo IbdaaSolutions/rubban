@@ -45,12 +45,38 @@ def test_roster_contains_no_member_instructions(tmp_path: Path) -> None:
     assert "SECRET-RULES-OF" not in lead.roster(w)
 
 
-def test_lead_folder_is_rubban_owned(tmp_path: Path, locs: paths.Locations) -> None:
+def test_lead_prompt_carries_roster_brief_plan_and_ticket_in_one_file(
+    tmp_path: Path, locs: paths.Locations
+) -> None:
+    """012 research R2: the roster, the inlined brief, the plan section and the conversation's
+    own section are all in the launch's one appended prompt, in Rubban's state folder; nothing
+    is written in the lead's folder or any member's."""
+    from rubban.config import brief
+
     w = ws(tmp_path)
-    folder = lead.write_folder(locs, w)
-    assert folder.is_relative_to(locs.state)
-    assert (folder / "CLAUDE.md").stat().st_mode & 0o777 == 0o600
-    assert not any(folder.is_relative_to(m.path) for m in w.members)
+    for m in w.members:
+        m.path.mkdir(parents=True)
+    own = lead.lead_dir(locs, w.name)
+    own.mkdir(parents=True)
+    (own / "CLAUDE.md").write_text("stale roster\n")
+    (own / "brief.md").write_text("stale brief\n")
+    given = brief.Delivered(revision=3, instructions=None, docs=tmp_path / "docs",
+                            text=b"Use metric units {{plan}}.")  # fmt: skip
+    text = lead.roster(w, ["api"], given)
+    ticket = lead.TicketPrompt(ref="DE-1", address="DE-1", starting=True, lead=True)
+    before = {p for p in tmp_path.rglob("*") if not p.is_relative_to(locs.state)}
+    target = lead.write_prompt(locs, w.name, "L1", ticket, None, text)
+    lead.clear_folder(locs, w)
+    body = target.read_text()
+    assert target.is_relative_to(locs.state) and target.stat().st_mode & 0o777 == 0o600
+    assert "**api** — Owns the API" in body  # roster
+    assert "Use metric units {{plan}}." in body and "revision 3" in body  # brief, inlined
+    assert "@brief.md" not in body and str(tmp_path / "docs") in body
+    assert "one plan across the members" in body  # plan section
+    assert "## This conversation: DE-1" in body  # ticket section
+    assert not (own / "CLAUDE.md").exists() and not (own / "brief.md").exists()
+    after = {p for p in tmp_path.rglob("*") if not p.is_relative_to(locs.state)}
+    assert after == before  # nothing written outside Rubban's folders
 
 
 def test_roster_explains_room_mentions(tmp_path: Path) -> None:

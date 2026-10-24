@@ -139,10 +139,29 @@ def test_the_console_record_can_be_listed_from_a_console() -> None:
     )
 
 
-def test_down_asks_first_unless_it_keeps_the_service() -> None:
-    assert parse("down").confirm == "down"  # type: ignore[union-attr]
-    assert parse("down --keep-service").confirm is None  # type: ignore[union-attr]
-    assert parse("up").confirm is None  # type: ignore[union-attr]
+@pytest.mark.parametrize(
+    ("line", "project", "confirm"),
+    [
+        ("down --board", "demo", "down"),  # stops the board, and this console with it
+        ("down --board", None, "down"),
+        ("down --all", "demo", "down"),  # every project, then the board
+        ("down --all", None, "down"),
+        ("down --all --keep-service", "demo", None),  # the board stays
+        ("down --keep-service --all", None, None),
+        ("down", "demo", None),  # the console's project only (012 FR-003): the board stays
+        ("down", None, None),  # what runs; stops nothing
+        ("down -w other", "demo", None),
+        ("down -w other", None, None),
+        ("up", "demo", None),
+    ],
+)
+def test_down_asks_first_only_when_it_stops_the_board(
+    line: str, project: str | None, confirm: str | None
+) -> None:
+    """012 FR-003: only the forms that really stop the board (and the console it hosts) ask."""
+    got = parse(line, project)
+    assert isinstance(got, cl.Run)
+    assert got.confirm == confirm, got
 
 
 def test_scan_fails_on_known_bad_when_the_rule_is_removed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -273,10 +292,10 @@ def test_only_rub_is_ever_started_and_every_line_is_recorded(state: Any) -> None
 
 def test_down_runs_only_after_yes(state: Any) -> None:
     rec = Recorder()
-    console(state, ["down", "n", "down", "y", "down --keep-service"], popen=rec)
+    console(state, ["down --board", "n", "down --all", "y", "down"], popen=rec)
     assert [x.reason for x in repo.console_lines(state)].count("declined") == 1
     assert [argv[4:] for argv, _env in rec.started] == [
-        ["down", "-w", "demo"], ["down", "-w", "demo", "--keep-service"],
+        ["down", "--all"], ["down", "-w", "demo"],
     ]  # fmt: skip
 
 
@@ -480,6 +499,7 @@ def test_all_projects_and_use_dash_leave_the_project_out(state: Any) -> None:
     """Review E2: ``--all`` (where the command declares it) and ``use -`` mean no project."""
     assert parse("status --all") == cl.Run(("status", "--all"), None, None, ("status",))
     assert parse("down --all").argv == ("down", "--all")  # type: ignore[union-attr]
+    assert parse("down --board").argv == ("down", "--board")  # type: ignore[union-attr]  # 012
     assert parse("conv rename x --all").argv == (  # type: ignore[union-attr]
         "conv", "rename", "-w", "demo", "x", "--all")  # fmt: skip
     rec = Recorder()

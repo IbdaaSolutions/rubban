@@ -54,14 +54,17 @@ class Action(StrEnum):
     PARTNER_SHELL = "partner.shell"
     # 009: open and use the rub console, a board terminal that runs rub commands only.
     CONSOLE = "console"
+    # 012: set up and manage projects, agents, the lead's folder and scan folders, run the
+    # readiness check, delete removed records and reset Rubban (FR-026, FR-031, FR-032).
+    SETUP = "setup"
 
 
 # What changes Rubban's own configuration is the owner's (D-11 keeps everything else open).
 # A partner shell is full shell access with no session around it: the owner's too (W9.4). So is
-# the rub console, which can change everything Rubban manages (009 FR-003).
+# the rub console, which can change everything Rubban manages (009 FR-003), and 012's setup.
 OWNER_ONLY = frozenset(
     {Action.USERS_MANAGE, Action.PROJECT_SETTINGS, Action.BRIEF_EDIT, Action.SPACE_EDIT,
-     Action.PARTNER_SHELL, Action.CONSOLE}
+     Action.PARTNER_SHELL, Action.CONSOLE, Action.SETUP}
 )  # fmt: skip
 
 

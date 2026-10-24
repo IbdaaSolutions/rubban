@@ -142,6 +142,45 @@ asking for changes here" when two or more may.
 thread's own replies (each of its first three may end with a `[[title: …]]` line, kept in the
 reply as written), then the title stays. Renaming it yourself always wins.
 
+## Starting without a project, and onboarding
+
+(Added by the 012 branch. Decisions: [D-31 to D-34](docs/decisions.md). Command details:
+[specs/012-workspace-onboarding/contracts/cli.md](specs/012-workspace-onboarding/contracts/cli.md).)
+
+**Start and stop.** `rub up` (or `rub serve`, in the foreground) starts the board only and prints
+its address; no agent starts and `claude` and tmux are not needed yet. Start a project from Home,
+or with `rub up -w <project>`. `rub down -w <project>` stops that project and leaves the board up;
+`rub down --board` stops the board and leaves agents running; `rub down --all` stops everything
+(`--keep-service` keeps the board); plain `rub down` only lists what runs.
+
+**Setup link.** With no account yet, `rub up` prints a one-time link,
+`http://127.0.0.1:<port>/-/setup#<secret>`, to the terminal only. Open it within 15 minutes to
+create the owner account (it works once); a wizard then walks you through your first project.
+`rub user add <name>` still works. Like the rest of the board, the link is for your own machine or
+private network: never expose it to the public internet.
+
+**Folders to scan.** `rub folders add|rm PATH` and `rub folders list` name the folders the
+wizard scans for candidate agents. Rubban reads only what your own user can read, and never
+credential folders.
+
+**Readiness.** `rub doctor [-w <project>] [--json]` (and Settings) reports which tools are found,
+too old or missing, grouped by what needs them (the board, starting agents, the web terminal),
+the board's listening address, and per folder whether Claude Code **has run there before** (seen
+before / not yet / unknown, with its source and when it was checked). It reports; it never
+blocks.
+
+**Agents and the lead.** `rub member rename|archive|restore|relocate|refresh|rm` and
+`rub project archive|restore|rm` act only on what is stopped. Removing keeps the records readable,
+labelled "removed". The lead runs in Rubban's own folder by default; choose another with
+`rub lead folder PATH` (`--rubban` to go back, or `rub init --lead-folder`). Rubban warns about a
+clash with an agent's folder and writes nothing into the chosen one. The lead's roster travels in
+its appended prompt. Plan documents are not shown for a lead in a chosen folder.
+
+**Danger zone.** `rub purge-removed` deletes the kept records of removed agents and projects.
+`rub reset` stops everything and deletes everything Rubban stores, back to first start; your
+folders and Claude Code's data are never touched. Each asks you to type a confirmation word (on
+the board, also your password).
+
 ## Session actions
 
 (Added by the 006 branch. Platform facts, each labelled MEASURED / INFERRED / GUESSED:
@@ -272,9 +311,10 @@ command text.
 ```bash
 uv tool install .      # from a checkout; the built board ships inside the package
 rub -h
-rub user add owner     # the first board user becomes the owner; prompts for a password
-rub init ~/path/to/workspace-root
-rub up
+rub up                 # starts the board and prints a one-time setup link for the owner account
+# or on the host: rub user add owner   (the first board user becomes the owner)
+rub init ~/path/to/workspace-root      # or use the board's wizard
+rub up -w <project>    # start a project's agents
 ```
 
 The board listens on `127.0.0.1:8420` by default. To reach it from other devices on your LAN or

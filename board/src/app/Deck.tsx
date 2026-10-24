@@ -141,6 +141,7 @@ export function Deck({ layout, owner }: { layout: Layout; owner: boolean }) {
                   shown={shown}
                   messages={messages}
                   mini={layout === "phone"}
+                  archived={!!m.archived_at}
                 />
               ))}
             </ul>
@@ -161,6 +162,7 @@ export function Deck({ layout, owner }: { layout: Layout; owner: boolean }) {
                     <a className="roster-name touch-target" href={threadHref(project, m.name)}>
                       <Identity index={index} />
                       <Ltr value={m.name} />
+                      {m.archived_at && <span className="archived-tag">{t("deck.archived_tag")}</span>}
                       {sharedAge === undefined && rosterAge[i] && <span className="roster-age">{rosterAge[i]}</span>}
                       {sharedSrc === undefined && rosterSrc[i] && <span className="roster-src">{rosterSrc[i]}</span>}
                     </a>

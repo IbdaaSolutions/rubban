@@ -22,6 +22,7 @@ from rubban.config import spaces as spaces_mod
 from rubban.launch import resumable
 from rubban.launch.argv import copy_folder
 from rubban.service import auth, files, plans, summary, usage, workbench_files
+from rubban.service import setup as setup_mod
 from rubban.service.composer import (
     answerable,
     attach_block,
@@ -162,6 +163,22 @@ def restart_block(board: Board, conversation_id: str | None, *, waiting: bool) -
     return "not_resumable" if res.value == "no" else None
 
 
+def roster_changed(launch: repo.Launch, ws: cfg.Workspace | None) -> bool | None:
+    from rubban.launch import lead  # here: the lead's launch module reaches the service
+
+    if launch.kind != "lead_session" or launch.roster_hash is None or ws is None:
+        return None
+    return launch.roster_hash != lead.roster_hash(ws)
+
+
+def lead_folder_kind(c: repo.Conversation, ws: cfg.Workspace | None) -> str | None:
+    """012 FR-035: where a lead conversation's lead runs, ``rubban`` (Rubban's own folder) or
+    ``chosen``; null for an agent's conversation or a project that cannot be read."""
+    if c.member is not None or ws is None:
+        return None
+    return "chosen" if ws.lead.folder is not None else "rubban"
+
+
 def card_json(
     board: Board,
     launch: repo.Launch,
@@ -213,6 +230,9 @@ def card_json(
         "progress": progress(card, obs, now),
         "session": launch.tmux_session,
         "path": launch_path(board, launch, ws),
+        # 012 FR-036: a lead's roster changed since it started (null: not a lead, no roster
+        # recorded at its launch, or the project cannot be read).
+        "roster_changed": roster_changed(launch, ws),
         "source": card.source,
         "observed_at": card.observed_at.isoformat() if card.observed_at else None,
         "age_seconds": card.age_seconds(now),
@@ -334,6 +354,7 @@ def workspace_json(board: Board, ws: cfg.Workspace | None) -> dict[str, object]:
                 "name": m.name,
                 "role": m.role,
                 "path": str(m.path),
+                "archived_at": m.archived_at.isoformat() if m.archived_at else None,
                 "stopped": stop_json(board, ws.name, m.name, "member_session"),
             }
             for m in ws.members
@@ -401,6 +422,7 @@ def conversation_json(
         # 011: its ticket and fixed thread label (null before tickets)
         "ticket": c.ticket_id, "thread_ref": c.thread_ref if c.ticket_id else None,
         "ref": conversation_ref(board, c, ws),
+        "lead_folder_kind": lead_folder_kind(c, ws),
         "former_member": c.member is not None and c.member not in members,
         "title": c.title, "title_source": c.title_source, "state": c.state,
         "start_mode": c.start_mode, "origin": c.origin, "origin_id": c.origin_id,
@@ -798,6 +820,7 @@ def ticket_json(
 
     prefix = ws.ticket_prefix
     members = {m.name for m in ws.members}
+    archived = {m.name for m in ws.members if m.archived_at is not None}  # 012 FR-015
     roster: list[dict[str, object]] = []
     for e in repo.roster(board.conn, t.id, with_removed=detail):
         latest = repo.latest_thread(board.conn, t.id, e.agent)
@@ -805,6 +828,7 @@ def ticket_json(
         first = e.agent == t.started_agent
         roster.append({
             "agent": e.agent, "former_member": bool(e.agent) and e.agent not in members,
+            "archived": e.agent in archived,
             "address": launch.session_name if launch is not None and launch.session_name else
             tickets.address(prefix, t.number, e.agent, first=first, worktree=None),
             "thread_ref": latest.thread_ref if latest is not None else None,
@@ -846,6 +870,29 @@ def thread_names(ws: cfg.Workspace) -> list[str]:
     return [repo.ROOM, *(m.name for m in ws.members)]
 
 
+def summary_message(board: Board, user: auth.User) -> dict[str, object]:
+    """The live ``summary``: every project as this viewer sees it, the spaces' revision, and
+    (012) whether the first owner exists yet, for the first-start state."""
+    return {
+        "type": "summary",
+        "projects": project_summaries(board, user),
+        "spaces_revision": spaces_mod.revision(board.locs),
+        "setup": {"owner_exists": setup_mod.owner_exists(board.conn)},
+        "reset": reset_json(board),
+    }
+
+
+def reset_json(board: Board) -> dict[str, object] | None:
+    """012 R11: ``{phase}`` while a reset runs (``stopping``, ``deleting``); after a start that
+    found one cut short, ``interrupted`` (nothing was deleted) or ``finished``; else None."""
+    from rubban.store import reset as reset_mod  # here: reset reaches the launch layer
+
+    found = reset_mod.status(board.locs)
+    if found is not None:
+        return {"phase": found["phase"]}
+    return {"phase": board.reset_note} if board.reset_note else None
+
+
 async def live_snapshot(board: Board, user: auth.User, ws: WebSocket) -> list[dict[str, object]]:
     """What a live connection receives on connect and on every broadcast: a summary of every
     project, then the viewed project's workspace, cards and changed threads. Threads are
@@ -853,11 +900,7 @@ async def live_snapshot(board: Board, user: auth.User, ws: WebSocket) -> list[di
     workspace = board.workspace(board.views.get(ws))
     project = workspace.name if workspace is not None else None
     out: list[dict[str, object]] = [
-        {
-            "type": "summary",
-            "projects": project_summaries(board, user),
-            "spaces_revision": spaces_mod.revision(board.locs),
-        },
+        summary_message(board, user),
         {"type": "workspace", "project": project, **workspace_json(board, workspace)},
         {"type": "cards", "project": project, "cards": cards_for(board, user, workspace)},
     ]
@@ -965,9 +1008,7 @@ async def broadcast_summaries(board: Board) -> None:
             await close_socket(board, ws)
             continue
         try:
-            await ws.send_json({"type": "summary",
-                                "projects": project_summaries(board, session.user),
-                                "spaces_revision": spaces_mod.revision(board.locs)})  # fmt: skip
+            await ws.send_json(summary_message(board, session.user))
         except Exception:
             # As in broadcast: never a silent stale Home; the viewer reconnects for a snapshot.
             log.exception("summary update failed; closing the viewer's feed")
@@ -1015,11 +1056,12 @@ def project_summary(
 
 
 def project_summaries(
-    board: Board, user: auth.User, space: str | None = None
+    board: Board, user: auth.User, space: str | None = None, *, archived: bool = False
 ) -> list[dict[str, object]]:
-    """Every project grouped by space order, unassigned ones last; only ``space``'s when given."""
+    """Every project grouped by space order, unassigned ones last; only ``space``'s when given.
+    Archived projects are left out (012 FR-021); with ``archived``, only they are listed."""
     found = board_spaces(board)
-    names = spaces_mod.ordered(found, board.projects())
+    names = spaces_mod.ordered(found, board.active_projects(archived=archived))
     rows = [project_summary(board, user, name, found) for name in names]
     return [r for r in rows if space is None or r["space"] == space]
 

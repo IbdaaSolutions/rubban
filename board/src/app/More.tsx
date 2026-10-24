@@ -45,7 +45,10 @@ export function More({ owner }: { owner: boolean }) {
           </button>
         </li>
         {owner && here && row("settings", t("settings_project.title"), href({ name: "settings", project: here }))}
+        {here && row("team", t("agents.title"), href({ name: "manage_agents", project: here }))}
         {owner && row("users", t("inav.users"), "/-/users")}
+        {owner && row("check_passing", t("readiness.title"), href({ name: "readiness" }))}
+        {owner && row("flag", t("danger.title"), href({ name: "danger" }))}
         {consoleOffered && (
           <li>
             <button type="button" className="more-row" onClick={() => openConsole()}>

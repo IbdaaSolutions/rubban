@@ -9,7 +9,8 @@ import { busyOf } from "../../src/app/AgentChoice";
 import { entryId, queueOf } from "../../src/app/Queue";
 import { permissionKeys, reopens } from "../../src/app/LeftPane";
 import { sharedSignature } from "../../src/app/sharedDismissed";
-import { href, legacy, parse } from "../../src/app/router";
+import { href, itemOf, legacy, parse, withItem } from "../../src/app/router";
+import { overlayView } from "../../src/app/NeedsYouOverlay";
 import {
   aboutKey,
   agentGlyph,
@@ -144,10 +145,13 @@ test("clean addresses (FR-005a) round-trip, odd and Arabic project names include
     "/-/usage?range=7d",
     "/-/users",
     "/-/spaces",
+    "/-/new-project",
     "/-/more",
     "/",
   ])
     expect(round(a), a).toBe(a);
+  // 012: the setup wizard's page is the board's own, never a project called "new-project".
+  expect(parse("/-/new-project")).toEqual({ name: "new_project" });
   // Odd names are percent-encoded once, and read back as they were.
   for (const name of ["مرفأ", "a b", "x/y", "50%", "ha?#"]) {
     const route = { name: "ticket" as const, project: name, ref: "HA-1", thread: null };
@@ -201,6 +205,32 @@ test("the queue: permissions first, then the Lead's requests, then the rest; a r
   const q = queueOf([p]);
   expect(q.map((e) => e.kind)).toEqual(["permission", "agent_request", "reply"]);
   expect(q.map(entryId)).toEqual(["k-site", "rq1", "k-studio"]);
+});
+
+test("012 US9: an item over the page keeps the page's address; answered here moves on, elsewhere says so", () => {
+  // ?item= is added to and dropped from the page's own address, nothing else of it changing.
+  expect(withItem("/harbour/HA-3?agent=docs", "rq1")).toBe("/harbour/HA-3?agent=docs&item=rq1");
+  expect(withItem("/harbour/HA-3?agent=docs&item=rq1", null)).toBe("/harbour/HA-3?agent=docs");
+  expect(itemOf("?pane=open&item=k-site")).toBe("k-site");
+  expect(parse("/harbour/HA-3", "?item=rq1")).toEqual(parse("/harbour/HA-3", ""));
+  const card = (name: string, lane: "waiting_on_me" | "ready_to_review") => ({
+    name, kind: "member_session" as const, lane, card: `k-${name}`, reason: null, error: false, observed_at: "2026-10-22T10:00:00Z",
+  });
+  const request = { kind: "agent_request" as const, request: "rq1", ticket: "t3", ref: "HA-3", title: "", agent: "docs", requested_at: "2026-10-22T09:00:00Z", holders: [] };
+  const all = queueOf([{ project: "harbour", needs_you_items: [request, card("site", "waiting_on_me"), card("studio", "ready_to_review")] } as unknown as ProjectSummary]);
+  const shown = overlayView(all, "rq1", null, false);
+  expect(shown).toMatchObject({ kind: "item", index: 1, total: 3 });
+  const rest = all.filter((e) => entryId(e) !== "rq1");
+  const seen = shown.kind === "item" ? shown.entry : null;
+  // Answered here: the next item, 1 of 2; the last one answered: none, the overlay closes.
+  expect(overlayView(rest, "rq1", seen, true)).toMatchObject({ kind: "advance", next: { item: { card: "k-site" } } });
+  expect(overlayView([], "rq1", seen, true)).toEqual({ kind: "advance", next: null });
+  // Answered elsewhere or expired: no longer needs you, no action, the next one offered (FR-043).
+  expect(overlayView(rest, "rq1", seen, false)).toMatchObject({ kind: "gone", entry: seen, total: 2 });
+  // A reply read here stays readable once it left the queue by being read.
+  const reply = all.find((e) => e.kind === "reply") ?? null;
+  expect(overlayView(rest.filter((e) => e !== reply), "k-studio", reply, false)).toEqual({ kind: "held", entry: reply });
+  expect(overlayView(null, "rq1", null, false)).toEqual({ kind: "loading" });
 });
 
 test("the lead's state words are its own keys (in Arabic they agree with the lead session)", () => {

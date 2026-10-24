@@ -114,7 +114,7 @@ explicit; an independently started board never disappears because a project stop
 
 - When no owner exists, `rub up` (and `rub serve`) generate a secret of 32 random bytes
   (`secrets.token_urlsafe(32)`), store only its SHA-256 and expiry (15 min) in a `setup_token`
-  row (one row; a new one replaces it), and print `http://<address>/setup#<secret>`.
+  row (one row; a new one replaces it), and print `http://<address>/-/setup#<secret>`.
 - The secret is in the URL **fragment**, which browsers never send to the server, so it never
   reaches access logs or `Referer`; the setup page reads it, removes it from the address bar
   (`history.replaceState`) and sends it only in the body of `POST /api/v1/setup/owner` with the
@@ -124,8 +124,8 @@ explicit; an independently started board never disappears because a project stop
   constant time, not expired, not used → create the owner (existing `create_user`), mark the token
   used, start a signed-in session. Otherwise 403 `setup_invalid` / 409 `owner_exists`, creating
   nothing. `rub user add` takes the same write lock, so exactly one owner wins a race.
-- The setup routes (`GET /setup` static page, `POST /api/v1/setup/owner`) are the only
-  unauthenticated routes added; both are rate-limited like sign-in.
+- The setup routes (`GET /-/setup` static page, `POST /api/v1/setup/owner`) are the only
+  unauthenticated routes added; the POST is rate-limited like sign-in (the static page needs no limit: it consumes nothing).
 
 **Alternatives**: token in the query string (rejected: logs, history, referrers); a printed PIN
 (rejected: weaker, and still needs a page).
@@ -157,7 +157,9 @@ checks (FR-018a) compare resolved paths: equal, ancestor or descendant, across a
   before opening. This is the pattern `paths.dir_at` already uses for Rubban's folders. The test
   swaps a directory for a link between the check and the open (a hook in the walker).
 - Skip set (never entered): the existing `SKIP_DIRS`; Rubban's config and state folders; the Claude
-  config folder (`CLAUDE_CONFIG_DIR` or `~/.claude`) and `~/.claude.json`'s folder entries; `~/.ssh`,
+  config folder (`CLAUDE_CONFIG_DIR` or `~/.claude`) (`~/.claude.json`'s folder entries are NOT
+  in the set: reading that file would itself break Principle I, and those entries are the user's
+  project folders, not credential paths; decided at the Phase 4 review, 2026-10-23); `~/.ssh`,
   `~/.gnupg`, `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.netrc`,
   `~/Library/Keychains`, `~/Library/Application Support/com.apple.TCC`. Hidden folders are never
   candidates (as `rub init`). A test scans a fixture home holding these and asserts no file in
@@ -171,6 +173,8 @@ checks (FR-018a) compare resolved paths: equal, ancestor or descendant, across a
 removable and network volumes) are granted per responsible app. A service started from a terminal
 runs with that terminal app as its responsible process, so it inherits the terminal's grants
 (INFERRED from Apple's TCC "responsible process" behaviour; checked manually in quickstart Q5).
+
+Q5 not run on this machine: manual check pending.
 Rubban never triggers or answers a prompt; a refusal shows "macOS refused access to this folder
 for <terminal app>; allow it in System Settings → Privacy & Security → Files and Folders, then
 try again".
@@ -276,6 +280,17 @@ the DB part atomic.
 | H2 | Does `plansDirectory` accept a Rubban folder given with `--add-dir`? | same file |
 | H3 | Start + one turn + stop of a lead in a chosen folder changes nothing in it | same file |
 
+### Host test results (MEASURED 2026-10-23, Claude Code 2.1.309, `tests/host/test_spike_lead_folder.py`)
+
+- **H1 passed**: a lead run in a folder holding its own `CLAUDE.md`, with `--append-system-prompt-file`
+  holding a roster, followed both in one reply (R2).
+- **H2 failed as the plan allowed**: with `plansDirectory` set to an absolute Rubban folder and that
+  folder's parent given with `--add-dir`, the plan was written to Claude Code's default plans folder,
+  not to the Rubban folder. A lead in a chosen folder therefore sets no `plansDirectory` and its plan
+  documents are not shown (R3).
+- **H3 passed**: a turn in the chosen folder left its file list, contents and mtimes unchanged (R6).
+  The snapshot used was checked to notice an edited file and a new entry.
+
 ## Open after planning
 
-- If H2 fails, plan documents are not shown for chosen-folder leads (R3); recorded on the board.
+- H2 failed (above): plan documents are not shown for chosen-folder leads (R3); recorded on the board.

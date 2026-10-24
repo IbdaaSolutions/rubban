@@ -340,3 +340,16 @@ def test_dropping_takes_the_launch_and_keeps_terminal_work(conn: sqlite3.Connect
     assert plan is not None and plan.five_pct == 40
     assert conn.execute("SELECT launch_id FROM plan_usage").fetchone()[0] is None
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_012_old_thread_refs_resolve_through_a_rename(conn: sqlite3.Connection) -> None:
+    """FR-017 (research R1): after a rename, a thread reference typed with the old name
+    (``api``, ``api-2``) reads as the agent's current one; an unknown suffix stays unresolved."""
+    tid = _ticket(conn)
+    repo.create_conversation(conn, workspace="alpha", member="api", folder="/w/api",
+                             ticket_id=tid, thread_ref="api-2")  # fmt: skip
+    repo.rename_agent(conn, "alpha", "api", "svc", "id-api")
+    members = {"id-api": "svc"}
+    assert repo.alias_thread_ref(conn, "alpha", "api-2", members) == "svc-2"
+    assert repo.thread_by_ref(conn, tid, "svc-2") is not None
+    assert repo.alias_thread_ref(conn, "alpha", "web", members) is None

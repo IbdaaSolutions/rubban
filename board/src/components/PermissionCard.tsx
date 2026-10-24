@@ -30,6 +30,7 @@ export function PermissionCard({
   messages = [],
   form = "full",
   onDone = () => undefined,
+  onTerminal,
 }: {
   project: string | null;
   thread: string;
@@ -38,12 +39,14 @@ export function PermissionCard({
   messages?: RoomMessage[];
   form?: PermissionForm;
   onDone?: (notice: string) => void;
+  /** 012 US9: open the session's terminal in place (over the page), instead of its own page. */
+  onTerminal?: () => void;
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const terminal = card.terminal_available && (
-    <button type="button" className="button perm-terminal touch-target" onClick={() => openTerminal(project, thread, card.id)}>
+    <button type="button" className="button perm-terminal touch-target" onClick={() => (onTerminal ? onTerminal() : openTerminal(project, thread, card.id))}>
       <Icon name="terminal" size={18} />
       <span>{t("perm.answer_in_terminal")}</span>
     </button>

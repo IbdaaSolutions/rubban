@@ -23,6 +23,41 @@ PUBLIC = {
     ("GET", "/i18n/{locale}/{namespace}.json"),
     ("GET", "/{path:path}"),  # the board's static files: they reveal no state
 }
+# 012 (FR-007, SC-004): the setup link's page and request, the ONLY routes 012 adds without
+# sign-in. They refuse every caller without a valid link (tests/contract/test_setup_api.py).
+SETUP = {
+    ("GET", "/-/setup"),
+    ("POST", "/api/v1/setup/owner"),
+}
+UNAUTHENTICATED = PUBLIC | SETUP
+# 012 (FR-027, SC-004): the setup work after sign-in, owner only through ``Action.SETUP``. Each
+# new route is listed here in the change that adds it (review carry-over, Phase 3).
+OWNER_SETUP = {
+    ("GET", "/api/v1/scan-folders"),
+    ("POST", "/api/v1/scan-folders"),
+    ("DELETE", "/api/v1/scan-folders"),
+    ("GET", "/api/v1/folders/browse"),
+    ("POST", "/api/v1/scan"),
+    ("GET", "/api/v1/inherited"),
+    ("GET", "/api/v1/readiness"),
+    ("POST", "/api/v1/projects"),
+    # Agents page and project lifecycle (T023, T026, T031, T034).
+    ("POST", "/api/v1/projects/{project}/agents"),
+    ("PATCH", "/api/v1/projects/{project}/agents/{agent}"),
+    ("DELETE", "/api/v1/projects/{project}/agents/{agent}"),
+    ("POST", "/api/v1/projects/{project}/agents/{agent}/archive"),
+    ("POST", "/api/v1/projects/{project}/agents/{agent}/restore"),
+    ("POST", "/api/v1/projects/{project}/agents/{agent}/relocate"),
+    ("POST", "/api/v1/projects/{project}/agents/{agent}/refresh"),
+    ("PATCH", "/api/v1/projects/{project}/lead"),
+    ("POST", "/api/v1/projects/{project}/archive"),
+    ("POST", "/api/v1/projects/{project}/restore"),
+    ("DELETE", "/api/v1/projects/{project}"),
+    ("GET", "/api/v1/removed-projects"),
+    # Danger zone (T040).
+    ("POST", "/api/v1/danger/purge-removed"),
+    ("POST", "/api/v1/danger/reset"),
+}
 
 
 def routes(env: Env) -> list[tuple[str, str]]:
@@ -47,13 +82,29 @@ def concrete(path: str, env: Env, conversation_id: str = "none") -> str:
 def test_every_non_public_route_refuses_without_a_session(env: Env) -> None:
     checked = 0
     for method, path in routes(env):
-        if (method, path) in PUBLIC:
+        if (method, path) in UNAUTHENTICATED:
             continue
         r = env.client.request(method, concrete(path, env), json={})
         assert r.status_code == 401, (method, path, r.status_code)
         assert r.json()["error"]["code"] == "signed_out"
         checked += 1
     assert checked >= 10  # the scan really ran over the API
+
+
+def test_only_the_listed_routes_answer_without_a_session(env: Env) -> None:
+    """Every route that does not refuse a caller with no session is listed: the pre-012 public
+    ones and the setup routes, nothing else. A new unauthenticated route fails here."""
+    open_routes = set()
+    for method, path in routes(env):
+        r = env.client.request(method, concrete(path, env), json={})
+        body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+        refused = r.status_code == 401 and body.get("error", {}).get("code") == "signed_out"
+        if not refused:
+            open_routes.add((method, path))
+    assert open_routes == UNAUTHENTICATED
+    # The setup request answers a caller without the link with a refusal, never with data.
+    r = env.client.post("/api/v1/setup/owner", json={})
+    assert r.status_code == 403 and r.json()["error"]["code"] == "setup_invalid"
 
 
 def test_public_routes_work_without_a_session(env: Env) -> None:
@@ -86,7 +137,7 @@ def test_login_logout_cycle_and_cookie_flags(env: Env) -> None:
 def test_csrf_required_on_every_state_change(env: Env) -> None:
     env.login()
     for method, path in routes(env):
-        if method in ("GET",) or (method, path) in PUBLIC:
+        if method in ("GET",) or (method, path) in UNAUTHENTICATED:
             continue
         r = env.client.request(method, concrete(path, env), json={})
         assert r.status_code == 403 and r.json()["error"]["code"] == "csrf", (method, path)
@@ -173,7 +224,7 @@ def test_every_authenticated_route_calls_authorize_once(
     csrf = env.login("owner")
     # Stop routes last: they end the launch the other actions need to be running.
     for method, path in sorted(routes(env), key=lambda r: r[1].endswith("/stop")):
-        if (method, path) in PUBLIC:
+        if (method, path) in UNAUTHENTICATED:
             continue
         calls.clear()
         url = concrete(path, env, cid)
@@ -237,7 +288,7 @@ def test_denying_authorize_double_gives_403_everywhere(
     monkeypatch.setattr(console_mod, "authorize", deny)
     checked = consoles = 0
     for method, path in routes(Env(e.board, client, e.owner, e.other, e.launch_id)):
-        if (method, path) in PUBLIC:
+        if (method, path) in UNAUTHENTICATED:
             continue
         calls.clear()
         r = client.request(method, concrete(path, e), json={}, headers={"x-rubban-csrf": csrf})
@@ -362,3 +413,34 @@ def test_about_is_for_signed_in_users_only(env: Env) -> None:
     assert r.status_code == 401 and r.json()["error"]["code"] == "signed_out"
     env.login("brother")  # not the owner: still allowed
     assert env.client.get("/api/v1/about").status_code == 200
+
+
+def test_012_setup_routes_ask_for_setup_and_refuse_everyone_but_the_owner(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FR-027, SC-004: every 012 setup route exists, refuses a caller without a session (401),
+    asks ``authorize`` once for ``setup`` and refuses a signed-in non-owner with 403 before it
+    reads anything; a write without the CSRF header is refused too."""
+    import rubban.service.app as app_mod
+
+    assert set(routes(env)) >= OWNER_SETUP
+    for method, path in OWNER_SETUP:
+        r = env.client.request(method, path, json={})
+        assert (r.status_code, r.json()["error"]["code"]) == (401, "signed_out"), (method, path)
+    calls: list[str] = []
+    real = authz.authorize
+
+    def spy(user: auth.User, action: authz.Action, target: str | None = None) -> bool:
+        calls.append(action.value)
+        return real(user, action, target)
+
+    monkeypatch.setattr(app_mod, "authorize", spy)
+    csrf = env.login("brother")
+    for method, path in sorted(OWNER_SETUP):
+        if method != "GET":
+            r = env.client.request(method, path, json={})
+            assert r.status_code == 403 and r.json()["error"]["code"] == "csrf", (method, path)
+        calls.clear()
+        r = env.client.request(method, path, json={}, headers={"x-rubban-csrf": csrf})
+        assert r.json() == {"error": {"code": "forbidden", "params": {}}}, (method, path)
+        assert r.status_code == 403 and calls == ["setup"], (method, path, calls)

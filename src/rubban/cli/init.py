@@ -5,30 +5,33 @@ Writes only ``<config>/workspaces/<name>.toml`` — never anything under the roo
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from pathlib import Path
 
 import typer
 
+from rubban import paths
 from rubban.cli import picker
-from rubban.cli.common import Exit, fail, locations, save, say, warn, workspace_file
+from rubban.cli.common import (
+    Exit,
+    fail,
+    locations,
+    save,
+    say,
+    warn,
+    with_overlaps,
+    workspace_file,
+)
 from rubban.config import models as cfg
 from rubban.discovery import candidates as disc
 from rubban.discovery import inheritance as inh
-from rubban.launch import resumable
 from rubban.messages import msg
+from rubban.service import manage
 
-
-def opened_before(path: Path, claude_dir: Path | None = None) -> bool:
-    """Has Claude Code ever run in ``path``? Only checks that its project folder exists, in the
-    same Claude Code folder resume looks in (``CLAUDE_CONFIG_DIR`` when set, review W11).
-
-    (A never-opened folder shows the trust dialog on first launch; research E8, R6.) Nothing in
-    Claude's own files is read.
-    """
-    encoded = re.sub(r"[^A-Za-z0-9]", "-", str(path.resolve()))
-    return ((claude_dir or resumable.claude_home()) / "projects" / encoded).is_dir()
+# Has Claude Code ever run in a folder? (only its project folder's existence; discovery owns it)
+opened_before = disc.seen_before
 
 
 def _parse_numbers(raw: str, upper: int) -> list[int] | None:
@@ -79,7 +82,7 @@ def inheritance_checklist(member_path: Path) -> tuple[Path, ...]:
                 warn(f"cli:init.inherit.effect.{e}")
     for s in sources:
         if not s.excludable:
-            why = "user_rules" if s.kind is inh.Kind.RULES else s.kind
+            why = inh.why_fixed(s)
             say(
                 "cli:init.inherit.fixed",
                 kind=msg(f"cli:kinds.{s.kind}"),
@@ -161,8 +164,33 @@ def ask_commands() -> list[cfg.StartCommand]:
     return commands
 
 
+def with_lead_folder(
+    locs: paths.Locations, ws: cfg.Workspace, folder: Path, yes: bool
+) -> cfg.Workspace:
+    """``rub init --lead-folder`` (FR-035 to FR-038): the folder must exist and be readable and
+    never be one of Rubban's; its inherited files are offered as a member's are (nothing kept by
+    default, FR-036a); overlaps with agents are told and confirmed as the board does."""
+    chosen = folder.expanduser().absolute().resolve()
+    if not chosen.is_dir() or not os.access(chosen, os.R_OK | os.X_OK):
+        fail(Exit.PRECONDITION, "cli:manage.lead_folder_missing", path=chosen)
+    if cfg.lead_folder_is_rubbans(locs, chosen):
+        fail(Exit.PRECONDITION, "cli:manage.lead_folder_rubban")
+    say("cli:init.lead_folder", path=chosen)
+    kept = inheritance_checklist(chosen)
+    lead = ws.lead.model_copy(update={"folder": chosen, "inherit": kept,
+                                      "detected": disc.signals_for(chosen)})  # fmt: skip
+    planned = ws.model_copy(update={"lead": lead})
+    return with_overlaps(lambda c: manage.confirm_overlaps(locs, planned, c), yes)
+
+
 def run_init(
-    root: Path, name: str | None, from_file: Path | None, *, show_all: bool = False
+    root: Path,
+    name: str | None,
+    from_file: Path | None,
+    *,
+    show_all: bool = False,
+    lead_folder: Path | None = None,
+    yes: bool = False,
 ) -> None:
     if from_file is not None:
         try:
@@ -174,6 +202,8 @@ def run_init(
         locs = locations(protected=ws.protected_roots())
         if workspace_file(locs, ws.name).exists():
             fail(Exit.CONFLICT, "cli:init.exists", name=ws.name)
+        if lead_folder is not None:
+            ws = with_lead_folder(locs, ws, lead_folder, yes)
         target = save(locs, ws)
         say("cli:init.saved", path=target)
         return
@@ -226,6 +256,8 @@ def run_init(
         fail(Exit.USAGE, "cli:init.nothing_picked")
 
     ws = cfg.Workspace(name=ws_name, root=root, members=tuple(members))
+    if lead_folder is not None:
+        ws = with_lead_folder(locs, ws, lead_folder, yes)
     target = save(locs, ws)
     say("cli:init.saved", path=target)
 

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, type Space } from "../api";
@@ -185,6 +185,23 @@ function NewSpace({ busy, act }: { busy: boolean; act: (fn: () => Promise<unknow
   );
 }
 
+/** 012 FR-021: the archived projects, so a space names them as archived (back in it when
+ *  restored), never as gone. Empty until read; a failed read leaves them as the service names them. */
+function useArchived(): ReadonlySet<string> {
+  const [names, setNames] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    let live = true;
+    api.archivedProjects().then(
+      (r) => live && setNames(new Set((r.projects ?? []).map((p) => p.project))),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  return names;
+}
+
 function SpaceItem({
   space,
   position,
@@ -207,6 +224,9 @@ function SpaceItem({
   const [title, setTitle] = useState(space.title);
   const [deleting, setDeleting] = useState(false);
   const label = space.title || space.name;
+  const archivedSet = useArchived();
+  const archived = space.missing.filter((n) => archivedSet.has(n));
+  const missing = space.missing.filter((n) => !archivedSet.has(n));
   const elsewhere = (p: string) => spaces.spaces.find((s) => s.name !== space.name && s.projects.includes(p)) ?? null;
   // The whole list, in order (the service refuses names that are not projects now).
   const put = (projects: string[]) => act(() => api.setSpaceProjects(space.name, projects));
@@ -276,8 +296,11 @@ function SpaceItem({
           );
         })}
       </fieldset>
-      {space.missing.length > 0 && (
-        <p className="thread-notice">{t("spaces.missing", { names: new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(space.missing) })}</p>
+      {missing.length > 0 && (
+        <p className="thread-notice">{t("spaces.missing", { names: new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(missing) })}</p>
+      )}
+      {archived.length > 0 && (
+        <p className="thread-record-note">{t("spaces.archived_here", { names: new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(archived) })}</p>
       )}
       {deleting ? (
         <Confirm

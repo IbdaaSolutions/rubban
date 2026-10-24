@@ -1,7 +1,8 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, type ProjectSummary } from "../api";
+import { Icon } from "../components/Icon";
 import { Ltr } from "../components/Ltr";
 import { countOptions } from "../components/numbers";
 import { relativeAge } from "../components/time";
@@ -10,7 +11,7 @@ import { ROOM, useLive } from "./live";
 import { useLayout } from "./layout";
 import { entryId, Queue, queueOf, type QueueEntry } from "./Queue";
 import { QueueDetail } from "./QueueDetail";
-import { href, openProjectHref, recordHref, threadHref } from "./router";
+import { href, newProjectHref, openProjectHref, recordHref, threadHref } from "./router";
 import { groupBySpace, inFilter, shownFilter, useSpaceFilter, useSpaces } from "./spaceList";
 import { SpaceFilter, SpaceName } from "./Spaces";
 
@@ -59,14 +60,14 @@ const OUTCOME_KEY: Record<string, string> = {
   "failed:unsupported": "errors.unsupported_any", // no capability is named here
 };
 
-interface Missed {
+export interface Missed {
   name: string;
   lead: boolean;
   code: string;
   holder?: string;
 }
 
-function notStarted(r: {
+export function notStarted(r: {
   members?: Record<string, string>;
   lead?: string | null;
   detail?: Record<string, { conversation?: string }>;
@@ -127,13 +128,13 @@ function ProjectCard({ summary, grouped }: { summary: ProjectSummary; grouped: b
       <section aria-labelledby={heading}>
         {grouped ? (
           <h3 id={heading} className="project-name">
-            <a href={openProjectHref(name)}>
+            <a className="touch-link" href={openProjectHref(name)}>
               <Ltr value={name} />
             </a>
           </h3>
         ) : (
           <h2 id={heading} className="project-name">
-            <a href={openProjectHref(name)}>
+            <a className="touch-link" href={openProjectHref(name)}>
               <Ltr value={name} />
             </a>
           </h2>
@@ -227,6 +228,35 @@ function ProjectCard({ summary, grouped }: { summary: ProjectSummary; grouped: b
   );
 }
 
+/** 012 US1 (FR-002): the service has no project yet. Says what Rubban is waiting for; the owner
+ * gets the way to add one (the setup wizard), anyone else is told who adds projects. Offline, it
+ * says only that Rubban can't be reached and what it last said. */
+export function FirstStart({ owner, online = true }: { owner: boolean; online?: boolean }) {
+  const { t } = useTranslation();
+  // Offline, "Rubban is running" would be a claim nothing observed (Principle V): say it can't be
+  // reached, and that "no project" is what it last said.
+  const body = !online ? t("home.first_body_offline") : owner ? t("home.first_body_owner") : t("home.first_body");
+  return (
+    <section className="first-start" aria-labelledby="first-start-title">
+      <span className="first-start-icon" aria-hidden="true">
+        <Icon name="projects" size={32} />
+      </span>
+      <h2 id="first-start-title" className="first-start-title">
+        {t("home.first_title")}
+      </h2>
+      <p className="first-start-body" role={online ? undefined : "status"}>
+        {body}
+      </p>
+      {owner && (
+        <a className="button button-primary" href={newProjectHref}>
+          <Icon name="new" size={18} />
+          {t("home.add_project")}
+        </a>
+      )}
+    </section>
+  );
+}
+
 export function Home({ owner = false, open = null }: { owner?: boolean; open?: { project: string; card: string } | null }) {
   const { t, i18n } = useTranslation();
   const { projects, online } = useLive();
@@ -279,6 +309,25 @@ export function Home({ owner = false, open = null }: { owner?: boolean; open?: {
         />
       </div>
     );
+  // 012: no project at all. Nothing can need you and there is nothing to filter: the first start.
+  if (projects !== null && projects.length === 0)
+    return (
+      <div className="home-queue" data-first="true">
+        <section className="thread home" aria-labelledby="home-title">
+          <header className="thread-head">
+            <div className="thread-title-block">
+              <h1 id="home-title" className="thread-title">
+                {t("home.title")}
+              </h1>
+            </div>
+          </header>
+          <div className="history-body home-body">
+            <FirstStart owner={owner} online={online} />
+            {owner && <ArchivedProjects />}
+          </div>
+        </section>
+      </div>
+    );
   return (
     <div className="home-queue">
       <nav className="queue-pane" aria-label={t("queue.label")}>
@@ -304,11 +353,15 @@ export function Home({ owner = false, open = null }: { owner?: boolean; open?: {
                   {t("spaces.manage")}
                 </a>
               )}
+              {owner && (
+                <a className="button" href={newProjectHref}>
+                  <Icon name="new" size={18} />
+                  {t("home.add_project")}
+                </a>
+              )}
             </div>
             <h2 className="visually-hidden">{t("home.title")}</h2>
-            {projects.length === 0 ? (
-              <p className="empty">{t("board.no_workspace_title")}</p>
-            ) : shown.length === 0 ? (
+            {shown.length === 0 ? (
               <p className="empty">{t("spaces.filter_empty")}</p>
             ) : grouped ? (
               groups.map((g) => {
@@ -335,10 +388,89 @@ export function Home({ owner = false, open = null }: { owner?: boolean; open?: {
                 ))}
               </ul>
             )}
+            {owner && <ArchivedProjects />}
           </>
         )}
       </div>
     </section>
     </div>
+  );
+}
+
+/** 012 US4 (FR-021): the owner's archived projects, folded until asked for, each restorable.
+ *  Read when opened and after each restore: never a list from before shown as current. */
+function ArchivedProjects() {
+  const { t } = useTranslation();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState(0);
+  const [got, setGot] = useState<{ asked: number; names: string[] | null; failed: string | null } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    api.archivedProjects().then(
+      (r) => live && setGot({ asked, names: (r.projects ?? []).map((p) => p.project), failed: null }),
+      (err: unknown) => live && setGot({ asked, names: null, failed: refusalText(t, err) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [open, asked, t]);
+  const names = got?.asked === asked ? got.names : null;
+  const restore = async (name: string) => {
+    setBusy(name);
+    setFailed(null);
+    try {
+      await api.restoreProject(name);
+      setAsked((n) => n + 1);
+    } catch (err) {
+      setFailed(refusalText(t, err));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section className="archived-projects" aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`} className="threads-heading">
+        <button type="button" className="button button-quiet" aria-expanded={open} aria-controls={`${id}-list`} onClick={() => setOpen((o) => !o)}>
+          {t("home.archived")}
+        </button>
+      </h2>
+      {open && (
+        <div id={`${id}-list`}>
+          {got?.asked === asked && got.failed && (
+            <p className="thread-result" role="alert">
+              {got.failed}
+            </p>
+          )}
+          {names === null && !(got?.asked === asked && got.failed) && <p className="empty">{t("board.loading")}</p>}
+          {names !== null && names.length === 0 && <p className="empty">{t("home.archived_none")}</p>}
+          {names !== null && names.length > 0 && (
+            <ul className="project-cards">
+              {names.map((n) => (
+                <li key={n} className="project-card" data-archived="true">
+                  <p className="project-name">
+                    <Ltr value={n} />
+                  </p>
+                  <p className="thread-record-note">{t("home.archived_note")}</p>
+                  <div className="action-buttons">
+                    <button type="button" className="button button-primary" disabled={busy !== null} onClick={() => void restore(n)} aria-label={t("home.restore_named", { name: n })}>
+                      {t("home.restore")}
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {failed && (
+            <p className="thread-result" role="alert">
+              {failed}
+            </p>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

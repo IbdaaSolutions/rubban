@@ -6,7 +6,10 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import pytest
+
 from rubban import paths
+from rubban.config import models as cfg
 from rubban.service.reconcile import Reconciler
 from rubban.store import db, repo
 
@@ -95,3 +98,77 @@ def test_a_death_recorded_before_the_cleanup_existed_is_cleaned_on_the_next_tick
     Reconciler(conn, "*", locs=locs).tick()
     assert repo.folder_holder(conn, FOLDER) is None
     assert not repo.is_live(conn, cid)
+
+
+# --- 012 FR-018a: one folder, several projects: the lowest limit applies (T007) ----------------
+
+
+def _shared_projects(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> tuple[cfg.Workspace, cfg.Workspace]:
+    """``demo`` (limit 3) and ``other`` (limit 1), whose member ``shared`` works in demo's
+    ``api`` folder; both saved, as a launch reads them."""
+    high = ws.model_copy(update={"tickets": cfg.TicketsCfg(folder_limit=3)})
+    root = tmp_path / "other-root"
+    (root / "svc").mkdir(parents=True)
+    low = cfg.Workspace.model_validate({
+        "name": "other", "root": str(root), "lead": {"enabled": False},
+        "tickets": {"folder_limit": 1},
+        "members": [{"name": "svc", "path": str(root / "svc")},
+                    {"name": "shared", "path": str(ws.members[0].path)}],
+    })  # fmt: skip
+    for w in (high, low):
+        cfg.save_workspace(locs, w)
+    return high, low
+
+
+@pytest.mark.parametrize("low_first", [True, False])
+def test_projects_sharing_a_folder_never_pass_the_lowest_limit(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path, low_first: bool
+) -> None:
+    """FR-018a: limits 1 and 3 on one folder: whichever project starts first, the folder never
+    runs more than one thread; an archived project's limit no longer counts."""
+    from rubban.launch import conversation as conv
+    from rubban.service import manage
+
+    conn = db.connect(locs.database)
+    high, low = _shared_projects(locs, ws, tmp_path)
+    folder = repo.canonical_folder(str(ws.members[0].path))
+    starts = [(low, "shared"), (high, "api")]
+    if not low_first:
+        starts.reverse()
+    first = conv.start(locs, conn, starts[0][0], member=starts[0][1])
+    for project, member in (starts[1], starts[0], starts[1]):
+        with pytest.raises(conv.LaunchRefusedError) as exc:
+            conv.start(locs, conn, project, member=member, alongside=True)
+        assert exc.value.code == "folder_held"
+        assert exc.value.params["conversation"] == first.conversation_id
+    assert repo.folder_holders(conn, folder) == [first.conversation_id]
+    assert conv.effective_folder_limit(locs, folder, current=high) == 1
+    assert conv.effective_folder_limit(locs, folder, current=low) == 1
+    assert conv.stop(conn, starts[0][0], first.conversation_id, locs=locs)
+    # Archived, ``other`` no longer uses the folder: demo's own limit of three applies again.
+    manage.archive_project(locs, "other", source="cli")
+    assert conv.effective_folder_limit(locs, folder, current=high) == 3
+    three = [conv.start(locs, conn, high, member="api", alongside=True) for _ in range(3)]
+    assert len(repo.folder_holders(conn, folder)) == len(three) == 3
+
+
+def test_a_lead_folder_shared_with_a_member_counts_its_projects_limit(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """FR-018a: a project whose lead works in a member's folder brings its limit to it."""
+    from rubban.launch import conversation as conv
+
+    high = ws.model_copy(update={"tickets": cfg.TicketsCfg(folder_limit=3)})
+    cfg.save_workspace(locs, high)
+    root = tmp_path / "third-root"
+    (root / "x").mkdir(parents=True)
+    third = cfg.Workspace.model_validate({
+        "name": "third", "root": str(root), "tickets": {"folder_limit": 2},
+        "lead": {"enabled": True, "folder": str(ws.members[0].path)},
+        "members": [{"name": "x", "path": str(root / "x")}],
+    })  # fmt: skip
+    cfg.save_workspace(locs, third)
+    assert conv.effective_folder_limit(locs, ws.members[0].path, current=high) == 2
+    assert conv.effective_folder_limit(locs, ws.members[1].path, current=high) == 3

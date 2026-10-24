@@ -93,7 +93,12 @@ def evaluate(tool: str, version_output: str | None) -> ToolCheck:
     return ToolCheck(tool, status, found, required)
 
 
-_VERSION_ARGS = {"claude": ["--version"], "tmux": ["-V"], "ttyd": ["--version"]}
+# The argv each tool prints its version with (no shell; also used by service/readiness).
+VERSION_ARGS: dict[str, tuple[str, ...]] = {
+    "claude": ("--version",),
+    "tmux": ("-V",),
+    "ttyd": ("--version",),
+}
 
 
 def _version_output(tool: str) -> str | None:
@@ -102,7 +107,7 @@ def _version_output(tool: str) -> str | None:
         return None
     try:
         r = subprocess.run(  # noqa: S603 — fixed argv, no shell
-            [exe, *_VERSION_ARGS[tool]], capture_output=True, text=True, timeout=_TIMEOUT
+            [exe, *VERSION_ARGS[tool]], capture_output=True, text=True, timeout=_TIMEOUT
         )
     except subprocess.TimeoutExpired, OSError:
         return ""  # present but unusable -> UNPARSEABLE, never a pass

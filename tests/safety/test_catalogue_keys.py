@@ -11,6 +11,7 @@ import json
 import re
 from pathlib import Path
 
+from rubban.cli.common import _REFUSALS as REFUSALS_CLI  # pyright: ignore[reportPrivateUsage]
 from rubban.cli.conversation import REFUSALS
 from rubban.cli.session import STATUS_LINE_LAYERS
 from rubban.config.brief import ERRORS as BRIEF_ERRORS
@@ -21,6 +22,7 @@ from rubban.launch.lead import LEAD_OUTCOMES
 from rubban.launch.project import MEMBER_OUTCOMES
 from rubban.launch.settings import SHOWN_OUTCOMES
 from rubban.paths import LOCATION_CODES
+from rubban.store.repo import SETTING_SOURCES
 
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src" / "rubban"
@@ -48,6 +50,8 @@ DYNAMIC = {
     # 008: `rub status --show-config`'s status line row, from the code's own lists.
     "cli:status.status_line.": sorted(SHOWN_OUTCOMES),
     "cli:status.status_line_layer.": list(STATUS_LINE_LAYERS),
+    # 012: `rub folders list` words where each scan folder was added from.
+    "cli:folders.item_": list(SETTING_SOURCES),
 }
 
 
@@ -103,6 +107,81 @@ def test_every_used_key_exists_in_every_locale() -> None:
 
 def test_scanner_finds_literal_keys() -> None:
     assert "cli:help.app" in literal_keys()
+
+
+# --- service.manage refusals: every code raised has CLI wording (012) ----------------------------
+
+MANAGE = SRC / "service" / "manage.py"
+_PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
+
+
+def manage_raises(source: str) -> list[tuple[str, set[str]]]:
+    """Every ``ManageError("code", **params)`` in ``source``: its literal code and the names of
+    its params. Codes passed on from the models (``exc.code``) are validation codes, shown by
+    ``cli:errors.config_invalid``."""
+    found: list[tuple[str, set[str]]] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        f = node.func
+        name = f.id if isinstance(f, ast.Name) else getattr(f, "attr", "")
+        first = node.args[0]
+        if (
+            name == "ManageError"
+            and isinstance(first, ast.Constant)
+            and isinstance(first.value, str)
+        ):
+            found.append((first.value, {k.arg for k in node.keywords if k.arg}))
+    return found
+
+
+def manage_codes(source: str) -> set[str]:
+    return {code for code, _params in manage_raises(source)}
+
+
+def missing_refusal_keys(source: str) -> list[str]:
+    """Codes raised in ``source`` whose refusal key (``refused()``'s own mapping, else
+    ``cli:manage.<code>``) is absent from some locale: they would show the generic fallback."""
+    locales = [p for p in (REPO / "i18n").iterdir() if p.is_dir() and not p.name.startswith("_")]
+    trees = {loc.name: json.loads((loc / "cli.json").read_text("utf-8")) for loc in locales}
+    missing: list[str] = []
+    for code, params in manage_raises(source):
+        if code == "unsafe_location":  # worded by cli:errors.location.<reason>
+            continue
+        key = REFUSALS_CLI.get(code, f"cli:manage.{code}")
+        for loc, tree in trees.items():
+            text = _text(tree, key.partition(":")[2])
+            if text is None:
+                missing.append(f"{loc}: {key}")
+            elif unknown := set(_PLACEHOLDER.findall(text)) - params:
+                # a placeholder the raise never passes also falls back (MissingMessageError)
+                missing.append(f"{loc}: {key} needs {sorted(unknown)}")
+    return sorted(set(missing))
+
+
+def _text(tree: dict[str, object], dotted: str) -> str | None:
+    node: object = tree
+    for part in dotted.split("."):
+        if not isinstance(node, dict):
+            return None
+        node = node.get(part)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    return node if isinstance(node, str) else None
+
+
+def test_every_manage_refusal_has_cli_wording() -> None:
+    codes = manage_codes(MANAGE.read_text("utf-8"))
+    assert {"agent_live", "stale", "no_agents"} <= codes  # the scan really ran
+    assert missing_refusal_keys(MANAGE.read_text("utf-8")) == []
+
+
+def test_manage_refusal_scan_catches_known_bad() -> None:
+    planted = 'raise ManageError("no_such_refusal", name=n)\nraise manage.ManageError("stale")'
+    assert manage_codes(planted) == {"no_such_refusal", "stale"}
+    missing = missing_refusal_keys(planted)
+    assert missing and all(m.endswith("cli:manage.no_such_refusal") for m in missing)
+    # agent_live's wording names the agent: a raise without ``name`` would show the fallback
+    unnamed = missing_refusal_keys('raise ManageError("agent_live")')
+    assert unnamed and all(m.endswith("cli:manage.agent_live needs ['name']") for m in unnamed)
 
 
 # --- the board: every literal t("key") in board/src exists in every locale ------------------------

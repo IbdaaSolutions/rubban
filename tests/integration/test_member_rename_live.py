@@ -52,3 +52,36 @@ def test_rename_and_removal_keep_records_across_reconnects(
         [live.receive_json() for _ in range(5)]
     assert _count(e, "api") == 1
     assert lead_id is not None
+
+
+def test_012_rub_member_rename_keeps_threads_and_old_refs_and_waits_for_a_stop(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, ws, tmp_path: Path
+) -> None:
+    """SC-009, FR-017: `rub member rename` is refused while the member runs (exit 4); once
+    stopped, its conversation follows the new name and the old thread reference still opens."""
+    from rubban.launch import conversation as conv
+    from rubban.store import db
+    from tests.integration.test_conversation_launch import started, wait, window_alive
+    from tests.integration.test_up_down import invoke
+
+    conn = db.connect(locs.database)
+    first = conv.start(locs, conn, ws, member=None)  # the lead starts the ticket
+    s = conv.join(
+        locs,
+        conn,
+        ws,
+        ticket=str(repo.get_conversation(conn, first.conversation_id).ticket_id),
+        member="api",
+    )  # type: ignore[union-attr]
+    assert started(tmp_path, 2) and wait(lambda: window_alive("rub_demo_api"))
+    code, out = invoke("member", "rename", "api", "svc", "-w", "demo")
+    assert code == 4, out
+    conv.stop(conn, ws, s.conversation_id, locs=locs)
+    code, out = invoke("member", "rename", "api", "svc", "-w", "demo")
+    assert code == 0, out
+    c = repo.get_conversation(conn, s.conversation_id)
+    assert c is not None and c.member == "svc" and c.thread_ref == "svc"
+    saved = cfg.load_workspace(locs.workspaces / "demo.toml")
+    ids = {m.id: m.name for m in saved.members if m.id}
+    assert repo.alias_thread_ref(conn, "demo", "api", ids) == "svc"  # the old link opens
+    assert repo.resolve_agent_name(conn, "demo", "api", ids) == "svc"

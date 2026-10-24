@@ -63,6 +63,9 @@ export interface Live {
   /** 008: the account-wide plan windows as last sent (null: none), and when this device got them
    *  (Date.now()), so their age moves on with no new message (research U6). */
   plan: { value: PlanUsage; receivedAt: number } | null;
+  /** 012 US8: Rubban is being reset (the phase the service last sent); null when it is not, or
+   *  before the first summary says. */
+  reset?: { phase: string } | null;
 }
 
 export const LiveContext = createContext<Live | null>(null);
@@ -78,6 +81,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [spacesRevision, setSpacesRevision] = useState<string | null>(null);
   const [changed, setChanged] = useState<Live["changed"]>(null);
   const [summaryRevision, setSummaryRevision] = useState(0);
+  const [reset, setReset] = useState<{ phase: string } | null>(null);
   const [plan, setPlan] = useState<Live["plan"]>(null);
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
   const clockOffset = useRef(0); // service clock minus this device's, from hello
@@ -110,6 +114,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         if (m.type === "summary") {
           setProjects(m.projects);
           setSpacesRevision(m.spaces_revision ?? null);
+          setReset(m.reset ?? null);
           setSummaryRevision((n) => n + 1);
         }
         if (m.type === "plan_usage") {
@@ -213,8 +218,9 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       summaryRevision,
       plan,
       ticket,
+      reset,
     }),
-    [cards, workspace, threads, online, drafts, setDraft, threadMeta, revision, serviceNow, projects, spacesRevision, project, view, changed, summaryRevision, plan, ticket],
+    [cards, workspace, threads, online, drafts, setDraft, threadMeta, revision, serviceNow, projects, spacesRevision, project, view, changed, summaryRevision, plan, ticket, reset],
   );
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
 }

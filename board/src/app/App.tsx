@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, setCsrf, type Me } from "../api";
+import { api, ApiError, setCsrf, type Me } from "../api";
 import { Ltr } from "../components/Ltr";
 import { pickLocale, setLanguage } from "../i18n";
 import { Conversation } from "./Conversation";
@@ -22,12 +22,19 @@ import { ToolDialog } from "./WorkbenchPanes";
 import { closeTool, useOpenTool } from "./workbench";
 import { Login } from "./Login";
 import { CommandPalette } from "./CommandPalette";
+import { Agents } from "./Agents";
 import { Home } from "./Home";
+import { Setup } from "./Setup";
+import { Wizard } from "./Wizard";
 import { ProjectSettings } from "./ProjectSettings";
+import { Readiness } from "./Readiness";
+import { DangerZone } from "./DangerZone";
+import { announceReset, RESET_UNDER_WAY, ResetScreen, useResetSeen } from "./ResetScreen";
 import { Search } from "./Search";
 import { Spaces } from "./Spaces";
 import { go, href, navigate, useRoute, type Pane } from "./router";
 import { TerminalHost } from "./TerminalHost";
+import { NeedsYouOverlay } from "./NeedsYouOverlay";
 import { ConsoleHost } from "./ConsoleHost";
 import { dropConsole, setConsoleSwitch, useConsoleOpen } from "./consoleStore";
 import { setContextHidden, useContextHidden } from "./contextHidden";
@@ -46,10 +53,14 @@ import { readLastProject, writeLastProject } from "./lastTicket";
 
 export function App() {
   const { t } = useTranslation();
+  const route = useRoute();
   const [me, setMe] = useState<Me | null | undefined>(undefined);
+  const [resetPhase, endReset] = useResetSeen(); // 012 US8: a reset seen on this device
 
+  // Resolves once the board knows who is signed in (or that no one is): the setup page waits
+  // for it before it moves on, so no other page shows in between.
   const loadMe = useCallback(() => {
-    api.me().then(
+    return api.me().then(
       async (m) => {
         setCsrf(m.csrf);
         applyTheme(m.theme);
@@ -57,7 +68,10 @@ export function App() {
         await setLanguage(pickLocale(m.locale));
         setMe(m);
       },
-      () => setMe(null),
+      (err: unknown) => {
+        if (err instanceof ApiError && err.code === "resetting") announceReset(null);
+        setMe(null);
+      },
     );
   }, []);
 
@@ -71,13 +85,38 @@ export function App() {
     return () => window.removeEventListener("rubban:signed-out", signedOut);
   }, [loadMe]);
 
+  // 012: the setup link's page comes before sign-in and before every other place (research R12).
+  if (route.name === "setup") return <Setup onSignedIn={loadMe} />;
+  // 012 US8: being reset, or reset: one steady page, as the service answers (ResetScreen.tsx).
+  if (resetPhase !== undefined)
+    return (
+      <ResetScreen
+        phase={resetPhase}
+        onBack={() => {
+          endReset();
+          void loadMe();
+        }}
+      />
+    );
   if (me === undefined) return <p className="center">{t("board.loading")}</p>;
   if (me === null) return <Login onSignedIn={loadMe} />;
   return (
     <LiveProvider>
+      <ResetWatch />
       <Shell me={me} />
     </LiveProvider>
   );
+}
+
+/** The live summary says Rubban is being reset (012 US8): the board shows the reset page. Only a
+ *  reset under way does; "interrupted" or "finished" (said after a start) is a note, not a state. */
+function ResetWatch() {
+  const { reset } = useLive();
+  const phase = reset?.phase ?? null;
+  useEffect(() => {
+    if (phase !== null && RESET_UNDER_WAY.has(phase)) announceReset(phase);
+  }, [phase]);
+  return null;
 }
 
 // The shell (FR-088, 002 US3): Home across projects; inside a project, its list and a thread side
@@ -116,7 +155,7 @@ function Shell({ me }: { me: Me }) {
   }, [consoleOpen, terminalOpen, route]);
   useEffect(() => closeTool(false), [route]);
   const wanted =
-    route.name === "list" || route.name === "thread" || route.name === "history" || route.name === "settings" || route.name === "ticket"
+    route.name === "list" || route.name === "thread" || route.name === "history" || route.name === "settings" || route.name === "manage_agents" || route.name === "ticket"
       ? route.project
       : null;
   // 011: a conversation (ticket) by its reference, resolved before anything of it is viewed.
@@ -140,7 +179,8 @@ function Shell({ me }: { me: Me }) {
   // on this device (while it exists), never just the one the service started first. Home and
   // search span every project, and a conversation found there views its own project.
   const user = me.id ?? me.username;
-  const boardPage = route.name === "spaces" || route.name === "usage" || route.name === "users" || route.name === "more";
+  const boardPage =
+    route.name === "spaces" || route.name === "usage" || route.name === "users" || route.name === "more" || route.name === "readiness" || route.name === "danger";
   useEffect(() => {
     if (wanted) writeLastProject(user, wanted);
   }, [wanted, user]);
@@ -189,18 +229,25 @@ function Shell({ me }: { me: Me }) {
   const paneScreen = phone && routePane !== null && (route.name !== "list" || routePane === "conversations");
   const listRail = route.name === "list" && routePane !== null && !(phone && routePane === "agents");
   const unknownProject = wanted !== null && projects !== null && !projects.some((p) => p.project === wanted);
-  // Home and search span every project: no one project's list beside them.
+  // Home and search span every project: no one project's list beside them (nor adding one, 012;
+  // anyone but the owner is shown Home there).
   const home =
     route.name === "home" ||
     route.name === "queue" ||
     route.name === "search" ||
     route.name === "spaces" ||
     route.name === "more" ||
+    route.name === "new_project" ||
     route.name === "usage";
   // More is the phone's; wider screens have the icon navigation and the account menu instead.
   useEffect(() => {
     if (route.name === "more" && layout !== "phone") go({ name: "home" }, true);
   }, [route.name, layout]);
+  // Only the owner adds a project (012): anyone else is taken to Home, the address replaced, so
+  // Home is never shown under the new-project address. Readiness and the danger zone too (US6, US8).
+  useEffect(() => {
+    if ((route.name === "new_project" || route.name === "readiness" || route.name === "danger") && !me.is_owner) go({ name: "home" }, true);
+  }, [route.name, me.is_owner]);
   // Alt/Option+0–9 open the Lead and the agents in deck order (FR-016): only opens, never answers.
   const agents = (workspace?.members ?? []).map((m) => m.name);
   useEffect(() => {
@@ -216,8 +263,11 @@ function Shell({ me }: { me: Me }) {
 
   const main = () => {
     if (route.name === "users" && me.is_owner) return <Users />;
+    if (route.name === "readiness" && me.is_owner) return <Readiness />;
+    if (route.name === "danger" && me.is_owner) return <DangerZone />;
     if (route.name === "settings" && me.is_owner && !unknownProject)
       return <ProjectSettings key={route.project} project={route.project} />;
+    if (route.name === "manage_agents" && !unknownProject) return <Agents key={route.project} project={route.project} owner={me.is_owner} />;
     if (unknownProject)
       return (
         <section className="thread thread-empty">
@@ -326,6 +376,8 @@ function Shell({ me }: { me: Me }) {
             <Search key={route.query} query={route.query} />
           ) : route.name === "spaces" && me.is_owner ? (
             <Spaces />
+          ) : route.name === "new_project" && me.is_owner ? (
+            <Wizard key={user} user={user} />
           ) : home ? (
             <Home owner={me.is_owner} open={route.name === "queue" ? { project: route.project, card: route.card } : null} />
           ) : (
@@ -348,6 +400,8 @@ function Shell({ me }: { me: Me }) {
         {tool && !paneShown && <ToolDialog tool={tool} phone={layout === "phone"} />}
         {file && !paneShown && <FileDialog open={file} local={me.local === true} phone={layout === "phone"} />}
         {route.name === "thread" && route.terminal && <TerminalHost thread={route.thread} cardId={route.card ?? null} />}
+        {/* 012 US9: a needs-you item over the page (?item=); Back closes it. */}
+        <NeedsYouOverlay />
         <ConsoleHost project={consoleProject} />
       </div>
       {layout === "wide" && <AppFooter />}

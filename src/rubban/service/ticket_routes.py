@@ -110,6 +110,10 @@ def mount(app: FastAPI, board: Board) -> None:
         if t is None:
             return error(404, "not_found")
         c = repo.thread_by_ref(board.conn, t.id, q.thread) if q.thread is not None else None
+        if q.thread is not None and c is None:  # an old link: a renamed agent's former name
+            ids = {m.id: m.name for m in ws.members if m.id is not None}
+            now_ref = repo.alias_thread_ref(board.conn, ws.name, q.thread, ids)
+            c = repo.thread_by_ref(board.conn, t.id, now_ref) if now_ref is not None else None
         if q.thread is not None and c is None:
             return error(404, "not_found")
         return JSONResponse({
@@ -179,8 +183,11 @@ def mount(app: FastAPI, board: Board) -> None:
         if hit is None:
             return error(404, "not_found")
         t, ws = hit
-        if ws.member(agent) is None:
+        m = ws.member(agent)
+        if m is None:
             return error(404, "unknown_member", member=agent)
+        if m.archived_at is not None:  # FR-015: archived agents are never brought in
+            return error(409, "agent_archived", member=agent)
         if choice == "switch":  # it stops the other threads: the stop is the user's too
             if not app_mod.authorize(s.user, Action.CONVERSATION_STOP):
                 return error(403, "forbidden")

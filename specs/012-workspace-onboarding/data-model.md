@@ -19,7 +19,7 @@ keys only; every existing file loads unchanged.
 
 Existing validations unchanged: names (slug, reserved), role length, side-window names, bypass
 refusal, unique names. Revision for stale saves: the file's SHA-256, compared on every board save
-(FR-016; already used by 002 project settings).
+(FR-016; 002 uses it for the brief only, so 012 adds it to the settings and member routes).
 
 ## New tables (v21)
 
@@ -76,9 +76,9 @@ folder_observation(
 - `ticket_agent`: `removed INTEGER NOT NULL DEFAULT 0` — a removed agent in a shared ticket after
   its records were deleted (FR-031).
 - `launch_record`: `roster_hash TEXT` — the lead's roster at launch, for "roster changed" (FR-036).
-- `settings_change` (002): `source` already records board/CLI; new `setting` values:
+- `settings_change` (002): gains `source TEXT CHECK (source IN ('board','cli'))` (the v15 table had no such column; rows from before v21 read NULL, "not known"); new `setting` values:
   `member.add`, `member.rename`, `member.archive`, `member.restore`, `member.remove`,
-  `member.relocate`, `member.edit`, `lead.folder`, `lead.inherit`, `project.create`,
+  `member.relocate`, `member.edit`, `lead.folder`, `lead.inherit`, `lead.enabled`, `lead.model`, `lead.remote_control`, `lead.detected`, `tickets.prefix`, `project.create`,
   `project.archive`, `project.restore`, `project.remove`, `scan_folder.add`, `scan_folder.rm`
   (FR-028).
 

@@ -620,11 +620,13 @@ def test_launch_details_and_permission_mode(conn: sqlite3.Connection) -> None:
         launch_mode="resume",
         brief_revision=2,
         board_origin=True,
+        roster_hash="r1",  # 012 FR-036: a lead's roster at launch
     )
     repo.set_permission_mode(conn, lid, "plan")
     launch = repo.get_launch(conn, lid)
     assert launch is not None
     assert (launch.launch_mode, launch.brief_revision, launch.board_origin) == ("resume", 2, True)
+    assert launch.roster_hash == "r1"
     assert launch.permission_mode == "plan" and launch.permission_mode_at is not None
     oid = repo.add_observation(
         conn, launch_id=lid, source="hook", kind="turn_ended", claude_session_id="s1"
@@ -715,8 +717,22 @@ def test_last_stop_needs_no_active_launch(conn: sqlite3.Connection) -> None:
 # --- 006: saved prompts, attachments, session locks (schema v13, T003, T005) ------------------
 
 
+V21_TABLES = ("scan_folder", "setup_token", "agent_alias", "removed_agent", "removed_project",
+              "folder_observation")  # fmt: skip
+
+
+def undo_v21(conn: sqlite3.Connection) -> None:
+    """Back to a v20 database: the 012 tables and columns go."""
+    for table in V21_TABLES:
+        conn.execute(f"DROP TABLE {table}")
+    conn.execute("ALTER TABLE ticket_agent DROP COLUMN removed")
+    conn.execute("ALTER TABLE launch_record DROP COLUMN roster_hash")
+    conn.execute("ALTER TABLE settings_change DROP COLUMN source")
+
+
 def undo_v20(conn: sqlite3.Connection) -> None:
     """Back to a v19 database: folder_claim keyed by folder again (one claim per folder)."""
+    undo_v21(conn)
     conn.execute(
         "CREATE TABLE folder_claim_v9 (folder TEXT NOT NULL PRIMARY KEY, conversation_id TEXT"
         " NOT NULL REFERENCES conversation (id), launch_id TEXT NOT NULL REFERENCES"
@@ -2122,9 +2138,10 @@ def test_v17_keeps_every_launch_and_adds_the_mode_event(tmp_path: Path) -> None:
     conn.execute("PRAGMA user_version=16")
     before = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 20
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 21
     after = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
     assert after.pop("permission_mode_event") is None and after.pop("session_name") is None
+    assert after.pop("roster_hash") is None
     assert after == before
     repo.set_permission_mode(conn, lid, "auto", None, "PreToolUse")
     got = repo.get_launch(conn, lid)
@@ -2145,7 +2162,7 @@ def test_v18_adds_the_console_record_and_keeps_every_launch(tmp_path: Path) -> N
     undo_v18(conn)
     conn.execute("PRAGMA user_version=17")
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 20
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 21
     after = conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone()
     assert dict(after) == before
     assert repo.console_lines(conn) == []
@@ -2298,3 +2315,563 @@ def test_v20_one_running_thread_per_agent_in_a_ticket(conn: sqlite3.Connection) 
     assert e.value.holder == a
     with repo.transaction(conn):  # another ticket's thread of the same member: alongside
         repo.claim_folder(conn, folder="/f", conversation_id=other, launch_id=l3, limit=3)
+
+
+# --- 012: schema v21 (projects and agents from the board), data-model.md ---
+
+
+def test_v21_migrates_a_v20_database_with_its_data(tmp_path: Path) -> None:
+    """The 012 tables arrive empty beside everything kept; a v20 roster entry reads not removed,
+    a v20 launch has no roster hash and a v20 settings change no known source."""
+    from rubban.store import repo
+
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    lid = _launch(conn)
+    tid = repo.create_ticket(conn, workspace="alpha", prefix="AL", started_agent="api").id
+    repo.add_settings_change(conn, "alpha", "tools.files", True, "u1")
+    undo_v21(conn)
+    conn.execute("PRAGMA user_version=20")
+    launch_before = dict(
+        conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone()
+    )
+    roster_before = [dict(r) for r in conn.execute("SELECT * FROM ticket_agent")]
+    db.migrate(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 21
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert set(V21_TABLES) <= tables
+    for table in V21_TABLES:
+        assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+    launch = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
+    assert launch.pop("roster_hash") is None and launch == launch_before
+    roster = [dict(r) for r in conn.execute("SELECT * FROM ticket_agent")]
+    assert [r.pop("removed") for r in roster] == [0] and roster == roster_before
+    assert roster_before[0]["ticket_id"] == tid
+    change = conn.execute("SELECT source FROM settings_change").fetchone()
+    assert change["source"] is None  # recorded before v21: where from is not known
+
+
+def test_v21_checks(conn: sqlite3.Connection) -> None:
+    """Each CHECK of data-model.md refuses what it names; the good row beside it is kept."""
+
+    def bad(sql: str, *args: object) -> None:
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(sql, args)
+
+    now = db.now()
+    scan = "INSERT INTO scan_folder (path, source, added_at) VALUES (?, ?, ?)"
+    conn.execute(scan, ("/w/a", "board", now))
+    conn.execute(scan, ("/w/b", "cli", now))
+    bad(scan, "/w/c", "api", now)
+    bad(scan, "/w/a", "cli", now)  # one row per folder
+    token = ("INSERT INTO setup_token (id, token_hash, issued_at, expires_at)"
+             " VALUES (?, ?, ?, ?)")  # fmt: skip
+    conn.execute(token, (1, b"h", now, now))
+    bad(token, 2, b"h", now, now)  # at most one setup token
+    bad(token, 1, b"h", now, now)
+    obs = ("INSERT INTO folder_observation (workspace, agent, state, signals, inherited,"
+           " seen_before, observed_at) VALUES ('alpha', ?, ?, '[]', '[]', ?, ?)")  # fmt: skip
+    for i, state in enumerate(("present", "missing", "unreadable", "refused")):
+        conn.execute(obs, (f"m{i}", state, "unknown", now))
+    bad(obs, "x", "gone", "unknown", now)
+    bad(obs, "y", "present", "maybe", now)
+    bad(obs, "m0", "present", "yes", now)  # one per agent
+    lid = _launch(conn)
+    tid = "t1"
+    conn.execute(
+        "INSERT INTO ticket (id, workspace, number, started_agent, created_at, last_activity_at)"
+        " VALUES (?, 'alpha', 1, 'api', ?, ?)",
+        (tid, now, now),
+    )
+    conn.execute(
+        "INSERT INTO ticket_agent (ticket_id, agent, added_at, added_by, added_how)"
+        " VALUES (?, 'api', ?, 'start', 'started')",
+        (tid, now),
+    )
+    bad("UPDATE ticket_agent SET removed = 2 WHERE ticket_id = ?", tid)
+    conn.execute("UPDATE ticket_agent SET removed = 1 WHERE ticket_id = ?", (tid,))
+    conn.execute("UPDATE launch_record SET roster_hash = 'abc' WHERE id = ?", (lid,))
+    bad("INSERT INTO settings_change (id, workspace, key, value, at, source)"
+        " VALUES ('c', 'alpha', 'member.add', '\"api\"', ?, 'tmux')", now)  # fmt: skip
+    bad("INSERT INTO agent_alias (workspace, old_name, agent_id, renamed_at)"
+        " VALUES ('alpha', 'api', NULL, ?)", now)  # fmt: skip
+
+
+# --- 012: agent names across renames and removals, scan folders (research T1, R1, R9) ---
+
+# Every text column of the schema, classified. A column that holds an agent's name is rewritten
+# by a rename (NAME_COLUMNS); every other one never holds a name Rubban gave it: ids, times,
+# enums, paths, hashes, and text kept exactly as typed (a message, a note, a typed command).
+# A new column fails test_every_text_column_is_classified until it is put in one of the two.
+NAME_COLUMNS = {
+    ("launch_record", c) for c in ("member", "session_name", "tmux_session", "tmux_window", "argv")
+} | {
+    ("conversation", "member"), ("conversation", "thread_ref"),
+    ("conversation", "title"),  # a migrated conversation is titled with its member's name
+    ("room_message", "thread"), ("room_message", "mentions"),
+    ("search_doc", "member"), ("search_doc", "text"),  # the migrated title's index row
+    ("saved_prompt", "member"), ("usage_daily", "member"),
+    ("ticket", "started_agent"), ("ticket", "title"), ("ticket_agent", "agent"),
+    ("ticket_event", "agent"), ("agent_request", "agent"), ("folder_observation", "agent"),
+    ("settings_change", "value"),  # e.g. partner_opened, member.edit
+}  # fmt: skip
+NOT_NAMES = {
+    "agent_alias": "workspace old_name agent_id renamed_at",  # old_name is the alias itself
+    "agent_request": "id ticket_id launch_id state choice requested_at decided_at decided_by",
+    "attachment": "id conversation_id launch_id state message_id reserved_at uploaded_by"
+    " uploaded_at media_type name",
+    "auth_failure": "key locked_until",
+    "auth_session": "id user_id token_hash csrf_token created_at expires_at last_seen_at"
+    " revoked_at client",
+    "board_user": "id username display_name auth_method password_hash external_subject roles"
+    " locale theme created_at disabled_at palette",
+    "brief_revision": "workspace created_at user_id sha256",
+    "card_view": "user_id launch_id last_opened_at",
+    "composer_entry": "id user_id launch_id sent_at outcome text",
+    "console_line": "id at user_id address workspace target outcome argv reason command",
+    "conversation": "id workspace folder worktree title_source state start_mode origin origin_id"
+    " claude_session_id bound_at bound_source created_at last_activity_at pruned_at"
+    " resume_failed ticket_id",
+    "file_mark": "conversation_id rel version_id mark user_id at",
+    "file_note": "id conversation_id rel version_id state kind text author created_at sent_at",
+    "file_version": "id conversation_id rel first_seen_at message_id",
+    "folder_claim": "conversation_id folder launch_id claimed_at",
+    "folder_observation": "workspace state signals inherited seen_before observed_at",
+    "launch_activation": "launch_id conversation_id from_at to_at",
+    "launch_conversation": "launch_id conversation_id claude_session_id from_at to_at",
+    "launch_record": "id workspace kind settings_path started_at ended_at claude_session_id cwd"
+    " hook_token_hash bound_at launch_mode permission_mode permission_mode_at exited_at ended_by"
+    " statusline permission_mode_event roster_hash",
+    "lifecycle_event": "id conversation_id at kind user_id source detail",
+    "observation": "id launch_id source kind received_at prompt_id origin detail event_id"
+    " claude_session_id",
+    "pending_dialog": "request_id launch_id fingerprint command seen_at",
+    "permission_answer": "id request_id launch_id user_id decision outcome answered_at",
+    "pin": "user_id conversation_id pinned_at",
+    "plan_review": "id conversation_id user_id reviewed_at target_kind target_ref",
+    "plan_usage": "at launch_id",
+    "plan_version": "conversation_id sha256 name captured_at",
+    "removed_agent": "workspace name agent_id removed_at removed_by",
+    "removed_project": "name prefix removed_at removed_by",
+    "room_message": "id workspace launch_id author user_id text origin created_at"
+    " conversation_id kind",
+    "saved_prompt": "id workspace scope label text created_by created_at updated_by updated_at",
+    "scan_folder": "path added_by source added_at",
+    "search_doc": "kind ref_id conversation_id workspace author created_at",
+    "session_lock": "id conversation_id locked_by locked_at unlocked_by unlocked_at",
+    "settings_change": "id workspace key user_id at source",
+    "setup_token": "token_hash issued_at expires_at used_at",
+    "ticket": "id workspace title_source state created_at last_activity_at closed_at",
+    "ticket_agent": "ticket_id added_at added_by added_how user_id removed_at",
+    "ticket_counter": "workspace",
+    "ticket_event": "id ticket_id at kind user_id source detail",
+    "ticket_prefix": "prefix workspace first_used_at",
+    "usage_daily": "session_id day model conversation_id launch_id workspace at",
+    "usage_sample": "session_id launch_id conversation_id at model effort version",
+}
+
+
+def _text_columns(conn: sqlite3.Connection) -> set[tuple[str, str]]:
+    out: set[tuple[str, str]] = set()
+    tables = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+        " AND name NOT LIKE 'record_fts%'"  # the FTS index: derived from search_doc.text
+    ).fetchall()
+    for (table,) in tables:
+        for col in conn.execute(f'PRAGMA table_info("{table}")'):
+            if col["type"] in ("TEXT", "BLOB", ""):
+                out.add((table, col["name"]))
+    return out
+
+
+def _holds(value: object, name: str) -> bool:
+    """A cell holds ``name``: as itself, as a part of a session name, thread or reference
+    (``AL-1-backend-2``, ``rub_alpha_backend``), or inside a JSON list or object."""
+    if isinstance(value, list | tuple):
+        return any(_holds(v, name) for v in value)  # pyright: ignore[reportUnknownVariableType]
+    if isinstance(value, dict):
+        return any(_holds(v, name) for v in value.values())  # pyright: ignore[reportUnknownVariableType]
+    if not isinstance(value, str):
+        return False
+    if value == name or re.search(rf"(?:^|[-_]){re.escape(name)}(?:[-_]|$)", value):
+        return True
+    if value[:1] in ("[", "{", '"'):
+        try:
+            return _holds(json.loads(value), name)
+        except ValueError:
+            return False
+    return False
+
+
+def _holders(conn: sqlite3.Connection, name: str) -> set[tuple[str, str, int]]:
+    """Every (table, column, rowid) whose text holds ``name``, across the whole database."""
+    out: set[tuple[str, str, int]] = set()
+    for table, column in sorted(_text_columns(conn)):
+        for r in conn.execute(f'SELECT rowid, "{column}" FROM "{table}"'):
+            if _holds(r[1], name):
+                out.add((table, column, r[0]))
+    return out
+
+
+def _agent_records(conn: sqlite3.Connection, ws: str, name: str, prefix: str) -> None:
+    """One of everything an agent leaves behind, so every name column holds ``name``."""
+    from rubban.store import repo
+
+    ref = f"{prefix}-1-{name}"
+    lid = repo.record_launch(
+        conn, workspace=ws, member=name, kind="member_session", tmux_session=f"rub_{ws}_{name}",
+        tmux_window=ref, argv=["claude", "--name", ref], settings_path=None, cwd="/w/folder",
+        session_name=ref,
+    )  # fmt: skip
+    repo.record_launch(
+        conn, workspace=ws, member=name, kind="partner_shell",
+        tmux_session=f"rub_{ws}_{name}_partner", tmux_window="shell", argv=["sh"],
+        settings_path=None,
+    )  # fmt: skip
+    repo.create_conversation(conn, workspace=ws, member=name, folder="/w/folder", title=name,
+                             title_source="migrated", origin="migrated")  # fmt: skip
+    mine = repo.create_ticket(conn, workspace=ws, prefix=prefix, started_agent=name)
+    conn.execute("UPDATE ticket SET title = ?, title_source = 'migrated' WHERE id = ?",
+                 (name, mine.id))  # fmt: skip
+    lead = repo.create_ticket(conn, workspace=ws, prefix=prefix, started_agent="")
+    repo.add_to_roster(conn, lead.id, name, added_by="user", added_how="mention", source="board")
+    cid = repo.create_conversation(conn, workspace=ws, member=name, folder="/w/folder",
+                                   ticket_id=lead.id, thread_ref=f"{name}-2")  # fmt: skip
+    repo.link_launch(conn, lid, cid, None)
+    repo.add_conversation_message(
+        conn, conversation_id=cid, author="user", text="hello", max_age_days=None,
+        max_messages=None, launch_id=lid, mentions=(name, "other"),
+    )  # fmt: skip
+    repo.add_room_message(conn, workspace=ws, launch_id=None, author="user", text="hi",
+                          mentions=(name,))  # fmt: skip
+    conn.execute(  # a 001 row: its thread is the member's name and no conversation
+        "INSERT INTO room_message (id, workspace, thread, author, text, created_at)"
+        " VALUES (?, ?, ?, 'agent', 'done', ?)",
+        (db.new_id(), ws, name, db.now()),
+    )
+    repo.add_prompt(conn, workspace=ws, scope="member", member=name, label="go", text="go",
+                    user_id="u1")  # fmt: skip
+    conn.execute(
+        "INSERT INTO usage_daily (session_id, day, utc_offset_min, conversation_id, launch_id,"
+        " workspace, member, at) VALUES (?, '2026-10-23', 0, ?, ?, ?, ?, ?)",
+        (db.new_id(), cid, lid, ws, name, db.now()),
+    )
+    conn.execute(
+        "INSERT INTO agent_request (id, ticket_id, agent, launch_id, requested_at)"
+        " VALUES (?, ?, ?, ?, ?)",
+        (db.new_id(), mine.id, name, lid, db.now()),
+    )
+    conn.execute(
+        "INSERT INTO folder_observation (workspace, agent, state, signals, inherited,"
+        " seen_before, observed_at) VALUES (?, ?, 'present', '[]', '[]', 'unknown', ?)",
+        (ws, name, db.now()),
+    )
+    repo.add_settings_change(conn, ws, "partner_opened", name, "u1")
+    repo.add_settings_change(conn, ws, "member.edit", {"member": name, "role": "x"}, "u1",
+                             source="cli")  # fmt: skip
+
+
+def test_every_text_column_is_classified(conn: sqlite3.Connection) -> None:
+    """A column added later is either a name column (and the rename below rewrites it) or
+    declared not to hold one; it can never be missed silently."""
+    declared = NAME_COLUMNS | {(t, c) for t, cols in NOT_NAMES.items() for c in cols.split()}
+    assert _text_columns(conn) == declared
+
+
+def test_a_rename_leaves_no_row_with_the_old_name(conn: sqlite3.Connection) -> None:
+    """research R1, SC-009 (data part): every name column of the project moves to the new name
+    in one transaction, an alias keeps the old one's links, and another project's agent of the
+    same name keeps its own."""
+    from rubban.store import repo
+
+    _agent_records(conn, "beta", "backend", "BE")  # another project, same agent name
+    baseline = _holders(conn, "backend")
+    _agent_records(conn, "alpha", "backend", "AL")
+    before = _holders(conn, "backend") - baseline
+    assert {(t, c) for t, c, _ in before} == NAME_COLUMNS  # the fixture reaches every column
+    assert not _holders(conn, "server")
+    repo.rename_agent(conn, "alpha", "backend", "server", "id-1")
+    assert _holders(conn, "backend") - baseline == {
+        ("agent_alias", "old_name", r[0])
+        for r in conn.execute("SELECT rowid FROM agent_alias")
+    }  # fmt: skip
+    moved = _holders(conn, "server")
+    assert {(t, c) for t, c, _ in moved} == NAME_COLUMNS
+    assert {r for t, c, r in moved if (t, c) == ("launch_record", "member")} == {
+        r for t, c, r in before if (t, c) == ("launch_record", "member")}  # fmt: skip
+    rows = conn.execute(
+        "SELECT * FROM conversation WHERE workspace = 'alpha' AND member IS NOT NULL"
+    ).fetchall()
+    assert sorted((r["member"], r["thread_ref"]) for r in rows) == [
+        ("server", ""), ("server", "server-2")]  # fmt: skip
+    launch = conn.execute(
+        "SELECT * FROM launch_record WHERE workspace = 'alpha' AND kind = 'member_session'"
+    ).fetchone()
+    assert (launch["session_name"], launch["tmux_window"], launch["tmux_session"]) == (
+        "AL-1-server", "AL-1-server", "rub_alpha_server")  # fmt: skip
+    assert json.loads(launch["argv"]) == ["claude", "--name", "AL-1-server"]
+    found = conn.execute(  # the search index follows the migrated title
+        "SELECT s.member FROM record_fts f JOIN search_doc s ON s.rowid = f.rowid"
+        " WHERE record_fts MATCH 'server' AND s.workspace = 'alpha'"
+    ).fetchall()
+    assert [r["member"] for r in found] == ["server"]
+    assert repo.settings_changes(conn, "alpha")[0].source == "cli"
+
+
+def test_running_a_rename_again_changes_nothing(conn: sqlite3.Connection) -> None:
+    """research R1 recovery: a journal finished on the next run repeats the DB step."""
+    from rubban.store import repo
+
+    _agent_records(conn, "alpha", "backend", "AL")
+    repo.rename_agent(conn, "alpha", "backend", "server", "id-1")
+
+    def dump() -> dict[str, list[tuple[object, ...]]]:
+        tables = [t for (t,) in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'record_fts%'"
+            " AND name NOT LIKE 'sqlite_%'")]  # fmt: skip
+        return {t: [tuple(r) for r in conn.execute(f'SELECT * FROM "{t}" ORDER BY rowid')]
+                for t in tables}  # fmt: skip
+
+    once = dump()
+    repo.rename_agent(conn, "alpha", "backend", "server", "id-1")
+    assert dump() == once
+
+
+def test_a_rename_that_fails_part_way_changes_nothing(conn: sqlite3.Connection) -> None:
+    """One transaction: a thread suffix the new name would collide with (another member's
+    ``server-2`` in the same ticket) stops the rename after rows were already rewritten, and
+    every one of them goes back."""
+    from rubban.store import repo
+
+    _agent_records(conn, "alpha", "backend", "AL")
+    tid = conn.execute("SELECT ticket_id FROM conversation WHERE thread_ref = 'backend-2'")
+    repo.create_conversation(conn, workspace="alpha", member="x", folder="/w/x",
+                             ticket_id=tid.fetchone()[0], thread_ref="server-2")  # fmt: skip
+    before = _holders(conn, "backend")
+    with pytest.raises(sqlite3.IntegrityError):
+        repo.rename_agent(conn, "alpha", "backend", "server", "id-1")
+    assert _holders(conn, "backend") == before
+    assert conn.execute("SELECT COUNT(*) FROM agent_alias").fetchone()[0] == 0
+    assert not conn.in_transaction
+
+
+def test_an_alias_resolves_to_the_agents_current_name(conn: sqlite3.Connection) -> None:
+    from rubban.store import repo
+
+    _agent_records(conn, "alpha", "backend", "AL")
+    repo.rename_agent(conn, "alpha", "backend", "server", "id-1")
+    repo.rename_agent(conn, "alpha", "server", "api", "id-1")
+    members = {"id-1": "api", "id-2": "web"}
+    assert repo.resolve_agent_name(conn, "alpha", "backend", members) == "api"
+    assert repo.resolve_agent_name(conn, "alpha", "server", members) == "api"
+    assert repo.resolve_agent_name(conn, "alpha", "web", members) == "web"  # no alias: itself
+    assert repo.resolve_agent_name(conn, "beta", "backend", members) == "backend"  # per project
+    assert repo.resolve_agent_name(conn, "alpha", "backend", {"id-2": "web"}) is None  # gone
+    assert repo.name_held(conn, "alpha", "backend") == "alias"
+    assert repo.name_held(conn, "alpha", "server") == "alias"
+    repo.rename_agent(conn, "alpha", "api", "backend", "id-1")  # its own old name: allowed
+    assert repo.resolve_agent_name(conn, "alpha", "api", {"id-1": "backend"}) == "backend"
+    assert repo.name_held(conn, "alpha", "backend") == "records"  # the agent's own, current
+    assert not {(t, c) for t, c, _ in _holders(conn, "api")} - {("agent_alias", "old_name")}
+
+
+def test_a_renamed_agents_old_name_is_not_given_to_another(conn: sqlite3.Connection) -> None:
+    """FR-017: an old name keeps opening the renamed agent's records, so no other agent of the
+    project may take it."""
+    from rubban.store import repo
+
+    _agent_records(conn, "alpha", "backend", "AL")
+    repo.rename_agent(conn, "alpha", "backend", "server", "id-1")
+    assert repo.name_held(conn, "alpha", "backend") == "alias"
+    _agent_records(conn, "alpha", "web", "AL")
+    with pytest.raises(repo.AgentNameError) as e:
+        repo.rename_agent(conn, "alpha", "web", "backend", "id-2")
+    assert (e.value.code, e.value.name) == ("name_held", "backend")
+    assert repo.name_held(conn, "beta", "backend") is None  # another project's names are free
+
+
+def test_a_removed_agents_name_is_held_while_its_records_are_kept(
+    conn: sqlite3.Connection,
+) -> None:
+    """FR-017, FR-024: remove, then the same name for a new agent is refused while the removed
+    one's records are kept; after they are deleted the name is free and starts with no history."""
+    from rubban.store import repo
+
+    assert repo.name_held(conn, "alpha", "backend") is None
+    _agent_records(conn, "alpha", "backend", "AL")
+    repo.mark_removed_agent(conn, "alpha", "backend", "id-1", removed_by="u1")
+    repo.mark_removed_agent(conn, "alpha", "backend", "id-1", removed_by="u2")  # once
+    assert [(a.name, a.agent_id, a.removed_by) for a in repo.removed_agents(conn, "alpha")] == [
+        ("backend", "id-1", "u1")]  # fmt: skip
+    assert repo.name_held(conn, "alpha", "backend") == "removed"
+    assert conn.execute("SELECT COUNT(*) FROM folder_observation").fetchone()[0] == 0
+    _agent_records(conn, "alpha", "web", "AL")
+    with pytest.raises(repo.AgentNameError) as e:  # rename into it: refused, nothing moved
+        repo.rename_agent(conn, "alpha", "web", "backend", "id-2")
+    assert e.value.code == "name_held"
+    assert conn.execute("SELECT COUNT(*) FROM agent_alias").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM conversation WHERE member = 'web'").fetchone()[0]
+    # The purge (research R10) deletes its records and then its label; simulated here.
+    for sql in ("DELETE FROM folder_claim", "DELETE FROM agent_request",
+                "DELETE FROM usage_daily", "DELETE FROM launch_activation",
+                "DELETE FROM launch_conversation",
+                "DELETE FROM room_message WHERE thread = 'backend' OR mentions LIKE '%backend%'",
+                "DELETE FROM search_doc WHERE member = 'backend'",
+                "DELETE FROM conversation WHERE member = 'backend'",
+                "DELETE FROM ticket WHERE started_agent = 'backend'",
+                "DELETE FROM ticket_agent WHERE agent = 'backend'",
+                "DELETE FROM ticket_event WHERE agent = 'backend'",
+                "DELETE FROM launch_record WHERE member = 'backend'",
+                "DELETE FROM saved_prompt WHERE member = 'backend'",
+                "DELETE FROM settings_change",
+                "DELETE FROM removed_agent"):  # fmt: skip
+        conn.execute(sql)
+    assert repo.name_held(conn, "alpha", "backend") is None
+    assert not _holders(conn, "backend")  # a new agent with the name starts with no history
+
+
+def test_a_removed_agent_left_in_a_shared_ticket_does_not_hold_its_name(
+    conn: sqlite3.Connection,
+) -> None:
+    """FR-031: after a purge a shared ticket keeps the agent as a removed participant; that row
+    is no kept record, so the name is free."""
+    from rubban.store import repo
+
+    lead = repo.create_ticket(conn, workspace="alpha", prefix="AL", started_agent="")
+    repo.add_to_roster(
+        conn, lead.id, "backend", added_by="user", added_how="mention", source="board"
+    )
+    assert repo.name_held(conn, "alpha", "backend") == "records"
+    conn.execute("UPDATE ticket_agent SET removed = 1 WHERE agent = 'backend'")
+    assert repo.name_held(conn, "alpha", "backend") is None
+
+
+@pytest.mark.parametrize("bad", ["", "room"])
+def test_a_rename_needs_two_member_names(conn: sqlite3.Connection, bad: str) -> None:
+    from rubban.store import repo
+
+    with pytest.raises(repo.AgentNameError) as e:
+        repo.rename_agent(conn, "alpha", "backend", bad, "id-1")
+    assert e.value.code == "bad_name"
+    with pytest.raises(repo.AgentNameError):
+        repo.rename_agent(conn, "alpha", bad, "server", "id-1")
+
+
+def test_a_removed_project_keeps_its_retention_name_and_prefix(conn: sqlite3.Connection) -> None:
+    """research R9: its records age with the retention it had; its name and prefix stay
+    reserved while the row exists."""
+    from rubban.store import repo
+
+    conn.execute(
+        "INSERT INTO folder_observation (workspace, agent, state, signals, inherited,"
+        " seen_before, observed_at) VALUES ('alpha', '', 'present', '[]', '[]', 'no', ?)",
+        (db.now(),),
+    )
+    repo.mark_removed_project(conn, "alpha", prefix="AL", history_max_age_days=30,
+                              history_max_messages=500, removed_by="u1")  # fmt: skip
+    repo.mark_removed_project(conn, "alpha", prefix="ZZ", history_max_age_days=1,
+                              history_max_messages=1)  # fmt: skip  # once: the first stays
+    got = repo.removed_project(conn, "alpha")
+    assert got is not None
+    assert (got.prefix, got.history_max_age_days, got.history_max_messages, got.removed_by) == (
+        "AL", 30, 500, "u1")  # fmt: skip
+    assert [p.name for p in repo.removed_projects(conn)] == ["alpha"]
+    assert repo.removed_project_holding(conn, name="alpha", prefix="NEW") == got
+    assert repo.removed_project_holding(conn, name="other", prefix="al") == got
+    assert repo.removed_project_holding(conn, name="other", prefix="OT") is None
+    assert repo.removed_project(conn, "beta") is None
+    assert conn.execute("SELECT COUNT(*) FROM folder_observation").fetchone()[0] == 0
+
+
+def test_scan_folders_are_kept_resolved(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    """research R7: a scan folder is stored as the folder it resolves to, once."""
+    from rubban.store import repo
+
+    real = tmp_path / "code"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    other = tmp_path / "more"
+    other.mkdir()
+    resolved = repo.canonical_folder(str(real))
+    assert repo.add_scan_folder(conn, str(link), source="board", added_by="u1") == resolved
+    assert repo.add_scan_folder(conn, str(real), source="cli") == resolved  # already there
+    repo.add_scan_folder(conn, str(other), source="cli")
+    got = repo.scan_folders(conn)
+    assert [(f.path, f.source, f.added_by) for f in got] == [
+        (resolved, "board", "u1"), (repo.canonical_folder(str(other)), "cli", None)]  # fmt: skip
+    assert repo.inside_scan_folder(conn, str(link / "app")) == resolved
+    assert repo.inside_scan_folder(conn, str(real)) == resolved
+    assert repo.inside_scan_folder(conn, str(tmp_path / "codex")) is None  # a prefix is no parent
+    assert repo.inside_scan_folder(conn, str(tmp_path)) is None
+    with pytest.raises(ValueError, match="not_absolute"):
+        repo.add_scan_folder(conn, "relative/path", source="cli")
+    with pytest.raises(ValueError, match="bad_source"):
+        repo.add_scan_folder(conn, str(real), source="tmux")
+    assert repo.remove_scan_folder(conn, str(link)) is True  # by any spelling of it
+    assert repo.remove_scan_folder(conn, str(link)) is False
+    assert [f.path for f in repo.scan_folders(conn)] == [repo.canonical_folder(str(other))]
+
+
+def test_lifecycle_settings_are_the_data_models_and_say_where_from(
+    conn: sqlite3.Connection,
+) -> None:
+    """FR-028: each change records board or CLI; a lifecycle key outside data-model.md's list
+    is refused, so a typo never lands in the record."""
+    from rubban.store import repo
+
+    data_model = {
+        "member.add", "member.rename", "member.archive", "member.restore", "member.remove",
+        "member.relocate", "member.edit", "lead.folder", "lead.inherit", "lead.enabled",
+        "lead.model", "lead.remote_control", "lead.detected", "tickets.prefix", "project.create",
+        "project.archive", "project.restore", "project.remove", "scan_folder.add",
+        "scan_folder.rm"}  # fmt: skip
+    assert data_model == repo.LIFECYCLE_SETTINGS
+    for key in sorted(repo.LIFECYCLE_SETTINGS):
+        repo.add_settings_change(conn, "alpha", key, {"member": "x"}, None, source="cli")
+    repo.add_settings_change(conn, "alpha", "tools.files", True, "u1")  # 007's: board
+    sources = {c.key: c.source for c in repo.settings_changes(conn, "alpha", limit=100)}
+    assert sources == {**dict.fromkeys(repo.LIFECYCLE_SETTINGS, "cli"), "tools.files": "board"}
+    for key in ("member.delete", "lead.folders", "lead.remote", "project.rename",
+                "scan_folder.list"):  # fmt: skip
+        with pytest.raises(ValueError, match="unknown_setting"):
+            repo.add_settings_change(conn, "alpha", key, None, None, source="cli")
+    with pytest.raises(ValueError, match="bad_source"):
+        repo.add_settings_change(conn, "alpha", "member.add", None, None, source="tmux")  # pyright: ignore[reportArgumentType]
+
+
+def test_012_lead_roster_changed_and_lead_folder_kind(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """FR-036, FR-035 (T024 board fields): a lead card's ``roster_changed`` compares the roster
+    recorded at its launch with the project's now (null when unknown); a lead conversation's
+    ``lead_folder_kind`` is ``rubban`` or ``chosen``, null for an agent's."""
+    from rubban.config import models as cfg
+    from rubban.launch import lead
+    from rubban.service import live
+    from rubban.store import repo
+
+    root = tmp_path / "root"
+    api = {"name": "api", "path": str(root / "api")}
+    ws = cfg.Workspace.model_validate({"name": "demo", "root": str(root), "members": [api]})
+
+    def launch(kind: str, roster: str | None) -> repo.Launch:
+        lid = repo.record_launch(conn, workspace="demo", member=None, kind=kind, tmux_session="s",
+                                 tmux_window="w", argv=[], settings_path=None,
+                                 roster_hash=roster)  # fmt: skip
+        found = repo.get_launch(conn, lid)
+        assert found is not None
+        return found
+
+    assert live.roster_changed(launch("lead_session", lead.roster_hash(ws)), ws) is False
+    assert live.roster_changed(launch("lead_session", "older"), ws) is True
+    assert live.roster_changed(launch("lead_session", None), ws) is None
+    assert live.roster_changed(launch("member_session", "x"), ws) is None
+    chosen = ws.model_copy(update={"lead": ws.lead.model_copy(update={"folder": tmp_path})})
+    lead_conv = repo.get_conversation(conn, repo.create_conversation(
+        conn, workspace="demo", member=None, folder=None))  # fmt: skip
+    agent_conv = repo.get_conversation(conn, repo.create_conversation(
+        conn, workspace="demo", member="api", folder=None))  # fmt: skip
+    assert lead_conv is not None and agent_conv is not None
+    assert live.lead_folder_kind(lead_conv, ws) == "rubban"
+    assert live.lead_folder_kind(lead_conv, chosen) == "chosen"
+    assert live.lead_folder_kind(agent_conv, ws) is None

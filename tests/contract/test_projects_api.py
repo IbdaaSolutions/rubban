@@ -7,6 +7,7 @@ import json
 import os
 import tomllib
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -2120,6 +2121,28 @@ def test_partner_waits_for_its_creation_lock(  # type: ignore[no-untyped-def]
     assert fake.created() == []
 
 
+def test_partner_is_a_launch_under_the_guard(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """012 FR-015, research R11: a reset under way refuses the open (503 ``resetting``); an
+    agent archived in the file is refused (409 ``agent_archived``). Nothing is created."""
+    from datetime import UTC, datetime
+
+    from rubban.launch import lock
+
+    e, h, fake = _partner_env(locs, tmp_path, monkeypatch)
+    with lock.reset_barrier(locs, "exclusive"):
+        r = e.client.post(PARTNER_URL, headers=h)
+    assert (r.status_code, r.json()["error"]["code"]) == (503, "resetting")
+    path = locs.workspaces / "demo.toml"
+    ws = cfg.load_workspace(path)
+    archived = ws.members[0].model_copy(update={"archived_at": datetime.now(UTC)})
+    cfg.save_workspace(locs, ws.model_copy(update={"members": (archived, *ws.members[1:])}))
+    r = e.client.post(PARTNER_URL, headers=h)
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "agent_archived")
+    assert fake.created() == []
+
+
 def test_partner_is_the_owners_and_needs_the_terminal_and_the_tool(  # type: ignore[no-untyped-def]
     locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2424,3 +2447,725 @@ def test_a_project_says_its_ticket_settings(client) -> None:  # type: ignore[no-
     c, _board = client
     assert c.get("/api/v1/projects/demo").json()["tickets"] == {
         "prefix": None, "lead_may_add_agents": False, "folder_limit": 3}  # fmt: skip
+
+
+# --- 012 US2 (T018): scan folders, browsing, scans, readiness, a new project ----------------------
+# contracts/api.md "Scan folders and browsing", "Projects", "Readiness"; FR-004 to FR-012, FR-027.
+
+
+def _scan_tree(tmp_path) -> Path:  # type: ignore[no-untyped-def]
+    """A scan folder with two repositories (one with its own CLAUDE.md), a module folded into
+    one of them, a deep chain past the depth bound, and a CLAUDE.md above them all."""
+    scan = tmp_path / "scan"
+    (scan / "api" / ".git").mkdir(parents=True)
+    (scan / "web" / ".git").mkdir(parents=True)
+    (scan / "web" / "CLAUDE.md").write_text("web rules\n")
+    (scan / "web" / "module").mkdir()
+    (scan / "web" / "module" / "CLAUDE.md").write_text("module\n")
+    (scan / "deep" / "a" / "b" / "c" / "d").mkdir(parents=True)
+    (scan / "CLAUDE.md").write_text("everyone\n")
+    return scan
+
+
+@pytest.fixture
+def setup_env(env, tmp_path, monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
+    """The owner signed in (CSRF header set), a home folder of the test's own (the user-level
+    CLAUDE.md is read as `rub init` reads it), no tmux server, and a scan folder tree."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("RUBBAN_TMUX_SOCKET", f"rubban-none-{os.getpid()}-{id(env)}")
+    env.client.headers["x-rubban-csrf"] = env.login("owner")
+    return env, _scan_tree(tmp_path)
+
+
+def _code(r) -> tuple[int, str]:  # type: ignore[no-untyped-def]
+    return r.status_code, r.json()["error"]["code"]
+
+
+def _add_scan_folder(c, path) -> str:  # type: ignore[no-untyped-def]
+    r = c.post("/api/v1/scan-folders", json={"path": str(path)})
+    assert r.status_code == 201, r.text
+    return r.json()["path"]
+
+
+def _project_body(name: str, scan, **over: object) -> dict[str, object]:  # type: ignore[no-untyped-def]
+    body: dict[str, object] = {
+        "name": name, "root": str(scan), "prefix": cfg.derive_prefix(name),
+        "lead": {"enabled": True},
+        "members": [{"name": "api", "path": str(scan / "api"), "role": "Backend",
+                     "model": None, "start_commands": [], "inherit": [], "detected": ["git"],
+                     "brief": False, "worktrees": False, "remote_control": None,
+                     "bypass_permissions": False}],
+        "tickets": {"folder_limit": 3, "lead_may_add_agents": False}, "remote_control": False,
+    }  # fmt: skip
+    return body | over
+
+
+def _owner_routes(scan) -> list[tuple[str, str, dict[str, object] | None]]:  # type: ignore[no-untyped-def]
+    """Every 012 setup route with a request naming a real folder."""
+    p = str(scan / "web")
+    return [
+        ("GET", "/api/v1/scan-folders", None),
+        ("POST", "/api/v1/scan-folders", {"path": p}),
+        ("DELETE", f"/api/v1/scan-folders?path={p}", None),
+        ("GET", f"/api/v1/folders/browse?path={p}", None),
+        ("POST", "/api/v1/scan", {"folder": p}),
+        ("GET", f"/api/v1/inherited?folder={p}", None),
+        ("GET", "/api/v1/readiness?project=demo", None),
+        ("POST", "/api/v1/projects", _project_body("other", scan)),
+    ]
+
+
+def test_012_setup_is_the_owners_and_a_refusal_names_no_folder(setup_env) -> None:  # type: ignore[no-untyped-def]
+    """FR-027: a signed-in user who is not the owner is refused every setup route with 403
+    ``forbidden``, and the refusal names no folder, not even one the owner added."""
+    env, scan = setup_env
+    _add_scan_folder(env.client, scan)
+    env.client.post("/api/v1/projects", json=_project_body("mine", scan))
+    env.client.cookies.clear()
+    csrf = env.login("brother")
+    for method, url, body in _owner_routes(scan):
+        r = env.client.request(method, url, json=body, headers={"x-rubban-csrf": csrf})
+        assert _code(r) == (403, "forbidden"), (method, url)
+        assert r.json() == {"error": {"code": "forbidden", "params": {}}}, (method, url)
+        assert str(scan) not in r.text and "scan" not in r.text
+    assert not (env.board.locs.workspaces / "other.toml").exists()  # nothing was done
+
+
+def test_012_scan_folders_are_added_resolved_recorded_and_removed(  # type: ignore[no-untyped-def]
+    setup_env, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FR-004, FR-028: a folder added through a link is stored resolved, once, recorded with
+    who and from where; Rubban's own folders, files and missing folders are refused with their
+    codes; one the system refuses names the app to grant; removal by any spelling."""
+    from rubban.service import readiness
+
+    env, scan = setup_env
+    c = env.client
+    link = tmp_path / "scan-link"
+    link.symlink_to(scan)
+    stored = _add_scan_folder(c, link)
+    assert stored == repo.canonical_folder(str(scan))
+    _add_scan_folder(c, scan)  # the same folder again: no second row, no second record
+    listed = c.get("/api/v1/scan-folders").json()
+    assert [(f["path"], f["source"]) for f in listed] == [(stored, "board")]
+    changes = repo.settings_changes(env.board.conn, "")
+    assert [(x.key, x.value, x.source, x.user_id) for x in changes] == [
+        ("scan_folder.add", {"path": stored}, "board", env.owner.id)]  # fmt: skip
+    for path, expected in [
+        (scan / "CLAUDE.md", (400, "not_a_folder")),
+        (scan / "gone", (400, "not_a_folder")),
+        (env.board.locs.state, (400, "rubban_folder")),
+        (env.board.locs.config / "workspaces", (400, "rubban_folder")),
+        (tmp_path / "claude-config", (400, "rubban_folder")),  # Claude Code's own folder
+    ]:
+        (tmp_path / "claude-config").mkdir(exist_ok=True)
+        assert _code(c.post("/api/v1/scan-folders", json={"path": str(path)})) == expected, path
+    assert _code(c.post("/api/v1/scan-folders", json={"path": "relative/x"})) == (
+        400, "path_not_absolute")  # fmt: skip
+    assert _code(c.post("/api/v1/scan-folders", json={"path": 3})) == (400, "bad_request")
+    monkeypatch.setattr(readiness, "folder_state", lambda _p: readiness.FolderState.REFUSED)
+    monkeypatch.setenv("TERM_PROGRAM", "SomeTerminal.app")
+    r = c.post("/api/v1/scan-folders", json={"path": str(scan / "web")})
+    assert _code(r) == (409, "refused_by_system")
+    assert r.json()["error"]["params"]["hint_app"] == "SomeTerminal.app"
+    monkeypatch.setattr(readiness, "folder_state", lambda _p: readiness.FolderState.UNREADABLE)
+    assert _code(c.post("/api/v1/scan-folders", json={"path": str(scan / "web")})) == (
+        409, "folder_unreadable")  # fmt: skip
+    assert len(c.get("/api/v1/scan-folders").json()) == 1  # nothing refused was stored
+    assert c.delete("/api/v1/scan-folders", params={"path": str(link)}).status_code == 204
+    assert c.get("/api/v1/scan-folders").json() == []
+    assert _code(c.delete("/api/v1/scan-folders", params={"path": str(scan)})) == (
+        404, "scan_folder_unknown")  # fmt: skip
+    assert repo.settings_changes(env.board.conn, "")[0].key == "scan_folder.rm"
+    # A skipped folder is never canonicalised (which lists each parent): refused unknown first.
+    canonicalised: list[str] = []
+    real_canonical = repo.canonical_folder
+
+    def spy(folder: str) -> str:
+        canonicalised.append(folder)
+        return real_canonical(folder)
+
+    monkeypatch.setattr(repo, "canonical_folder", spy)
+    for skipped in (env.board.locs.state / "inner", tmp_path / "claude-config" / "projects"):
+        assert _code(c.delete("/api/v1/scan-folders", params={"path": str(skipped)})) == (
+            404, "scan_folder_unknown")  # fmt: skip
+    assert canonicalised == []
+
+
+def test_012_browse_and_scan_stay_inside_scan_folders(setup_env, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """FR-005, FR-005a: nothing outside a scan folder is listed or scanned, not through a link
+    either; a browse never lists Rubban's, Claude Code's or hidden folders, even when the scan
+    folder holds them."""
+    env, scan = setup_env
+    c = env.client
+    (tmp_path / "claude-config").mkdir()
+    (tmp_path / ".ssh-like").mkdir()
+    (scan / "escape").symlink_to(tmp_path / "outside")
+    (tmp_path / "outside" / "repo" / ".git").mkdir(parents=True)
+    _add_scan_folder(c, scan)
+    for url, params in [
+        ("/api/v1/folders/browse", {"path": str(tmp_path)}),
+        ("/api/v1/folders/browse", {"path": str(scan / "escape")}),
+        ("/api/v1/inherited", {"folder": str(tmp_path / "outside" / "repo")}),
+    ]:
+        r = c.get(url, params=params)
+        assert _code(r) == (403, "outside_scan_folders"), params
+        assert r.json()["error"]["params"] == {"path": next(iter(params.values()))}  # as sent
+    for folder in (tmp_path / "outside", scan / "escape", scan / "escape" / "repo"):
+        r = c.post("/api/v1/scan", json={"folder": str(folder)})
+        assert _code(r) == (403, "outside_scan_folders"), folder
+        assert r.json()["error"]["params"] == {"path": str(folder)}, folder  # never resolved
+    assert _code(c.post("/api/v1/scan", json={"folder": "x"})) == (400, "path_not_absolute")
+    assert _code(c.post("/api/v1/scan", json={"folder": str(scan), "show_folded": "yes"})) == (
+        400, "bad_request")  # fmt: skip
+    listed = c.get("/api/v1/folders/browse", params={"path": str(scan)}).json()
+    assert listed["path"] == repo.canonical_folder(str(scan)) and listed["state"] == "present"
+    by_name = {e["name"]: e for e in listed["entries"]}
+    assert set(by_name) == {"api", "deep", "web"}  # the link is not followed or listed
+    assert by_name["web"]["signals"] == ["git", "claude_md"]
+    # The whole test folder as a scan folder: Rubban's and Claude Code's folders stay unlisted.
+    _add_scan_folder(c, tmp_path)
+    whole = c.get("/api/v1/folders/browse", params={"path": str(tmp_path)}).json()
+    names = {e["name"] for e in whole["entries"]}
+    assert {"scan", "outside", "home"} <= names
+    assert not names & {"config", "state", "claude-config", ".ssh-like"}
+    for skipped in (env.board.locs.state, tmp_path / "claude-config"):
+        r = c.get("/api/v1/folders/browse", params={"path": str(skipped)})
+        assert _code(r) == (403, "outside_scan_folders"), skipped
+        assert r.json()["error"]["params"] == {"path": str(skipped)}
+        assert _code(c.post("/api/v1/scan", json={"folder": str(skipped)})) == (
+            403, "outside_scan_folders")  # fmt: skip
+
+
+def test_012_a_scan_says_what_it_found_and_where_it_stopped(  # type: ignore[no-untyped-def]
+    setup_env, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FR-006, FR-018a, SC-005: `rub init`'s candidates, folded modules on request, the agents
+    already in a folder, Claude Code's history (existence only), and the bound that stopped a
+    scan early."""
+    from functools import partial
+
+    from rubban.discovery import candidates as disc
+    from rubban.launch import resumable
+
+    env, scan = setup_env
+    c = env.client
+    _add_scan_folder(c, scan)
+    # Another project's agent in scan/api, and Claude Code's history for scan/web.
+    cfg.save_workspace(env.board.locs, cfg.Workspace.model_validate({
+        "name": "elsewhere", "root": str(scan),
+        "members": [{"name": "backend", "path": str(scan / "api")}]}))  # fmt: skip
+    (tmp_path / "claude-config" / "projects" / resumable.encoded(scan / "web")).mkdir(parents=True)
+    r = c.post("/api/v1/scan", json={"folder": str(scan)})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert (body["status"], body["bound"]) == ("stopped_early", "depth")  # scan/deep/a/b/c/d
+    found = {Path(x["path"]).name: x for x in body["candidates"]}
+    assert set(found) == {"scan", "api", "web"}  # web/module is folded into web
+    assert found["api"]["already_in"] == [{"project": "elsewhere", "agent": "backend"}]
+    assert found["web"]["seen_before"] is True and found["api"]["seen_before"] is False
+    assert [x["path"] for x in body["candidates"]] == [
+        str(x.path) for x in disc.discover(scan) if x.inside is None
+    ]  # the same as `rub init`
+    folded = c.post("/api/v1/scan", json={"folder": str(scan), "show_folded": True}).json()
+    module = next(x for x in folded["candidates"] if x["path"].endswith("module"))
+    assert module["inside"] == repo.canonical_folder(str(scan / "web"))
+    monkeypatch.setattr(disc, "scan", partial(disc.scan, max_dirs=3))
+    bounded = c.post("/api/v1/scan", json={"folder": str(scan)}).json()
+    assert (bounded["status"], bounded["bound"]) == ("stopped_early", "count")
+    complete = c.post("/api/v1/scan", json={"folder": str(scan / "api")}).json()
+    assert complete["status"] == "complete" and "bound" not in complete
+
+
+def test_012_inherited_files_and_readiness_for_the_owner(setup_env, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """`GET /inherited` is `rub init`'s checklist as data; `GET /readiness` reports codes with
+    their source and time; an unknown project is 404."""
+    env, scan = setup_env
+    c = env.client
+    _add_scan_folder(c, scan)
+    user_rules = tmp_path / "claude-config" / "rules"  # CLAUDE_CONFIG_DIR, as Claude Code
+    user_rules.mkdir(parents=True)
+    (user_rules / "mine.md").write_text("user rule\n")
+    files = c.get("/api/v1/inherited", params={"folder": str(scan / "web" / "module")}).json()
+    fixed = files.pop()  # user-level rules are listed, never claimed excludable (as `rub init`)
+    shown = (fixed["kind"], fixed["origin"], fixed["excludable"], fixed["why"])
+    assert shown == ("rules", "user", False, "user_rules")
+    assert [(Path(f["path"]).relative_to(scan).as_posix(), f["kind"], f["excludable"])
+            for f in files] == [("CLAUDE.md", "claude_md", True),
+                                ("web/CLAUDE.md", "claude_md", True)]  # fmt: skip
+    assert files[0]["origin"] == f"parent:{scan.resolve()}"
+    report = c.get("/api/v1/readiness").json()
+    assert [g["group"] for g in report["groups"]] == ["board", "agents"]
+    assert {(f["project"], f["agent"]) for f in report["folders"]} >= {("demo", "api")}
+    assert all(f["source"] == "claude_project_history" and f["observed_at"]
+               for f in report["folders"])  # fmt: skip
+    assert c.get("/api/v1/readiness", params={"project": "demo"}).status_code == 200
+    assert _code(c.get("/api/v1/readiness", params={"project": "nope"})) == (404, "not_found")
+
+
+def test_012_inherited_user_level_is_claude_config_dir(setup_env, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """The user-level files come from CLAUDE_CONFIG_DIR when it is set, never from the home
+    folder's own .claude (a scratch config folder must not show the real one); unset, the home
+    folder's .claude is used as before."""
+    env, scan = setup_env
+    c = env.client
+    _add_scan_folder(c, scan)
+    config = tmp_path / "claude-config"
+    config.mkdir(exist_ok=True)
+    (config / "CLAUDE.md").write_text("scratch prefs\n")
+    home_md = tmp_path / "home" / ".claude" / "CLAUDE.md"
+    home_md.parent.mkdir(parents=True)
+    home_md.write_text("real prefs\n")
+
+    def user_files() -> list[str]:
+        r = c.get("/api/v1/inherited", params={"folder": str(scan / "api")})
+        assert r.status_code == 200, r.text
+        return [f["path"] for f in r.json() if f["origin"] == "user"]
+
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    assert user_files() == [str((config / "CLAUDE.md").resolve())]
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR")
+    assert user_files() == [str(home_md.resolve())]
+
+
+def test_012_scanning_and_creating_write_nothing_in_any_folder(setup_env) -> None:  # type: ignore[no-untyped-def]
+    """SC-003, FR-009, FR-030: adding the scan folder, browsing, scanning, the inherited list,
+    the readiness check and creating a project change nothing under the scan folder; Create
+    writes only the project file."""
+    from tests.safety.test_no_member_writes import snapshot
+
+    env, scan = setup_env
+    c = env.client
+    before = snapshot(scan)
+    files_before = sorted(p.name for p in env.board.locs.workspaces.iterdir())
+    _add_scan_folder(c, scan)
+    assert c.get("/api/v1/folders/browse", params={"path": str(scan / "web")}).status_code == 200
+    assert c.post("/api/v1/scan", json={"folder": str(scan), "show_folded": True}).is_success
+    assert c.get("/api/v1/inherited", params={"folder": str(scan / "api")}).is_success
+    assert c.get("/api/v1/readiness").is_success
+    body = _project_body("fresh", scan, lead={"enabled": True, "folder": str(scan / "web")})
+    assert c.post("/api/v1/projects", json=body).status_code == 201
+    assert snapshot(scan) == before
+    files_after = sorted(p.name for p in env.board.locs.workspaces.iterdir())
+    assert files_after == sorted([*files_before, "fresh.toml"])
+
+
+def test_012_snapshot_catches_a_write_in_the_scan_folder(setup_env) -> None:  # type: ignore[no-untyped-def]
+    """Known-bad input for SC-003: one file written under the scan folder is caught."""
+    from tests.safety.test_no_member_writes import snapshot
+
+    _env, scan = setup_env
+    before = snapshot(scan)
+    (scan / "api" / ".rubban-note").write_text("planted\n")
+    assert snapshot(scan) != before
+
+
+def _without_ids(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not line.startswith("id = "))
+
+
+def test_012_a_board_project_is_the_file_rub_init_writes(setup_env) -> None:  # type: ignore[no-untyped-def]
+    """SC-006, FR-010: the wizard's choices and the same answers to `rub init` give the same
+    project file, member ids set aside (each is minted afresh)."""
+    from typer.testing import CliRunner
+
+    from rubban.cli import app
+
+    env, scan = setup_env
+    c = env.client
+    _add_scan_folder(c, scan)
+    scanned = c.post("/api/v1/scan", json={"folder": str(scan)}).json()["candidates"]
+    found = {Path(x["path"]).name: x for x in scanned}
+    files = c.get("/api/v1/inherited", params={"folder": found["api"]["path"]}).json()
+    kept = [f["path"] for f in files if f["excludable"]][:1]
+    members = [
+        {"name": "api", "path": found["api"]["path"], "role": "Backend", "model": "opus",
+         "start_commands": [], "inherit": kept, "detected": found["api"]["signals"],
+         "brief": False, "worktrees": False, "remote_control": None, "bypass_permissions": False},
+        {"name": "web", "path": found["web"]["path"], "role": "", "model": None,
+         "start_commands": [], "inherit": [], "detected": found["web"]["signals"],
+         "brief": False, "worktrees": False, "remote_control": None, "bypass_permissions": False},
+    ]  # fmt: skip
+    r = c.post("/api/v1/projects", json=_project_body("same", scan, members=members))
+    assert r.status_code == 201, r.text
+    target = env.board.locs.workspaces / "same.toml"
+    board_made = target.read_text("utf-8")
+    target.unlink()
+    # `rub init` with the same choices: candidates 2 and 3 (api, web), then per member its name,
+    # role, model, no side window and its inherited files (api keeps the first), no folder more.
+    numbers = [i + 1 for i, name in enumerate(found) if name in ("api", "web")]
+    typed = (" ".join(map(str, numbers)) + "\n" + "\nBackend\nopus\nn\n1\n"
+             + "\n\n\nn\n\n" + "n\n")  # fmt: skip
+    res = CliRunner().invoke(app, ["init", str(scan), "--name", "same"], input=typed)
+    assert res.exit_code == 0, res.output
+    init_made = target.read_text("utf-8")
+    assert _without_ids(board_made) == _without_ids(init_made)
+    assert board_made != init_made  # the ids were really there, and differ
+    parsed = tomllib.loads(init_made)
+    assert [m["name"] for m in parsed["members"]] == ["api", "web"]
+    assert parsed["members"][0]["inherit"] == kept and "tickets" not in parsed
+
+
+def test_012_sc006_comparison_catches_a_different_choice(setup_env) -> None:  # type: ignore[no-untyped-def]
+    """Known-bad input for SC-006: a board project differing in one choice is told apart."""
+    env, scan = setup_env
+    c = env.client
+    _add_scan_folder(c, scan)
+    assert c.post("/api/v1/projects", json=_project_body("one", scan)).status_code == 201
+    first = (env.board.locs.workspaces / "one.toml").read_text("utf-8")
+    (env.board.locs.workspaces / "one.toml").unlink()
+    body = _project_body("one", scan, tickets={"folder_limit": 2, "lead_may_add_agents": False})
+    assert c.post("/api/v1/projects", json=body).status_code == 201
+    assert _without_ids(first) != _without_ids(
+        (env.board.locs.workspaces / "one.toml").read_text("utf-8"))  # fmt: skip
+
+
+def test_012_an_overlap_with_the_lead_needs_confirming_then_is_recorded(setup_env) -> None:  # type: ignore[no-untyped-def]
+    """FR-037, FR-038, FR-018a: a lead folder holding agents' folders, in this project and in
+    another, is refused until confirmed, listing which; the confirmation is written as two
+    `[lead] overlap_confirmed` entries per overlap; agents sharing a folder are only told."""
+    env, scan = setup_env
+    c = env.client
+    _add_scan_folder(c, scan)
+    first = _project_body("first", scan, members=[
+        {"name": "web", "path": str(scan / "web")}])  # fmt: skip
+    assert c.post("/api/v1/projects", json=first).status_code == 201
+    other_web = cfg.load_workspace(env.board.locs.workspaces / "first.toml").members[0]
+    # Two agents in one folder across projects: told, never refused.
+    zero = _project_body("zero", scan, members=[{"name": "web", "path": str(scan / "web")}])
+    r = c.post("/api/v1/projects", json=zero)
+    assert r.status_code == 201, r.text
+    assert [(o["project"], o["agent"], o["kind"], o["subject"]) for o in r.json()["overlaps"]] == [
+        ("first", "web", "equal", "web")]  # fmt: skip
+    (env.board.locs.workspaces / "zero.toml").unlink()
+    body = _project_body("second", scan, lead={"enabled": True, "folder": str(scan)})
+    r = c.post("/api/v1/projects", json=body)
+    assert _code(r) == (409, "overlap_unconfirmed")
+    listed = r.json()["error"]["params"]["overlaps"]
+    real = repo.canonical_folder
+    assert sorted((o["subject"], o["subject_path"], o["project"], o["agent"], o["kind"])
+                  for o in listed) == [
+        ("api", real(str(scan / "api")), "second", "lead", "ancestor"),
+        ("lead", real(str(scan)), "first", "web", "descendant")]  # fmt: skip
+    assert not (env.board.locs.workspaces / "second.toml").exists()
+    # Confirming only one of them is not enough.
+    lead = {"enabled": True, "folder": str(scan)}
+    r = c.post("/api/v1/projects", json=body | {"lead": lead | {"overlap_confirmed": listed[:1]}})
+    assert _code(r) == (409, "overlap_unconfirmed")
+    assert len(r.json()["error"]["params"]["overlaps"]) == 1
+    bad = body | {"lead": lead | {"overlap_confirmed": [{"x": 1}]}}
+    assert _code(c.post("/api/v1/projects", json=bad)) == (400, "bad_request")
+    r = c.post("/api/v1/projects", json=body | {"lead": lead | {"overlap_confirmed": listed}})
+    assert r.status_code == 201, r.text
+    saved = cfg.load_workspace(env.board.locs.workspaces / "second.toml")
+    api_id = saved.members[0].id
+    entries = [(e.project, e.participant, str(e.path)) for e in saved.lead.overlap_confirmed]
+    assert sorted(entries) == sorted([
+        ("second", "lead", real(str(scan))),
+        ("first", str(other_web.id), real(str(scan / "web"))),
+        ("second", str(api_id), real(str(scan / "api"))),
+    ])  # fmt: skip
+    # Recorded, the confirmation counts: the same overlaps need nothing more.
+    from rubban.discovery import overlaps
+
+    assert overlaps.unconfirmed(overlaps.Folders.load(env.board.locs).check("second")) == []
+
+
+def test_012_names_and_prefixes_stay_taken_by_archived_and_removed_projects(setup_env) -> None:  # type: ignore[no-untyped-def]
+    """FR-010a, FR-024: a name or prefix in use, archived or removed with its records kept, is
+    refused (`name_taken` / `prefix_taken`); a refusal writes nothing."""
+    from rubban.service import manage
+
+    env, scan = setup_env
+    c = env.client
+    locs = env.board.locs
+    _add_scan_folder(c, scan)
+    assert c.post("/api/v1/projects", json=_project_body("alpha", scan)).status_code == 201
+    assert _code(c.post("/api/v1/projects", json=_project_body("alpha", scan))) == (
+        409, "name_taken")  # fmt: skip
+    clash = _project_body("beta", scan, prefix="AL")  # alpha's derived prefix
+    assert _code(c.post("/api/v1/projects", json=clash)) == (409, "prefix_taken")
+    beta = _project_body("beta", scan, prefix="bx")
+    assert c.post("/api/v1/projects", json=beta).status_code == 201
+    assert tomllib.loads((locs.workspaces / "beta.toml").read_text())["tickets"]["prefix"] == "BX"
+    manage.archive_project(locs, "beta", source="cli")
+    assert _code(c.post("/api/v1/projects", json=_project_body("beta", scan))) == (
+        409, "name_taken")  # fmt: skip
+    assert _code(c.post("/api/v1/projects", json=_project_body("gamma", scan, prefix="BX"))) == (
+        409, "prefix_taken")  # fmt: skip
+    manage.remove_project(locs, "alpha", source="cli")
+    assert not (locs.workspaces / "alpha.toml").exists()
+    assert _code(c.post("/api/v1/projects", json=_project_body("alpha", scan))) == (
+        409, "name_taken")  # fmt: skip
+    assert _code(c.post("/api/v1/projects", json=_project_body("delta", scan, prefix="AL"))) == (
+        409, "prefix_taken")  # fmt: skip
+    assert sorted(p.stem for p in locs.workspaces.glob("*.toml")) == ["beta", "demo"]
+
+
+def test_012_a_new_project_is_refused_with_the_clis_reasons(setup_env, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """FR-012, FR-005: the models' own codes (as the CLI reports them), a folder gone since the
+    scan (`path_changed`), a folder outside every scan folder, a body of the wrong shape; and
+    resetting while a reset holds the barrier. None writes a file."""
+    from rubban.launch import lock
+
+    env, scan = setup_env
+    c = env.client
+    locs = env.board.locs
+    _add_scan_folder(c, scan)
+    (tmp_path / "outside").mkdir()
+    lead_member = [{"name": "lead", "path": str(scan / "api")}]
+    cases: list[tuple[dict[str, object], tuple[int, str]]] = [
+        (_project_body("p1", scan, members=lead_member), (400, "member_name_reserved")),
+        (_project_body("p1", scan, members=[{"name": "api", "path": str(scan / "api"),
+                                             "role": "r" * 501}]), (400, "string_too_long")),
+        (_project_body("p1", scan, lead={"enabled": False}, members=[]), (409, "no_agents")),
+        (_project_body("api", scan), (400, "project_name_reserved")),
+        (_project_body("p1", scan, members=[{"name": "x", "path": str(scan / "gone")}]),
+         (409, "path_changed")),
+        (_project_body("p1", scan, members=[{"name": "x", "path": str(tmp_path / "outside")}]),
+         (403, "outside_scan_folders")),
+        (_project_body("p1", scan, lead={"enabled": True, "folder": str(tmp_path / "outside")}),
+         (403, "outside_scan_folders")),
+        (_project_body("p1", scan, members=[{"name": "x", "path": str(locs.state)}]),
+         (403, "outside_scan_folders")),
+        (_project_body("p1", scan, surprise=True), (400, "bad_request")),
+        (_project_body("p1", scan, members="api"), (400, "bad_request")),
+    ]  # fmt: skip
+    for body, expected in cases:
+        r = c.post("/api/v1/projects", json=body)
+        assert _code(r) == expected, (body, r.text)
+    gone = c.post("/api/v1/projects", json=cases[4][0]).json()["error"]["params"]
+    assert gone == {"path": str(scan / "gone"), "member": "x"}
+    # `outside_scan_folders` names the folder as sent and, for a member's folder only, the agent
+    # (contracts/api.md); a link is not resolved into the answer. The first offender is named.
+    via = tmp_path / "via-outside"
+    via.symlink_to(tmp_path / "outside", target_is_directory=True)
+    outside = [
+        ([{"name": "api", "path": str(scan / "api")}, {"name": "x", "path": str(via)}], None,
+         {"path": str(via), "member": "x"}),
+        ([{"name": "web-x", "path": str(locs.state)}], None,
+         {"path": str(locs.state), "member": "web-x"}),
+        ([{"name": "api", "path": str(scan / "api")}], str(via), {"path": str(via)}),
+    ]  # fmt: skip
+    for members, lead_folder, expected_params in outside:
+        lead: dict[str, object] = {"enabled": True}
+        if lead_folder is not None:
+            lead["folder"] = lead_folder
+        r = c.post("/api/v1/projects", json=_project_body("p1", scan, members=members, lead=lead))
+        assert _code(r) == (403, "outside_scan_folders"), r.text
+        assert r.json()["error"]["params"] == expected_params, r.text
+    r = c.post("/api/v1/projects", json=_project_body("p1", locs.state, members=[]))
+    assert _code(r) == (403, "outside_scan_folders"), r.text
+    assert r.json()["error"]["params"] == {"path": str(locs.state)}  # the root: no agent
+    with lock.reset_barrier(locs, "exclusive"):
+        assert _code(c.post("/api/v1/projects", json=_project_body("p1", scan))) == (
+            503, "resetting")  # fmt: skip
+        for method, url, body in _owner_routes(scan)[1:5]:
+            r = c.request(method, url, json=body)
+            assert _code(r) == (503, "resetting"), url
+    assert sorted(p.stem for p in locs.workspaces.glob("*.toml")) == ["demo"]
+
+
+def test_012_path_changed_names_the_folder_as_sent_and_its_agent(setup_env, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """`path_changed` (contracts/api.md) echoes the folder as the request spelled it, never the
+    path a link resolved it to, so the board can point at the field it came from; a member's
+    folder also names that agent (`member`, its name as sent); the root and the lead's folder
+    name none. Nothing is written."""
+    env, scan = setup_env
+    c = env.client
+    _add_scan_folder(c, scan)
+    via = tmp_path / "via"  # the scan folder typed through a link
+    via.symlink_to(scan, target_is_directory=True)
+    cases: list[tuple[dict[str, object], dict[str, object]]] = [
+        ({"root": str(via / "gone-root")}, {"path": str(via / "gone-root")}),
+        ({"members": [{"name": "api", "path": str(scan / "api")},
+                      {"name": "web-x", "path": str(via / "gone")}]},
+         {"path": str(via / "gone"), "member": "web-x"}),
+        ({"lead": {"enabled": True, "folder": str(via / "gone-lead")}},
+         {"path": str(via / "gone-lead")}),
+    ]  # fmt: skip
+    for over, params in cases:
+        r = c.post("/api/v1/projects", json=_project_body("p1", scan) | over)
+        assert _code(r) == (409, "path_changed"), (over, r.text)
+        assert r.json()["error"]["params"] == params, over
+    assert not (env.board.locs.workspaces / "p1.toml").exists()
+
+
+def test_012_a_refused_project_says_where(setup_env) -> None:  # type: ignore[no-untyped-def]
+    """A models' refusal names the field (`loc`, the dotted path) and, under `members`, the
+    agent by its name as sent (`member`); `code` and `detail` are as before. Project-level
+    problems give their own field, with no `member`."""
+    env, scan = setup_env
+    c = env.client
+    _add_scan_folder(c, scan)
+    api = {"name": "api", "path": str(scan / "api")}
+
+    def web(**over: object) -> dict[str, object]:
+        return {"name": "web", "path": str(scan / "web")} | over
+
+    def run(**over: object) -> tuple[int, str, dict[str, object]]:
+        r = c.post("/api/v1/projects", json=_project_body("p1", scan) | over)
+        e = r.json()["error"]
+        return r.status_code, e["code"], e["params"]
+
+    cmd = {"name": "dev", "command": "npm run dev"}
+    cases: list[tuple[dict[str, object], tuple[int, str, dict[str, object]]]] = [
+        ({"members": [api, web(role="r" * 501)]},
+         (400, "string_too_long", {"detail": "members.1.role", "loc": "members.1.role",
+                                   "member": "web"})),
+        ({"members": [api, web(start_commands=[cmd, {"name": "x", "command": ""}])]},
+         (400, "string_too_short", {"detail": "members.1.start_commands.1.command",
+                                    "loc": "members.1.start_commands.1.command",
+                                    "member": "web"})),
+        ({"members": [api, web(start_commands=[cmd, cmd])]},
+         (400, "start_command_names_not_unique",
+          {"detail": "members.1", "loc": "members.1.start_commands.1.name", "member": "web"})),
+        ({"members": [api, web(name="lead")]},
+         (400, "member_name_reserved", {"detail": "members.1.name", "loc": "members.1.name",
+                                        "member": "lead"})),
+        ({"members": [api, web(name="api")]},
+         (400, "member_names_not_unique", {"detail": "", "loc": "members.1.name",
+                                           "member": "api"})),
+        ({"members": [api, web(path=str(scan / "api"))]},
+         (400, "member_paths_not_unique", {"detail": "", "loc": "members.1.path",
+                                           "member": "web"})),
+        ({"name": "Bad Name"},
+         (400, "string_pattern_mismatch", {"detail": "name", "loc": "name"})),
+        ({"name": "api"}, (400, "project_name_reserved", {"detail": "", "loc": "name"})),
+        ({"lead": {"enabled": False}, "members": []},
+         (409, "no_agents", {"detail": "", "loc": "members"})),
+    ]  # fmt: skip
+    for over, expected in cases:
+        assert run(**over) == expected, over
+    assert sorted(p.stem for p in env.board.locs.workspaces.glob("*.toml")) == ["demo"]
+
+
+# --- 012 Agents page and project lifecycle (T023, T026, T031) ----------------------------------
+
+
+@pytest.fixture
+def managed(setup_env, monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
+    """A project ``mine`` (agent ``api``, lead on) created from the board; no tmux at all."""
+    from rubban.service import manage
+
+    env, scan = setup_env
+    monkeypatch.setattr(manage, "_tmux_windows", lambda _p, _n: [])
+    monkeypatch.setattr(manage, "_partner_alive", lambda _p, _n: False)
+    _add_scan_folder(env.client, scan)
+    assert env.client.post("/api/v1/projects", json=_project_body("mine", scan)).status_code == 201
+    return env, scan
+
+
+def test_012_lead_folder_needs_its_overlap_confirmed(managed) -> None:  # type: ignore[no-untyped-def]
+    """FR-035, FR-037, FR-038: a lead folder holding an agent's folder is refused until the
+    overlap is confirmed, then recorded; ``folder: null`` gives it Rubban's folder again."""
+    env, scan = managed
+    c = env.client
+    url = "/api/v1/projects/mine/lead"
+    r = c.patch(url, json={"folder": str(scan)})
+    assert _code(r) == (409, "overlap_unconfirmed")
+    listed = r.json()["error"]["params"]["overlaps"]
+    assert [(o["subject"], o["agent"], o["kind"]) for o in listed] == [
+        ("lead", "api", "descendant")
+    ]
+    assert cfg.load_workspace(env.board.locs.workspaces / "mine.toml").lead.folder is None
+    r = c.patch(url, json={"folder": str(scan), "overlap_confirmed": listed})
+    assert r.status_code == 200, r.text
+    assert r.json()["lead"]["folder_kind"] == "chosen"
+    saved = cfg.load_workspace(env.board.locs.workspaces / "mine.toml")
+    assert saved.lead.folder == scan.resolve() and len(saved.lead.overlap_confirmed) == 2
+    assert c.patch(url, json={"folder": None}).json()["lead"]["folder_kind"] == "rubban"
+
+
+def test_012_agents_add_edit_archive_remove(managed, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
+    """The Agents page's main path (contracts/api.md): list with observations, add, edit,
+    archive, restore, remove; a stale save is 409 with the settings as they are (FR-016); a live
+    agent is refused (FR-014); a non-owner reads the same view and changes nothing (FR-027)."""
+    from rubban.service import manage
+
+    env, scan = managed
+    c = env.client
+    view = c.get("/api/v1/projects/mine/agents").json()
+    first = view["revision"]
+    assert [a["name"] for a in view["agents"]] == ["api"]
+    assert view["agents"][0]["observation"]["state"] == "present"
+    assert view["lead"]["folder_kind"] == "rubban"
+    r = c.post(
+        "/api/v1/projects/mine/agents",
+        json={"revision": first, "member": {"name": "web", "path": str(scan / "web")}},
+    )
+    assert r.status_code == 201, r.text
+    web = r.json()["agent"]["id"]
+    r = c.patch(
+        f"/api/v1/projects/mine/agents/{web}",
+        json={"revision": first, "changes": {"role": "Front"}},
+    )
+    assert _code(r) == (409, "stale")
+    assert [a["name"] for a in r.json()["error"]["params"]["agents"]] == ["api", "web"]
+    rev = c.get("/api/v1/projects/mine/agents").json()["revision"]
+    r = c.patch(
+        f"/api/v1/projects/mine/agents/{web}",
+        json={"revision": rev, "changes": {"role": "Front", "name": "site"}},
+    )
+    assert _code(r) == (400, "bad_field")  # a rename goes alone: never half applied
+    r = c.patch(f"/api/v1/projects/mine/agents/{web}", json={"changes": {"role": "Front"}})
+    assert r.status_code == 200, r.text
+    r = c.patch(f"/api/v1/projects/mine/agents/{web}", json={"changes": {"name": "site"}})
+    assert r.status_code == 200 and r.json()["agent"]["name"] == "site", r.text
+    r = c.patch(f"/api/v1/projects/mine/agents/{web}", json={"changes": {"worktrees": True}})
+    assert r.status_code == 409 and r.json()["notice"] == "worktrees_write_inside_member"
+    r = c.patch(f"/api/v1/projects/mine/agents/{web}",
+                json={"changes": {"worktrees": True}, "confirm": True})  # fmt: skip
+    assert r.status_code == 200, r.text
+    assert cfg.load_workspace(env.board.locs.workspaces / "mine.toml").members[1].worktrees
+    # Claude Code's folder is never a member's, even inside a scan folder (FR-005a).
+    claude = scan.parent / "claude-config"
+    claude.mkdir(exist_ok=True)
+    _add_scan_folder(c, scan.parent)
+    r = c.post(f"/api/v1/projects/mine/agents/{web}/relocate", json={"path": str(claude)})
+    assert _code(r) == (403, "outside_scan_folders"), r.text
+    busy = manage.Activity(threads=[{"conversation": "c1", "ref": "MI-1", "window": None}])
+    monkeypatch.setattr(manage, "activity", lambda *_a, **_k: busy)
+    r = c.post(f"/api/v1/projects/mine/agents/{web}/archive", json={})
+    assert _code(r) == (409, "agent_live")
+    assert r.json()["error"]["params"]["threads"][0]["ref"] == "MI-1"
+    monkeypatch.setattr(manage, "activity", lambda *_a, **_k: manage.Activity())
+    assert c.post(f"/api/v1/projects/mine/agents/{web}/archive", json={}).status_code == 200
+    assert c.post(f"/api/v1/projects/mine/agents/{web}/restore", json={}).status_code == 200
+    r = c.request("DELETE", f"/api/v1/projects/mine/agents/{web}", json={"clear_records": True})
+    assert r.status_code == 200 and r.json()["deleted"]["agents"] == 1, r.text
+    saved = cfg.load_workspace(env.board.locs.workspaces / "mine.toml")
+    assert [m.name for m in saved.members] == ["api"]
+    env.client.cookies.clear()
+    csrf = env.login("brother")
+    assert c.get("/api/v1/projects/mine/agents").status_code == 200
+    r = c.post(
+        "/api/v1/projects/mine/agents",
+        headers={"x-rubban-csrf": csrf},
+        json={"member": {"name": "web", "path": str(scan / "web")}},
+    )
+    assert _code(r) == (403, "forbidden")
+
+
+def test_012_projects_archive_restore_remove(managed) -> None:  # type: ignore[no-untyped-def]
+    """FR-021 to FR-024: an archived project leaves `/projects` and is listed by
+    `?archived=1`; a removed one's file goes, its records stay listed under removed projects."""
+    env, _scan = managed
+    c = env.client
+
+    def names(query: str = "") -> list[str]:
+        return [p["project"] for p in c.get(f"/api/v1/projects{query}").json()["projects"]]
+
+    assert "mine" in names()
+    assert c.post("/api/v1/projects/mine/archive").status_code == 200
+    assert "mine" not in names() and "mine" in names("?archived=1")
+    assert c.post("/api/v1/projects/mine/restore").status_code == 200
+    assert "mine" in names()
+    assert c.request("DELETE", "/api/v1/projects/mine", json={}).status_code == 200
+    assert not (env.board.locs.workspaces / "mine.toml").exists()
+    removed = c.get("/api/v1/removed-projects").json()
+    assert [r["name"] for r in removed] == ["mine"] and removed[0]["expires_at"]
+    assert c.get("/api/v1/projects/mine/conversations?removed=1").status_code == 200
+    assert c.get("/api/v1/projects/mine/conversations").status_code == 404

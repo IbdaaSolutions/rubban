@@ -5,12 +5,17 @@ import "@fontsource/ibm-plex-sans-arabic/600.css";
 import "./theme/app.css";
 import "./theme/deck.css";
 import "./theme/phone.css";
+import "./theme/wizard.css";
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./app/App";
+import { takeSetupSecret } from "./app/setupSecret";
 import { initI18n } from "./i18n";
+
+// 012: the setup link's secret leaves the address before anything else runs (setupSecret.ts).
+takeSetupSecret();
 
 const root = document.getElementById("root");
 if (root) {

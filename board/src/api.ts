@@ -16,6 +16,10 @@ export interface CardData {
   id: string;
   name: string;
   kind: "member_session" | "lead_session";
+  // 012 FR-036 (assumed field): on a lead's card, whether the roster Rubban gives a lead now
+  // differs from the one this session started with (the service compares launch_record.roster_hash);
+  // null or absent: not known.
+  roster_changed?: boolean | null;
   lane: Lane;
   reason: string | null;
   error: boolean;
@@ -299,6 +303,9 @@ export interface ConversationItem {
   brief_outdated?: boolean;
   brief_revision_current?: number | null;
   session_lock: SessionLock | null; // 006: as on the card
+  // 012 FR-036, research R3 (assumed field): where the lead ran for this conversation. A lead in a
+  // folder the owner chose writes plans to Claude Code's own folder, so no plan document is shown.
+  lead_folder_kind?: "rubban" | "chosen" | null;
 }
 
 /** A project's brief (US6, FR-050): kept in Rubban's own config, never in a member. */
@@ -471,6 +478,7 @@ export type MemoryRefusal = "linked" | "credentials" | "too_large";
 export interface SettingsChange {
   key: string; // "tools.files", "history.max_age_days", "show_cost", "partner_opened"…
   value: unknown;
+  source?: "board" | "cli" | null; // 012 FR-028: where it was made; null: before 012, not known
   user: string | null;
   user_removed: boolean;
   at: string;
@@ -655,7 +663,8 @@ export interface Space {
 
 export interface WorkspaceInfo {
   workspace: string | null;
-  members?: { name: string; role: string; path: string; stopped?: StopRecord | null }[];
+  /** archived_at (012 FR-015): set when the agent is archived; absent from an older service. */
+  members?: { name: string; role: string; path: string; stopped?: StopRecord | null; archived_at?: string | null }[];
   lead?: { enabled: boolean; running: boolean; stopped?: StopRecord | null; path?: string };
 }
 
@@ -738,6 +747,202 @@ export interface TicketHolder {
   ref: string | null;
   title: string | null;
   project: string | null;
+}
+
+// --- 012 setup (contracts/api.md, "As built in T018") ------------------------------------------
+
+/** What a folder holds, as `rub init` detects it (codes, worded by the catalogue). */
+export type FolderSignal = "git" | "claude_md" | "agents_md" | "claude_dir" | "specify";
+
+/** A folder the owner allowed the board to look inside, with where it was added from. */
+export interface ScanFolder {
+  path: string;
+  added_at?: string;
+  source?: string;
+}
+
+/** One level of a scan folder: its folders, each present, refused by the system or unreadable. */
+export interface Browse {
+  path: string;
+  state: string;
+  entries: { name: string; path: string; state: "present" | "refused" | "unreadable"; signals: FolderSignal[] }[];
+}
+
+/** A candidate agent folder of a scan (FR-006): the suggested name, what was found there, the
+ *  repository it sits in (folded unless asked for), the agents already using it (FR-018a) and
+ *  whether Claude Code has run there before (the trust prompt). */
+export interface Candidate {
+  path: string;
+  name: string;
+  signals: FolderSignal[];
+  depth: number;
+  inside?: string;
+  already_in?: { project: string; agent: string }[];
+  seen_before: boolean;
+}
+
+export interface ScanResult {
+  folder: string;
+  status: "complete" | "stopped_early";
+  bound?: "depth" | "count" | "time";
+  entries: { path: string; state: "refused" | "missing" }[];
+  candidates: Candidate[];
+}
+
+/** An instruction file a session in a folder would load from outside it (FR-013). */
+export interface InheritedFile {
+  path: string;
+  kind: "claude_md" | "claude_local_md" | "agents_md" | "rules" | "import";
+  origin: string; // "user" or "parent:<dir>"
+  effects: ("hides_member_agents_md" | "fallback_only")[];
+  excludable: boolean;
+  why?: string; // why it cannot be excluded: "import" or "user_rules"
+  via?: string; // the file that imports it
+}
+
+export type ReadinessResult = "found" | "too_old" | "missing" | "unknown";
+
+export interface ReadinessCheck {
+  id: string; // "listen", "claude", "tmux", "ttyd"
+  result: ReadinessResult;
+  found?: string;
+  needed?: string;
+  source: string;
+  mode?: "loopback" | "private" | "addresses";
+  address?: string | null;
+  checked_at?: string;
+}
+
+/** An agent's or the lead's folder as the readiness check found it (codes, worded by the board):
+ *  `state` from the folder itself, `seen_before` (Claude Code ran there) from Claude Code's
+ *  project history, each with its source and when it was checked. Never "trusted" (FR-025). */
+export interface ReadinessFolder {
+  project: string;
+  agent: string; // "" for the lead
+  kind?: "agent" | "lead";
+  state: string; // "present" | "missing" | "unreadable" | "refused"
+  state_source?: string;
+  seen_before: string; // "yes" | "no" | "unknown"
+  source: string;
+  observed_at?: string;
+  checked_at?: string;
+}
+
+/** What Rubban can verify about the host (research R8), each line with its source and time. */
+export interface Readiness {
+  checked_at: string;
+  groups: { group: string; checks: ReadinessCheck[] }[];
+  folders?: ReadinessFolder[];
+}
+
+/** 012 US8: how many records "Delete removed records now" deleted, per kind. */
+export interface PurgeCounts {
+  agents: number;
+  projects: number;
+  threads: number;
+  tickets: number;
+  attachments: number;
+}
+
+/** An overlap of a new project's folder with another participant's (FR-037, FR-038). */
+export interface OverlapItem {
+  subject: string;
+  subject_path: string;
+  project: string;
+  agent: string;
+  path: string;
+  kind?: string;
+}
+
+export interface NewAgentBody {
+  name: string;
+  path: string;
+  role: string;
+  model: string | null;
+  start_commands: { name: string; command: string }[];
+  inherit: string[];
+  detected: FolderSignal[];
+}
+
+export interface NewProjectBody {
+  name: string;
+  root: string;
+  prefix: string | null;
+  lead: { enabled: boolean; folder?: string | null; inherit?: string[]; overlap_confirmed?: OverlapItem[] };
+  members: NewAgentBody[];
+  tickets: { folder_limit: number; lead_may_add_agents: boolean };
+  remote_control: boolean;
+}
+
+// --- 012 agents and projects (contracts/api.md, "Agents" and "Projects") -------------------------
+
+export type FolderState = "present" | "missing" | "unreadable" | "refused";
+
+/** What the service last saw of an agent's (or the lead's) folder, with when (FR-018). */
+export interface FolderObservation {
+  state: FolderState;
+  signals_changed: boolean;
+  undecided: string[]; // inherited files found since the owner last decided (excluded until kept)
+  seen_before: "yes" | "no" | "unknown" | boolean | null;
+  observed_at: string | null;
+  signals?: FolderSignal[];
+}
+
+export interface LiveThread {
+  conversation: string;
+  ref: string | null;
+}
+
+export interface AgentSettings {
+  id: string;
+  name: string;
+  path: string;
+  role: string;
+  model: string | null;
+  start_commands: { name: string; command: string }[];
+  inherit: string[];
+  detected?: FolderSignal[];
+  brief: boolean;
+  worktrees: boolean;
+  remote_control: boolean | null;
+  bypass_permissions?: boolean;
+  archived_at: string | null;
+  live: LiveThread[];
+  observation: FolderObservation | null;
+}
+
+export interface LeadSettings {
+  enabled: boolean;
+  model: string | null;
+  folder: string | null; // null: Rubban's own folder
+  folder_kind: "rubban" | "chosen";
+  inherit: string[];
+  remote_control?: boolean | null;
+  live?: LiveThread[];
+  observation: FolderObservation | null;
+}
+
+export interface AgentsView {
+  revision: string;
+  lead: LeadSettings;
+  agents: AgentSettings[];
+}
+
+export type AgentChanges = Partial<Pick<AgentSettings, "name" | "role" | "model" | "start_commands" | "inherit" | "brief" | "worktrees" | "remote_control">>;
+
+export interface LeadChanges {
+  enabled?: boolean;
+  model?: string | null;
+  folder?: string | null;
+  inherit?: string[];
+  overlap_confirmed?: OverlapItem[];
+}
+
+export interface RemovedProject {
+  name: string;
+  prefix: string;
+  removed_at: string;
+  expires_at: string | null;
 }
 
 export type AddChoice = "start" | "switch" | "alongside";
@@ -1302,6 +1507,74 @@ export const api = {
   addUser: (username: string, password: string) => call<{ id: string }>("POST", "/api/v1/users", { username, password }),
   removeUser: (id: string) => call<{ ok: boolean }>("DELETE", `/api/v1/users/${encodeURIComponent(id)}`),
   revokeUser: (id: string) => call<{ ok: boolean }>("POST", `/api/v1/users/${encodeURIComponent(id)}/revoke`),
+  // 012 (contracts/api.md, as built in T018): the setup link's account form, the only write
+  // without sign-in; the answer signs the new owner in (its CSRF token, as sign-in's).
+  setupOwner: (secret: string, username: string, password: string) =>
+    call<{ user: { id: string; username: string; is_owner: boolean }; csrf: string }>("POST", "/api/v1/setup/owner", {
+      secret,
+      username,
+      password,
+    }),
+  // The owner's setup routes: scan folders, browsing inside them, scans, inherited files,
+  // readiness and a new project. Every path is the host's own, shown as data.
+  scanFolders: () => call<ScanFolder[]>("GET", "/api/v1/scan-folders"),
+  addScanFolder: (path: string) => call<ScanFolder>("POST", "/api/v1/scan-folders", { path }),
+  removeScanFolder: (path: string) => call<unknown>("DELETE", `/api/v1/scan-folders?path=${encodeURIComponent(path)}`),
+  browse: (path: string) => call<Browse>("GET", `/api/v1/folders/browse?path=${encodeURIComponent(path)}`),
+  scan: (folder: string, showFolded = false) => call<ScanResult>("POST", "/api/v1/scan", { folder, show_folded: showFolded }),
+  inherited: (folder: string) => call<InheritedFile[]>("GET", `/api/v1/inherited?folder=${encodeURIComponent(folder)}`),
+  readiness: (project: string | null = null) =>
+    call<Readiness>("GET", project === null ? "/api/v1/readiness" : `/api/v1/readiness?project=${encodeURIComponent(project)}`),
+  // 012 US8, the danger zone (owner): the password and the typed word the page asked for, with
+  // the language the page asked in (the service compares the word with that locale's).
+  purgeRemoved: (password: string, confirm: string, locale: string) =>
+    call<{ deleted: Partial<PurgeCounts> }>("POST", "/api/v1/danger/purge-removed", { password, confirm, locale }),
+  resetRubban: (password: string, confirm: string, locale: string) =>
+    call<{ phase?: string; kept?: string[] }>("POST", "/api/v1/danger/reset", { password, confirm, locale }),
+  createProject: (body: NewProjectBody) =>
+    call<{ project: string; revision: string | null; overlaps: OverlapItem[] }>("POST", "/api/v1/projects", body),
+  // 012: archived and removed projects, and archiving, restoring and removing one (owner).
+  archivedProjects: () => call<{ projects: ProjectSummary[] }>("GET", "/api/v1/projects?archived=1"),
+  removedProjects: () => call<RemovedProject[]>("GET", "/api/v1/removed-projects"),
+  archiveProject: (project: string) => call<unknown>("POST", `/api/v1/projects/${encodeURIComponent(project)}/archive`),
+  restoreProject: (project: string) => call<unknown>("POST", `/api/v1/projects/${encodeURIComponent(project)}/restore`),
+  removeProject: (project: string, clearRecords: boolean) =>
+    call<{ cleared: Record<string, number> }>("DELETE", `/api/v1/projects/${encodeURIComponent(project)}`, { clear_records: clearRecords }),
+  // 012: a project's agents and lead. Reading is for anyone signed in; every change is the owner's
+  // and carries the revision it was made against (409 stale with the current view, FR-016).
+  agents: (project: string) => call<AgentsView>("GET", `/api/v1/projects/${encodeURIComponent(project)}/agents`),
+  addAgent: (project: string, revision: string, member: NewAgentBody, confirmed: readonly OverlapItem[] = []) =>
+    call<{ agent?: AgentSettings; revision?: string }>("POST", `/api/v1/projects/${encodeURIComponent(project)}/agents`, {
+      revision,
+      member,
+      ...(confirmed.length ? { overlap_confirmed: confirmed } : {}),
+    }),
+  editAgent: (project: string, id: string, revision: string, changes: AgentChanges, confirm = false) =>
+    call<{ applies_to?: "new_threads"; live?: LiveThread[]; revision?: string }>(
+      "PATCH",
+      `/api/v1/projects/${encodeURIComponent(project)}/agents/${encodeURIComponent(id)}`,
+      { revision, changes, ...(confirm ? { confirm: true } : {}) },
+    ),
+  agentAction: (project: string, id: string, action: "archive" | "restore", revision: string, confirmed: readonly OverlapItem[] = []) =>
+    call<{ revision?: string }>("POST", `/api/v1/projects/${encodeURIComponent(project)}/agents/${encodeURIComponent(id)}/${action}`, {
+      revision,
+      ...(confirmed.length ? { overlap_confirmed: confirmed } : {}),
+    }),
+  relocateAgent: (project: string, id: string, revision: string, path: string, confirmed: readonly OverlapItem[] = []) =>
+    call<{ undecided?: string[]; revision?: string }>("POST", `/api/v1/projects/${encodeURIComponent(project)}/agents/${encodeURIComponent(id)}/relocate`, {
+      revision,
+      path,
+      ...(confirmed.length ? { overlap_confirmed: confirmed } : {}),
+    }),
+  refreshAgent: (project: string, id: string, revision: string) =>
+    call<{ revision?: string }>("POST", `/api/v1/projects/${encodeURIComponent(project)}/agents/${encodeURIComponent(id)}/refresh`, { revision }),
+  removeAgent: (project: string, id: string, revision: string, clearRecords: boolean) =>
+    call<{ revision?: string }>("DELETE", `/api/v1/projects/${encodeURIComponent(project)}/agents/${encodeURIComponent(id)}`, {
+      revision,
+      clear_records: clearRecords,
+    }),
+  setLead: (project: string, revision: string, changes: LeadChanges) =>
+    call<{ revision?: string }>("PATCH", `/api/v1/projects/${encodeURIComponent(project)}/lead`, { revision, ...changes }),
   // 011 FR-014: the user's answer to a lead's request for an agent.
   decideRequest: (id: string, decision: "approve" | "decline", choice: AddChoice = "start") =>
     call<{ request: string; decision: string }>("POST", `/api/v1/agent-requests/${encodeURIComponent(id)}`, { decision, choice }),
@@ -1351,7 +1624,8 @@ export interface ThreadMeta {
 
 export type LiveMessage =
   | { type: "hello"; server_time: string }
-  | { type: "summary"; projects: ProjectSummary[]; spaces_revision?: string | null }
+  // 012: `reset` while Rubban is being reset (its phase), null otherwise.
+  | { type: "summary"; projects: ProjectSummary[]; spaces_revision?: string | null; reset?: { phase: string } | null }
   | ({ type: "workspace"; project?: string | null } & WorkspaceInfo)
   | { type: "cards"; project?: string | null; cards: CardData[] }
   | { type: "threads"; project?: string | null; threads: Record<string, RoomMessage[]>; meta?: Record<string, ThreadMeta> }

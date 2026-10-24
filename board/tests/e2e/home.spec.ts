@@ -5,7 +5,7 @@
 // changes it for good: that runs once, last, in zz-actions.spec.ts.
 import { expect, test, type Page } from "@playwright/test";
 
-import { axeClean, HAS_TTYD, iso, layoutOf, noOverflow, PASSWORD, prefer, say, sayCount, signIn } from "./demo";
+import { axeClean, EMPTY_URL, freshProject, HAS_TTYD, iso, layoutOf, noOverflow, PASSWORD, prefer, say, sayCount, signIn } from "./demo";
 
 type Item = { name: string; card: string; lane: string; observed_at: string | null };
 type Summary = { project: string; state: string; needs_you: number; needs_you_items: Item[] };
@@ -91,7 +91,7 @@ test("the switcher names the project and counts what needs you elsewhere; switch
   await page.getByRole("link", { name: /atlas/ }).click();
   await expect(page).toHaveURL(/\/atlas$/);
   if (layoutOf(page) !== "phone") await expect(page.getByText("This project has no lead.")).toBeVisible(); // where the room would be
-  await expect(agentNames(page)).toHaveText(["mobile", "backend"]); // atlas's, and nothing of harbour's
+  await expect(agentNames(page)).toHaveText(["mobile", "backend", "legacy"]); // atlas's (legacy is archived), and nothing of harbour's
   await expect(page.getByRole("button", { name: /^Project: ⁨atlas⁩\. / })).toBeVisible();
   await page.goto("/#/p/harbour");
   // 010 FR-018: the deck orders by need, so compare the team, not its order.
@@ -124,7 +124,7 @@ test("phones stack Home → project → conversation, and back (T058)", async ({
   await signIn(page, "/");
   await card(page, "atlas").getByRole("link", { name: "atlas" }).click();
   await expect(page).toHaveURL(/\/atlas$/);
-  await expect(agentNames(page)).toHaveText(["mobile", "backend"]); // the team stands alone
+  await expect(agentNames(page)).toHaveText(["mobile", "backend", "legacy"]); // the team stands alone
   await page.locator("li.tile", { has: page.locator("#tile-backend") }).getByRole("link", { name: "backend" }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: "backend" })).toBeVisible();
   await expect(page.locator(".deck-grid")).toHaveCount(0);
@@ -430,4 +430,185 @@ test("a reply opened from the queue stays open once it is seen and leaves Needs 
   if (layoutOf(page) !== "phone") await expect(studio).toHaveCount(0, { timeout: 15_000 }); // the list beside it
   await expect(title).toBeVisible();
   await expect(page.getByText("This no longer needs you.")).toHaveCount(0);
+});
+
+// 012 US1 (T012; FR-002): the first start. A service with no project at all (scripts/e2e-empty.mjs,
+// beside each run's demo): Home says what Rubban is waiting for, and the owner's way on is Add
+// project, to the setup wizard. The board around it (header, navigation, palette, search)
+// stands with nothing to show.
+test.describe("no project yet (012 first start)", () => {
+  test.use({ baseURL: EMPTY_URL });
+
+  const firstStart = (page: Page) => page.locator("section.first-start");
+  /** Whole within the screen's width: overflow kept inside a scrolling pane is still overflow. */
+  const fits = async (page: Page, selector: string) => {
+    const box = await page.locator(selector).boundingBox();
+    const width = page.viewportSize()?.width ?? 0;
+    expect(box, selector).not.toBeNull();
+    expect(box?.x ?? -1, selector).toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? Infinity), selector).toBeLessThanOrEqual(width);
+  };
+  const crashes = (page: Page) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    return errors;
+  };
+
+  for (const locale of ["en", "ar"] as const) {
+    test(`${locale}: Home leads the owner to Add project (FR-002)`, async ({ page }) => {
+      const errors = crashes(page);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await prefer(page, locale);
+      await signIn(page, "/");
+      expect((await (await page.request.get("/api/v1/projects")).json()) as unknown).toEqual({ projects: [] });
+      await expect(page.locator("html")).toHaveAttribute("lang", locale);
+      await expect(page.getByRole("heading", { level: 1, name: say(locale, "home.title") })).toBeVisible();
+      await expect(firstStart(page).getByRole("heading", { level: 2, name: say(locale, "home.first_title") })).toBeVisible();
+      await expect(firstStart(page).getByText(say(locale, "home.first_body_owner"))).toBeVisible();
+      // Nothing can need you yet: no queue beside it, no space filter.
+      await expect(page.locator(".queue-pane")).toHaveCount(0);
+      const add = firstStart(page).getByRole("link", { name: say(locale, "home.add_project") });
+      await expect(add).toBeVisible();
+      await expect(add).toHaveAttribute("href", "/-/new-project");
+      const box = await add.boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44); // a touch target
+      await noOverflow(page);
+      await fits(page, "section.first-start");
+      await axeClean(page);
+      await add.click();
+      await expect(page).toHaveURL(/\/-\/new-project$/);
+      await expect(page.getByRole("heading", { level: 1, name: say(locale, "home.add_project") })).toBeVisible();
+      // The setup wizard (012 US2, T019), at its first step; the whole wizard is setup.spec.ts.
+      await expect(
+        page.getByRole("heading", {
+          level: 2,
+          name: say(locale, "wizard.progress", { n: "1", count: "7", step: say(locale, "wizard.step.readiness") }),
+        }),
+      ).toBeVisible();
+      await noOverflow(page);
+      await fits(page, ".wizard-body");
+      await axeClean(page);
+      // The phone the first start is planned for (390 × 844), whatever this run's size.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto("/");
+      await expect(firstStart(page).getByRole("link", { name: say(locale, "home.add_project") })).toBeVisible();
+      await noOverflow(page);
+      await fits(page, "section.first-start");
+      await axeClean(page);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test("someone else sees what Rubban is waiting for, without the action (FR-002)", async ({ page }) => {
+    const errors = crashes(page);
+    await signIn(page, "/", "brother");
+    await expect(firstStart(page).getByRole("heading", { level: 2, name: say("en", "home.first_title") })).toBeVisible();
+    await expect(firstStart(page).getByText(say("en", "home.first_body"))).toBeVisible();
+    await expect(page.getByRole("link", { name: say("en", "home.add_project") })).toHaveCount(0);
+    await axeClean(page);
+    // The wizard's page is the owner's: anyone else is shown Home there.
+    await page.goto("/-/new-project");
+    await expect(page).toHaveURL(/\/$/); // taken to Home, the address replaced
+    await expect(firstStart(page)).toBeVisible();
+    await expect(page.getByRole("link", { name: say("en", "home.add_project") })).toHaveCount(0);
+    await expect(page.locator(".wizard")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("offline, the first start says Rubban can't be reached, never that it is running (Principle V)", async ({ page }) => {
+    let live = true;
+    const feeds: { close: () => Promise<void> }[] = [];
+    await page.routeWebSocket("**/api/v1/live", (ws) => {
+      if (!live) return void ws.close();
+      feeds.push(ws);
+      ws.connectToServer();
+    });
+    for (const user of ["owner", "brother"]) {
+      live = true;
+      await signIn(page, "/", user);
+      const body = say("en", user === "owner" ? "home.first_body_owner" : "home.first_body");
+      await expect(firstStart(page).getByText(body)).toBeVisible();
+      live = false;
+      for (const ws of feeds.splice(0)) await ws.close();
+      await expect(page.locator(".header").getByText(say("en", "header.reconnecting"))).toBeVisible();
+      await expect(firstStart(page).getByText(say("en", "home.first_body_offline"))).toBeVisible();
+      await expect(firstStart(page).getByText(body)).toHaveCount(0);
+      await axeClean(page);
+      await page.context().clearCookies(); // the next user signs in afresh
+    }
+  });
+
+  test("the board stands with no project: header, navigation, palette and search (FR-002)", async ({ page }) => {
+    const errors = crashes(page);
+    await signIn(page, "/");
+    await expect(firstStart(page)).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Project: / })).toHaveCount(0); // no switcher: nothing to switch
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByRole("option", { name: say("en", "home.title") })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.goto("/-/search?q=anything");
+    await expect(page.locator("header.header")).toBeVisible();
+    await page.goto("/-/usage");
+    await expect(page.locator("header.header")).toBeVisible();
+    await page.goto("/nowhere");
+    await expect(page.getByText(say("en", "home.unknown_project"))).toBeVisible();
+    await noOverflow(page);
+    expect(errors).toEqual([]);
+  });
+});
+
+// 012 T032 (US4; FR-020, FR-021): Add project from Home, and a project archived from its settings
+// leaves Home for the Archived list, from where it is restored. On a service of its own.
+test("012: Add project from Home; archive from settings, restore from Archived", async ({ page }) => {
+  test.setTimeout(120_000);
+  const svc = await freshProject(page, 3, "arch");
+  try {
+    await page.goto(`${svc.base}/`);
+    const card = page.locator("li.project-card").filter({ has: page.getByRole("link", { name: "arch" }) });
+    await expect(card).toBeVisible();
+    await page.locator(".home-tools").getByRole("link", { name: say("en", "home.add_project") }).click();
+    await expect(page).toHaveURL(`${svc.base}/-/new-project`);
+    await expect(page.getByRole("heading", { level: 1, name: say("en", "home.add_project") })).toBeVisible();
+    // Archive from the project's settings: back on Home, it is gone and under Archived.
+    await page.goto(`${svc.base}/arch/settings`);
+    await page.getByRole("button", { name: say("en", "project_life.archive") }).click();
+    await page.locator(".settings-danger .confirm").getByRole("button", { name: say("en", "project_life.archive") }).click();
+    await expect(page).toHaveURL(`${svc.base}/`);
+    await expect(card).toHaveCount(0);
+    await page.getByRole("button", { name: say("en", "home.archived") }).click();
+    await page.getByRole("button", { name: say("en", "home.restore_named", { name: "arch" }) }).click();
+    await expect(card).toBeVisible(); // back on Home
+    await expect(page.getByRole("button", { name: say("en", "home.restore_named", { name: "arch" }) })).toHaveCount(0);
+    await noOverflow(page);
+    await axeClean(page);
+  } finally {
+    await svc.stop();
+  }
+});
+
+// 012 US6 (T037, FR-025, FR-026): Settings → Readiness, from the account menu at every width: each
+// check and each agent's and lead's folder, with where the answer came from and when; "seen
+// before", never "trusted"; Check again asks the service again.
+test("012: Settings → Readiness shows each check and folder with its source and age, and checks again", async ({ page }) => {
+  await signIn(page, "/");
+  await page.getByRole("button", { name: "Account and settings" }).click();
+  await page.getByRole("button", { name: say("en", "readiness.title"), exact: true }).click();
+  await expect(page).toHaveURL(/\/-\/readiness$/);
+  const main = page.locator("main");
+  await expect(main.getByRole("heading", { level: 1, name: say("en", "readiness.title") })).toBeVisible();
+  await expect(main.getByRole("heading", { name: say("en", "wizard.readiness.group.agents") })).toBeVisible();
+  const harbour = main.getByRole("region", { name: say("en", "readiness.folders_of", { project: "harbour" }) });
+  const lines = harbour.locator("li.readiness-line");
+  await expect(lines.first()).toBeVisible();
+  await expect(lines.filter({ hasText: say("en", "room.lead") })).toHaveCount(1);
+  // Every folder line says where each answer came from, and when it was checked.
+  const n = await lines.count();
+  for (let i = 0; i < n; i++) await expect(lines.nth(i)).toContainText(say("en", "readiness.from.filesystem"));
+  await expect(main).not.toContainText(/trusted/i);
+  await noOverflow(page);
+  await axeClean(page);
+  const asked = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/v1/readiness");
+  await main.getByRole("button", { name: say("en", "wizard.readiness.again") }).click();
+  await asked;
+  await expect(lines.first()).toBeVisible();
 });

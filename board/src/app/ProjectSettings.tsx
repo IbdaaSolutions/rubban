@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { api, ApiError, TOOL_NAMES, type Preset, type ProjectDetail, type SettingsChange, type ToolName, type Tools } from "../api";
 import { UserName } from "../components/LockMark";
-import { formatCount } from "../components/numbers";
+import { countOptions, formatCount } from "../components/numbers";
 import { messageTime } from "../components/time";
 import { BriefEditor } from "./BriefEditor";
 import { BackLink } from "../components/BackLink";
@@ -11,7 +11,8 @@ import { Ltr } from "../components/Ltr";
 import { Confirm, refusalText } from "./ConversationActions";
 import { errorText } from "./ConversationList";
 import { PresetDetails } from "./NewConversation";
-import { projectHref } from "./router";
+import { changeKey, changeSource, changeSubject, liveSessions } from "./agentsRules";
+import { go, href, projectHref } from "./router";
 
 // A project's settings (002 US4, FR-006, FR-018, FR-019; owner only): how long records are kept,
 // whether the board may start sessions, launch presets, and per-member switches. Every change is
@@ -69,6 +70,17 @@ export function ProjectSettings({ project }: { project: string }) {
           !failed && <p className="empty">{t("board.loading")}</p>
         ) : (
           <>
+            <section className="panel panel-wide settings-section" aria-labelledby="settings-agents-h">
+              <h2 id="settings-agents-h" className="sheet-title">
+                {t("agents.title")}
+              </h2>
+              <p className="thread-record-note">{t("agents.settings_note")}</p>
+              <div className="action-buttons">
+                <a className="button" href={href({ name: "manage_agents", project })}>
+                  {t("agents.open")}
+                </a>
+              </div>
+            </section>
             <Retention project={project} detail={detail} onSaved={setDetail} />
             <BoardStart project={project} detail={detail} onSaved={setDetail} />
             <RemoteControl project={project} detail={detail} onSaved={setDetail} />
@@ -78,6 +90,7 @@ export function ProjectSettings({ project }: { project: string }) {
             <Presets project={project} presets={presets} onSaved={setPresets} />
             <BriefEditor project={project} />
             <Members project={project} detail={detail} onSaved={setDetail} />
+            <Lifecycle project={project} />
           </>
         )}
       </div>
@@ -492,6 +505,7 @@ function SettingsChanges({ changes }: { changes: SettingsChange[] }) {
           <th scope="col">{t("settings_project.change_setting")}</th>
           <th scope="col">{t("settings_project.change_value")}</th>
           <th scope="col">{t("settings_project.change_by")}</th>
+          <th scope="col">{t("settings_project.change_from")}</th>
           <th scope="col">{t("settings_project.change_at")}</th>
         </tr>
       </thead>
@@ -499,11 +513,12 @@ function SettingsChanges({ changes }: { changes: SettingsChange[] }) {
         {changes.map((c, i) => (
           <tr key={`${c.at}-${c.key}-${i}`}>
             {/* A setting the board has no words for is shown by its own name, as an LTR code. */}
-            <td>{i18n.exists(`settings_project.change_key.${c.key.replace(/\./g, "_")}`) ? t(`settings_project.change_key.${c.key.replace(/\./g, "_")}`) : <Ltr value={c.key} />}</td>
-            <td>{value(c.value)}</td>
+            <td>{i18n.exists(changeKey(c.key)) ? t(changeKey(c.key)) : <Ltr value={c.key} />}</td>
+            <td>{typeof c.value === "object" && c.value !== null && changeSubject(c.value) !== null ? <Ltr value={changeSubject(c.value) ?? ""} /> : value(c.value)}</td>
             <td>
               <UserName name={c.user} removed={c.user_removed} />
             </td>
+            <td>{t(`settings_project.change_source.${changeSource(c)}`)}</td>
             <td>
               <time dateTime={c.at}>{messageTime(c.at, i18n.language)}</time>
             </td>
@@ -697,6 +712,20 @@ function Members({ project, detail, onSaved }: { project: string; detail: Projec
   const [notice, setNotice] = useState<string | null>(null); // a member whose copies need the notice confirmed
   const [failed, setFailed] = useState<string | null>(null);
   const id = useId();
+  // An archived agent is not offered here (012 FR-015): it starts nothing until restored, and its
+  // settings are changed from the Agents page once it is. Its archived state comes from the
+  // agents' own view; until that answers, every member is listed as before.
+  const [archived, setArchived] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    let live = true;
+    api.agents(project).then(
+      (v) => live && setArchived(new Set(v.agents.filter((a) => a.archived_at !== null).map((a) => a.name))),
+      () => undefined, // not known: nothing hidden on a guess
+    );
+    return () => {
+      live = false;
+    };
+  }, [project]);
   const change = async (
     member: string,
     update: { brief?: boolean; worktrees?: boolean; confirm?: boolean; remote_control?: boolean | null },
@@ -719,7 +748,7 @@ function Members({ project, detail, onSaved }: { project: string; detail: Projec
       </h2>
       <p className="thread-record-note">{t("brief.members_note")}</p>
       <ul className="preset-list">
-        {detail.members.map((m) => (
+        {detail.members.filter((m) => !archived.has(m.name)).map((m) => (
           <li key={m.name} className="preset-item">
             <strong>
               <Ltr value={m.name} />
@@ -739,7 +768,7 @@ function Members({ project, detail, onSaved }: { project: string; detail: Projec
             <label className="field">
               <span>{t("settings_project.member_remote_control")}</span>
               <select
-                className="select select-small"
+                className="select select-small select-touch"
                 value={m.remote_control == null ? "project" : m.remote_control ? "on" : "off"}
                 onChange={(e) =>
                   void change(m.name, {
@@ -765,6 +794,101 @@ function Members({ project, detail, onSaved }: { project: string; detail: Projec
           </li>
         ))}
       </ul>
+      {failed && (
+        <p className="thread-result" role="alert">
+          {failed}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** 012 US4 (FR-021, FR-022, FR-024): archive the project (gone from Home and the switcher, kept,
+ *  restorable from Home's Archived list) or remove it (records kept or deleted, as chosen). Both
+ *  are refused while any of its sessions runs, with Stop in the refusal. */
+function Lifecycle({ project }: { project: string }) {
+  const { t, i18n } = useTranslation();
+  const id = useId();
+  const [asking, setAsking] = useState<"archive" | "remove" | null>(null);
+  const [clear, setClear] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [live, setLive] = useState<string[] | null>(null);
+  const act = async (what: "archive" | "remove" | "stop") => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      if (what === "stop") {
+        await api.projectAction(project, "stop");
+        setLive(null);
+        return;
+      }
+      setAsking(null);
+      setLive(null);
+      if (what === "archive") await api.archiveProject(project);
+      else await api.removeProject(project, clear);
+      go({ name: "home" });
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "project_live") setLive(liveSessions(err.params));
+      else setFailed(refusalText(t, err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="panel panel-wide settings-section settings-danger" aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`} className="sheet-title">
+        {t("project_life.title")}
+      </h2>
+      <p className="thread-record-note">{t("project_life.note")}</p>
+      {asking === null && (
+        <div className="action-buttons">
+          <button type="button" className="button" disabled={busy} onClick={() => setAsking("archive")}>
+            {t("project_life.archive")}
+          </button>
+          <button type="button" className="button button-danger" disabled={busy} onClick={() => setAsking("remove")}>
+            {t("project_life.remove")}
+          </button>
+        </div>
+      )}
+      {asking === "archive" && (
+        <Confirm
+          text={t("project_life.confirm_archive", { name: project })}
+          confirmLabel={t("project_life.archive")}
+          onConfirm={() => void act("archive")}
+          onCancel={() => setAsking(null)}
+        />
+      )}
+      {asking === "remove" && (
+        <Confirm text={t("project_life.confirm_remove", { name: project })} confirmLabel={t("project_life.remove")} onConfirm={() => void act("remove")} onCancel={() => setAsking(null)}>
+          <fieldset className="wizard-roots">
+            <legend>{t("agents.records")}</legend>
+            <label className="wizard-root" htmlFor={`${id}-keep`}>
+              <input id={`${id}-keep`} type="radio" name={`${id}-rec`} checked={!clear} onChange={() => setClear(false)} />
+              <span>{t("project_life.records_keep")}</span>
+            </label>
+            <label className="wizard-root" htmlFor={`${id}-clear`}>
+              <input id={`${id}-clear`} type="radio" name={`${id}-rec`} checked={clear} onChange={() => setClear(true)} />
+              <span>{t("project_life.records_clear")}</span>
+            </label>
+          </fieldset>
+        </Confirm>
+      )}
+      {live !== null && (
+        <div className="action-card action-failed" role="alert">
+          <p className="action-title">{t("errors.project_live")}</p>
+          {live.some(Boolean) && (
+            <p className="action-body">
+              {t("project_life.live_sessions", countOptions(live.length, i18n.language, { names: new Intl.ListFormat(i18n.language).format(live.filter(Boolean).map((n) => (n === "lead" ? t("room.lead") : n))) }))}
+            </p>
+          )}
+          <div className="action-buttons">
+            <button type="button" className="button button-danger" disabled={busy} onClick={() => void act("stop")}>
+              {t("project_life.stop")}
+            </button>
+          </div>
+        </div>
+      )}
       {failed && (
         <p className="thread-result" role="alert">
           {failed}

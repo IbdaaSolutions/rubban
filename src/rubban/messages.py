@@ -56,6 +56,18 @@ def _lookup(tree: dict[str, object], dotted: str) -> str | None:
     return node if isinstance(node, str) else None
 
 
+def value_in(locale: str, key: str) -> str | None:
+    """``namespace:dotted.key`` as written in ``locale``'s catalogue, unrendered; None when that
+    locale or key does not exist (012: the danger zone's typed word, compared per locale)."""
+    namespace, _, dotted = key.partition(":")
+    if not dotted or not re.fullmatch(r"[A-Za-z0-9-]+", locale) or not namespace.isalnum():
+        return None
+    try:
+        return _lookup(_namespace(locale, namespace), dotted)
+    except OSError, ValueError:
+        return None
+
+
 def msg(key: str, /, **params: object) -> str:
     """Render ``namespace:dotted.key`` in the CLI locale with named parameters."""
     namespace, _, dotted = key.partition(":")

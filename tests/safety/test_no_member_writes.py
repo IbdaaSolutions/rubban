@@ -183,9 +183,9 @@ def test_the_brief_writes_nothing_in_members_or_the_root(  # T082: FR-053, SC-00
             (["brief", "add-doc", str(doc)], None),
             (["brief", "rm-doc", "glossary.md"], None),
             (["brief", "add-doc", str(doc)], None),
-            (["up"], None),  # the lead and api start with the brief (snapshot, lead copy)
+            (["up", "-w", "demo"], None),  # the lead and api start with the brief (lead copy)
             (["brief", "show"], None),
-            (["down"], None),
+            (["down", "-w", "demo"], None),
         ):
             r = runner.invoke(app, args, input=inp)
             assert r.exit_code == 0, (args, r.output)
@@ -241,7 +241,7 @@ def test_only_claude_codes_own_copy_appears_and_only_with_the_opt_in(  # T088, C
         r = runner.invoke(app, ["conv", "archive", conv_id])
         assert r.exit_code == 0 and str(copy) in r.output, r.output
     finally:
-        runner.invoke(app, ["down"])
+        runner.invoke(app, ["down", "-w", "demo"])
         svc.stop(locs)
     after = snapshot(root)
     changed = {p for p in set(before) | set(after) if before.get(p) != after.get(p)}
@@ -463,3 +463,71 @@ def test_workbench_routes_write_nothing_in_members(  # 007 SC-003, review W1, Co
     ok(e.client.post(f"{url}/partner", headers=h))
     assert partner_tmux.created()  # a shell was opened
     assert snapshot(root) == before
+
+
+def _manage_everything(locs: paths.Locations, tmp_path: Path) -> tuple[Path, ...]:
+    """A project, and every 012 project-file change through ``service.manage``; returns the
+    trees that must stay as they were: the root, its members, the folders added and moved to,
+    and the lead's chosen folder."""
+    root, api, tools = make_workspace(tmp_path)
+    moved = tmp_path / "moved" / "tools"
+    moved.mkdir(parents=True)
+    (moved / "AGENTS.md").write_text("moved\n")
+    lead = tmp_path / "lead-here"
+    lead.mkdir()
+    (lead / "CLAUDE.md").write_text("lead\n")
+    cfg.save_workspace(locs, cfg.Workspace.model_validate({
+        "name": "demo", "root": str(root), "lead": {"enabled": False},
+        "members": [{"name": "api", "path": str(api)}],
+    }))  # fmt: skip
+    return root, tools, moved, lead
+
+
+def _run_manage(locs: paths.Locations, tools: Path, moved: Path, lead: Path) -> None:
+    from rubban.service import manage
+
+    manage.add_member(locs, "demo", {"name": "tools", "path": str(tools)}, source="board")
+    manage.edit_member(locs, "demo", "tools", {"role": "Tools", "brief": True}, source="board")
+    manage.relocate_member(locs, "demo", "tools", moved, source="board")
+    manage.rename_member(locs, "demo", "tools", "kit", source="board")
+    manage.archive_member(locs, "demo", "kit", source="board")
+    manage.restore_member(locs, "demo", "kit", source="board")
+    manage.set_lead(locs, "demo", enabled=True, folder=lead, source="board")
+    manage.set_lead(locs, "demo", inherit=[lead / "CLAUDE.md"], source="board")
+    manage.remove_member(locs, "demo", "kit", source="board")
+    manage.set_lead(locs, "demo", folder=None, source="board")
+
+
+def test_project_changes_write_nothing_in_members_or_the_lead_folder(  # 012 review W3
+    tmp_path: Path, locs: paths.Locations, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Adding, editing, moving, renaming, archiving, restoring and removing an agent, and
+    choosing the lead's folder, change only Rubban's own files (Constitution II)."""
+    monkeypatch.setenv("RUBBAN_TMUX_SOCKET", f"rubban-none-{time.monotonic_ns()}")
+    trees = _manage_everything(locs, tmp_path)
+    before = snapshot(*trees)
+    _run_manage(locs, *trees[1:])
+    assert snapshot(*trees) == before
+    saved = cfg.load_workspace(locs.workspaces / "demo.toml")
+    assert [m.name for m in saved.members] == ["api"] and saved.lead.folder is None
+
+
+def test_project_changes_snapshot_catches_a_planted_write(  # 012 review W3: R6 can fail
+    tmp_path: Path, locs: paths.Locations, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Known-bad input: one change that writes into the member it moves is caught."""
+    from rubban.service import manage
+
+    monkeypatch.setenv("RUBBAN_TMUX_SOCKET", f"rubban-none-{time.monotonic_ns()}")
+    trees = _manage_everything(locs, tmp_path)
+    before = snapshot(*trees)
+    real = manage._step  # pyright: ignore[reportPrivateUsage]
+
+    def planted(name: str) -> None:
+        real(name)
+        if name == "db":
+            (trees[2] / "rename-note.txt").write_text("written by a buggy rename\n")
+
+    monkeypatch.setattr(manage, "_step", planted)
+    _run_manage(locs, *trees[1:])
+    assert snapshot(*trees) != before

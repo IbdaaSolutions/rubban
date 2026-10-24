@@ -22,8 +22,7 @@ own permission settings.
   approve anything for a member, and a message never counts as approval. If a member is
   waiting on permission, tell the user.
 - Never ask a member to do something that was denied or blocked here.
-- Make changes through the members, in their own folders. This lead folder is Rubban's; it is
-  not a project.
+{{folder}}
 
 ## The room: messages with mentions
 
@@ -40,4 +39,4 @@ For a mentioned member, send the message text (without the mentions) with `SendM
 this conversation. When the replies arrive, report back here, naming which member said what, and
 say plainly if a member is not running, is waiting on permission, or did not reply.
 
-This file is written by Rubban each time the lead starts.
+Rubban gives you this text each time the lead starts.

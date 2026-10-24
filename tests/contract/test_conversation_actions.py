@@ -599,7 +599,7 @@ def _plan_too_new(monkeypatch: pytest.MonkeyPatch) -> None:
     [
         ("resume_failed", "not_resumable", {"reason": "failed"}),
         ("board_off", "board_start_disabled", {}),
-        ("member_removed", "unknown_member", {"member": "api"}),
+        ("member_removed", "agent_removed", {"member": "api"}),  # 012: the file, read afresh
         ("folder_moved", "missing_path", {"member": "api"}),
         ("copy_without_opt_in", "worktrees_not_enabled", {"member": "api"}),
         ("cli_too_old", "unsupported", {"capability": "plan_mode"}),

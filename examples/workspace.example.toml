@@ -9,6 +9,7 @@
 schema = 1
 name = "example"
 root = "/path/to/workspace-root"
+# archived_at = 2026-01-01T00:00:00Z   # set by `rub project archive`: hidden and not started
 
 # Start sessions with Claude Code's Remote Control, so claude.ai and the Claude app can open them.
 # Off unless you turn it on; a member or the lead can override it, and `rub conv new
@@ -23,6 +24,8 @@ show_cost = false
 enabled = true
 # model = "opus"
 # remote_control = true   # the lead's own choice; unset follows the project
+# folder = "/path/to/workspace-root"   # run the lead here; unset: Rubban's own folder
+#                                      # (`rub lead folder PATH`; nothing is written into it)
 
 # How long the board keeps each conversation's record (your messages and the final replies).
 [history]
@@ -80,3 +83,4 @@ path = "/path/to/workspace-root/web"
 role = "Web front end."
 inherit = ["/path/to/workspace-root/CLAUDE.md"]
 detected = ["git", "agents_md"]
+# archived_at = 2026-01-01T00:00:00Z   # set by `rub member archive`: not started, restorable

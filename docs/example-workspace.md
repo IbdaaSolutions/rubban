@@ -158,13 +158,34 @@ shows an untracked `.claude/` folder, and Rubban never deletes the copy.
 Remote Control is off by default and is chosen per project, member and conversation. To turn it on
 for a project: `rub project set --remote-control on` (new launches only).
 
+## The lead's folder, archiving and removing
+
+By default the lead runs in a Rubban-owned folder. To run it in a folder you choose (here the
+product root, whose `CLAUDE.md` already routes work), set it in the file or with
+`rub lead folder /path/to/product`; Rubban warns that the lead may load its members' instruction
+files and that the product-app folder would be shared if it were a member. The roster reaches the
+lead in its appended prompt, and nothing is written into that folder.
+
+```toml
+[lead]
+enabled = true
+folder = "/path/to/product"     # unset: Rubban's own folder
+```
+
+A stopped agent can be archived (`rub member archive product-studio`, restore with `rub member
+restore`) or removed (`rub member rm`); removing keeps its records labelled "removed" unless you
+add `--clear-records`. `rub project archive|restore|rm` do the same for a whole project, and
+`rub doctor` shows whether each folder has been used by Claude Code before.
+
 ## Running it
 
 ```bash
-rub up                    # one session per member + side windows + the lead + the service
+rub up                    # the board only; prints a setup link if no owner account exists yet
+rub up -w product         # one session per member + side windows + the lead, for this project
 rub status                # each session's lane, with where that state came from and its age
 rub attach product-app    # the real session; detach with the usual tmux keys
-rub down                  # stops what Rubban started; never touches anything else
+rub down -w product       # stops this project; the board keeps running
+rub down --all            # stops every project and the board; never touches anything else
 ```
 
 Ask the lead something like "ask product-app and product-site what they need to change for the
