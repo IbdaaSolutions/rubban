@@ -1,9 +1,9 @@
 // Shared between playwright.config.ts and the specs: where the demo service says how to reach
 // its hook socket (tests/fixtures/board_demo.py, RUBBAN_E2E_INFO).
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import AxeBuilder from "@axe-core/playwright";
@@ -11,6 +11,10 @@ import { expect, type Page } from "@playwright/test";
 
 // RUBBAN_E2E_PORT lets a run sit beside a demo already serving on the default port.
 export const PORT = Number(process.env.RUBBAN_E2E_PORT ?? 8432);
+/** 012: a service with no project at all beside each run's demo (scripts/e2e-empty.mjs), 100
+ * ports up so it never meets another run's demo (scripts/e2e.mjs counts up from its base). */
+export const EMPTY_PORT = PORT + 100;
+export const EMPTY_URL = `http://127.0.0.1:${EMPTY_PORT}`;
 
 /** Whether the demo can serve terminals (ttyd on PATH). Terminal tests skip only on this, never
  * because a button failed to show up: that is the regression they exist to catch. */
@@ -40,6 +44,24 @@ export const iso = (value: string): string => `\u2068${value}\u2069`;
 export const E2E_INFO = join(tmpdir(), `rubban-e2e-info-${PORT}.json`);
 export const PYTHON = process.env.RUBBAN_PYTHON ?? "uv run python";
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
+/** The catalogue the service serves (RUBBAN_I18N_DIR, as rubban.messages reads it; by default the
+ * repository's i18n/), so a test reads the very sentences the board shows. */
+const CATALOGUES = (() => {
+  const dir = process.env.RUBBAN_I18N_DIR;
+  if (dir === undefined || dir === "") return join(REPO, "i18n");
+  const at = relative(REPO, resolve(dir));
+  // A catalogue outside the repository (a scratch copy, as i18n.spec.ts gives only its own child
+  // service) would let B5 pass against sentences no one reviews: refused unless asked for.
+  const outside = at === ".." || at.startsWith(`..${sep}`) || isAbsolute(at);
+  if (outside && process.env.RUBBAN_I18N_ALLOW_EXTERNAL !== "1")
+    throw new Error(
+      `RUBBAN_I18N_DIR=${dir} is outside the repository: the end-to-end tests would check the board against a catalogue that is not the repository's. Unset it, or set RUBBAN_I18N_ALLOW_EXTERNAL=1 to run against it on purpose.`,
+    );
+  if (outside)
+    console.warn(`\n*** e2e: RUBBAN_I18N_DIR=${dir} is outside the repository (RUBBAN_I18N_ALLOW_EXTERNAL=1): these results are not the repository's catalogue. ***\n`);
+  return dir;
+})();
+const catalogueFile = (code: string) => join(CATALOGUES, code, "board.json");
 
 type Info = { socket: string; spool: string; tmux: string; tokens: Record<string, string> };
 const info = (): Info => JSON.parse(readFileSync(E2E_INFO, "utf-8")) as Info;
@@ -104,8 +126,7 @@ export const PASSWORD = "demo-password-123"; // test-only, from tests/fixtures/b
 /** A sign-in field's label in every language the board may show it in, from the catalogue. */
 function authLabel(key: "username" | "password"): RegExp {
   const names = ["en", "ar"].map((code) => {
-    const file = new URL(`../../../i18n/${code}/board.json`, import.meta.url);
-    const label = (JSON.parse(readFileSync(file, "utf-8")) as { auth: Record<string, string> }).auth[key];
+    const label = (JSON.parse(readFileSync(catalogueFile(code), "utf-8")) as { auth: Record<string, string> }).auth[key];
     return label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   });
   return new RegExp(names.join("|"));
@@ -155,7 +176,7 @@ const catalogues = new Map<string, Record<string, unknown>>();
 export function say(code: string, key: string, values: Record<string, string> = {}): string {
   let cat = catalogues.get(code);
   if (!cat) {
-    cat = JSON.parse(readFileSync(new URL(`../../../i18n/${code}/board.json`, import.meta.url), "utf-8")) as Record<string, unknown>;
+    cat = JSON.parse(readFileSync(catalogueFile(code), "utf-8")) as Record<string, unknown>;
     catalogues.set(code, cat);
   }
   const text = key
@@ -207,4 +228,73 @@ export async function settled(page: Page, member: string): Promise<void> {
       return cards.cards.find((c) => c.name === member)?.lane;
     }, { timeout: 15_000 })
     .not.toBe("working");
+}
+
+// --- 012: a service of its own, with no owner yet (scripts/e2e-empty.mjs --no-owner) -------------
+
+const BOARD = fileURLToPath(new URL("../..", import.meta.url));
+
+export interface Fresh {
+  base: string;
+  link: string;
+  secret: string;
+  code: string;
+  stop: () => Promise<void>;
+}
+
+/** A service with no owner on its own port (each caller its own slot, each size's run its own
+ *  ports: PORT is per run, scripts/e2e.mjs), and what it printed: the setup link and the folder
+ *  tree to scan ("code" holding alpha, beta and gamma). */
+export async function freshService(slot: number): Promise<Fresh> {
+  const port = PORT + 300 + 10 * slot;
+  const child: ChildProcess = spawn("node", ["scripts/e2e-empty.mjs", String(port), "--no-owner"], {
+    cwd: BOARD,
+    env: process.env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let out = "";
+  child.stdout?.on("data", (c: Buffer) => (out += c.toString()));
+  child.stderr?.on("data", () => undefined); // the service's own log: not needed here
+  const stop = () =>
+    new Promise<void>((done) => {
+      if (child.exitCode !== null) return done();
+      child.once("exit", () => done());
+      child.kill("SIGTERM");
+    });
+  const base = `http://127.0.0.1:${port}`;
+  await expect.poll(() => /\/-\/setup#\S+/.test(out) && /^E2E_CODE=/m.test(out), { timeout: 30_000 }).toBe(true);
+  await expect
+    .poll(async () => fetch(`${base}/api/v1/auth/methods`).then((r) => r.status).catch(() => 0), { timeout: 30_000 })
+    .toBe(200);
+  const link = /(http:\/\/\S+\/-\/setup#\S+)/.exec(out)?.[1] ?? "";
+  const code = /^E2E_CODE=(.+)$/m.exec(out)?.[1]?.trim() ?? "";
+  expect(link.startsWith(`${base}/-/setup#`)).toBe(true); // the board's own address, the setup path
+  return { base, link, secret: link.split("#")[1] ?? "", code, stop };
+}
+
+/** A fresh service with its owner signed in on this page, the tree added as a scan folder and a
+ *  project `name` whose one agent is alpha, made through the routes the board uses. */
+export async function freshProject(page: Page, slot: number, name: string): Promise<Fresh & { folder: string; csrf: string }> {
+  const svc = await freshService(slot);
+  const owner = await page.request.post(`${svc.base}/api/v1/setup/owner`, { data: { secret: svc.secret, username: "owner", password: PASSWORD } });
+  expect(owner.status()).toBe(201);
+  const { csrf } = (await owner.json()) as { csrf: string };
+  const headers = { "x-rubban-csrf": csrf, origin: svc.base };
+  const added = await page.request.post(`${svc.base}/api/v1/scan-folders`, { data: { path: svc.code }, headers });
+  expect(added.status()).toBe(201);
+  const folder = ((await added.json()) as { path: string }).path;
+  const made = await page.request.post(`${svc.base}/api/v1/projects`, {
+    headers,
+    data: {
+      name,
+      root: folder,
+      prefix: null,
+      lead: { enabled: true },
+      members: [{ name: "alpha", path: `${folder}/alpha`, role: "", model: null, start_commands: [], inherit: [], detected: ["git"] }],
+      tickets: { folder_limit: 3, lead_may_add_agents: false },
+      remote_control: false,
+    },
+  });
+  expect(made.status()).toBe(201);
+  return { ...svc, folder, csrf };
 }

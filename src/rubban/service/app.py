@@ -1,13 +1,13 @@
 """The board service: HTTP + WebSocket API, the built board, the public catalogue
 (contracts/service-api.md; FR-040 to FR-068).
 
-Every route except sign-in, the public catalogue and static assets requires a signed-in session,
-and every authenticated route calls ``authorize`` exactly once. State-changing routes require
-the CSRF header. WebSocket upgrades check ``Origin``. Live and terminal connections are closed
-when their sign-in ends. Routes are ``async`` so they share the service's event-loop thread
-(and its SQLite connection) with hook ingest. The exception is password hashing at sign-in and
-user creation: it runs in a worker thread so a slow hash never stalls the loop, using the same
-connection, whose access SQLite serialises.
+Every route except sign-in, the setup link's (012), the public catalogue and static assets
+requires a signed-in session, and every authenticated route calls ``authorize`` exactly once.
+State-changing routes require the CSRF header. WebSocket upgrades check ``Origin``. Live and
+terminal connections are closed when their sign-in ends. Routes are ``async`` so they share the
+service's event-loop thread (and its SQLite connection) with hook ingest. The exception is
+password hashing at sign-in and user creation: it runs in a worker thread so a slow hash never
+stalls the loop, using the same connection, whose access SQLite serialises.
 """
 
 from __future__ import annotations
@@ -19,16 +19,16 @@ import logging
 import sqlite3
 import threading
 import time
+import unicodedata
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
 
 import rubban
@@ -39,10 +39,11 @@ from rubban.config import spaces as spaces_mod
 from rubban.launch import agents_probe, conversation, lock, partner, resumable, tmux
 from rubban.launch import argv as argv_mod
 from rubban.launch import project as project_mod
-from rubban.service import attachments, auth, files, plans, proxyheaders, ticket_routes
+from rubban.service import attachments, auth, files, manage, plans, proxyheaders, ticket_routes
 from rubban.service import memory as memory_mod
 from rubban.service import prompts as prompts_mod
 from rubban.service import prs as prs_mod
+from rubban.service import setup as setup_mod
 from rubban.service import usage as usage_mod
 from rubban.service import workbench_files as wb
 from rubban.service.authz import Action, authorize
@@ -88,6 +89,7 @@ from rubban.service.live import (
 )
 from rubban.service.remote import RemoteControl
 from rubban.store import db, repo
+from rubban.store import reset as reset_mod
 from rubban.store import search as search_mod
 from rubban.store import tickets as tickets_mod
 
@@ -100,6 +102,9 @@ if TYPE_CHECKING:
 log = logging.getLogger("rubban.service")
 STATIC = Path(__file__).resolve().parent / "static"
 WS_CLOSE_FORBIDDEN = 4403
+# 012: the word the danger zone asks the owner to type, per locale (the board's catalogue).
+DANGER_CONFIRM_KEY = "board:danger.confirm_word"
+RESET_TASKS: set[asyncio.Future[Any]] = set()  # work a reset left running past its reply
 ROOM_EVERYONE = "all"  # the lead's mention for every member (lead_template.md)
 
 
@@ -131,6 +136,10 @@ class Board:
     partner_locks: defaultdict[str, asyncio.Lock] = field(
         default_factory=lambda: defaultdict(asyncio.Lock)
     )
+
+    # 012 research R11: a reset found cut short at start ("interrupted": nothing deleted;
+    # "finished": completed then), said on the live summary while this service runs.
+    reset_note: str | None = None
 
     _claude: tuple[float, tuple[int, ...] | None] = (float("-inf"), None)
 
@@ -182,6 +191,23 @@ class Board:
         if not folder.is_dir():
             return []
         return sorted(p.stem for p in folder.glob("*.toml") if cfg.SLUG_RE.fullmatch(p.stem))
+
+    def active_projects(self, *, archived: bool = False) -> list[str]:
+        """The projects Home, the switcher and spaces list: archived ones left out (012
+        FR-021); with ``archived``, only those (Home's Archived list)."""
+        active = set(cfg.list_workspaces(self.locs))
+        return [n for n in self.projects() if (n in active) != archived]
+
+
+def removed_project_json(r: repo.RemovedProject) -> dict[str, object]:
+    """A removed project whose records are kept (contracts/api.md ``GET /removed-projects``):
+    ``expires_at`` is when retention deletes them, None when its records have no age limit."""
+    expires: str | None = None
+    if r.history_max_age_days is not None:
+        removed_at = datetime.fromisoformat(r.removed_at)
+        expires = (removed_at + timedelta(days=r.history_max_age_days)).isoformat()
+    return {"name": r.name, "prefix": r.prefix, "removed_at": r.removed_at,
+            "expires_at": expires}  # fmt: skip
 
 
 def error(status: int, code: str, **params: object) -> JSONResponse:
@@ -309,27 +335,7 @@ def tool_switches(tools: object) -> bool:
     return all(k in cfg.TOOL_NAMES and isinstance(v, bool) for k, v in given.items())
 
 
-def settings_values(data: Mapping[str, object]) -> dict[str, object]:
-    """A project definition's board-editable settings, flat (``history.max_age_days``,
-    ``tools.files``…): what the settings record compares and keeps."""
-    out: dict[str, object] = {}
-    for section in ("history", "board"):
-        part = data.get(section)
-        if not isinstance(part, dict):
-            continue
-        for key, value in cast(dict[str, object], part).items():
-            if key == "tools" and isinstance(value, dict):
-                for name, on in cast(dict[str, object], value).items():
-                    out[f"tools.{name}"] = on
-            else:
-                out[f"history.{key}" if section == "history" else key] = value
-    for key in ("remote_control", "show_cost"):
-        out[key] = data.get(key)
-    tickets_part = data.get("tickets")  # 011: the board-editable ones (the prefix is the CLI's)
-    if isinstance(tickets_part, dict):
-        for key in ("lead_may_add_agents", "folder_limit"):
-            out[f"tickets.{key}"] = cast(dict[str, object], tickets_part).get(key)
-    return out
+settings_values = manage.settings_values  # the one definition, shared with ``rub project set``
 
 
 def ticket_settings(value: object) -> bool:
@@ -352,6 +358,20 @@ def create_app(board: Board) -> FastAPI:
     with contextlib.suppress(OSError, paths.UnsafeLocationError):
         attachments.sweep_unsent(board.conn, board.locs)
     repo.release_sending_file_notes(board.conn)  # 007: a Send the stopped service left (W9.9)
+    # 012 research R11: a reset cut while deleting is finished, one cut while stopping (which
+    # deleted nothing) is reported, before anything else reads the records.
+    try:
+        board.reset_note = reset_mod.finish_interrupted(board.conn, board.locs)
+    except Exception:
+        log.warning("an interrupted reset was not finished", exc_info=True)
+        board.reset_note = "interrupted"
+    if board.reset_note is not None:
+        log.warning("reset: an interrupted reset was %s", board.reset_note)
+    # 012 research R1: a rename an interruption left is finished before anything reads names.
+    try:  # never stops the service: an unfinished one keeps its journal (review ERROR-2)
+        manage.finish_interrupted_renames(board.locs)
+    except Exception:
+        log.warning("interrupted renames were not finished", exc_info=True)
 
     @app.middleware("http")
     async def security(
@@ -383,6 +403,8 @@ def create_app(board: Board) -> FastAPI:
             return error(403, "csrf")
         if action is not None and not authorize(session.user, action, target):
             return error(403, "forbidden")
+        if write and reset_mod.in_progress(board.locs):
+            return error(503, "resetting")  # 012 R11: every change and start, until it ends
         return session
 
     def allowed(s: auth.Session, action: Action, target: str | None) -> JSONResponse | None:
@@ -468,16 +490,84 @@ def create_app(board: Board) -> FastAPI:
             )  # fmt: skip
             return error(401, "bad_credentials")
         auth.clear_failures(board.conn, keys)
+        return signed_in(user, origin, {})
+
+    def signed_in(
+        user: auth.User, origin: proxyheaders.Origin, body: dict[str, object], status: int = 200
+    ) -> JSONResponse:
+        """A new sign-in session for ``user``: its cookie, and its CSRF token in the body. The
+        one way a session starts, from sign-in and from the setup link (012 FR-007a)."""
         lifetime = timedelta(hours=board.service.session.lifetime_hours)
         token, session = auth.start_session(
             board.conn, user, lifetime=lifetime, client=origin.client
         )
-        resp = JSONResponse({"csrf": session.csrf_token})
+        resp = JSONResponse({**body, "csrf": session.csrf_token}, status_code=status)
         resp.set_cookie(
             COOKIE, token, max_age=int(lifetime.total_seconds()), httponly=True,
             samesite="strict", secure=origin.scheme == "https", path="/",
         )  # fmt: skip
         return resp
+
+    # 012 FR-007, research R5: the setup routes, the only ones without sign-in. The secret is
+    # checked before anything else is said, so no caller without it learns whether an owner
+    # exists; failures count against the sign-in throttle of the caller's address.
+    @app.post("/api/v1/setup/owner")
+    async def setup_owner(request: Request) -> Response:
+        origin = request_origin(board, request)
+        body = await json_object(request)
+        if body is None:
+            return error(400, "bad_request")
+        keys = [f"addr:{origin.client}"]
+        wait = auth.throttled_for(board.conn, keys)
+        if wait:
+            resp = error(429, "throttled", seconds=wait)
+            resp.headers["Retry-After"] = str(wait)
+            return resp
+        secret = body.get("secret")
+        if not setup_mod.valid(board.conn, secret):
+            auth.record_failure(
+                board.conn, keys,
+                max_failures=board.service.auth.max_failures,
+                backoff=board.service.auth.backoff_seconds,
+            )  # fmt: skip
+            return error(403, "setup_invalid")
+        if setup_mod.owner_exists(board.conn):
+            return error(409, "owner_exists")
+        username, password = body.get("username"), body.get("password")
+        if not isinstance(username, str) or not isinstance(password, str):
+            return error(400, "bad_request")
+        if not auth.normalise(username):
+            return error(400, "username_required")
+        if len(password) < auth.MIN_PASSWORD:
+            return error(400, "password_too_short", min=auth.MIN_PASSWORD)
+        # The slow hash first, off the loop; then one short write transaction (R5).
+        hashed = await asyncio.to_thread(auth.hash_password, password)
+        try:
+            user = setup_mod.create_owner(board.conn, secret, username, hashed)
+        except setup_mod.SetupInvalidError:
+            return error(403, "setup_invalid")  # used or replaced meanwhile
+        except setup_mod.OwnerExistsError:
+            return error(409, "owner_exists")
+        except auth.UserExistsError:
+            return error(409, "user_exists")
+        auth.clear_failures(board.conn, keys)
+        shown = {"id": user.id, "username": user.username, "display_name": user.display_name,
+                 "is_owner": user.is_owner}  # fmt: skip
+        return signed_in(user, origin, {"user": shown}, status=201)
+
+    @app.get(setup_mod.PATH)
+    async def setup_page() -> Response:
+        """The board's own page; the fragment carrying the secret never reaches here, and
+        opening the page consumes nothing. No referrer ever leaves it."""
+        return board_index(headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
+
+    def board_index(headers: dict[str, str]) -> Response:
+        index = STATIC / "index.html"
+        if not index.is_file():
+            resp = error(503, "board_not_built")
+            resp.headers.update(headers)
+            return resp
+        return FileResponse(index, headers=headers)
 
     @app.get("/api/v1/locales")
     async def locales() -> dict[str, object]:
@@ -1625,7 +1715,7 @@ def create_app(board: Board) -> FastAPI:
             try:
                 opened = await asyncio.to_thread(run)
             except partner.PartnerError as exc:
-                return error(409, exc.code)
+                return error(_REFUSAL_STATUS.get(exc.code, 409), exc.code)
             except lock.WorkspaceLockedError:
                 return error(409, "launch_busy")
             except tmux.TmuxError:
@@ -1772,7 +1862,9 @@ def create_app(board: Board) -> FastAPI:
         space = request.query_params.get("space") or None
         if space is not None and not any(x.name == space for x in board_spaces(board)):
             return error(404, "unknown_space", name=space)
-        return JSONResponse({"projects": project_summaries(board, s.user, space)})
+        archived = request.query_params.get("archived") in ("1", "true")  # 012 FR-021
+        return JSONResponse({"projects": project_summaries(board, s.user, space,
+                                                           archived=archived)})  # fmt: skip
 
     # --- spaces (002 US7, FR-060, FR-061) ---------------------------------------------------
 
@@ -1799,7 +1891,9 @@ def create_app(board: Board) -> FastAPI:
         found = await space_call(lambda: spaces_mod.load(board.locs))
         if isinstance(found, JSONResponse):
             return found
-        return JSONResponse(spaces_mod.view(cast(list[spaces_mod.Space], found), board.projects()))
+        return JSONResponse(
+            spaces_mod.view(cast(list[spaces_mod.Space], found), board.active_projects())
+        )
 
     @app.post("/api/v1/spaces")
     async def space_create(request: Request) -> Response:
@@ -1814,7 +1908,7 @@ def create_app(board: Board) -> FastAPI:
         if isinstance(made, JSONResponse):
             return made
         await broadcast_summaries(board)
-        space = spaces_mod.space_json(cast(spaces_mod.Space, made), board.projects())
+        space = spaces_mod.space_json(cast(spaces_mod.Space, made), board.active_projects())
         return JSONResponse({"space": space}, status_code=201)
 
     @app.patch("/api/v1/spaces/{name}")
@@ -1838,7 +1932,7 @@ def create_app(board: Board) -> FastAPI:
         if isinstance(changed, JSONResponse):
             return changed
         await broadcast_summaries(board)
-        space = spaces_mod.space_json(cast(spaces_mod.Space, changed), board.projects())
+        space = spaces_mod.space_json(cast(spaces_mod.Space, changed), board.active_projects())
         return JSONResponse({"space": space})
 
     @app.delete("/api/v1/spaces/{name}")
@@ -1878,8 +1972,298 @@ def create_app(board: Board) -> FastAPI:
         await broadcast_summaries(board)
         # Read again off the loop, like the change: a file made unreadable in between is the
         # contract's 409, never a 500.
-        view = await space_call(lambda: spaces_mod.view(spaces_mod.load(board.locs), known))
+        view = await space_call(lambda: spaces_mod.view(spaces_mod.load(board.locs),
+                                                        board.active_projects()))  # fmt: skip
         return view if isinstance(view, JSONResponse) else JSONResponse(view)
+
+    # --- 012 setup: scan folders, browsing, scans, readiness, new projects -----------------
+    # Owner only (``Action.SETUP``), asked before anything is read, so a refusal names no folder
+    # (FR-027). Folder work runs on a worker thread with its own connection (``manage``).
+
+    def setup_user(request: Request) -> auth.Session | JSONResponse:
+        return guard(request, Action.SETUP, write=request.method != "GET")
+
+    def setup_error(exc: manage.ManageError) -> JSONResponse:
+        """A refusal with its own code: the CLI's codes, validation rules included (FR-012)."""
+        return error(exc.status, exc.code, **exc.params)
+
+    async def setup_call(work: Callable[[], object]) -> object | JSONResponse:
+        try:
+            return await asyncio.to_thread(work)
+        except manage.ManageError as exc:
+            return setup_error(exc)
+
+    def scan_folder_json(f: repo.ScanFolder) -> dict[str, object]:
+        return {"path": f.path, "added_at": f.added_at, "source": f.source}
+
+    @app.get("/api/v1/scan-folders")
+    async def scan_folders_list(request: Request) -> Response:
+        s = setup_user(request)
+        if isinstance(s, JSONResponse):
+            return s
+        found = await setup_call(lambda: manage.scan_folders(board.locs))
+        if isinstance(found, JSONResponse):
+            return found
+        return JSONResponse([scan_folder_json(f) for f in cast(list[repo.ScanFolder], found)])
+
+    @app.post("/api/v1/scan-folders")
+    async def scan_folder_add(request: Request) -> Response:
+        s = setup_user(request)
+        if isinstance(s, JSONResponse):
+            return s
+        body = await json_object(request)
+        raw = body.get("path") if body else None
+        if not isinstance(raw, str) or not raw:
+            return error(400, "bad_request")
+        done = await setup_call(lambda: manage.add_scan_folder(
+            board.locs, Path(raw), source="board", user_id=s.user.id))  # fmt: skip
+        if isinstance(done, JSONResponse):
+            return done
+        listed = [f for f in repo.scan_folders(board.conn) if f.path == done]
+        shown = scan_folder_json(listed[0]) if listed else {"path": done}
+        return JSONResponse(shown, status_code=201)
+
+    @app.delete("/api/v1/scan-folders")
+    async def scan_folder_remove(request: Request) -> Response:
+        s = setup_user(request)
+        if isinstance(s, JSONResponse):
+            return s
+        raw = request.query_params.get("path")
+        if not raw:
+            return error(400, "bad_request")
+        done = await setup_call(lambda: manage.remove_scan_folder(
+            board.locs, raw, source="board", user_id=s.user.id))  # fmt: skip
+        return done if isinstance(done, JSONResponse) else Response(status_code=204)
+
+    @app.get("/api/v1/folders/browse")
+    async def folders_browse(request: Request) -> Response:
+        s = setup_user(request)
+        if isinstance(s, JSONResponse):
+            return s
+        raw = request.query_params.get("path")
+        if not raw:
+            return error(400, "bad_request")
+        found = await setup_call(lambda: manage.browse(board.locs, raw))
+        return found if isinstance(found, JSONResponse) else JSONResponse(found)
+
+    @app.post("/api/v1/scan")
+    async def folders_scan(request: Request) -> Response:
+        s = setup_user(request)
+        if isinstance(s, JSONResponse):
+            return s
+        body = await json_object(request)
+        folder, folded = (body.get("folder"), body.get("show_folded", False)) if body else (
+            None, False)  # fmt: skip
+        if not isinstance(folder, str) or not folder or not isinstance(folded, bool):
+            return error(400, "bad_request")
+        found = await setup_call(lambda: manage.scan(board.locs, folder, show_folded=folded))
+        return found if isinstance(found, JSONResponse) else JSONResponse(found)
+
+    @app.get("/api/v1/inherited")
+    async def folder_inherited(request: Request) -> Response:
+        s = setup_user(request)
+        if isinstance(s, JSONResponse):
+            return s
+        raw = request.query_params.get("folder")
+        if not raw:
+            return error(400, "bad_request")
+        found = await setup_call(lambda: manage.inherited(board.locs, raw))
+        return found if isinstance(found, JSONResponse) else JSONResponse(found)
+
+    @app.get("/api/v1/readiness")
+    async def readiness_check(request: Request) -> Response:
+        """R8: every configured project's folders, or ``?project=``'s; a board-only start has
+        none. The tool probes run on a worker thread (each bounded)."""
+        s = setup_user(request)
+        if isinstance(s, JSONResponse):
+            return s
+        from rubban.service import readiness  # here: readiness reaches the runner, which
+        # imports this module
+
+        wanted = request.query_params.get("project") or None
+        if wanted is not None and wanted not in board.projects():
+            return error(404, "not_found")
+        names = [wanted] if wanted else board.projects()
+        projects = [ws for ws in (board.workspace(n) for n in names) if ws is not None]
+        report = await asyncio.to_thread(readiness.readiness, board.locs, board.service, projects)
+        return JSONResponse(report)
+
+    # --- 012 danger zone (contracts/api.md "Readiness and danger zone"; FR-031 to FR-034) ------
+    # Owner only (``Action.SETUP``); the owner's password again (throttled as sign-in) and the
+    # typed word of the page's locale. A wrong one deletes nothing.
+
+    async def danger_checked(
+        request: Request,
+    ) -> tuple[auth.Session, dict[str, object]] | JSONResponse:
+        s = setup_user(request)
+        if isinstance(s, JSONResponse):
+            return s
+        body = await json_object(request)
+        if body is None:
+            return error(400, "bad_request")
+        password, confirm, locale = body.get("password"), body.get("confirm"), body.get("locale")
+        if not isinstance(password, str) or not isinstance(confirm, str) or (
+                locale is not None and not isinstance(locale, str)):  # fmt: skip
+            return error(400, "bad_request")
+        keys = [f"user:{auth.normalise(s.user.username)}"]
+        wait = auth.throttled_for(board.conn, keys)
+        if wait:
+            resp = error(429, "throttled", seconds=wait)
+            resp.headers["Retry-After"] = str(wait)
+            return resp
+        user = await asyncio.to_thread(
+            auth.METHODS["password"].authenticate,
+            board.conn, {"username": s.user.username, "password": password},
+        )  # fmt: skip
+        if user is None or user.id != s.user.id:
+            auth.record_failure(
+                board.conn, keys,
+                max_failures=board.service.auth.max_failures,
+                backoff=board.service.auth.backoff_seconds,
+            )  # fmt: skip
+            return error(403, "bad_password")
+        auth.clear_failures(board.conn, keys)
+        codes = {loc["code"] for loc in active_locales()}
+        chosen = locale if locale in codes else (
+            s.user.locale if s.user.locale in codes else messages.SOURCE_LOCALE)  # fmt: skip
+        word = messages.value_in(str(chosen), DANGER_CONFIRM_KEY)
+        typed = unicodedata.normalize("NFC", confirm).strip()  # as the board does
+        if not word or typed != unicodedata.normalize("NFC", word).strip():
+            return error(400, "bad_confirm")
+        return s, body
+
+    def purge_alone() -> dict[str, int]:
+        """The purge on its own connection, under the barrier like every write (R11)."""
+        with manage.barrier(board.locs):
+            conn = db.connect(board.locs.database)
+            try:
+                return reset_mod.purge(conn, board.locs).counts()
+            finally:
+                conn.close()
+
+    @app.post("/api/v1/danger/purge-removed")
+    async def danger_purge_removed(request: Request) -> Response:
+        checked = await danger_checked(request)
+        if isinstance(checked, JSONResponse):
+            return checked
+        deleted = await setup_call(purge_alone)
+        if isinstance(deleted, JSONResponse):
+            return deleted
+        await broadcast(board)
+        return JSONResponse({"deleted": deleted})
+
+    @app.post("/api/v1/danger/reset")
+    async def danger_reset(request: Request) -> Response:
+        """R11 in this process: 202 once every session stopped and the deletion began (the
+        sign-ins go with it, so the board then shows first start); 409 ``reset_blocked`` with
+        the sessions that would not stop, nothing deleted; 503 ``resetting`` when one runs or
+        work under way did not finish."""
+        checked = await danger_checked(request)
+        if isinstance(checked, JSONResponse):
+            return checked
+        s, _body = checked
+        loop = asyncio.get_running_loop()
+        deleting: asyncio.Future[None] = loop.create_future()
+
+        def on_phase(phase: str) -> None:
+            def tell() -> None:
+                if phase == "deleting" and not deleting.done():
+                    deleting.set_result(None)
+                RESET_TASKS.add(asyncio.ensure_future(broadcast_summaries(board)))
+
+            loop.call_soon_threadsafe(tell)
+
+        def work() -> None:
+            conn = db.connect(board.locs.database)
+            try:
+                reset_mod.run(conn, board.locs, by=s.user.id, origin="board", on_phase=on_phase)
+            finally:
+                conn.close()
+
+        task = asyncio.ensure_future(asyncio.to_thread(work))
+        await asyncio.wait({task, deleting}, return_when=asyncio.FIRST_COMPLETED)
+        if task.done() and task.exception() is not None:
+            exc = task.exception()
+            await broadcast_summaries(board)
+            if isinstance(exc, reset_mod.ResetBlockedError):
+                return error(409, "reset_blocked", sessions=exc.sessions, unknown=exc.unknown)
+            if isinstance(exc, reset_mod.ResetBusyError):
+                return error(503, "resetting")
+            raise cast(BaseException, exc)
+
+        async def after() -> None:
+            with contextlib.suppress(Exception):
+                await task
+            board.reset_note = None
+            await close_sessions(board, set(board.live))  # every device is signed out
+            await broadcast_summaries(board)
+
+        RESET_TASKS.add(asyncio.ensure_future(after()))
+        return JSONResponse({"phase": "deleting", "kept": list(reset_mod.KEPT)},
+                            status_code=202)  # fmt: skip
+
+    def new_project(body: dict[str, object]) -> tuple[dict[str, object], list[manage.Confirmed]]:
+        """``POST /projects``'s body (contracts/api.md) as a project definition, and the
+        overlaps it confirms. A prefix equal to the one derived from the name is not written,
+        as ``rub init`` never writes it (SC-006). ValueError: not of the contract's shape."""
+        name, lead, tickets = body.get("name"), body.get("lead", {}), body.get("tickets", {})
+        prefix, members = body.get("prefix"), body.get("members", [])
+        if (
+            set(body) - {"name", "root", "prefix", "lead", "members", "tickets", "remote_control"}
+            or not isinstance(name, str)
+            or not isinstance(lead, dict)
+            or not isinstance(tickets, dict)
+            or not isinstance(members, list)
+            or not all(isinstance(m, dict) for m in cast(list[object], members))
+            or (prefix is not None and not isinstance(prefix, str))
+            or ("remote_control" in body and not isinstance(body["remote_control"], bool))
+        ):
+            raise ValueError("bad_request")
+        lead_data = dict(cast(dict[str, object], lead))
+        given: object = lead_data.pop("overlap_confirmed", None) or []
+        if not isinstance(given, list):
+            raise ValueError("bad_request")
+        confirmed: list[manage.Confirmed] = []
+        for item in cast(list[object], given):
+            fields = cast(dict[str, object], item) if isinstance(item, dict) else {}
+            values = [fields.get(k) for k in ("subject", "subject_path", "project", "agent",
+                                               "path")]  # fmt: skip
+            if not all(isinstance(v, str) and v for v in values):
+                raise ValueError("bad_request")
+            confirmed.append(manage.Confirmed(*cast(list[str], values)))
+        ticket_data = dict(cast(dict[str, object], tickets))
+        if prefix and prefix.upper() != cfg.derive_prefix(name):
+            ticket_data["prefix"] = prefix
+        data: dict[str, object] = {
+            "name": name, "root": body.get("root"), "lead": lead_data, "members": members,
+            "tickets": ticket_data, "remote_control": body.get("remote_control", False),
+        }  # fmt: skip
+        return data, confirmed
+
+    @app.post("/api/v1/projects")
+    async def project_create(request: Request) -> Response:
+        """FR-009, FR-012: a project file from the wizard's choices, written as ``rub init``
+        writes it (SC-006); nothing under any folder."""
+        s = setup_user(request)
+        if isinstance(s, JSONResponse):
+            return s
+        body = await json_object(request)
+        if body is None:
+            return error(400, "bad_request")
+        try:
+            data, confirmed = new_project(body)
+        except ValueError:
+            return error(400, "bad_request")
+        done = await setup_call(lambda: manage.create_project(
+            board.locs, data, source="board", user_id=s.user.id, require_scan_folder=True,
+            confirmed=confirmed))  # fmt: skip
+        if isinstance(done, JSONResponse):
+            return done
+        made = cast(manage.Done, done)
+        assert made.workspace is not None
+        await broadcast_summaries(board)
+        return JSONResponse({"project": made.workspace.name, "revision": made.revision,
+                             "overlaps": made.overlaps}, status_code=201)  # fmt: skip
 
     @app.get("/api/v1/projects/{project}")
     async def project_get(project: str, request: Request) -> Response:
@@ -1972,24 +2356,31 @@ def create_app(board: Board) -> FastAPI:
         return s
 
     def mutate_config(
-        project: str, change: Callable[[dict[str, object]], JSONResponse | None]
+        project: str,
+        change: Callable[[dict[str, object]], None],
+        user_id: str | None = None,
+        *,
+        record: bool = False,
     ) -> cfg.Workspace | JSONResponse:
-        """Read, change and save a project's definition under its config lock, reading it
-        afresh inside the lock: two changes never overwrite each other (Codex G006-3)."""
-        with lock.config(board.locs, project):
-            ws = board.workspace(project)
-            if ws is None:
-                return error(404, "not_found")
-            data = ws.model_dump(by_alias=True)
-            refused = change(data)
-            if refused is not None:
-                return refused
-            try:
-                new = cfg.Workspace.model_validate(data)
-            except ValidationError:
-                return error(400, "out_of_range")
-            cfg.save_workspace(board.locs, new)
-            return new
+        """Read, change and save a project's definition through ``service.manage``, which reads
+        it afresh under the project's locks: two changes never overwrite each other (Codex
+        G006-3). ``record``: each changed setting is recorded, with who and from where."""
+        try:
+            done = manage.change_project(
+                board.locs, project, change, source="board", user_id=user_id,
+                record=None if record else (lambda _old, _new: ()),
+            )  # fmt: skip
+        except manage.ManageError as exc:
+            return managed_error(exc)
+        assert done.workspace is not None
+        return done.workspace
+
+    def managed_error(exc: manage.ManageError) -> JSONResponse:
+        """A refusal of ``service.manage``: its code and parameters; a rule of the models is
+        ``out_of_range``, as these routes have always answered."""
+        if exc.validation:
+            return error(400, "out_of_range")
+        return error(exc.status, exc.code, **exc.params)
 
     def strict_bools(body: dict[str, object], *keys: str) -> bool:
         """Settings that change behaviour take only real booleans: 1 or "true" never count
@@ -2014,10 +2405,8 @@ def create_app(board: Board) -> FastAPI:
             or ("tickets" in body and not ticket_settings(tickets_body))
         ):
             return error(400, "bad_request")
-        before: dict[str, object] = {}
 
-        def change(data: dict[str, object]) -> JSONResponse | None:
-            before.update(settings_values(data))
+        def change(data: dict[str, object]) -> None:
             if isinstance(history, dict):  # merged: an omitted limit keeps its value (G006-4)
                 current = data["history"]
                 assert isinstance(current, dict)
@@ -2034,7 +2423,7 @@ def create_app(board: Board) -> FastAPI:
                 assert isinstance(current_tools, dict)
                 merged = cast(dict[str, object], current_tools) | cast(dict[str, object], tools)
                 if merged["notes"] and not merged["files"]:  # notes are pinned on files
-                    return error(400, "needs_files")
+                    raise manage.ManageError("needs_files")
                 board_cfg = board_cfg | {"tools": merged}
             data["board"] = board_cfg
             if "remote_control" in body:  # new sessions only; running ones keep theirs (D-27)
@@ -2046,19 +2435,14 @@ def create_app(board: Board) -> FastAPI:
                 base = cast(dict[str, object], current_tickets) if isinstance(
                     current_tickets, dict) else {}  # fmt: skip
                 data["tickets"] = base | cast(dict[str, object], tickets_body)
-            return None
 
         # The project's partner lock (P2): no partner open or partner terminal is half way
-        # through while the switch changes and the shells it turned off end.
+        # through while the switch changes and the shells it turned off end. Each change is
+        # recorded with who, when and from where (research W1, 012 FR-028).
         async with board.partner_locks[project]:
-            new = await asyncio.to_thread(mutate_config, project, change)
+            new = await asyncio.to_thread(mutate_config, project, change, s.user.id, record=True)
             if isinstance(new, JSONResponse):
                 return new
-            after = settings_values(new.model_dump(by_alias=True))
-            with repo.transaction(board.conn):  # each change, who and when (research W1)
-                for key, value in after.items():
-                    if before.get(key) != value:
-                        repo.add_settings_change(board.conn, project, key, value, s.user.id)
             if not new.board.tools.on("partner"):
                 await end_partners(project)  # off: no partner shell outlives its switch (W9.3)
         await broadcast(board)
@@ -2103,15 +2487,14 @@ def create_app(board: Board) -> FastAPI:
                 return error(400, "bad_request")
             body = body | ({"name": name} if name else {})
 
-        def change(data: dict[str, object]) -> JSONResponse | None:
+        def change(data: dict[str, object]) -> None:
             presets = cast(list[dict[str, object]], data.get("presets") or [])
             target = name if body is None else body.get("name")
             kept = [p for p in presets if p.get("name") != target]
             if body is None and len(kept) == len(presets):
-                return error(404, "not_found")
+                raise manage.ManageError("not_found")
             # Unknown fields (e.g. a permission mode) fail validation (Constitution IV).
             data["presets"] = kept if body is None else [*kept, body]
-            return None
 
         new = await asyncio.to_thread(mutate_config, project, change)
         if isinstance(new, JSONResponse):
@@ -2150,16 +2533,15 @@ def create_app(board: Board) -> FastAPI:
         if body.get("worktrees") is True and body.get("confirm") is not True:
             return JSONResponse({"notice": "worktrees_write_inside_member"}, status_code=409)
         wanted = {k: v for k, v in body.items() if k in ("brief", "worktrees", "remote_control")}
-
-        def change(data: dict[str, object]) -> JSONResponse | None:
-            for m in cast(list[dict[str, object]], data["members"]):
-                if m.get("name") == member:
-                    m.update(wanted)
-            return None
-
-        new = await asyncio.to_thread(mutate_config, project, change)
-        if isinstance(new, JSONResponse):
-            return new
+        try:  # the one writer (012): fresh read under the locks, recorded with who and where
+            done = await asyncio.to_thread(
+                manage.edit_member, board.locs, project, member, wanted, source="board",
+                user_id=s.user.id,
+            )  # fmt: skip
+        except manage.ManageError as exc:
+            return managed_error(exc)
+        new = done.workspace
+        assert new is not None
         changed = new.member(member)
         assert changed is not None
         return JSONResponse({
@@ -2167,6 +2549,348 @@ def create_app(board: Board) -> FastAPI:
             "remote_control": changed.remote_control,
             "remote_control_effective": new.remote_control_for(member)[0],
         })  # fmt: skip
+
+    # --- 012 Agents page: agents, the lead, observations (contracts/api.md "Agents") -------
+    # Reads are any signed-in user's (non-owners see the same view, with no actions, FR-027);
+    # every change is the owner's (``Action.SETUP``), asked before anything is read, and goes
+    # through ``service.manage`` on a worker thread (the one writer, plan design note 1).
+
+    def agent_error(exc: manage.ManageError) -> JSONResponse:
+        """A refusal with its own code; ``stale`` carries the project as it is now (FR-016)."""
+        if exc.code == "stale" and exc.current is not None:
+            return error(409, "stale", revision=exc.params.get("revision"),
+                         **manage.settings_view(exc.current))  # fmt: skip
+        return error(exc.status, exc.code, **exc.params)
+
+    async def agent_call(work: Callable[[], object]) -> object | JSONResponse:
+        try:
+            return await asyncio.to_thread(work)
+        except manage.ManageError as exc:
+            return agent_error(exc)
+
+    def project_owner(request: Request, project: str) -> auth.Session | JSONResponse:
+        s = guard(request, Action.SETUP, write=request.method != "GET")
+        if isinstance(s, JSONResponse):
+            return s
+        if not cfg.SLUG_RE.fullmatch(project) or project not in board.projects():
+            return error(404, "not_found")
+        return s
+
+    def revision_in(body: dict[str, object]) -> str | None:
+        rev = body.get("revision")
+        if rev is not None and not isinstance(rev, str):
+            raise ValueError("bad_request")
+        return rev
+
+    def confirmations(body: Mapping[str, object]) -> list[manage.Confirmed]:
+        """``overlap_confirmed``: the items of ``409 overlap_unconfirmed`` sent back."""
+        given: object = body.get("overlap_confirmed") or []
+        if not isinstance(given, list):
+            raise ValueError("bad_request")
+        out: list[manage.Confirmed] = []
+        for item in cast(list[object], given):
+            fields = cast(dict[str, object], item) if isinstance(item, dict) else {}
+            values = [fields.get(k) for k in ("subject", "subject_path", "project", "agent",
+                                               "path")]  # fmt: skip
+            if not all(isinstance(v, str) and v for v in values):
+                raise ValueError("bad_request")
+            out.append(manage.Confirmed(*cast(list[str], values)))
+        return out
+
+    def done_json(done: manage.Done, name: str | None = None) -> dict[str, object]:
+        ws = done.workspace
+        m = ws.member(name) if ws is not None and name else None
+        out: dict[str, object] = {"revision": done.revision,
+                                  "agent": manage.member_settings(m) if m else None}  # fmt: skip
+        if done.live:
+            out |= {"applies_to": "new_threads", "live": done.live}
+        if done.undecided:
+            out["undecided"] = done.undecided
+        if done.deleted is not None:  # ``clear_records``: what the purge deleted (R10)
+            out["deleted"] = done.deleted
+        return out
+
+    async def agents_body(request: Request) -> dict[str, object] | JSONResponse:
+        body = await json_object(request)
+        return error(400, "bad_request") if body is None else body
+
+    @app.get("/api/v1/projects/{project}/agents")
+    async def agents_list(project: str, request: Request) -> Response:
+        s = guard(request, Action.BOARD_READ)
+        if isinstance(s, JSONResponse):
+            return s
+        if not cfg.SLUG_RE.fullmatch(project) or project not in board.projects():
+            return error(404, "not_found")
+        found = await agent_call(lambda: manage.agents_view(board.locs, project))
+        return found if isinstance(found, JSONResponse) else JSONResponse(found)
+
+    @app.post("/api/v1/projects/{project}/agents")
+    async def agent_add(project: str, request: Request) -> Response:
+        s = project_owner(request, project)
+        if isinstance(s, JSONResponse):
+            return s
+        body = await agents_body(request)
+        if isinstance(body, JSONResponse):
+            return body
+        member = body.get("member")
+        try:
+            rev, confirmed = revision_in(body), confirmations(body)
+        except ValueError:
+            return error(400, "bad_request")
+        if not isinstance(member, dict) or not isinstance(
+                cast(dict[str, object], member).get("path"), str):  # fmt: skip
+            return error(400, "bad_request")
+        data = {k: v for k, v in cast(dict[str, object], member).items()
+                if k not in ("id", "archived_at")}  # fmt: skip
+        done = await agent_call(lambda: manage.add_member(
+            board.locs, project, data, source="board", user_id=s.user.id, revision=rev,
+            require_scan_folder=True, confirmed=confirmed))  # fmt: skip
+        if isinstance(done, JSONResponse):
+            return done
+        await broadcast(board)
+        return JSONResponse(done_json(cast(manage.Done, done), str(data.get("name"))),
+                            status_code=201)  # fmt: skip
+
+    @app.patch("/api/v1/projects/{project}/agents/{agent}")
+    async def agent_edit(project: str, agent: str, request: Request) -> Response:
+        """Settings apply to new threads; running ones keep theirs (``applies_to``, FR-014). A
+        new ``name`` is a rename (FR-017), refused while the agent is live, and sent on its own:
+        a changed name with other changes is ``bad_field`` (two writes could leave half done).
+        Turning separate copies on needs ``confirm`` after the notice that Claude Code writes
+        inside the member (Constitution II v1.5.0), as the member settings route does."""
+        s = project_owner(request, project)
+        if isinstance(s, JSONResponse):
+            return s
+        body = await agents_body(request)
+        if isinstance(body, JSONResponse):
+            return body
+        changes = body.get("changes")
+        try:
+            rev = revision_in(body)
+        except ValueError:
+            return error(400, "bad_request")
+        if not isinstance(changes, dict) or not changes:
+            return error(400, "bad_request")
+        fields = dict(cast(dict[str, object], changes))
+        confirm = fields.pop("confirm", body.get("confirm", False))
+        if not isinstance(confirm, bool):
+            return error(400, "bad_request")
+        new_name = fields.pop("name", None)
+        if new_name is not None and not isinstance(new_name, str):
+            return error(400, "bad_request")
+        if fields.get("worktrees") is True and not confirm:
+            return JSONResponse({"notice": "worktrees_write_inside_member"}, status_code=409)
+
+        def run() -> tuple[manage.Done, str]:
+            ws = board.workspace(project)
+            if ws is None:
+                raise manage.ManageError("not_found")
+            name = manage.member_name(ws, agent)
+            if name == manage.LEAD:
+                raise manage.ManageError("unknown_member", name=agent)
+            done: manage.Done | None = None
+            revision = rev
+            if new_name is not None and new_name != name and fields:
+                raise manage.ManageError("bad_field", fields=["name"])  # refused before any write
+            if new_name is not None and new_name != name:
+                done = manage.rename_member(board.locs, project, name, new_name, source="board",
+                                            user_id=s.user.id, revision=revision)  # fmt: skip
+                name, revision = new_name, done.revision
+            if fields:
+                done = manage.edit_member(board.locs, project, name, fields, source="board",
+                                          user_id=s.user.id, revision=revision)  # fmt: skip
+            assert done is not None
+            return done, name
+
+        result = await agent_call(run)
+        if isinstance(result, JSONResponse):
+            return result
+        done, name = cast(tuple[manage.Done, str], result)
+        await broadcast(board)
+        return JSONResponse(done_json(done, name))
+
+    async def agent_change(
+        request: Request, project: str, agent: str,
+        work: Callable[[auth.Session, str, dict[str, object]], manage.Done],
+    ) -> Response:  # fmt: skip
+        s = project_owner(request, project)
+        if isinstance(s, JSONResponse):
+            return s
+        body = await agents_body(request)
+        if isinstance(body, JSONResponse):
+            return body
+
+        def run() -> tuple[manage.Done, str]:
+            ws = board.workspace(project)
+            if ws is None:
+                raise manage.ManageError("not_found")
+            name = manage.member_name(ws, agent)
+            return work(s, name, body), name
+
+        try:  # the body's shape, judged before any work (each ``work`` reads it again)
+            revision_in(body)
+            confirmations(body)
+        except ValueError:
+            return error(400, "bad_request")
+        result = await agent_call(run)
+        if isinstance(result, JSONResponse):
+            return result
+        done, name = cast(tuple[manage.Done, str], result)
+        await broadcast(board)
+        return JSONResponse(done_json(done, name))
+
+    def _member_only(name: str, ref: str) -> None:
+        if name == manage.LEAD:
+            raise manage.ManageError("unknown_member", name=ref)
+
+    @app.post("/api/v1/projects/{project}/agents/{agent}/archive")
+    async def agent_archive(project: str, agent: str, request: Request) -> Response:
+        def work(s: auth.Session, name: str, body: dict[str, object]) -> manage.Done:
+            _member_only(name, agent)
+            return manage.archive_member(board.locs, project, name, source="board",
+                                         user_id=s.user.id, revision=revision_in(body))  # fmt: skip
+
+        return await agent_change(request, project, agent, work)
+
+    @app.post("/api/v1/projects/{project}/agents/{agent}/restore")
+    async def agent_restore(project: str, agent: str, request: Request) -> Response:
+        def work(s: auth.Session, name: str, body: dict[str, object]) -> manage.Done:
+            _member_only(name, agent)
+            return manage.restore_member(board.locs, project, name, source="board",
+                                         user_id=s.user.id, revision=revision_in(body),
+                                         confirmed=confirmations(body))  # fmt: skip
+
+        return await agent_change(request, project, agent, work)
+
+    @app.post("/api/v1/projects/{project}/agents/{agent}/relocate")
+    async def agent_relocate(project: str, agent: str, request: Request) -> Response:
+        def work(s: auth.Session, name: str, body: dict[str, object]) -> manage.Done:
+            _member_only(name, agent)
+            raw = body.get("path")
+            if not isinstance(raw, str) or not raw:
+                raise manage.ManageError("bad_request")
+            return manage.relocate_member(
+                board.locs, project, name, Path(raw), source="board", user_id=s.user.id,
+                revision=revision_in(body), require_scan_folder=True,
+                confirmed=confirmations(body))  # fmt: skip
+
+        return await agent_change(request, project, agent, work)
+
+    @app.post("/api/v1/projects/{project}/agents/{agent}/refresh")
+    async def agent_refresh(project: str, agent: str, request: Request) -> Response:
+        def work(s: auth.Session, name: str, body: dict[str, object]) -> manage.Done:
+            del name  # refresh_member resolves ``lead`` and ids itself
+            return manage.refresh_member(board.locs, project, agent, source="board",
+                                         user_id=s.user.id, revision=revision_in(body))  # fmt: skip
+
+        return await agent_change(request, project, agent, work)
+
+    @app.delete("/api/v1/projects/{project}/agents/{agent}")
+    async def agent_remove(project: str, agent: str, request: Request) -> Response:
+        def work(s: auth.Session, name: str, body: dict[str, object]) -> manage.Done:
+            _member_only(name, agent)
+            clear = body.get("clear_records", False)
+            if not isinstance(clear, bool):
+                raise manage.ManageError("bad_request")
+            return manage.remove_member(board.locs, project, name, source="board",
+                                        user_id=s.user.id, revision=revision_in(body),
+                                        clear_records=clear)  # fmt: skip
+
+        return await agent_change(request, project, agent, work)
+
+    @app.patch("/api/v1/projects/{project}/lead")
+    async def lead_settings(project: str, request: Request) -> Response:
+        """FR-019, FR-035: ``folder: null`` is Rubban's own folder; a chosen one inside a scan
+        folder, overlaps with agents confirmed (``overlap_unconfirmed``, FR-037, FR-038)."""
+        s = project_owner(request, project)
+        if isinstance(s, JSONResponse):
+            return s
+        body = await agents_body(request)
+        if isinstance(body, JSONResponse):
+            return body
+        allowed = {"revision", "enabled", "model", "folder", "inherit", "overlap_confirmed"}
+        try:
+            rev, confirmed = revision_in(body), confirmations(body)
+        except ValueError:
+            return error(400, "bad_request")
+        folder, inherit, model = body.get("folder"), body.get("inherit"), body.get("model")
+        if (
+            set(body) - allowed
+            or ("enabled" in body and not isinstance(body["enabled"], bool))
+            or ("folder" in body and folder is not None and not isinstance(folder, str))
+            or ("model" in body and model is not None and not isinstance(model, str))
+            or ("inherit" in body and not (isinstance(inherit, list) and all(
+                isinstance(p, str) for p in cast(list[object], inherit))))
+        ):  # fmt: skip
+            return error(400, "bad_request")
+        kw: dict[str, Any] = {}
+        if "enabled" in body:
+            kw["enabled"] = body["enabled"]
+        if "model" in body:
+            kw["model"] = model
+        if "folder" in body:
+            kw["folder"] = Path(folder) if isinstance(folder, str) else None
+        if "inherit" in body:
+            kw["inherit"] = [Path(p) for p in cast(list[str], inherit)]
+        done = await agent_call(lambda: manage.set_lead(
+            board.locs, project, source="board", user_id=s.user.id, revision=rev,
+            require_scan_folder=True, confirmed=confirmed, **kw))  # fmt: skip
+        if isinstance(done, JSONResponse):
+            return done
+        made = cast(manage.Done, done)
+        assert made.workspace is not None
+        await broadcast(board)
+        return JSONResponse({"revision": made.revision,
+                             **manage.settings_view(made.workspace)})  # fmt: skip
+
+    # --- 012 projects: archive, restore, remove (contracts/api.md "Projects", FR-021-FR-024) --
+
+    async def project_lifecycle(
+        request: Request, project: str, work: Callable[[auth.Session, dict[str, object]], object]
+    ) -> Response:
+        s = project_owner(request, project)
+        if isinstance(s, JSONResponse):
+            return s
+        body = (await json_object(request)) or {}
+        done = await agent_call(lambda: work(s, body))
+        if isinstance(done, JSONResponse):
+            return done
+        await broadcast(board)
+        out: dict[str, object] = {"project": project}
+        if isinstance(done, manage.Done) and done.deleted is not None:
+            out["deleted"] = done.deleted  # ``clear_records`` (R10)
+        return JSONResponse(out)
+
+    @app.post("/api/v1/projects/{project}/archive")
+    async def project_archive(project: str, request: Request) -> Response:
+        return await project_lifecycle(request, project, lambda s, _b: manage.archive_project(
+            board.locs, project, source="board", user_id=s.user.id))  # fmt: skip
+
+    @app.post("/api/v1/projects/{project}/restore")
+    async def project_restore(project: str, request: Request) -> Response:
+        return await project_lifecycle(request, project, lambda s, _b: manage.restore_project(
+            board.locs, project, source="board", user_id=s.user.id))  # fmt: skip
+
+    @app.delete("/api/v1/projects/{project}")
+    async def project_remove(project: str, request: Request) -> Response:
+        def work(s: auth.Session, body: dict[str, object]) -> object:
+            clear = body.get("clear_records", False)
+            if not isinstance(clear, bool):
+                raise manage.ManageError("bad_request")
+            return manage.remove_project(board.locs, project, source="board",
+                                         user_id=s.user.id, clear_records=clear)  # fmt: skip
+
+        return await project_lifecycle(request, project, work)
+
+    @app.get("/api/v1/removed-projects")
+    async def removed_projects(request: Request) -> Response:
+        """Removed projects whose records are kept (FR-024), with when they expire; their
+        conversations are listed by ``GET /projects/{p}/conversations?removed=1``."""
+        s = setup_user(request)
+        if isinstance(s, JSONResponse):
+            return s
+        return JSONResponse([removed_project_json(r)
+                             for r in repo.removed_projects(board.conn)])  # fmt: skip
 
     # --- the project brief (002 US6: FR-050, FR-051) ---------------------------------------
 
@@ -2570,9 +3294,11 @@ def create_app(board: Board) -> FastAPI:
         if isinstance(s, JSONResponse):
             return s
         ws = project_config(board, project)
-        if ws is None:
-            return error(404, "not_found")
         q = request.query_params
+        removed = q.get("removed") in ("1", "true") and cfg.SLUG_RE.fullmatch(project) and (
+            repo.removed_project(board.conn, project) is not None)  # fmt: skip
+        if ws is None and not removed:  # 012 FR-024: a removed project's records stay readable
+            return error(404, "not_found")
         try:
             limit = max(1, min(int(q.get("limit", repo.LIST_PAGE)), repo.LIST_PAGE))
         except ValueError:
@@ -2632,6 +3358,7 @@ def create_app(board: Board) -> FastAPI:
         "bad_worktree": 400,
         "holder_changed": 409,
         "tmux_failed": 503, "claude_missing": 503,
+        "resetting": 503,  # 012 research R11: as every route during a reset
     }  # fmt: skip
 
     def refusal_params(code: str, raw: Mapping[str, object]) -> dict[str, object]:
@@ -3171,6 +3898,9 @@ def create_app(board: Board) -> FastAPI:
         if isinstance(s, JSONResponse):
             return s
         ws = viewed(request)
+        if ws is not None and thread not in thread_names(ws):  # an old link (012 FR-017)
+            ids = {m.id: m.name for m in ws.members if m.id is not None}
+            thread = repo.resolve_agent_name(board.conn, ws.name, thread, ids) or thread
         if ws is None or thread not in thread_names(ws):
             return error(404, "not_found")
         return JSONResponse({
@@ -3229,8 +3959,8 @@ def create_app(board: Board) -> FastAPI:
         if body is None:
             return error(400, "bad_request")
         username, password = str(body.get("username", "")), str(body.get("password", ""))
-        if len(password) < 12:
-            return error(400, "password_too_short", min=12)
+        if len(password) < auth.MIN_PASSWORD:
+            return error(400, "password_too_short", min=auth.MIN_PASSWORD)
         try:
             u = await asyncio.to_thread(auth.create_user, board.conn, username, password)
         except auth.UserExistsError:
@@ -3378,9 +4108,6 @@ def create_app(board: Board) -> FastAPI:
         target = (STATIC / path).resolve()
         if path and target.is_file() and target.is_relative_to(STATIC.resolve()):
             return FileResponse(target)
-        index = STATIC / "index.html"
-        if not index.is_file():
-            return error(503, "board_not_built")
-        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+        return board_index(headers={"Cache-Control": "no-cache"})
 
     return app

@@ -198,13 +198,14 @@ def test_partner_shells_live_on_their_own_tmux_server(  # 007 review P1
     from rubban.store import db
 
     monkeypatch.setenv("SHELL", "/bin/sh")
-    (tmp_path / "api").mkdir()
+    api = tmp_path / "ws" / "api"  # beside Rubban's folders, never around them
+    api.mkdir(parents=True)
     ws = cfg.Workspace.model_validate(
-        {"name": "demo", "root": str(tmp_path), "members": [{"name": "api",
-                                                            "path": str(tmp_path / "api")}]}
+        {"name": "demo", "root": str(api.parent), "members": [{"name": "api", "path": str(api)}]}
     )  # fmt: skip
+    cfg.save_workspace(locs, ws)  # a partner shell reads the project file as it is (012 FR-015)
     tmux.create_session(
-        name="rub_demo_api", workspace="demo", member="api", cwd=tmp_path / "api",
+        name="rub_demo_api", workspace="demo", member="api", cwd=api,
         window="claude", argv=["sleep", "30"],
     )  # fmt: skip
     conn = db.connect(locs.database)

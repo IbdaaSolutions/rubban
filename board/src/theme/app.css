@@ -2688,6 +2688,11 @@ html[dir="rtl"] .button-float {
   inline-size: 100%;
 }
 
+/* D6: the settings column is capped on a wide screen and sits at the start. */
+.settings-body > * {
+  max-inline-size: var(--settings-max);
+}
+
 /* --- plan first, then build (002 US5) ------------------------------------------------------ */
 
 .mode-badge {
@@ -3155,6 +3160,47 @@ html[dir="rtl"] .icon.mirror {
     overflow-y: auto;
     min-block-size: 0;
   }
+}
+
+/* 012 US1: no project yet. Home is the first start alone (no queue beside it), whatever the width. */
+.home-queue[data-first="true"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.first-start {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  max-inline-size: var(--measure);
+  margin-inline: auto;
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+}
+
+.first-start-icon {
+  display: inline-flex;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.first-start-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.first-start-body {
+  margin: 0;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.first-start-command {
+  font-family: var(--font-mono);
 }
 
 .queue {
@@ -6028,4 +6074,86 @@ a.files-row:hover {
   min-block-size: var(--touch);
   padding: 0;
   justify-content: center;
+}
+
+/* --- 012 final review: touch sizes (XII), queue rows, RTL islands --------------------------- */
+
+/* The header's needs-you count, palette and account buttons: 44px both ways at every width. */
+.header-end .button,
+.header-end .pill-attention {
+  min-block-size: var(--touch);
+  min-inline-size: var(--touch);
+  justify-content: center;
+}
+
+/* A Remote Control choice on the settings page: a full touch height. */
+.select-touch {
+  min-block-size: var(--touch);
+}
+
+/* A link on its own line (Home's project names, "See the changes made"): a 44px row. */
+.touch-link {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--touch);
+}
+
+/* A checkbox row in settings and the agent editor: the whole row is the target. */
+.settings-body .filter-toggle {
+  display: flex;
+  min-block-size: var(--touch);
+}
+
+/* A Needs-you row with Retry: Retry on a line of its own under the row's text, never crowding
+   the row's top line; a reset time on its own line, the age staying at the top line's end. */
+.queue-item.has-retry {
+  flex-wrap: wrap;
+}
+
+.queue-item.has-retry > .retry {
+  order: 2;
+  flex-basis: 100%;
+  margin-block-start: 0;
+  padding-inline-start: calc(var(--space-3) * 2 + 1.25rem);
+  padding-block-end: var(--space-2);
+}
+
+.queue-top .queue-resets {
+  order: 1;
+  flex-basis: 100%;
+}
+
+/* A command inside a sentence (danger zone): one LTR island, never split across lines. */
+.command-island {
+  white-space: nowrap;
+  unicode-bidi: isolate;
+}
+
+/* A visible reason beside a session control that cannot work (D9), not only a title. */
+.session-why {
+  flex-basis: 100%;
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+}
+
+.session-control-block:has(.session-why) {
+  flex-wrap: wrap;
+}
+
+/* An archived agent on the team grid: said in words, and drawn with a dashed edge (never colour
+   alone). */
+.tile[data-archived="true"] .tile-card {
+  border-style: dashed;
+}
+
+.archived-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-xs);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink);
 }

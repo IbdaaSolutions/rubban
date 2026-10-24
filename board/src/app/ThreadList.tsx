@@ -17,7 +17,7 @@ import { useStateText } from "../components/stateText";
 import { cardFor, needsYou, ROOM, shownFor, useLive } from "./live";
 import { useLayout } from "./layout";
 import { optionKey } from "../components/keys";
-import { historyHref, href, threadHref, type Pane } from "./router";
+import { historyHref, href, itemHref, threadHref, type Pane } from "./router";
 import { FILTER_KEY, FILTERS, type Filter } from "./filters";
 import { RosterSection } from "./Roster";
 import { aboutKey, agentOf } from "./tickets";
@@ -75,7 +75,7 @@ export function ThreadList({
   const needing = attention.length + requests.length;
   const requestRow = (r: AgentRequestItem) => (
     <li key={`q-${r.request}`}>
-      <a className="thread-row agent-row is-attention request-row" href={project === null ? undefined : href({ name: "queue", project, card: r.request })}>
+      <a className="thread-row agent-row is-attention request-row" href={project === null ? undefined : itemHref(r.request)}>
         <span className={`thread-row-glyph state ${stateClass("waiting_on_me")}`} aria-hidden="true">
           <StateIcon state="waiting_on_me" />
         </span>
@@ -123,7 +123,13 @@ export function ThreadList({
           className={`thread-row agent-row${selected === thread ? " is-selected" : ""}${emphasis ? " is-attention" : ""}`}
           // A phone opens the agent's threads first (a screen with ← back); a row that needs you
           // goes straight to the thread.
-          href={phone && !emphasis ? href({ name: "thread", project, thread, terminal: false, pane: "open" }) : threadHref(project, thread)}
+          href={
+            phone && !emphasis
+              ? href({ name: "thread", project, thread, terminal: false, pane: "open" })
+              : emphasis && card
+                ? itemHref(card.id) // 012 US9: a row of Needs you opens over the page
+                : threadHref(project, thread)
+          }
           aria-current={selected === thread ? "page" : undefined}
           aria-keyshortcuts={hint !== null ? `Alt+${hint}` : undefined}
         >

@@ -235,6 +235,10 @@ export function PlanPanel({
             onMark={() => void mark("plan_file", docRef(plan))}
           />
         </article>
+      ) : conversation.member === null && conversation.lead_folder_kind === "chosen" ? (
+        // 012 FR-036, research R3 (H2 failed): a lead in a folder the owner chose writes its plans
+        // to Claude Code's own folder, which Rubban does not read. Its plan replies still show.
+        <p className="thread-notice notice-block plan-doc-none">{t("plan.document.not_shown_chosen")}</p>
       ) : (
         <p className="thread-record-note plan-doc-none">
           {conversation.member === null ? t("plan.document.none_lead") : t("plan.document.none_member")}

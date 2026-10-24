@@ -17,7 +17,7 @@ import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from rubban import paths
 from rubban.config import brief
@@ -46,7 +46,14 @@ def sweep_retention(conn: sqlite3.Connection, locs: paths.Locations) -> int:
         try:
             h = cfg.load_workspace(locs.workspaces / f"{workspace}.toml").history
         except cfg.ConfigError:
-            continue
+            # 012 FR-024 (research R9): a removed project's records age with the retention it
+            # had when removed; any other unreadable project is left alone.
+            gone = repo.removed_project(conn, workspace)
+            if gone is None or gone.history_max_age_days is None or (
+                    gone.history_max_messages is None):  # fmt: skip
+                continue
+            h = cfg.History(max_age_days=gone.history_max_age_days,
+                            max_messages=gone.history_max_messages)  # fmt: skip
         for c in conn.execute(
             "SELECT id FROM conversation WHERE workspace = ?", (workspace,)
         ).fetchall():
@@ -58,6 +65,7 @@ def sweep_retention(conn: sqlite3.Connection, locs: paths.Locations) -> int:
             # sample per session stays (the next amount's base, U9).
             repo.prune_usage(conn, c["id"], max_age_days=h.max_age_days)
         repo.prune_unbound_usage(conn, workspace, max_age_days=h.max_age_days)
+    _expire_removed(conn, locs)
     # The images of the messages just pruned, and only those (006 R6); then files left with no
     # row and folders of conversations gone, which no upload sweeps (it would list every one).
     with contextlib.suppress(OSError, paths.UnsafeLocationError):
@@ -65,6 +73,31 @@ def sweep_retention(conn: sqlite3.Connection, locs: paths.Locations) -> int:
     with contextlib.suppress(OSError, paths.UnsafeLocationError):
         attachments.sweep_strays(conn, locs)
     return removed
+
+
+def _expire_removed(conn: sqlite3.Connection, locs: paths.Locations) -> None:
+    """012 FR-024: a removed agent's or project's kept records go once they reach the age its
+    retention allows (the project's own, or the one the removed project had), measured from
+    their newest activity or the removal, whichever is later; then its name is free again
+    (research R10, review carry-over T039). Unknown limits delete nothing."""
+    from rubban.store import reset  # here: reset reaches the launch layer
+
+    def cutoff(days: int) -> str:
+        return (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="milliseconds")
+
+    for gone in repo.removed_projects(conn):
+        if gone.history_max_age_days is None:
+            continue
+        if repo.project_last_activity(conn, gone) < cutoff(gone.history_max_age_days):
+            reset.purge(conn, locs, project=gone.name)
+    for workspace in {r["workspace"] for r in conn.execute("SELECT workspace FROM removed_agent")}:
+        try:
+            days = cfg.load_workspace(locs.workspaces / f"{workspace}.toml").history.max_age_days
+        except cfg.ConfigError:
+            continue  # a removed project's agents go with it, above
+        for ra in repo.removed_agents(conn, workspace):
+            if repo.removed_agent_last_activity(conn, ra) < cutoff(days):
+                reset.purge(conn, locs, workspace=workspace, agent=ra.name)
 
 
 def _sweep_alone(locs: paths.Locations) -> int:

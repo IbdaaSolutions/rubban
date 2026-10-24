@@ -45,6 +45,9 @@ tickets (011; on the board, "conversations" with references, prefix HA)
 atlas (no lead; workbench tools at the default, all off)
     mobile   Waiting on me: a Bash permission 3 min old.
     backend  Waiting on me: a Bash permission 10 min old (the third one, oldest first).
+    012      legacy: an archived agent. scrapped: a removed agent whose one conversation is kept,
+             labelled removed. The lead has a chosen folder (atlas's own root), which holds both
+             agents' folders: a confirmed overlap. Folder observations for both agents and the lead.
 """
 
 from __future__ import annotations
@@ -54,8 +57,10 @@ import atexit
 import datetime as dt
 import json
 import os
+import re
 import shlex
 import shutil
+import signal
 import sqlite3
 import struct
 import subprocess
@@ -65,6 +70,10 @@ import time
 import zlib
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # the real import waits until main() has set the demo's environment
+    from rubban import paths
 
 DEMO_PASSWORD = "demo-password-123"  # test-only credential for a throwaway local service
 DEMO_COMMAND = 'echo "demo command" > demo.txt'  # what the stand-in dialog asks (demo_agent.py)
@@ -89,25 +98,42 @@ def demo_png(width: int = 64, height: int = 40) -> bytes:
     )  # fmt: skip
 
 
-def _reap_stale_demos() -> None:
-    """A demo killed by a signal never runs its cleanup: stop tmux servers of dead demos."""
-    tmp = Path(os.environ.get("TMUX_TMPDIR", "/tmp")) / f"tmux-{os.getuid()}"
-    for sock in tmp.glob("rubban-e2e-*"):
+RUNTIME_PARENT = Path("/tmp")  # short: the hook socket's path must fit a Unix socket address
+_BASE = re.compile(r"rubban-e2e-(\d+)-[^-]+")  # this demo's base folder, named by its PID
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass  # someone else's process: alive
+    return True
+
+
+def _reap_stale_demos(tmp: Path | None = None, runtime_parent: Path = RUNTIME_PARENT) -> None:
+    """A demo killed outright (SIGKILL) never runs its cleanup: stop the tmux servers of dead
+    demos and remove their folders, the base folder (``rubban-e2e-<pid>-…`` in the temp folder)
+    and its runtime folder (``/tmp/rube2e-<pid>``), as board/scripts/e2e-empty.mjs does. Only
+    folders named by a PID that is gone; a folder of the older naming (no PID) is never touched."""
+    socks = Path(os.environ.get("TMUX_TMPDIR", "/tmp")) / f"tmux-{os.getuid()}"
+    for sock in socks.glob("rubban-e2e-*"):
         # The demo's own server, its 007 partner-shell server and its 009 console server.
         pid = (
             sock.name.removeprefix("rubban-e2e-").removesuffix("-partner").removesuffix("-console")
         )
-        if not pid.isdigit():
-            continue
-        try:
-            os.kill(int(pid), 0)
-        except ProcessLookupError:
+        if pid.isdigit() and not _alive(int(pid)):
             subprocess.run(
                 ["tmux", "-L", sock.name, "kill-server"], capture_output=True, check=False
             )
             sock.unlink(missing_ok=True)
-        except PermissionError:
-            pass
+    for base in (tmp or Path(tempfile.gettempdir())).glob("rubban-e2e-*"):
+        found = _BASE.fullmatch(base.name)
+        if found is None or _alive(int(found[1])) or not base.is_dir() or base.is_symlink():
+            continue
+        shutil.rmtree(base, ignore_errors=True)
+        shutil.rmtree(runtime_parent / f"rube2e-{found[1]}", ignore_errors=True)
 
 
 def main() -> None:
@@ -122,12 +148,17 @@ def main() -> None:
     )
     args = ap.parse_args()
 
-    base = Path(tempfile.mkdtemp(prefix="rubban-e2e-"))
-    sock = f"rubban-e2e-{os.getpid()}"
+    # Playwright ends a run with SIGTERM (gracefulShutdown): until the service takes SIGTERM over
+    # (run_foreground stops cleanly on it), it still exits through atexit, so the folders go even
+    # when the run ends while the demo is seeding.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    pid = os.getpid()
+    base = Path(tempfile.mkdtemp(prefix=f"rubban-e2e-{pid}-"))
+    sock = f"rubban-e2e-{pid}"
     os.environ.update(
         RUBBAN_CONFIG_DIR=str(base / "cfg"),
         RUBBAN_STATE_DIR=str(base / "state"),
-        RUBBAN_RUNTIME_DIR=f"/tmp/rube2e-{os.getpid()}",
+        RUBBAN_RUNTIME_DIR=str(RUNTIME_PARENT / f"rube2e-{pid}"),
         RUBBAN_TMUX_SOCKET=sock,
         RUBBAN_TMUX_CONF=os.devnull,  # a private server that never runs the user's tmux.conf
     )
@@ -556,10 +587,12 @@ def main() -> None:
     # infra's stopped "Certificate check" ran in its own copy "cert-check", so its row is labelled
     # and its record says the copy is the user's. Invented demo text.
     harbour = cfg.load_workspace(locs.workspaces / "harbour.toml")
-    cfg.save_workspace(locs, harbour.model_copy(update={"members": [
+    # A tuple, as the model declares it: model_copy does not validate, and a list would make
+    # Pydantic warn when the workspace is saved.
+    cfg.save_workspace(locs, harbour.model_copy(update={"members": tuple(
         m.model_copy(update={"worktrees": True}) if m.name == "studio" else m
         for m in harbour.members
-    ]}))  # fmt: skip
+    )}))  # fmt: skip
     in_copy = repo.create_conversation(
         conn, workspace="harbour", member="infra", state="stopped", title="Certificate check",
         title_source="user", folder=str(root / "infra"),
@@ -625,6 +658,7 @@ def main() -> None:
     activity = [(pricing.id, 60), (on_app.id, 100), (on_infra.id, 10_800), (release.id, 6 * day)]
     for tid, sec in activity:
         conn.execute("UPDATE ticket SET last_activity_at = ? WHERE id = ?", (ts(sec), tid))
+    seed_onboarding(conn, locs, atlas_root, ts)
     conn.close()
     info = os.environ.get("RUBBAN_E2E_INFO")
     if info:
@@ -640,6 +674,61 @@ def main() -> None:
             "utf-8",
         )
     run_foreground(locs, "harbour")
+
+
+def seed_onboarding(
+    conn: sqlite3.Connection, locs: paths.Locations, atlas_root: Path, ts: Callable[[int], str]
+) -> None:  # fmt: skip
+    """012: atlas gains an archived agent (``legacy``), a removed agent (``scrapped``, its one
+    past conversation kept and labelled removed), a chosen lead folder (atlas's own root, which
+    holds both agents' folders: an overlap the owner has confirmed) and folder observations, so
+    the readiness lines have something to say. Every folder is a throwaway one under the demo's
+    base folder; the lead is never started."""
+    from rubban.config import models as cfg
+    from rubban.discovery import overlaps
+    from rubban.store import repo
+
+    legacy = atlas_root / "legacy"
+    legacy.mkdir(exist_ok=True)
+    ws = cfg.with_ids(cfg.load_workspace(locs.workspaces / "atlas.toml"))
+    archived = cfg.Member.model_validate({
+        "name": "legacy", "path": str(legacy), "role": "legacy repo", "id": cfg.new_member_id(
+            [m.id for m in ws.members]),
+        "archived_at": dt.datetime.now(dt.UTC) - dt.timedelta(days=3),
+    })  # fmt: skip
+    ws = ws.model_copy(update={
+        "members": (*ws.members, archived),
+        "lead": ws.lead.model_copy(update={"enabled": False, "folder": atlas_root}),
+    })  # fmt: skip
+    found = overlaps.Folders([ws]).check("atlas")  # the lead's folder holds mobile and backend
+    entries = {e for o in found for e in overlaps.confirmation_entries(o)}
+    ws = ws.model_copy(update={"lead": ws.lead.model_copy(
+        update={"overlap_confirmed": tuple(sorted(entries, key=lambda e: e.participant))}
+    )})  # fmt: skip
+    cfg.save_workspace(locs, ws)
+    # A removed agent: no longer in the file, its record kept and labelled "removed".
+    gone = repo.create_conversation(
+        conn, workspace="atlas", member="scrapped", state="stopped", title="Old build scripts",
+        title_source="user", folder=str(atlas_root / "scrapped"), at=ts(12 * 86_400),
+    )  # fmt: skip
+    repo.add_conversation_message(
+        conn, conversation_id=gone, author="user", text="Tidy the old build scripts.",
+        user_id=None, created_at=ts(12 * 86_400), max_age_days=None, max_messages=None,
+    )  # fmt: skip
+    repo.mark_removed_agent(conn, "atlas", "scrapped", cfg.new_member_id())
+    # What was last observed in each folder (the readiness lines read the folders themselves).
+    inherited = [{"path": str(atlas_root / "CLAUDE.md"), "decided": "excluded",
+                  "excludable": True}]  # fmt: skip
+    seen_by_agent = [
+        ("mobile", ["git", "claude_md"], "yes"),
+        ("backend", ["git"], "no"),
+        ("", ["claude_md"], "unknown"),
+    ]
+    for agent, signals, seen in seen_by_agent:
+        repo.put_folder_observation(
+            conn, "atlas", agent, state="present", signals=signals,
+            inherited=inherited if agent else [], seen_before=seen, observed_at=ts(600),
+        )  # fmt: skip
 
 
 def seed_workbench(

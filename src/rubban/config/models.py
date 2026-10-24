@@ -8,13 +8,23 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
+import secrets
 import tomllib
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
 import tomli_w
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from rubban import paths
 
@@ -33,15 +43,50 @@ _CGNAT = ipaddress.ip_network("100.64.0.0/10")  # private-data: allow (overlay V
 Slug = Annotated[str, Field(pattern=SLUG)]
 SLUG_RE = re.compile(SLUG)
 Signal = Literal["git", "claude_md", "agents_md", "claude_dir", "specify"]
+# 012 R1: a member's identity across renames. Written once (``with_ids``), never shown or edited.
+MEMBER_ID_LEN = 12
+MEMBER_ID = rf"^[a-z0-9]{{{MEMBER_ID_LEN}}}$"
+MEMBER_ID_RE = re.compile(MEMBER_ID)
+_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+MemberId = Annotated[str, Field(pattern=MEMBER_ID)]
+LEAD_PARTICIPANT = "lead"  # ``overlap_confirmed.participant``: a member id or the lead
+# Locations passed as validation context (``load_workspace(path, locs)``) let the model refuse a
+# lead folder inside Rubban's own folders; without them ``save_workspace`` still refuses it.
+LOCATIONS_CONTEXT = "locations"
+
+
+Loc = tuple[str | int, ...]
 
 
 class ConfigError(ValueError):
-    """A configuration file is invalid. ``code`` is a stable catalogue key suffix."""
+    """A configuration file is invalid. ``code`` is a stable catalogue key suffix. ``loc`` is
+    the field the problem is in (``("members", 1, "name")``), for a validation problem; ``()``
+    for the definition as a whole, None when it is not about one field (a missing file)."""
 
-    def __init__(self, code: str, detail: str = "") -> None:
+    def __init__(self, code: str, detail: str = "", loc: Loc | None = None) -> None:
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
         self.detail = detail
+        self.loc = loc
+
+
+class _At(ValueError):
+    """A whole-model check's refusal naming the field it is about (pydantic gives a model
+    validator's error the model's own location): ``str()`` stays the bare code."""
+
+    def __init__(self, code: str, *loc: str | int) -> None:
+        super().__init__(code)
+        self.loc: Loc = loc
+
+
+def _repeat(values: Sequence[object]) -> int | None:
+    """The index of the first value seen before, else None."""
+    seen: set[object] = set()
+    for i, v in enumerate(values):
+        if v in seen:
+            return i
+        seen.add(v)
+    return None
 
 
 class _Strict(BaseModel):
@@ -52,6 +97,10 @@ def _absolute(v: Path) -> Path:
     if not v.is_absolute():
         raise ValueError("path_not_absolute")
     return Path(os.path.normpath(v))  # "/ws/x/../api" is "/ws/api": one folder, one member
+
+
+def _absolute_all(v: tuple[Path, ...]) -> tuple[Path, ...]:
+    return tuple(_absolute(p) for p in v)
 
 
 WindowName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,31}$")]  # never numeric: tmux
@@ -88,6 +137,8 @@ class StartCommand(_Strict):
 
 
 class Member(_Strict):
+    # None only in a file written before 012; ``save_workspace`` gives it one (``with_ids``).
+    id: MemberId | None = None
     name: Slug
     path: Path
     role: str = Field(default="", max_length=ROLE_MAX)
@@ -103,13 +154,10 @@ class Member(_Strict):
     # Claude Code's own Remote Control for this member's sessions (D-27): None follows the
     # project's ``remote_control``; True or False overrides it.
     remote_control: bool | None = None
+    archived_at: AwareDatetime | None = None  # 012 FR-015: absent = active
 
     _abs_path = field_validator("path")(_absolute)
-
-    @field_validator("inherit")
-    @classmethod
-    def _abs_inherit(cls, v: tuple[Path, ...]) -> tuple[Path, ...]:
-        return tuple(_absolute(p) for p in v)
+    _abs_inherit = field_validator("inherit")(_absolute_all)
 
     @field_validator("name")
     @classmethod
@@ -121,15 +169,67 @@ class Member(_Strict):
     @model_validator(mode="after")
     def _unique_windows(self) -> Member:
         names = [c.name for c in self.start_commands]
-        if len(names) != len(set(names)) or "claude" in names:
-            raise ValueError("start_command_names_not_unique")
+        clash = _repeat(names)
+        if clash is None and "claude" in names:
+            clash = names.index("claude")
+        if clash is not None:
+            raise _At("start_command_names_not_unique", "start_commands", clash, "name")
         return self
+
+
+class OverlapConfirmation(_Strict):
+    """An overlap the owner confirmed (012 FR-037, FR-038): ``participant`` (a member id or
+    ``lead``) of ``project`` at the resolved folder ``path``. It counts only while both paths are
+    unchanged; deciding that is the caller's."""
+
+    project: Slug
+    participant: str
+    path: Path
+
+    _abs_path = field_validator("path")(_absolute)
+
+    @field_validator("participant")
+    @classmethod
+    def _participant(cls, v: str) -> str:
+        if v != LEAD_PARTICIPANT and not MEMBER_ID_RE.match(v):
+            raise ValueError("overlap_participant_invalid")
+        return v
 
 
 class Lead(_Strict):
     enabled: bool = True
     model: str | None = None
     remote_control: bool | None = None  # None: the project's ``remote_control`` (D-27)
+    # 012 R6: None runs the lead in Rubban's own folder for the project (every pre-012 file).
+    # Structural checks only: a folder that vanished still loads (FR-039); existence and
+    # readability are checked when it is chosen and at launch.
+    folder: Path | None = None
+    inherit: tuple[Path, ...] = ()  # kept inherited instruction files, as for members
+    detected: tuple[Signal, ...] = ()  # baseline for "signals changed", as for members
+    overlap_confirmed: tuple[OverlapConfirmation, ...] = ()
+
+    _abs_inherit = field_validator("inherit")(_absolute_all)
+
+    @field_validator("folder")
+    @classmethod
+    def _abs_folder(cls, v: Path | None) -> Path | None:
+        return None if v is None else _absolute(v)
+
+
+def lead_folder_is_rubbans(locs: paths.Locations, folder: Path) -> bool:
+    """Whether ``folder`` is (inside) one of Rubban's own folders: config, state, runtime.
+    Compared after resolving links, as ``paths.check_locations`` does. The reverse (one of
+    Rubban's folders inside the lead folder) is ``check_locations`` with ``protected_roots``."""
+    target = folder.resolve()
+    return any(
+        target.is_relative_to(loc.resolve()) for loc in (locs.config, locs.state, locs.runtime)
+    )
+
+
+def check_lead_folder(locs: paths.Locations, ws: Workspace) -> None:
+    """ConfigError ``lead_folder_rubban`` when the lead's chosen folder is Rubban's own."""
+    if ws.lead.folder is not None and lead_folder_is_rubbans(locs, ws.lead.folder):
+        raise ConfigError("lead_folder_rubban", "lead.folder", ("lead", "folder"))
 
 
 class History(_Strict):
@@ -221,30 +321,44 @@ class Workspace(_Strict):
     # Show Claude Code's own cost estimate (its status line's ``cost.total_cost_usd``) on the
     # board for this project (008). Off by default: the figure is an estimate at list price.
     show_cost: bool = False
+    archived_at: AwareDatetime | None = None  # 012 FR-021: absent = active
     history: History = History()
     board: BoardCfg = BoardCfg()
     tickets: TicketsCfg = TicketsCfg()
     presets: tuple[Preset, ...] = ()
-    members: tuple[Member, ...] = Field(min_length=1)
+    # 012 FR-012: may be empty when the lead is on; no member and no lead is ``no_agents``.
+    members: tuple[Member, ...] = Field(default=(), min_length=0)
 
     _abs_root = field_validator("root")(_absolute)
 
     @model_validator(mode="after")
-    def _checks(self) -> Workspace:
+    def _checks(self, info: ValidationInfo) -> Workspace:
         if self.name in RESERVED_PROJECT_NAMES:
-            raise ValueError("project_name_reserved")
-        names = [m.name for m in self.members]
-        if len(names) != len(set(names)):
-            raise ValueError("member_names_not_unique")
-        member_paths = [m.path for m in self.members]
-        if len(member_paths) != len(set(member_paths)):
-            raise ValueError("member_paths_not_unique")
-        if any(m.bypass_permissions for m in self.members):
+            raise _At("project_name_reserved", "name")
+        if not self.members and not self.lead.enabled:
+            raise _At("no_agents", "members")
+        context: object = info.context
+        given = cast(dict[str, object], context) if isinstance(context, dict) else {}
+        locs = given.get(LOCATIONS_CONTEXT)
+        folder = self.lead.folder
+        if isinstance(locs, paths.Locations) and folder and lead_folder_is_rubbans(locs, folder):
+            raise _At("lead_folder_rubban", "lead", "folder")
+        ids = [m.id for m in self.members]
+        clash = _repeat([i if i is not None else object() for i in ids])  # None never clashes
+        if clash is not None:
+            raise _At("member_ids_not_unique", "members", clash, "id")
+        if (clash := _repeat([m.name for m in self.members])) is not None:
+            raise _At("member_names_not_unique", "members", clash, "name")
+        if (clash := _repeat([m.path for m in self.members])) is not None:
+            raise _At("member_paths_not_unique", "members", clash, "path")
+        bypass = [i for i, m in enumerate(self.members) if m.bypass_permissions]
+        if bypass:
             # Constitution IV: the field exists so this refusal is explicit and testable.
-            raise ValueError("bypass_permissions_not_supported")
-        preset_names = [p.name for p in self.presets]
-        if len(preset_names) != len(set(preset_names)):
-            raise ValueError("preset_names_not_unique")
+            raise _At(
+                "bypass_permissions_not_supported", "members", bypass[0], "bypass_permissions"
+            )
+        if (clash := _repeat([p.name for p in self.presets])) is not None:
+            raise _At("preset_names_not_unique", "presets", clash, "name")
         return self
 
     @property
@@ -265,7 +379,8 @@ class Workspace(_Strict):
         return self.remote_control, "project"
 
     def protected_roots(self) -> list[Path]:
-        return [self.root, *(m.path for m in self.members)]
+        lead = [self.lead.folder] if self.lead.folder is not None else []
+        return [self.root, *(m.path for m in self.members), *lead]
 
 
 PRIVATE = "private"  # listen.host: loopback and every private address of this machine
@@ -371,11 +486,15 @@ class Service(_Strict):
 
 
 def _first_code(exc: ValidationError) -> ConfigError:
+    """The first problem: its code, the model's location as ``detail`` (as before) and, as
+    ``loc``, the field it is about (a whole-model check's own field added, ``_At``)."""
     err = exc.errors()[0]
     loc = ".".join(str(p) for p in err["loc"])
     msg = str(err.get("msg", ""))
     code = msg.removeprefix("Value error, ") if msg.startswith("Value error, ") else err["type"]
-    return ConfigError(code, loc)
+    cause = cast(dict[str, object], err.get("ctx") or {}).get("error")
+    extra = cause.loc if isinstance(cause, _At) else ()
+    return ConfigError(code, loc, (*err["loc"], *extra))
 
 
 def _read_toml(path: Path) -> dict[str, object]:
@@ -387,11 +506,19 @@ def _read_toml(path: Path) -> dict[str, object]:
         raise ConfigError("config_invalid_toml", str(exc)) from exc
 
 
-def load_workspace(path: Path) -> Workspace:
+def validate_workspace(data: object, locs: paths.Locations | None = None) -> Workspace:
+    """A project definition from plain data, through every validator, as a file is loaded: a
+    ConfigError with the first problem's stable code (``service.manage`` and the CLI share it)."""
+    context = {LOCATIONS_CONTEXT: locs} if locs is not None else None
     try:
-        return Workspace.model_validate(_read_toml(path))
+        return Workspace.model_validate(data, context=context)
     except ValidationError as exc:
         raise _first_code(exc) from exc
+
+
+def load_workspace(path: Path, locs: paths.Locations | None = None) -> Workspace:
+    """With ``locs``, a lead folder inside Rubban's own folders is refused here too."""
+    return validate_workspace(_read_toml(path), locs)
 
 
 def load_service(path: Path) -> Service:
@@ -405,11 +532,20 @@ def load_service(path: Path) -> Service:
 
 def dump_workspace(ws: Workspace) -> str:
     data = ws.model_dump(mode="json", by_alias=True, exclude_none=True)
-    # Keep the file tidy: drop default-valued member flags.
-    for m in data["members"]:
+    # Keep the file tidy: drop default-valued member flags. Times are written as TOML times.
+    for m, member in zip(data["members"], ws.members, strict=True):
         for flag in ("bypass_permissions", "brief", "worktrees"):
             if not m.get(flag):
                 m.pop(flag, None)
+        if member.archived_at is not None:
+            m["archived_at"] = member.archived_at
+    if not data["members"]:
+        data.pop("members")
+    if ws.archived_at is not None:
+        data["archived_at"] = ws.archived_at
+    for key in ("inherit", "detected", "overlap_confirmed"):  # 012: empty is the default
+        if not data["lead"].get(key):
+            data["lead"].pop(key, None)
     for flag in ("remote_control", "show_cost"):
         if not data.get(flag):
             data.pop(flag, None)
@@ -428,10 +564,35 @@ def dump_workspace(ws: Workspace) -> str:
     return tomli_w.dumps(data)
 
 
+def new_member_id(taken: Sequence[str | None] = ()) -> str:
+    """A fresh member id (012 R1): 12 random lowercase letters and digits, not in ``taken``."""
+    while True:
+        mid = "".join(secrets.choice(_ID_ALPHABET) for _ in range(MEMBER_ID_LEN))
+        if mid not in taken:
+            return mid
+
+
+def with_ids(ws: Workspace) -> Workspace:
+    """``ws`` with an id for every member that has none. Existing ids are never changed."""
+    if all(m.id is not None for m in ws.members):
+        return ws
+    taken: list[str | None] = [m.id for m in ws.members]
+    members: list[Member] = []
+    for m in ws.members:
+        if m.id is None:
+            m = m.model_copy(update={"id": new_member_id(taken)})
+            taken.append(m.id)
+        members.append(m)
+    return ws.model_copy(update={"members": tuple(members)})
+
+
 def save_workspace(locs: paths.Locations, ws: Workspace) -> Path:
+    """Write the project file. Members without an id get one (``with_ids``); the caller that
+    needs the ids in memory reloads the file or calls ``with_ids`` itself first."""
     paths.check_locations(locs, ws.protected_roots())
+    check_lead_folder(locs, ws)
     target = locs.workspaces / f"{ws.name}.toml"
-    paths.write_private_file(target, dump_workspace(ws).encode("utf-8"))
+    paths.write_private_file(target, dump_workspace(with_ids(ws)).encode("utf-8"))
     return target
 
 
@@ -445,7 +606,35 @@ def prefix_clashes(workspaces: Sequence[Workspace]) -> dict[str, list[str]]:
     return {p: names for p, names in by_prefix.items() if len(names) > 1}
 
 
-def list_workspaces(locs: paths.Locations) -> list[str]:
+def list_workspaces(locs: paths.Locations, include_archived: bool = False) -> list[str]:
+    """Project names, archived ones only with ``include_archived`` (012 FR-021). A file that
+    cannot be loaded is still listed, so the commands that report it can name it."""
     if not locs.workspaces.is_dir():
         return []
-    return sorted(p.stem for p in locs.workspaces.glob("*.toml"))
+    names = sorted(p.stem for p in locs.workspaces.glob("*.toml"))
+    if include_archived:
+        return names
+    return [n for n in names if not _archived(locs.workspaces / f"{n}.toml")]
+
+
+def every_protected_root(locs: paths.Locations, *, skip_unreadable: bool) -> list[Path]:
+    """Every project's root and members, archived projects' too: their folders stay protected
+    (Constitution II, 012 FR-021). The one list Rubban's own folders are checked against before
+    anything spanning projects creates them. A definition that cannot be read is left out with
+    ``skip_unreadable`` (its roots are unknown either way, and e.g. the board must still start
+    so the owner can fix it); otherwise its ConfigError is raised for the caller to refuse."""
+    roots: list[Path] = []
+    for name in list_workspaces(locs, include_archived=True):
+        try:
+            roots += load_workspace(locs.workspaces / f"{name}.toml").protected_roots()
+        except ConfigError:
+            if not skip_unreadable:
+                raise
+    return roots
+
+
+def _archived(path: Path) -> bool:
+    try:
+        return load_workspace(path).archived_at is not None
+    except ConfigError, OSError:
+        return False

@@ -112,9 +112,20 @@ class UserExistsError(ValueError):
     pass
 
 
+MIN_PASSWORD = 12  # the one rule for a new password: `rub user add`, POST /users, the setup link
+
+
 def create_user(
     conn: sqlite3.Connection, username: str, password: str, *, display_name: str | None = None
 ) -> User:
+    return create_user_hashed(conn, username, hash_password(password), display_name=display_name)
+
+
+def create_user_hashed(
+    conn: sqlite3.Connection, username: str, password_hash: str, *, display_name: str | None = None
+) -> User:
+    """``create_user`` with the password already hashed, so a caller holding the write lock
+    (the setup link, `rub user add`; 012 research R5) never holds it through a slow hash."""
     name = normalise(username)
     if not name or conn.execute("SELECT 1 FROM board_user WHERE username = ?", (name,)).fetchone():
         raise UserExistsError(name)
@@ -124,8 +135,7 @@ def create_user(
         conn.execute(
             "INSERT INTO board_user (id, username, display_name, password_hash, is_owner,"
             " created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (uid, name, display_name or username.strip(), hash_password(password), int(owner),
-             now()),
+            (uid, name, display_name or username.strip(), password_hash, int(owner), now()),
         )  # fmt: skip
     except sqlite3.IntegrityError as exc:  # a concurrent add of the same name won the race
         raise UserExistsError(name) from exc

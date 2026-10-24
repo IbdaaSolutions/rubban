@@ -6,12 +6,14 @@ from pathlib import Path
 
 import typer
 
+from rubban.cli import doctor as _doctor
 from rubban.cli import init as _init
 from rubban.cli import session as _session
 from rubban.cli.brief import brief_app
 from rubban.cli.common import JSON_OPTION, WORKSPACE_OPTION
 from rubban.cli.console import console_app
 from rubban.cli.conversation import conv_app
+from rubban.cli.folders import folders_app
 from rubban.cli.member import config_app, member_app, workspace_app
 from rubban.cli.project import project_app
 from rubban.cli.space import space_app
@@ -32,6 +34,7 @@ app.add_typer(project_app, name="project")
 app.add_typer(brief_app, name="brief")
 app.add_typer(space_app, name="space")
 app.add_typer(console_app, name="console")
+app.add_typer(folders_app, name="folders")
 lead_app = typer.Typer(context_settings=HELP, no_args_is_help=True, help=msg("cli:help.lead"))
 app.add_typer(lead_app, name="lead")
 user_app = typer.Typer(context_settings=HELP, no_args_is_help=True, help=msg("cli:help.user"))
@@ -44,8 +47,12 @@ def init(
     name: str | None = typer.Option(None, "--name", help=msg("cli:help.option_name")),
     from_file: Path | None = typer.Option(None, "--from", help=msg("cli:help.option_from")),
     show_all: bool = typer.Option(False, "--all", help=msg("cli:help.option_all_candidates")),
+    lead_folder: Path | None = typer.Option(
+        None, "--lead-folder", help=msg("cli:help.option_init_lead_folder")
+    ),
+    yes: bool = typer.Option(False, "--yes", help=msg("cli:help.option_overlap_yes")),
 ) -> None:
-    _init.run_init(root, name, from_file, show_all=show_all)
+    _init.run_init(root, name, from_file, show_all=show_all, lead_folder=lead_folder, yes=yes)
 
 
 @app.command("up", help=msg("cli:help.up"))
@@ -90,8 +97,9 @@ def down(
         False, "--keep-service", help=msg("cli:help.option_keep_service")
     ),
     all_projects: bool = typer.Option(False, "--all", help=msg("cli:help.option_down_all")),
+    board: bool = typer.Option(False, "--board", help=msg("cli:help.option_down_board")),
 ) -> None:
-    _session.down(workspace, keep_service, all_projects)
+    _session.down(workspace, keep_service, all_projects, board)
 
 
 @app.command("serve", help=msg("cli:help.serve"))
@@ -102,6 +110,21 @@ def serve(
     _session.serve(workspace, detach)
 
 
+@app.command("doctor", help=msg("cli:help.doctor"))
+def doctor_cmd(workspace: str | None = WORKSPACE_OPTION, as_json: bool = JSON_OPTION) -> None:
+    _doctor.doctor(workspace, as_json)
+
+
+@app.command("purge-removed", help=msg("cli:help.purge_removed"))
+def purge_removed_cmd() -> None:
+    _doctor.purge_removed()
+
+
+@app.command("reset", help=msg("cli:help.reset"))
+def reset_cmd() -> None:
+    _doctor.reset()
+
+
 @lead_app.command("start", help=msg("cli:help.lead_start"))
 def lead_start(workspace: str | None = WORKSPACE_OPTION) -> None:
     _session.lead_start(workspace)
@@ -110,6 +133,18 @@ def lead_start(workspace: str | None = WORKSPACE_OPTION) -> None:
 @lead_app.command("stop", help=msg("cli:help.lead_stop"))
 def lead_stop(workspace: str | None = WORKSPACE_OPTION) -> None:
     _session.lead_stop(workspace)
+
+
+@lead_app.command("folder", help=msg("cli:help.lead_folder"))
+def lead_folder(
+    path: Path | None = typer.Argument(None, help=msg("cli:help.arg_lead_folder")),
+    rubban: bool = typer.Option(False, "--rubban", help=msg("cli:help.option_lead_rubban")),
+    yes: bool = typer.Option(False, "--yes", help=msg("cli:help.option_overlap_yes")),
+    workspace: str | None = WORKSPACE_OPTION,
+) -> None:
+    from rubban.cli.project import lead_folder as run
+
+    run(workspace, path, rubban, yes)
 
 
 @user_app.command("add", help=msg("cli:help.user_add"))

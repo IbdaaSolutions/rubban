@@ -5,12 +5,13 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import sqlite3
 import unicodedata
 from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
-from typing import Literal
+from typing import Literal, cast
 
 from rubban.service.state import Obs, moves_past
 from rubban.store.db import NO_SESSION, clean_detail, new_id, now
@@ -46,6 +47,7 @@ class Launch:
     # owner_unsupported, managed); None for a launch from before v14.
     statusline: str | None = None
     session_name: str | None = None  # 011: the --name it was given (its address); None before
+    roster_hash: str | None = None  # 012: a lead's roster at launch (FR-036); None otherwise
 
     @property
     def name(self) -> str:
@@ -106,6 +108,7 @@ def _launch(r: sqlite3.Row) -> Launch:
         board_origin=bool(r["board_origin"]),
         statusline=r["statusline"],
         session_name=r["session_name"],
+        roster_hash=r["roster_hash"],
     )
 
 
@@ -125,15 +128,19 @@ def record_launch(
     brief_revision: int | None = None,
     board_origin: bool = False,
     session_name: str | None = None,
+    roster_hash: str | None = None,
 ) -> str:
+    """``roster_hash``: the roster a lead was given at launch (012 FR-036, research R2), so the
+    board can say when it changed since; None for every other launch."""
     lid = new_id()
     conn.execute(
         "INSERT INTO launch_record (id, workspace, member, kind, tmux_session, tmux_window, argv,"
         " settings_path, started_at, cwd, hook_token_hash, launch_mode, brief_revision,"
-        " board_origin, session_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " board_origin, session_name, roster_hash)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (lid, workspace, member, kind, tmux_session, tmux_window, json.dumps(argv), settings_path,
          now(), cwd, hook_token_hash, launch_mode, brief_revision, int(board_origin),
-         session_name),
+         session_name, roster_hash),
     )  # fmt: skip
     return lid
 
@@ -2758,6 +2765,20 @@ class SettingsChange:
     value: object  # decoded JSON
     user_id: str | None
     at: str
+    source: str | None = None  # "board" | "cli"; None: recorded before v21, not known
+
+
+# 012 (data-model.md, FR-028): what managing projects and agents records. A member's change
+# carries ``{"member": <name>, ...}`` (a rename rewrites it, research R1); ``member.rename``
+# carries ``{"old": ..., "new": ...}`` and is the one record a rename leaves as it was.
+LIFECYCLE_SETTINGS = frozenset(
+    {"member.add", "member.rename", "member.archive", "member.restore", "member.remove",
+     "member.relocate", "member.edit", "lead.folder", "lead.inherit", "lead.enabled",
+     "lead.model", "lead.remote_control", "lead.detected", "tickets.prefix", "project.create",
+     "project.archive", "project.restore", "project.remove", "scan_folder.add", "scan_folder.rm"}
+)  # fmt: skip
+_LIFECYCLE_GROUPS = ("member.", "lead.", "project.", "scan_folder.")
+SETTING_SOURCES = ("board", "cli")
 
 
 def add_settings_change(
@@ -2768,11 +2789,18 @@ def add_settings_change(
     user_id: str | None,
     *,
     at: str | None = None,
+    source: Literal["board", "cli"] = "board",
 ) -> None:
+    """Record one change with who, when and where from. ``unknown_setting`` for a lifecycle key
+    (``member.*``, ``lead.*``, ``project.*``, ``scan_folder.*``) not in LIFECYCLE_SETTINGS."""
+    if key.startswith(_LIFECYCLE_GROUPS) and key not in LIFECYCLE_SETTINGS:
+        raise ValueError("unknown_setting")
+    if source not in SETTING_SOURCES:
+        raise ValueError("bad_source")
     conn.execute(
-        "INSERT INTO settings_change (id, workspace, key, value, user_id, at)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
-        (new_id(), workspace, key, json.dumps(value), user_id, at or now()),
+        "INSERT INTO settings_change (id, workspace, key, value, user_id, at, source)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (new_id(), workspace, key, json.dumps(value), user_id, at or now(), source),
     )
 
 
@@ -2785,7 +2813,9 @@ def settings_changes(
         (workspace, limit),
     )
     return [
-        SettingsChange(r["workspace"], r["key"], json.loads(r["value"]), r["user_id"], r["at"])
+        SettingsChange(
+            r["workspace"], r["key"], json.loads(r["value"]), r["user_id"], r["at"], r["source"]
+        )
         for r in rows
     ]
 
@@ -3797,3 +3827,686 @@ def expire_agent_requests(conn: sqlite3.Connection, at: str | None = None) -> in
         add_ticket_event(conn, r["ticket_id"], "request_expired", "lead", agent=r["agent"],
                          detail={"request": r["id"]})  # fmt: skip
     return len(rows)
+
+
+# --- 012: scan folders, agent names across renames and removals (data-model.md; R1, R7, R9) ---
+
+
+class AgentNameError(RuntimeError):
+    """A refused agent name: ``name_held`` (an alias or kept records use it), ``bad_name`` (the
+    lead's or the room's); ``code`` is language-neutral (Constitution XI)."""
+
+    def __init__(self, code: str, name: str) -> None:
+        super().__init__(f"{code}: {name}")
+        self.code = code
+        self.name = name
+
+
+@dataclass(frozen=True)
+class ScanFolder:
+    path: str  # resolved, absolute
+    added_by: str | None  # board_user.id; None from the CLI
+    source: str  # "board" | "cli"
+    added_at: str
+
+
+def add_scan_folder(
+    conn: sqlite3.Connection, path: str, *, source: str, added_by: str | None = None
+) -> str:
+    """Allow scans in a folder, kept as the folder it resolves to (research R7). Returns that
+    path; adding it again changes nothing. ``not_absolute``, ``bad_source``: ValueError."""
+    if not os.path.isabs(path):
+        raise ValueError("not_absolute")
+    if source not in SETTING_SOURCES:
+        raise ValueError("bad_source")
+    resolved = canonical_folder(path)
+    conn.execute(
+        "INSERT INTO scan_folder (path, added_by, source, added_at) VALUES (?, ?, ?, ?)"
+        " ON CONFLICT (path) DO NOTHING",
+        (resolved, added_by, source, now()),
+    )
+    return resolved
+
+
+def remove_scan_folder(conn: sqlite3.Connection, path: str) -> bool:
+    """Stop allowing scans in a folder, given as stored or by any path resolving to it."""
+    cur = conn.execute(
+        "DELETE FROM scan_folder WHERE path IN (?, ?)",
+        (path, canonical_folder(path) if os.path.isabs(path) else path),
+    )
+    return cur.rowcount > 0
+
+
+def scan_folders(conn: sqlite3.Connection) -> list[ScanFolder]:
+    rows = conn.execute("SELECT * FROM scan_folder ORDER BY added_at, path").fetchall()
+    return [ScanFolder(r["path"], r["added_by"], r["source"], r["added_at"]) for r in rows]
+
+
+def inside_scan_folder(conn: sqlite3.Connection, path: str) -> str | None:
+    """The allowed scan folder ``path`` resolves into (itself or a parent), or None."""
+    if not os.path.isabs(path):
+        return None
+    resolved = canonical_folder(path)
+    for f in scan_folders(conn):
+        if resolved == f.path or resolved.startswith(f.path.rstrip(os.sep) + os.sep):
+            return f.path
+    return None
+
+
+# Names no member can have: the lead's roster name and the lead's thread (data-model.md, 011).
+_NOT_MEMBER_NAMES = ("", ROOM)
+_REF_HEAD = re.compile(r"^([A-Za-z]{1,6}-[0-9]{1,9}-)(.+)$")
+
+
+def _swap_agent(value: str | None, old: str, new: str) -> str | None:
+    """``value`` with the agent part renamed: the name itself, a thread suffix (``old-2``), a
+    session address or window (``RB-12-old``, ``RB-12-old-copy``, before tickets ``old-copy``).
+    Anything else is returned as it was (a ticket's first thread, ``claude``)."""
+    if value is None:
+        return None
+    m = _REF_HEAD.match(value)
+    head, rest = (m[1], m[2]) if m else ("", value)
+    if rest == old or rest.startswith(old + "-"):
+        return head + new + rest[len(old) :]
+    return value
+
+
+def _swap_json(value: object, old: str, new: str) -> object:
+    """A settings value naming the member: the name itself, or ``{"member": name, ...}``."""
+    if not isinstance(value, dict):
+        return new if value == old else value
+    fields = cast(dict[str, object], value)
+    return {**fields, "member": new} if fields.get("member") == old else fields
+
+
+def _has_records(conn: sqlite3.Connection, workspace: str, name: str) -> bool:
+    """Records under the name in the project: conversations, launches, thread rows, roster
+    places. A removed participant left in a shared ticket after a purge (``removed = 1``) and a
+    ticket's ``started_agent`` alone are not kept records (FR-031)."""
+    r = conn.execute(
+        "SELECT 1 FROM conversation WHERE workspace = ?1 AND member = ?2"
+        " UNION ALL SELECT 1 FROM launch_record WHERE workspace = ?1 AND member = ?2"
+        " UNION ALL SELECT 1 FROM room_message WHERE workspace = ?1 AND thread = ?2"
+        " UNION ALL SELECT 1 FROM ticket_agent a JOIN ticket t ON t.id = a.ticket_id"
+        " WHERE t.workspace = ?1 AND a.agent = ?2 AND a.removed = 0 LIMIT 1",
+        (workspace, name),
+    ).fetchone()
+    return r is not None
+
+
+def _alias(conn: sqlite3.Connection, workspace: str, name: str) -> str | None:
+    r = conn.execute(
+        "SELECT agent_id FROM agent_alias WHERE workspace = ? AND old_name = ?", (workspace, name)
+    ).fetchone()
+    return r["agent_id"] if r else None
+
+
+def name_held(conn: sqlite3.Connection, workspace: str, name: str) -> str | None:
+    """Why ``name`` cannot be given to another agent of the project (FR-017, FR-024): ``alias``
+    (a renamed agent's old name, its links still open), ``removed`` (a removed agent's records
+    are kept), ``records`` (records under it with no removal recorded: the current agent's own,
+    or a member removed before 012); None when it is free and would start with no history. The
+    caller checks the project file's current members itself."""
+    if _alias(conn, workspace, name) is not None:
+        return "alias"
+    if not _has_records(conn, workspace, name):
+        return None
+    removed = conn.execute(
+        "SELECT 1 FROM removed_agent WHERE workspace = ? AND name = ?", (workspace, name)
+    ).fetchone()
+    return "removed" if removed else "records"
+
+
+def resolve_agent_name(
+    conn: sqlite3.Connection, workspace: str, name: str, members: Mapping[str, str]
+) -> str | None:
+    """The current name for ``name`` (an old link, an old thread ref): through its alias to the
+    agent's id, then ``members`` (member id -> current name, from the project file). A name with
+    no alias is returned as it is; an alias whose agent is no longer a member gives None."""
+    agent_id = _alias(conn, workspace, name)
+    if agent_id is None:
+        return name
+    return members.get(agent_id)
+
+
+def rename_agent(
+    conn: sqlite3.Connection, workspace: str, old: str, new: str, agent_id: str
+) -> None:
+    """Move every record of the project's agent ``old`` to ``new`` and keep ``old`` as an alias
+    of ``agent_id`` (research R1), in one transaction. Running it again after it committed changes
+    nothing (the journal's DB step, finished on the next run). ``name_held`` when ``new`` is
+    another agent's alias or has kept records; ``bad_name`` for the lead's or the room's name.
+    The caller holds the locks and has refused a live agent (FR-014, research R9).
+
+    Rewritten: launch_record (member, session_name, tmux_session, tmux_window, argv),
+    conversation (member, thread_ref, a migrated title), room_message (thread, mentions),
+    search_doc (member; a migrated title's text through its trigger), saved_prompt, usage_daily,
+    ticket (started_agent, a migrated title), ticket_agent, ticket_event, agent_request,
+    folder_observation, settings_change values naming it (not ``member.rename``). Text kept as
+    typed (messages, notes, console lines) is never changed."""
+    for name in (old, new):
+        if name in _NOT_MEMBER_NAMES:
+            raise AgentNameError("bad_name", name)
+    if old == new:
+        return
+    with transaction(conn):
+        done = _alias(conn, workspace, old)
+        if done is not None and done != agent_id:
+            raise AgentNameError("name_held", old)
+        holder = _alias(conn, workspace, new)
+        if holder is not None and holder != agent_id:
+            raise AgentNameError("name_held", new)
+        if done is None and holder is None and _has_records(conn, workspace, new):
+            raise AgentNameError("name_held", new)  # a removed agent's, or another's history
+        if _shares_a_roster(conn, workspace, old, new):
+            # A purged participant's roster row under the new name, in a ticket this agent is
+            # in: one roster place each, so the two cannot become one (012 review ERROR-2).
+            raise AgentNameError("name_held", new)
+        conn.execute(  # its own former name again: the current name is no alias
+            "DELETE FROM agent_alias WHERE workspace = ? AND old_name = ? AND agent_id = ?",
+            (workspace, new, agent_id),
+        )
+        _rename_rows(conn, workspace, old, new)
+        conn.execute(
+            "INSERT INTO agent_alias (workspace, old_name, agent_id, renamed_at)"
+            " VALUES (?, ?, ?, ?) ON CONFLICT (workspace, old_name) DO NOTHING",
+            (workspace, old, agent_id, now()),
+        )
+
+
+def _shares_a_roster(conn: sqlite3.Connection, workspace: str, old: str, new: str) -> bool:
+    """Whether a ticket of the project has roster rows for both ``old`` and ``new`` (any, a
+    removed participant's included): renaming one into the other would need two places."""
+    r = conn.execute(
+        "SELECT 1 FROM ticket_agent a JOIN ticket_agent b ON b.ticket_id = a.ticket_id"
+        " JOIN ticket t ON t.id = a.ticket_id"
+        " WHERE t.workspace = ? AND a.agent = ? AND b.agent = ? LIMIT 1",
+        (workspace, old, new),
+    ).fetchone()
+    return r is not None
+
+
+def _rename_rows(conn: sqlite3.Connection, workspace: str, old: str, new: str) -> None:
+    session = f"rub_{workspace}_{old}"  # launch.tmux.session_name; slugs hold no "_"
+    for r in conn.execute(
+        "SELECT id, tmux_session, tmux_window, session_name, argv FROM launch_record"
+        " WHERE workspace = ? AND member = ?",
+        (workspace, old),
+    ).fetchall():
+        tmux_session = r["tmux_session"]
+        if tmux_session == session or tmux_session.startswith(session + "_"):
+            tmux_session = f"rub_{workspace}_{new}" + tmux_session[len(session) :]
+        address = _swap_agent(r["session_name"], old, new)
+        argv = [address if a == r["session_name"] else a for a in json.loads(r["argv"])]
+        conn.execute(
+            "UPDATE launch_record SET member = ?, tmux_session = ?, tmux_window = ?,"
+            " session_name = ?, argv = ? WHERE id = ?",
+            (new, tmux_session, _swap_agent(r["tmux_window"], old, new), address,
+             json.dumps(argv), r["id"]),
+        )  # fmt: skip
+    for r in conn.execute(
+        "SELECT id, thread_ref, title, title_source FROM conversation"
+        " WHERE workspace = ? AND member = ?",
+        (workspace, old),
+    ).fetchall():
+        migrated = r["title_source"] == "migrated" and r["title"] == old
+        conn.execute(  # one statement: the title's search row is written with the new member
+            "UPDATE conversation SET member = ?, thread_ref = ?, title = ? WHERE id = ?",
+            (new, _swap_agent(r["thread_ref"], old, new), new if migrated else r["title"],
+             r["id"]),
+        )  # fmt: skip
+    conn.execute(
+        "UPDATE room_message SET thread = ? WHERE workspace = ? AND thread = ?",
+        (new, workspace, old),
+    )
+    for r in conn.execute(
+        "SELECT id, mentions FROM room_message WHERE workspace = ? AND mentions LIKE ?",
+        (workspace, "%" + json.dumps(old)[1:-1] + "%"),
+    ).fetchall():
+        mentions: list[str] = json.loads(r["mentions"])
+        if old in mentions:
+            conn.execute(
+                "UPDATE room_message SET mentions = ? WHERE id = ?",
+                (json.dumps([new if m == old else m for m in mentions]), r["id"]),
+            )
+    for table in ("search_doc", "saved_prompt", "usage_daily"):
+        conn.execute(
+            f"UPDATE {table} SET member = ? WHERE workspace = ? AND member = ?",  # noqa: S608
+            (new, workspace, old),
+        )
+    conn.execute(
+        "UPDATE ticket SET started_agent = ? WHERE workspace = ? AND started_agent = ?",
+        (new, workspace, old),
+    )
+    conn.execute(
+        "UPDATE ticket SET title = ? WHERE workspace = ? AND title = ?"
+        " AND title_source = 'migrated'",
+        (new, workspace, old),
+    )
+    for table in ("ticket_agent", "ticket_event", "agent_request"):
+        conn.execute(
+            f"UPDATE {table} SET agent = ? WHERE agent = ?"  # noqa: S608
+            " AND ticket_id IN (SELECT id FROM ticket WHERE workspace = ?)",
+            (new, old, workspace),
+        )
+    conn.execute(
+        "UPDATE OR REPLACE folder_observation SET agent = ? WHERE workspace = ? AND agent = ?",
+        (new, workspace, old),
+    )
+    for r in conn.execute(
+        "SELECT id, value FROM settings_change WHERE workspace = ? AND key != 'member.rename'"
+        " AND value LIKE ?",
+        (workspace, "%" + json.dumps(old)[1:-1] + "%"),
+    ).fetchall():
+        value = json.loads(r["value"])
+        swapped = _swap_json(value, old, new)
+        if swapped != value:
+            conn.execute(
+                "UPDATE settings_change SET value = ? WHERE id = ?", (json.dumps(swapped), r["id"])
+            )
+
+
+@dataclass(frozen=True)
+class RemovedAgent:
+    workspace: str
+    name: str
+    agent_id: str
+    removed_at: str
+    removed_by: str | None
+
+
+def mark_removed_agent(
+    conn: sqlite3.Connection,
+    workspace: str,
+    name: str,
+    agent_id: str,
+    *,
+    removed_by: str | None = None,
+) -> None:
+    """Label a removed agent's kept records (R9); the first removal's row stays. Its folder
+    observation goes: nothing is observed for an agent no longer in the project."""
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO removed_agent (workspace, name, agent_id, removed_at, removed_by)"
+            " VALUES (?, ?, ?, ?, ?) ON CONFLICT (workspace, agent_id) DO NOTHING",
+            (workspace, name, agent_id, now(), removed_by),
+        )
+        conn.execute(
+            "DELETE FROM folder_observation WHERE workspace = ? AND agent = ?", (workspace, name)
+        )
+
+
+def removed_agents(conn: sqlite3.Connection, workspace: str) -> list[RemovedAgent]:
+    rows = conn.execute(
+        "SELECT * FROM removed_agent WHERE workspace = ? ORDER BY removed_at, name", (workspace,)
+    ).fetchall()
+    return [
+        RemovedAgent(r["workspace"], r["name"], r["agent_id"], r["removed_at"], r["removed_by"])
+        for r in rows
+    ]
+
+
+@dataclass(frozen=True)
+class RemovedProject:
+    name: str
+    prefix: str
+    history_max_age_days: int | None  # its retention when removed: its records age with it
+    history_max_messages: int | None
+    removed_at: str
+    removed_by: str | None
+
+
+def _removed_project(r: sqlite3.Row) -> RemovedProject:
+    return RemovedProject(r["name"], r["prefix"], r["history_max_age_days"],
+                          r["history_max_messages"], r["removed_at"], r["removed_by"])  # fmt: skip
+
+
+def mark_removed_project(
+    conn: sqlite3.Connection,
+    name: str,
+    *,
+    prefix: str,
+    history_max_age_days: int | None,
+    history_max_messages: int | None,
+    removed_by: str | None = None,
+) -> None:
+    """Record a removed project with the retention it had, so retention can age its records with
+    no project file (R9); the first removal's row stays. Its folder observations go."""
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO removed_project (name, prefix, history_max_age_days,"
+            " history_max_messages, removed_at, removed_by) VALUES (?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (name) DO NOTHING",
+            (name, prefix.upper(), history_max_age_days, history_max_messages, now(),
+             removed_by),
+        )  # fmt: skip
+        conn.execute("DELETE FROM folder_observation WHERE workspace = ?", (name,))
+
+
+def removed_project(conn: sqlite3.Connection, name: str) -> RemovedProject | None:
+    r = conn.execute("SELECT * FROM removed_project WHERE name = ?", (name,)).fetchone()
+    return _removed_project(r) if r else None
+
+
+def removed_projects(conn: sqlite3.Connection) -> list[RemovedProject]:
+    rows = conn.execute("SELECT * FROM removed_project ORDER BY removed_at, name").fetchall()
+    return [_removed_project(r) for r in rows]
+
+
+def removed_project_holding(
+    conn: sqlite3.Connection, *, name: str, prefix: str
+) -> RemovedProject | None:
+    """The removed project still holding ``name`` or ``prefix`` (FR-024: both stay reserved
+    while its records are kept), or None."""
+    r = conn.execute(
+        "SELECT * FROM removed_project WHERE name = ? OR prefix = ? ORDER BY removed_at LIMIT 1",
+        (name, prefix.upper()),
+    ).fetchone()
+    return _removed_project(r) if r else None
+
+
+# --- folder observations (012 FR-018, data-model.md ``folder_observation``) ---------------------
+
+
+@dataclass(frozen=True)
+class FolderObservation:
+    """What an agent's (``agent`` ''  for the lead) folder looked like when last observed: its
+    state, signals (as detected) and inherited files (``{path, decided, excludable}``), whether
+    Claude Code ran there, and when. Never the accepted baseline: that is the project file's."""
+
+    workspace: str
+    agent: str
+    state: str
+    signals: list[str]
+    inherited: list[dict[str, object]]
+    seen_before: str
+    observed_at: str
+
+
+def put_folder_observation(
+    conn: sqlite3.Connection,
+    workspace: str,
+    agent: str,
+    *,
+    state: str,
+    signals: Sequence[str],
+    inherited: Sequence[Mapping[str, object]],
+    seen_before: str,
+    observed_at: str | None = None,
+) -> FolderObservation:
+    at = observed_at or now()
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO folder_observation (workspace, agent, state, signals, inherited,"
+            " seen_before, observed_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (workspace, agent) DO UPDATE SET state = excluded.state,"
+            " signals = excluded.signals, inherited = excluded.inherited,"
+            " seen_before = excluded.seen_before, observed_at = excluded.observed_at",
+            (workspace, agent, state, json.dumps(list(signals)),
+             json.dumps([dict(i) for i in inherited]), seen_before, at),
+        )  # fmt: skip
+    return FolderObservation(workspace, agent, state, list(signals),
+                             [dict(i) for i in inherited], seen_before, at)  # fmt: skip
+
+
+def folder_observation(
+    conn: sqlite3.Connection, workspace: str, agent: str
+) -> FolderObservation | None:
+    r = conn.execute(
+        "SELECT * FROM folder_observation WHERE workspace = ? AND agent = ?", (workspace, agent)
+    ).fetchone()
+    if r is None:
+        return None
+    return FolderObservation(r["workspace"], r["agent"], r["state"], json.loads(r["signals"]),
+                             json.loads(r["inherited"]), r["seen_before"],
+                             r["observed_at"])  # fmt: skip
+
+
+def alias_thread_ref(
+    conn: sqlite3.Connection, workspace: str, thread: str, members: Mapping[str, str]
+) -> str | None:
+    """A thread suffix typed with an agent's former name (``old``, ``old-2``, an old link) as it
+    reads now (research R1, FR-017): the alias's agent's current name (``members``: member id ->
+    name) in its place. None when no alias of the project matches."""
+    rows = conn.execute(
+        "SELECT old_name, agent_id FROM agent_alias WHERE workspace = ?"
+        " ORDER BY length(old_name) DESC",
+        (workspace,),
+    ).fetchall()
+    for r in rows:
+        old = r["old_name"]
+        if thread == old or thread.startswith(old + "-"):
+            current = members.get(r["agent_id"])
+            return None if current is None else current + thread[len(old) :]
+    return None
+
+
+# --- deleting removed records (012 FR-031, research R10) -----------------------------------------
+
+
+@dataclass
+class Purged:
+    """What a purge deleted, for the result message (contracts/api.md ``deleted``), and what is
+    left to remove on disk once the transaction committed: the conversations whose plan copies
+    and attachments folders go, and the projects whose state folders go."""
+
+    agents: int = 0
+    projects: int = 0
+    threads: int = 0
+    tickets: int = 0
+    attachments: int = 0
+    conversations: list[str] | None = None
+    workspaces: list[str] | None = None
+
+    def counts(self) -> dict[str, int]:
+        return {"agents": self.agents, "projects": self.projects, "threads": self.threads,
+                "tickets": self.tickets, "attachments": self.attachments}  # fmt: skip
+
+
+# A conversation's own rows, child tables first (foreign keys): the 011 list plus what only a
+# conversation with a record has (pins, plan copies, the Files tool's rows, images, claims).
+_PURGED_CONVERSATION_ROWS = (*_CONVERSATION_ROWS, "pin", "plan_version", "file_note",
+                             "file_mark", "file_version", "attachment", "folder_claim")  # fmt: skip
+# Rows that carry the project's name, deleted with a removed project (after its tickets,
+# conversations and launches).
+_PROJECT_ROWS = ("room_message", "search_doc", "saved_prompt", "usage_daily", "settings_change",
+                 "brief_revision", "folder_observation", "agent_alias", "removed_agent",
+                 "ticket_counter", "ticket_prefix", "console_line")  # fmt: skip
+
+
+def _marks(n: int) -> str:
+    return ",".join("?" * n)
+
+
+def _purge_conversations(conn: sqlite3.Connection, convs: list[str], purged: Purged) -> None:
+    if not convs:
+        return
+    marks = _marks(len(convs))
+    counted = f"SELECT count(*) FROM attachment WHERE conversation_id IN ({marks})"  # noqa: S608
+    purged.attachments += conn.execute(counted, convs).fetchone()[0]
+    conn.execute(f"UPDATE conversation SET origin_id = NULL WHERE origin_id IN ({marks})", convs)  # noqa: S608
+    for table in _PURGED_CONVERSATION_ROWS:
+        conn.execute(f"DELETE FROM {table} WHERE conversation_id IN ({marks})", convs)  # noqa: S608
+    gone = f"DELETE FROM conversation WHERE id IN ({marks})"  # noqa: S608
+    purged.threads += conn.execute(gone, convs).rowcount
+    if purged.conversations is None:
+        purged.conversations = []
+    purged.conversations += convs
+
+
+def _purge_launches(conn: sqlite3.Connection, launches: list[str]) -> None:
+    if not launches:
+        return
+    marks = _marks(len(launches))
+    # The account's plan reading outlives the launch that last reported it (SET NULL).
+    conn.execute(f"UPDATE plan_usage SET launch_id = NULL WHERE launch_id IN ({marks})", launches)  # noqa: S608
+    for table in (*_LAUNCH_ROWS, "folder_claim", "pending_dialog"):
+        conn.execute(f"DELETE FROM {table} WHERE launch_id IN ({marks})", launches)  # noqa: S608
+    conn.execute(f"DELETE FROM launch_record WHERE id IN ({marks})", launches)  # noqa: S608
+
+
+def _purge_tickets(conn: sqlite3.Connection, tickets: list[str], purged: Purged) -> None:
+    if not tickets:
+        return
+    marks = _marks(len(tickets))
+    for table in ("agent_request", "ticket_event", "ticket_agent"):
+        conn.execute(f"DELETE FROM {table} WHERE ticket_id IN ({marks})", tickets)  # noqa: S608
+    gone = f"DELETE FROM ticket WHERE id IN ({marks})"  # noqa: S608
+    purged.tickets += conn.execute(gone, tickets).rowcount
+
+
+def _first_column(conn: sqlite3.Connection, sql: str, params: Sequence[object]) -> list[str]:
+    return [str(r[0]) for r in conn.execute(sql, params).fetchall()]
+
+
+def _reused(conn: sqlite3.Connection, workspace: str, name: str, removed_at: str) -> bool:
+    """A removed agent that had no records left its name free (``name_held``): another agent
+    may have taken it since. Records made under the name after the removal are that agent's,
+    never the removed one's, so they are never purged with it."""
+    r = conn.execute(
+        "SELECT 1 FROM conversation WHERE workspace = ?1 AND member = ?2 AND created_at > ?3"
+        " UNION ALL SELECT 1 FROM launch_record WHERE workspace = ?1 AND member = ?2"
+        " AND started_at > ?3 LIMIT 1",
+        (workspace, name, removed_at),
+    ).fetchone()
+    return r is not None
+
+
+def _purge_agent(conn: sqlite3.Connection, ra: RemovedAgent, purged: Purged) -> None:
+    ws, name = ra.workspace, ra.name
+    if not _reused(conn, ws, name, ra.removed_at):
+        convs = _first_column(
+            conn, "SELECT id FROM conversation WHERE workspace = ? AND member = ?", (ws, name)
+        )
+        touched = _first_column(
+            conn,
+            "SELECT a.ticket_id FROM ticket_agent a JOIN ticket t ON t.id = a.ticket_id"
+            " WHERE t.workspace = ?1 AND a.agent = ?2"
+            " UNION SELECT ticket_id FROM conversation"
+            " WHERE workspace = ?1 AND member = ?2 AND ticket_id IS NOT NULL",
+            (ws, name),
+        )
+        marks = _marks(len(touched))
+        # A ticket in which it was the only agent goes whole (FR-031); a shared one stays.
+        sole = _first_column(
+            conn,
+            f"SELECT id FROM ticket t WHERE id IN ({marks})"  # noqa: S608
+            " AND NOT EXISTS (SELECT 1 FROM ticket_agent a WHERE a.ticket_id = t.id"
+            " AND a.agent != ?)"
+            " AND NOT EXISTS (SELECT 1 FROM conversation c WHERE c.ticket_id = t.id"
+            " AND (c.member IS NULL OR c.member != ?))",
+            [*touched, name, name],
+        )
+        shared = [t for t in touched if t not in sole]
+        launches = _first_column(
+            conn, "SELECT id FROM launch_record WHERE workspace = ? AND member = ?", (ws, name)
+        )
+        if convs:
+            cm = _marks(len(convs))
+            launches += [lid for lid in _first_column(
+                conn,
+                f"SELECT DISTINCT launch_id FROM launch_conversation WHERE conversation_id IN ({cm})"  # noqa: S608, E501
+                f" AND launch_id NOT IN (SELECT launch_id FROM launch_conversation"
+                f" WHERE conversation_id NOT IN ({cm}))",
+                convs + convs) if lid not in launches]  # fmt: skip
+        _purge_conversations(conn, convs, purged)
+        _purge_launches(conn, launches)
+        for table, column in (("room_message", "thread"), ("search_doc", "member"),
+                              ("usage_daily", "member"), ("saved_prompt", "member"),
+                              ("folder_observation", "agent")):  # fmt: skip
+            conn.execute(
+                f"DELETE FROM {table} WHERE workspace = ? AND {column} = ?",  # noqa: S608
+                (ws, name),
+            )
+        _purge_tickets(conn, sole, purged)
+        if shared:
+            sm = _marks(len(shared))
+            conn.execute(f"UPDATE ticket_agent SET removed = 1 WHERE agent = ? AND ticket_id IN ({sm})",  # noqa: S608, E501
+                         [name, *shared])  # fmt: skip
+            conn.execute(f"DELETE FROM agent_request WHERE agent = ? AND ticket_id IN ({sm})",  # noqa: S608
+                         [name, *shared])  # fmt: skip
+    # Its old names and its removal label go too, so no name of it stays held (FR-017).
+    conn.execute("DELETE FROM agent_alias WHERE workspace = ? AND agent_id = ?",
+                 (ws, ra.agent_id))  # fmt: skip
+    conn.execute("DELETE FROM removed_agent WHERE workspace = ? AND agent_id = ?",
+                 (ws, ra.agent_id))  # fmt: skip
+    purged.agents += 1
+
+
+def _purge_project(conn: sqlite3.Connection, name: str, purged: Purged) -> None:
+    convs = _first_column(conn, "SELECT id FROM conversation WHERE workspace = ?", (name,))
+    _purge_conversations(conn, convs, purged)
+    launches = _first_column(conn, "SELECT id FROM launch_record WHERE workspace = ?", (name,))
+    _purge_launches(conn, launches)
+    _purge_tickets(
+        conn, _first_column(conn, "SELECT id FROM ticket WHERE workspace = ?", (name,)), purged
+    )
+    for table in _PROJECT_ROWS:
+        conn.execute(f"DELETE FROM {table} WHERE workspace = ?", (name,))  # noqa: S608
+    conn.execute("DELETE FROM removed_project WHERE name = ?", (name,))
+    purged.projects += 1
+    if purged.workspaces is None:
+        purged.workspaces = []
+    purged.workspaces.append(name)
+
+
+def purge_removed(
+    conn: sqlite3.Connection,
+    *,
+    workspace: str | None = None,
+    agent: str | None = None,
+    project: str | None = None,
+) -> Purged:
+    """Delete the kept records of removed agents and projects (FR-031, research R10), in one
+    transaction: every one with no argument; only ``agent`` of ``workspace``, or only the
+    removed ``project``, when named. A removed agent's threads, conversations, launches, plans,
+    attachments' rows, notes and search rows go; a ticket in which it was the only agent goes
+    whole, a shared one keeps its roster place as ``removed = 1`` with nothing of its thread.
+    A removed project loses every row of that workspace, then its ``removed_project`` row.
+    Files (plan copies, images, the project's state folder) are the caller's, after commit
+    (``store.reset.purge_files``): rows first, so a crash never leaves a row without its file."""
+    purged = Purged()
+    with transaction(conn):
+        if project is not None:
+            projects = [project] if removed_project(conn, project) is not None else []
+        elif workspace is None:
+            projects = [p.name for p in removed_projects(conn)]
+        else:
+            projects = []
+        for name in projects:
+            _purge_project(conn, name, purged)
+        if project is None:
+            if workspace is not None:
+                agents = [a for a in removed_agents(conn, workspace)
+                          if agent is None or a.name == agent]  # fmt: skip
+            else:
+                rows = conn.execute("SELECT * FROM removed_agent ORDER BY removed_at").fetchall()
+                agents = [RemovedAgent(r["workspace"], r["name"], r["agent_id"],
+                                       r["removed_at"], r["removed_by"]) for r in rows]  # fmt: skip
+            for ra in agents:
+                _purge_agent(conn, ra, purged)
+    if not conn.in_transaction and (purged.threads or purged.projects):
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # gone from every file (see _wipe)
+    return purged
+
+
+def removed_agent_last_activity(conn: sqlite3.Connection, ra: RemovedAgent) -> str:
+    """The newest activity of a removed agent's kept records (its removal when it has none):
+    what retention measures its age by (012 FR-024)."""
+    r = conn.execute(
+        "SELECT max(at) FROM (SELECT ?3 AS at UNION ALL SELECT last_activity_at FROM conversation"
+        " WHERE workspace = ?1 AND member = ?2 UNION ALL SELECT started_at FROM launch_record"
+        " WHERE workspace = ?1 AND member = ?2)",
+        (ra.workspace, ra.name, ra.removed_at),
+    ).fetchone()
+    return str(r[0])
+
+
+def project_last_activity(conn: sqlite3.Connection, project: RemovedProject) -> str:
+    r = conn.execute(
+        "SELECT max(at) FROM (SELECT ?2 AS at UNION ALL SELECT last_activity_at FROM conversation"
+        " WHERE workspace = ?1 UNION ALL SELECT started_at FROM launch_record WHERE workspace = ?1"
+        " UNION ALL SELECT last_activity_at FROM ticket WHERE workspace = ?1)",
+        (project.name, project.removed_at),
+    ).fetchone()
+    return str(r[0])

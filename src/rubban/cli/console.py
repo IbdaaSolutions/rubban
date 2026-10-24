@@ -268,7 +268,7 @@ def console(
 
     root: cl.Command = typer.main.get_command(app)
     locs = paths.resolve()
-    if project is not None and project not in cfg.list_workspaces(locs):
+    if project is not None and project not in cfg.list_workspaces(locs, include_archived=True):
         fail(Exit.USAGE, "cli:errors.choose_workspace", names=", ".join(cfg.list_workspaces(locs)))
     # FR-002: the console runs in the home folder, wherever it was started, so a relative path
     # means the same thing on the board and on the host.

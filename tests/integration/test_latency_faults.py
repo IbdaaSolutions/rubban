@@ -101,7 +101,7 @@ def pane_pid(member: str) -> int:
 def up(env: paths.Locations, tmp_path: Path, members: list[str], lead: bool = False) -> Path:
     root, f = write_ws(tmp_path, members, lead)
     assert invoke("init", "--from", str(f))[0] == 0
-    code, out = invoke("up", "--all-members")
+    code, out = invoke("up", "-w", "demo", "--all-members")
     assert code == 0, out
     assert wait(lambda: svc.running_pid(env) is not None)
     return root

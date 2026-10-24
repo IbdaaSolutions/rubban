@@ -9,6 +9,8 @@
     "intro": "Sign in to see your workspace's sessions.",
     "username": "Username",
     "password": "Password",
+    "confirm_password": "Confirm password",
+    "password_mismatch": "The two passwords aren't the same. Type it again.",
     "sign_in": "Sign in",
     "signing_in": "Signing in…",
     "sign_out": "Sign out"
@@ -198,7 +200,64 @@
     "needs_files": "Notes need the Files tool: turn Files on first.",
     "busy_elsewhere": "This agent is already running in another conversation, so it was not started here.",
     "already_in_ticket": "This agent already has a running thread in this conversation.",
-    "starting_agent": "The agent this conversation started with stays in it."
+    "starting_agent": "The agent this conversation started with stays in it.",
+    "agent_archived": "This agent is archived, so it can't be started. Restore it first.",
+    "agent_removed": "This agent is no longer in the project, so it can't be started.",
+    "project_archived": "This project is archived, so nothing in it can be started. Restore it first.",
+    "resetting": "Rubban is being reset right now, so nothing can start. Try again when the reset is done.",
+    "setup_invalid": "This setup link can't be used: it was already used, it expired, or a newer one replaced it. Nothing was created. For a new link, run {{command}} again on the computer Rubban runs on, or sign in if an account already exists.",
+    "owner_exists": "Rubban already has an owner, so this link creates no account. Sign in instead.",
+    "username_required": "Choose a username.",
+    "not_a_folder": "{{path}} is not a folder, or it does not exist.",
+    "rubban_folder": "Rubban never looks inside {{path}}: it holds Rubban's own files, Claude Code's settings or sign-in credentials. Choose another folder.",
+    "refused_by_system": "macOS refused {{hint_app}} access to {{path}}. Allow {{hint_app}} in System Settings, Privacy & Security, Files and Folders, then try again.",
+    "refused_by_system_no_app": "The system refused Rubban access to {{path}}. On a Mac, allow the app you started Rubban from in System Settings, Privacy & Security, Files and Folders, then try again.",
+    "folder_unreadable": "Rubban can't open {{path}}: its permissions don't let your user account read it. Change them, then try again.",
+    "scan_folder_unknown": "{{path}} is not one of the folders Rubban may look inside.",
+    "outside_scan_folders": "That folder is outside the folders Rubban may look inside. Add a folder that holds it first.",
+    "path_not_absolute": "Give the full path, starting with /: {{path}}",
+    "path_changed": "{{path}} is no longer there: it was moved or deleted since the scan. Scan again, then try again.",
+    "overlap_unconfirmed": "Nothing was created yet: the lead's folder and an agent's folder overlap. Look at each below, then confirm to create the project.",
+    "name_taken": "The name {{name}} is already in use. Choose another name.",
+    "prefix_taken": "Another project already uses the prefix {{prefix}}. Choose another.",
+    "unsafe_location": "Rubban won't use {{path}}: its own files would be inside it, or other users could change it. Choose another folder.",
+    "unsafe_location_reason": {
+      "location_inside_protected_tree": "Rubban won't use {{path}}: its own files would be inside a project or an agent's folder. Choose another folder.",
+      "unsafe_parent": "Rubban won't use {{path}}: other users could change a folder above it. Choose another folder.",
+      "not_a_real_directory": "Rubban won't use {{path}}: it is a link or a file, not a real folder. Choose another folder.",
+      "wrong_owner": "Rubban won't use {{path}}: it belongs to another user. Choose another folder.",
+      "wrong_mode": "Rubban won't use {{path}}: its permissions let other users in. Make it private, or choose another folder."
+    },
+    "member_name_reserved": "That name is kept for Rubban (lead, all, room). Choose another.",
+    "project_name_reserved": "That name is kept for Rubban's own addresses. Choose another.",
+    "string_too_long": "A value is too long. Shorten it, then try again.",
+    "string_too_short": "A value is empty. Fill it in, then try again.",
+    "string_pattern_mismatch": "A name doesn't follow its rule: lowercase Latin letters, digits and hyphens. Fix it, then try again.",
+    "no_agents": "A project needs at least one agent or its lead.",
+    "member_names_not_unique": "Two agents have the same name. Give each its own.",
+    "member_paths_not_unique": "Two agents use the same folder. Each agent needs its own.",
+    "start_command_bypass": "Rubban never runs a side window that skips Claude's permission prompts. Run that session as an agent instead, where the board shows it.",
+    "start_command_names_not_unique": "Each side window needs its own name, and none may be called claude.",
+    "start_command_name_reserved": "Names starting with wt- are kept for separate copies. Choose another.",
+    "bypass_permissions_not_supported": "Rubban never starts an agent that skips Claude's permission prompts.",
+    "ticket_prefix_invalid": "Use 1 to 6 Latin letters.",
+    "lead_folder_rubban": "That folder can't be the lead's: Rubban keeps its own files there. Choose another, or leave the lead in the folder Rubban gives it.",
+    "extra_forbidden": "That request has a setting Rubban doesn't know. Reload the page, then try again.",
+    "agent_live": "This agent is running. Stop what runs for it first:",
+    "project_live": "This project is running. Stop it first.",
+    "stale": "These settings changed elsewhere since you opened them.",
+    "name_held": "The name {{name}} is still held by kept conversations or old links in this project. Choose another name.",
+    "rename_unfinished": "A rename in {{project}} isn't finished, and nothing else in that project can be changed until it is. Try again, or check with: rub status",
+    "liveness_unknown": "Rubban couldn't tell whether {{name}} has a session running (tmux didn't answer), so nothing was changed. Try again.",
+    "lead_folder_missing": "{{path}} can't be the lead's folder: it doesn't exist or can't be opened.",
+    "path_taken": "Another agent of this project already uses {{path}}.",
+    "path_missing": "The folder {{path}} doesn't exist.",
+    "bad_field": "These settings can't be changed here: {{fields}}. Reload the page, then try again.",
+    "bad_password": "That password isn't right. Nothing was deleted.",
+    "bad_confirm": "The word you typed isn't the one asked for. Nothing was deleted.",
+    "reset_blocked_one": "Session {{sessions}} didn't stop, so nothing was deleted. Stop it, then try again.",
+    "reset_blocked_other": "{{count}} sessions didn't stop ({{sessions}}), so nothing was deleted. Stop them, then try again.",
+    "reset_blocked_unknown": "Rubban couldn't tell which sessions are still running, so nothing was deleted. Try again in a moment."
   },
   "composer": {
     "send": "Send",
@@ -412,7 +471,8 @@
     },
     "origin_you": "Reply to you",
     "full_session": "Full session in the terminal",
-    "about": "About this record"
+    "about": "About this record",
+    "roster_changed": "The agents changed since this lead started. Its next conversation gets the new list."
   },
   "action_card": {
     "wants": "{{name}} wants permission to use {{tool}}",
@@ -513,7 +573,8 @@
       "no_expired": "Can't be resumed: Claude Code no longer keeps this conversation.",
       "no_version": "Can't be resumed: the Claude Code installed on the host is too old to resume conversations.",
       "no_failed": "Can't be resumed: the last attempt to resume it failed.",
-      "no_unknown": "Not resumed: Rubban can't tell whether Claude Code still has this conversation, so it asks you to confirm first."
+      "no_unknown": "Not resumed: Rubban can't tell whether Claude Code still has this conversation, so it asks you to confirm first.",
+      "no_folder_moved": "Can't be resumed: the agent's folder moved, and Claude Code resumes a conversation only in the folder it ran in."
     },
     "resume_anyway": "Try to resume anyway",
     "resume_anyway_confirm": "Try to resume",
@@ -558,7 +619,247 @@
     "confirm_start": "Start every session of {{name}}?",
     "confirm_stop": "Stop every session of {{name}}? Their records stay.",
     "unknown_project": "There is no project with this name.",
-    "not_started": "These did not start:"
+    "not_started": "These did not start:",
+    "first_title": "No projects yet",
+    "first_body_owner": "Rubban is running and waiting for its first project. When you add one, you choose its folders and the agents that work in them.",
+    "first_body": "Rubban is running and waiting for its first project. The board's owner adds projects, and they will appear here once added.",
+    "first_body_offline": "Rubban can't be reached right now. It had no projects when last reached; this page updates once the connection is back.",
+    "add_project": "Add project",
+    "archived": "Archived projects",
+    "archived_none": "No archived projects.",
+    "archived_note": "Archived: not started from the board or the command line until restored.",
+    "restore": "Restore",
+    "restore_named": "Restore {{name}}"
+  },
+  "setup": {
+    "title": "Create the owner account",
+    "intro": "This account owns Rubban on this computer: it adds projects and users. The link you opened works once, so choose your username and password now.",
+    "password_hint_one": "At least {{count}} character.",
+    "password_hint_other": "At least {{count}} characters.",
+    "create": "Create account",
+    "creating": "Creating…"
+  },
+  "wizard": {
+    "steps": "Setup steps",
+    "progress": "Step {{n}} of {{count}}: {{step}}",
+    "step": {
+      "readiness": "Check the computer",
+      "folders": "Folders to look in",
+      "agents": "Choose agents",
+      "review": "Review each agent",
+      "lead": "Lead",
+      "project": "Project",
+      "create": "Create"
+    },
+    "back": "Back",
+    "next": "Next",
+    "try_again": "Try again",
+    "need_someone": "Choose at least one agent, or keep the lead on.",
+    "fix_agents": "Fix the agent settings marked above to go on.",
+    "fix_fields": "Fix the fields marked above to go on.",
+    "readiness": {
+      "note": "What Rubban can check on this computer before any work starts. Something missing doesn't stop you setting up the project; starting it then says what is needed.",
+      "checking": "Checking…",
+      "again": "Check again",
+      "group": {
+        "board": "The board",
+        "agents": "Tools agents need",
+        "terminal": "The terminal on the board"
+      },
+      "check": {
+        "listen": "Board address"
+      },
+      "mode": {
+        "loopback": "Reachable from this computer only",
+        "private": "Reachable on this computer and your private network",
+        "addresses": "Reachable on the addresses in Rubban's settings",
+        "unknown": "Not known: the board didn't say where it can be reached from"
+      },
+      "result": {
+        "found": "Found: version {{found}} (needs {{needed}} or later)",
+        "too_old": "Too old: version {{found}}, needs {{needed}} or later",
+        "missing": "Not installed (needs {{needed}} or later)",
+        "unknown": "Not known: it didn't say its version"
+      },
+      "from": {
+        "settings": "from Rubban's settings",
+        "service": "as the running board recorded it"
+      },
+      "from_command": "from {{command}}",
+      "seen": "{{source}}, checked {{age}}"
+    },
+    "folders": {
+      "note": "Rubban looks for agent folders only inside the folders you add here. It reads only what your user account can read without a password, and it writes nothing in them.",
+      "add_label": "Folder to look in",
+      "add_hint": "The full path, starting with /",
+      "add": "Add folder",
+      "added": "Rubban may now look inside {{path}}.",
+      "none": "No folders yet. Add the folder that holds your repositories.",
+      "list": "Folders Rubban may look inside",
+      "scan": "Look inside",
+      "scanning": "Looking…",
+      "browse": "Choose a folder inside",
+      "scan_here": "Look inside this folder",
+      "remove": "Remove",
+      "confirm_remove": "Stop looking inside {{path}}? Agents already in it keep working.",
+      "show_folded": "Also list folders inside repositories",
+      "show_folded_note": "Usually not needed: a session in a repository already loads the files of the folders inside it. Applies to the next look.",
+      "found_total_one": "{{count}} folder found so far, ready to choose from.",
+      "found_total_other": "{{count}} folders found so far, ready to choose from."
+    },
+    "scan": {
+      "found_one": "{{count}} folder found in {{folder}}.",
+      "found_other": "{{count}} folders found in {{folder}}.",
+      "stopped": {
+        "depth": "The look stopped early: it goes only a few folders deep. Choose a folder inside to look deeper.",
+        "count": "The look stopped early: this folder holds too many folders to look through at once. Choose a folder inside.",
+        "time": "The look stopped early: it took too long. Choose a folder inside to look there."
+      },
+      "entry": {
+        "refused": "{{path}}: the system refused access.",
+        "missing": "{{path}}: gone while Rubban looked."
+      },
+      "entries_count_one": "{{count}} folder couldn't be looked inside.",
+      "entries_count_other": "{{count}} folders couldn't be looked inside.",
+      "show_entries": "Show them",
+      "hide_entries": "Hide them"
+    },
+    "agents": {
+      "note": "Tick the folders that become agents. You review each one in the next step.",
+      "none": "No folders found yet. Look inside a folder first.",
+      "chosen_one": "{{count}} agent chosen.",
+      "chosen_other": "{{count}} agents chosen.",
+      "dropped_one": "{{count}} agent is no longer chosen: its folder is no longer inside a folder Rubban may look inside.",
+      "dropped_other": "{{count}} agents are no longer chosen: their folders are no longer inside a folder Rubban may look inside.",
+      "list": "Folders found",
+      "signals": "Found here",
+      "inside": "Inside {{path}}",
+      "already_in": "In use by {{agent}} in {{project}}. Projects may share a folder.",
+      "never_opened": "New to Claude Code: its first start asks you to trust the folder.",
+      "use_as_lead": "Use as the lead's folder",
+      "use_as_agent": "Use as an agent instead",
+      "lead_mark": "The lead's folder",
+      "lead_note": "Or make one of them the lead's folder: the lead works there, and that folder is not an agent."
+    },
+    "review": {
+      "note": "Check each agent before it is created. Nothing is saved until Create.",
+      "none": "No agents chosen: the project will have its lead only.",
+      "refused": "Nothing was created: the settings of {{agent}} need a change."
+    },
+    "lead": {
+      "enabled": "This project has a lead",
+      "note": "The lead coordinates the agents and is who you talk to about the whole project.",
+      "folder": "Where the lead works",
+      "folder_rubban": "In a folder Rubban keeps for it, outside every agent's folder.",
+      "where_rubban": "Rubban's own folder",
+      "where_chosen": "A folder I choose",
+      "chosen_note": "The lead loads that folder's own CLAUDE.md and settings, as when you open Claude Code there. Rubban writes nothing in it.",
+      "chosen_at": "The lead's folder",
+      "pick_title": "Choose the lead's folder",
+      "use_folder": "Use this folder for the lead"
+    },
+    "project": {
+      "name": "Project name",
+      "name_hint": "1–32 lowercase Latin letters, digits or hyphens. It appears in the board's addresses.",
+      "name_invalid": "Use only lowercase Latin letters, digits and hyphens, starting with a letter or digit.",
+      "root": "Project folder",
+      "root_hint": "Suggested: the nearest folder that holds every agent. You can pick a folder above it.",
+      "root_needed": "Choose the project folder.",
+      "prefix": "Conversation prefix",
+      "prefix_hint": "1–6 Latin letters, unique among projects. Conversations are then called {{example}} and so on.",
+      "settings": "How the project runs",
+      "settings_note": "These start as shown. Everything else is in the project's settings once it exists.",
+      "agents_count_one": "{{count}} agent will be created with it.",
+      "agents_count_other": "{{count}} agents will be created with it."
+    },
+    "create": {
+      "note": "This is everything Create writes, in Rubban's own settings only. Nothing in your folders changes.",
+      "lead_on": "On, in a folder Rubban keeps for it",
+      "lead_off": "No lead",
+      "agents": "Agents",
+      "no_role": "No role written",
+      "agent_facts": "Model: {{model}} · side windows: {{windows}} · files kept from outside: {{kept}}",
+      "overlap": "{{subject}} in {{subject_path}} and {{agent}} of {{project}} in {{path}}",
+      "confirm_overlaps": "Confirm and create",
+      "go": "Create project",
+      "creating": "Creating…",
+      "outside_scan_folders": "Nothing was created: a chosen folder is no longer inside the folders Rubban may look inside. Check the agents chosen, then create again.",
+      "path_changed_agent": "Nothing was created: the folder of {{agent}}, {{path}}, is no longer there, so it is no longer chosen. Look inside its folder again to find it where it is now."
+    },
+    "done": {
+      "title": "{{name}} is ready",
+      "body": "Nothing runs yet. Start it now, or later from Projects.",
+      "start": "Start now",
+      "open": "Open the project",
+      "started": "Started."
+    }
+  },
+  "folder_picker": {
+    "title": "Choose a folder",
+    "current": "Now in:",
+    "up": "Up one folder",
+    "empty": "No folders inside.",
+    "list": "Folders inside",
+    "state": {
+      "refused": "refused by the system",
+      "unreadable": "can't be read"
+    }
+  },
+  "folder_signal": {
+    "git": "git repository",
+    "claude_md": "CLAUDE.md",
+    "agents_md": "AGENTS.md",
+    "claude_dir": "Claude settings",
+    "specify": "spec-kit"
+  },
+  "inherited_kind": {
+    "claude_md": "CLAUDE.md",
+    "claude_local_md": "CLAUDE.local.md",
+    "agents_md": "AGENTS.md",
+    "rules": "rules file",
+    "import": "imported file"
+  },
+  "agent_editor": {
+    "name": "Name",
+    "name_hint": "1–32 lowercase Latin letters, digits or hyphens, starting with a letter or digit.",
+    "name_invalid": "Use only lowercase Latin letters, digits and hyphens, starting with a letter or digit.",
+    "role": "Role",
+    "role_hint": "What this agent is responsible for. The lead reads it.",
+    "role_too_long_one": "Keep the role under {{count}} character.",
+    "role_too_long_other": "Keep the role under {{count}} characters.",
+    "model_hint": "Leave empty for Claude Code's default.",
+    "windows": "Side windows",
+    "windows_note": "Commands that run beside the agent's session, each in its own window, such as a dev server.",
+    "window_label": "Side window {{n}}",
+    "window_name": "Window name",
+    "window_command": "Command",
+    "window_add": "Add a side window",
+    "window_remove": "Remove window",
+    "window_name_invalid": "Window names start with a letter: lowercase Latin letters, digits or hyphens.",
+    "window_command_empty": "Write the command this window runs.",
+    "never_opened_label": "New to Claude Code.",
+    "never_opened": "Its first start will ask you to trust the folder; Rubban never answers that for you.",
+    "inherited": "Instruction files from outside the folder",
+    "inherited_none": "None: a session here loads only its own folder's instructions.",
+    "inherited_note": "Tick the files to keep. Every file you leave unticked is excluded when the agent starts.",
+    "keep": "Keep this {{kind}}",
+    "always_loaded": "Always loaded: {{kind}}.",
+    "why": {
+      "import": "It comes with the file that imports it.",
+      "user_rules": "These are your user-level rules; Rubban can't verify excluding them.",
+      "other": "Rubban can't exclude it."
+    },
+    "origin_user": "From your user-level settings",
+    "origin_parent": "From {{path}}",
+    "effect": {
+      "hides_member_agents_md": "While this file loads, the agent's own AGENTS.md is not read.",
+      "fallback_only": "Read only if no CLAUDE.md file is kept for this agent."
+    },
+    "state_kept": "Kept",
+    "state_excluded": "Excluded",
+    "untick": "Don't make this an agent",
+    "options": "How its sessions start",
+    "rc_project": "As the project"
   },
   "switcher": {
     "label": "Project: {{name}}. Switch project",
@@ -744,13 +1045,39 @@
       "tools_prs": "PRs & CI tool",
       "tools_memory": "Memory tool",
       "tools_partner": "Partner shell tool",
-      "partner_opened": "Partner shell opened"
+      "partner_opened": "Partner shell opened",
+      "member_add": "Agent added",
+      "member_rename": "Agent renamed",
+      "member_archive": "Agent archived",
+      "member_restore": "Agent restored",
+      "member_remove": "Agent removed",
+      "member_relocate": "Agent's folder moved",
+      "member_edit": "Agent edited",
+      "lead_folder": "Lead's folder",
+      "lead_inherit": "Lead's inherited files",
+      "lead_enabled": "Lead on or off",
+      "lead_model": "Lead's model",
+      "lead_remote_control": "Lead's Remote Control",
+      "project_create": "Project created",
+      "project_archive": "Project archived",
+      "project_restore": "Project restored",
+      "project_remove": "Project removed",
+      "scan_folder_add": "Folder added to the folders Rubban may look inside",
+      "scan_folder_rm": "Folder removed from the folders Rubban may look inside",
+      "tickets_prefix": "Conversation prefix",
+      "lead_detected": "What was found in the lead's folder"
     },
     "conversations": "Conversations",
     "lead_may_add": "Lead may add agents without asking",
     "lead_may_add_note": "Off: each time the Lead asks for an agent, the request waits for you in Needs you. Each conversation may say otherwise. It only starts agents and never answers their prompts.",
     "folder_limit": "Running threads per folder (1–8)",
-    "folder_limit_note": "How many threads may run in one folder at once, across conversations. A start beyond it is refused, naming the threads that hold the folder."
+    "folder_limit_note": "How many threads may run in one folder at once, across conversations. A start beyond it is refused, naming the threads that hold the folder.",
+    "change_from": "From",
+    "change_source": {
+      "board": "Board",
+      "cli": "Command line",
+      "unknown": "Not known"
+    }
   },
   "plan": {
     "title": "Plan",
@@ -781,7 +1108,8 @@
       "text_label": "Plan text",
       "truncated": "This plan is longer than Rubban keeps: only its beginning is shown.",
       "none_lead": "No plan document yet. When the lead writes its plan, Rubban keeps a copy here.",
-      "none_member": "A member's plan is in its replies below; Rubban keeps plan documents only for the lead's plan conversations."
+      "none_member": "A member's plan is in its replies below; Rubban keeps plan documents only for the lead's plan conversations.",
+      "not_shown_chosen": "Plan documents are not shown while the lead works in a folder you chose. Its plan replies still show here."
     },
     "implement": {
       "open": "Start implementation",
@@ -861,7 +1189,8 @@
     "elsewhere": "Now in {{space}}; ticking moves it here.",
     "missing": "Also named in this space, but not a project now: {{names}}.",
     "delete": "Delete the space",
-    "confirm_delete": "Delete the space {{name}}? Its projects are kept: they move to No space. Nothing else changes."
+    "confirm_delete": "Delete the space {{name}}? Its projects are kept: they move to No space. Nothing else changes.",
+    "archived_here": "Archived, back in this space when restored: {{names}}"
   },
   "copy": {
     "tag": "In its own copy: {{slug}}",
@@ -972,7 +1301,8 @@
     "empty_body": "Add members in the project's settings, or in its configuration file on the host.",
     "lead_disabled": "This project has no lead.",
     "roster_one": "{{count}} idle · waiting for its first instruction",
-    "roster_other": "{{count}} idle · waiting for their first instruction"
+    "roster_other": "{{count}} idle · waiting for their first instruction",
+    "archived_tag": "Archived"
   },
   "tabs": {
     "label": "Open conversations",
@@ -1551,5 +1881,182 @@
     "title": "Start {{name}} beside other threads?",
     "body": "These threads already run in the same folder. More than one may change the same files: be careful asking for changes there.",
     "confirm": "Start it alongside"
+  },
+  "overlap": {
+    "title": "This folder overlaps another agent's folder",
+    "kind": {
+      "same": "Same folder as {{agent}}",
+      "inside": "Inside the folder of {{agent}}",
+      "around": "Holds the folder of {{agent}}"
+    },
+    "other_project": "Used by {{agent}} in project {{project}}",
+    "same_means": "Both load the same instructions and share this folder's limit of running threads.",
+    "nested_means": "The lead may load that agent's instruction files when it reads its files.",
+    "drop": "Drop {{agent}}",
+    "keep_both": "Keep both",
+    "pick_another": "Pick another folder"
+  },
+  "agents": {
+    "title": "Agents",
+    "read_only": "Only the owner can change agents.",
+    "stale": "These settings changed elsewhere since you opened them. The current settings are shown; make your change again.",
+    "list": "The project's agents",
+    "none": "No agents. The lead works alone.",
+    "archived": "Archived agents",
+    "changes_link": "See the changes made to this project",
+    "not_observed": "Folder not checked yet",
+    "observed_label": "What Rubban last saw in the folder",
+    "folder_state": {
+      "present": "The folder is there",
+      "missing": "The folder is missing",
+      "unreadable": "Its permissions don't let Rubban open it",
+      "refused": "The system refused Rubban access to it"
+    },
+    "signals_changed": "Changed since last accepted",
+    "undecided_one": "{{count}} new instruction file to decide",
+    "undecided_other": "{{count}} new instruction files to decide",
+    "seen_before": {
+      "yes": "Claude Code has run here before",
+      "no": "Claude Code hasn't run here yet",
+      "unknown": "Not known whether Claude Code has run here"
+    },
+    "observed_at": "Checked {{age}}",
+    "observed_unknown": "Time of check not known",
+    "live_side_windows_one": "{{count}} side window open: {{names}}",
+    "live_side_windows_other": "{{count}} side windows open: {{names}}",
+    "live_requests_one": "{{count}} request to bring it into a conversation is waiting",
+    "live_requests_other": "{{count}} requests to bring it into a conversation are waiting",
+    "live_starting": "A start is in progress.",
+    "stop_thread": "Stop {{ref}}",
+    "not_running": "Not running",
+    "running_one": "Running in {{count}} conversation:",
+    "running_other": "Running in {{count}} conversations:",
+    "earlier_settings": "Saved. Its running threads keep the settings they started with; new threads use the change.",
+    "folder": "Folder",
+    "loads": "Inherited instructions",
+    "loads_value_one": "{{count}} inherited instruction file kept",
+    "loads_value_other": "{{count}} inherited instruction files kept",
+    "decide": "Decide on the new files",
+    "relocate": "Relocate",
+    "refresh": "Accept what is detected now",
+    "archive": "Archive",
+    "remove": "Remove",
+    "refresh_note": "Viewing never accepts a change. Accepting records what is detected now as the new starting point.",
+    "edit_live_note": "This agent is running. Running threads keep their settings; a rename waits until they stop.",
+    "relocate_note": "Choose the folder's new place inside the folders Rubban may look inside. Its inherited files are decided again.",
+    "relocate_here": "Move the agent here",
+    "confirm_archive": "Archive {{name}}? It keeps its settings and records and can be restored.",
+    "confirm_remove": "Remove {{name}} from this project? Nothing in its folder changes.",
+    "records": "Its conversations",
+    "records_keep": "Keep them (readable; the name stays taken)",
+    "records_clear": "Delete them",
+    "remove_note": "Removing never touches the folder, Claude Code's data or your credentials.",
+    "archived_note": "Archived: it can't be started or asked for until restored.",
+    "restore": "Restore",
+    "add": "Add agent",
+    "add_here": "Add an agent for this folder",
+    "lead_state": "Lead",
+    "lead_plans_not_shown": "Plan documents are not shown while the lead works in a folder you chose; its plan replies are.",
+    "lead_choose_folder": "Choose a folder",
+    "lead_use_rubban": "Use Rubban's own folder",
+    "undecided_file": "New, waiting for your decision",
+    "settings_note": "Add, edit, archive or remove agents, and choose where the lead works.",
+    "open": "Open agents"
+  },
+  "project_life": {
+    "title": "Archive or remove this project",
+    "note": "Archiving hides the project from Home and keeps everything; restore it from Home. Removing takes it out of Rubban. Both need it stopped first.",
+    "archive": "Archive project",
+    "remove": "Remove project",
+    "confirm_archive": "Archive {{name}}?",
+    "confirm_remove": "Remove {{name}} from Rubban? Nothing in its folders changes.",
+    "records_keep": "Keep its conversations (readable; the name stays taken)",
+    "records_clear": "Delete its conversations",
+    "live_sessions_one": "{{count}} session running: {{names}}",
+    "live_sessions_other": "{{count}} sessions running: {{names}}",
+    "stop": "Stop the project"
+  },
+  "in_place": {
+    "close": "Close",
+    "inline_label": "What needs you in this conversation",
+    "open": "Open item"
+  },
+  "readiness": {
+    "title": "Readiness",
+    "note": "What Rubban can check on this computer and in each agent's and lead's folder, and when each was checked. Something that could not be checked says unknown.",
+    "folders_title": "Agent and lead folders",
+    "folders_empty": "No agent or lead folders to check yet: there is no project.",
+    "folders_of": "Folders of project {{project}}",
+    "state": {
+      "present": "The folder is there",
+      "missing": "The folder is missing",
+      "unreadable": "Rubban can't open this folder: its permissions don't let Rubban open it",
+      "refused": "The system refused Rubban access to this folder",
+      "unknown": "Not known whether the folder is there"
+    },
+    "seen": {
+      "yes": "Claude Code has run in this folder before",
+      "no": "Claude Code hasn't run in this folder yet: it will ask its one-time trust question in this agent's terminal the first time",
+      "unknown": "Not known whether Claude Code has run in this folder"
+    },
+    "from": {
+      "filesystem": "from the folder itself",
+      "claude_project_history": "from Claude Code's project history"
+    }
+  },
+  "danger": {
+    "title": "Danger zone",
+    "note": "For the owner only. What is deleted here is deleted for good and can't be brought back.",
+    "deletes": "Deletes",
+    "keeps": "Keeps",
+    "password": "Your password",
+    "confirm_word": "delete",
+    "type_word": "To confirm, type {{word}}",
+    "purge": {
+      "title": "Delete removed records now",
+      "deletes": "The records Rubban kept of every removed agent and removed project: each removed agent's threads with their messages, replies, plans, attachments and notes; a conversation in which a removed agent was the only agent; everything recorded for a removed project.",
+      "keeps": "Everything else: active and archived agents and projects, and their records. A conversation shared with other agents stays, with the removed agent shown as removed and nothing of its thread left. No agent's or lead's folder and nothing of Claude Code is touched.",
+      "go": "Delete removed records",
+      "working": "Deleting…",
+      "done": "Deleted for good:",
+      "nothing": "There were no removed records to delete.",
+      "done_unknown": "Done. Rubban didn't say how many records it deleted.",
+      "count": {
+        "agents_one": "{{count}} removed agent",
+        "agents_other": "{{count}} removed agents",
+        "projects_one": "{{count}} removed project",
+        "projects_other": "{{count}} removed projects",
+        "threads_one": "{{count}} thread",
+        "threads_other": "{{count}} threads",
+        "tickets_one": "{{count}} conversation",
+        "tickets_other": "{{count}} conversations",
+        "attachments_one": "{{count}} attachment",
+        "attachments_other": "{{count}} attachments"
+      }
+    },
+    "reset": {
+      "title": "Reset Rubban",
+      "deletes": "Stops every project and every rub console session first, then deletes everything Rubban stores: projects and agents, conversations, threads, plans, attachments, change records, the folders Rubban may look inside, every account and every sign-in.",
+      "keeps": "Rubban's settings on this computer (where the board listens, how the terminal and the console are set up), the private denylist (private-denylist.txt), every agent's and lead's folder, and everything of Claude Code.",
+      "after": "Afterwards Rubban is as it was at its first start: every device is signed out, and {{command}} on the computer Rubban runs on prints a new setup link.",
+      "go": "Reset Rubban",
+      "working": "Resetting…"
+    }
+  },
+  "reset_state": {
+    "title": "Rubban is being reset",
+    "body": "Every project is being stopped, then everything Rubban stores is deleted.",
+    "phase": {
+      "stopping": "Stopping every project. Nothing has been deleted yet.",
+      "deleting": "Every project has stopped. Deleting everything Rubban stores."
+    },
+    "note": "This page updates by itself.",
+    "back": "Back to the board",
+    "done_title": "Rubban has been reset",
+    "done_body": "Everything Rubban stored has been deleted, every account too, so no one can sign in. To set Rubban up again, run {{command}} on the computer Rubban runs on: it prints a new setup link.",
+    "after_start": {
+      "interrupted": "A reset of Rubban was cut short before it deleted anything. Nothing was deleted; everything is as it was.",
+      "finished": "A reset of Rubban was cut short while deleting; Rubban finished it when it started again."
+    }
   }
 }

@@ -117,6 +117,36 @@ def test_user_level_claude_md(tmp_path: Path) -> None:
     assert user and user[0].excludable
 
 
+def test_user_level_follows_claude_config_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The user level is CLAUDE_CONFIG_DIR when set (else ~/.claude): its CLAUDE.md and rules,
+    never the home folder's; the home folder's .claude rules are then a parent's like any."""
+    member = tmp_path / "home" / "ws" / "m"
+    member.mkdir(parents=True)
+    home = _home(tmp_path, with_user_md=True)
+    (home / ".claude" / "rules").mkdir()
+    (home / ".claude" / "rules" / "home.md").write_text("x\n")
+    config = tmp_path / "scratch-config"
+    (config / "rules").mkdir(parents=True)
+    (config / "CLAUDE.md").write_text("scratch\n")
+    (config / "rules" / "mine.md").write_text("x\n")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    srcs = inh.scan(member)
+    user = {s.path for s in srcs if s.origin == "user"}
+    assert user == {(config / "CLAUDE.md").resolve(), (config / "rules" / "mine.md").resolve()}
+    home_rule = next(s for s in srcs if s.path.name == "home.md")
+    assert home_rule.origin == f"parent:{home.resolve()}" and home_rule.excludable
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR")  # unset: ~/.claude, as before
+    srcs = inh.scan(member)
+    assert {s.path for s in srcs if s.origin == "user"} == {
+        (home / ".claude" / "rules" / "home.md").resolve()
+    }  # its CLAUDE.md is listed first as the home folder's own .claude/CLAUDE.md, as before
+    assert (home / ".claude" / "CLAUDE.md").resolve() in {s.path for s in srcs}
+    assert not any(s.path.is_relative_to(config) for s in srcs)
+
+
 def test_excludes_are_unticked_excludable_sources(tmp_path: Path) -> None:
     root = tmp_path / "ws"
     member = root / "m"
@@ -164,3 +194,38 @@ def test_an_imported_credentials_file_is_listed_but_never_read(
     srcs = inh.scan(member, home=home)
     assert creds.resolve() in [s.path for s in srcs if s.kind is inh.Kind.IMPORT]
     assert creds.resolve() not in read
+
+
+def test_012_a_folder_change_stays_shown_until_refreshed(  # type: ignore[no-untyped-def]
+    tmp_path: Path, locs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FR-013, FR-018: each Agents page load observes the folder and stores it, never touching
+    the baseline, so a new signal and a newly found instruction file stay shown (the file
+    undecided, so excluded) across loads until the owner refreshes."""
+    from rubban.config import models as cfg
+    from rubban.discovery import candidates as disc
+    from rubban.service import manage
+    from rubban.store import db
+
+    monkeypatch.setenv("HOME", str(_home(tmp_path)))
+    root = tmp_path / "ws"
+    (root / "api" / ".git").mkdir(parents=True)
+    api = root / "api"
+    ws = cfg.Workspace.model_validate({"name": "demo", "root": str(root), "members": [
+        {"name": "api", "path": str(api), "detected": list(disc.signals_for(api))}]})  # fmt: skip
+    cfg.save_workspace(locs, cfg.with_ids(ws))
+    conn = db.connect(locs.database)
+    first = manage.observe_agent(conn, ws, "api")
+    assert first is not None and not first["signals_changed"] and first["undecided"] == []
+    (api / "AGENTS.md").write_text("agent notes\n")
+    (root / "CLAUDE.md").write_text("new rules\n")
+    for _ in range(2):  # repeated loads: still shown
+        now = manage.observe_agent(conn, ws, "api")
+        assert now is not None and now["signals_changed"]
+        assert now["undecided"] == [str((root / "CLAUDE.md").resolve())]
+    saved = cfg.load_workspace(locs.workspaces / "demo.toml")
+    assert saved.members[0].detected == ws.members[0].detected  # the baseline untouched
+    manage.refresh_member(locs, "demo", "api", source="cli")
+    fresh = cfg.load_workspace(locs.workspaces / "demo.toml")
+    after = manage.observe_agent(conn, fresh, "api")
+    assert after is not None and not after["signals_changed"] and after["undecided"] == []

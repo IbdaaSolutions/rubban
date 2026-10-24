@@ -38,6 +38,7 @@ export function SessionControl({
   variant = "full",
   onTerminal,
   terminalId,
+  showReasons = false,
 }: {
   target: SessionTarget;
   /** An id for the Terminal part (the thread header's, where the terminal returns focus). */
@@ -45,6 +46,9 @@ export function SessionControl({
   variant?: "full" | "icon" | "block";
   /** Where Terminal opens instead of the full-screen route (the context pane). */
   onTerminal?: () => void;
+  /** Say why a part cannot work as visible text under the control (the needs-you item), not only
+   *  to assistive tech and on press. */
+  showReasons?: boolean;
 }) {
   const { t } = useTranslation();
   const running = target.card !== null;
@@ -60,6 +64,9 @@ export function SessionControl({
   // An unavailable part stays focusable with its reason (aria-disabled + description), so
   // keyboard and screen-reader users hear why, not just that it is off.
   const id = useId();
+  // One reason said once: when both parts are off for the same reason, both point to it.
+  const appWhyId = appWhy !== null && appWhy === terminalWhy ? `${id}-t` : `${id}-a`;
+  const whyClass = showReasons ? "session-why" : "visually-hidden";
   return (
     <span className={`session-control session-control-${variant}`} role="group" aria-label={t("session.label", { name: target.name })}>
       <button
@@ -106,7 +113,7 @@ export function SessionControl({
           type="button"
           className="session-part touch-target"
           aria-disabled="true"
-          aria-describedby={`${id}-a`}
+          aria-describedby={appWhyId}
           title={appWhy ?? undefined}
           onClick={(e) => appWhy && showWhy(appWhy, e.currentTarget)}
           aria-label={icon ? t("session.app_named", { name: target.name }) : undefined}
@@ -123,12 +130,12 @@ export function SessionControl({
         </button>
       )}
       {terminalWhy && (
-        <span className="visually-hidden" id={`${id}-t`}>
+        <span className={whyClass} id={`${id}-t`}>
           {terminalWhy}
         </span>
       )}
-      {appWhy && (
-        <span className="visually-hidden" id={`${id}-a`}>
+      {appWhy && appWhy !== terminalWhy && (
+        <span className={whyClass} id={`${id}-a`}>
           {appWhy}
         </span>
       )}

@@ -19,7 +19,7 @@ from pathlib import Path
 
 from rubban import paths
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 # launch_conversation.claude_session_id while a launch has not reported its session yet (part of
 # the primary key, so it cannot be NULL). Never a real session id; ingest replaces it on binding.
@@ -841,6 +841,80 @@ _MIGRATIONS: dict[int, str] = {
     ALTER TABLE folder_claim_v20 RENAME TO folder_claim;
     CREATE INDEX folder_claim_by_launch ON folder_claim (launch_id);
     CREATE INDEX folder_claim_by_folder ON folder_claim (folder);
+    """,
+    # 21 (012): projects and agents set up and managed from the board (012 data-model.md). New
+    # tables arrive empty; no data step. Names stay in their columns: a rename rewrites them
+    # (research R1, repo.rename_agent) and an alias keeps the old name's links working.
+    21: """
+    -- Folders the owner allowed a scan in, resolved (research R7). added_by: board_user.id, NULL
+    -- from the CLI.
+    CREATE TABLE scan_folder (
+        path TEXT PRIMARY KEY,
+        added_by TEXT,
+        source TEXT NOT NULL CHECK (source IN ('board', 'cli')),
+        added_at TEXT NOT NULL
+    );
+
+    -- The first-start setup link (research R5): only the secret's SHA-256, at most one row,
+    -- replaced on each issue.
+    CREATE TABLE setup_token (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        token_hash BLOB NOT NULL,
+        issued_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,          -- issued_at + 15 min
+        used_at TEXT
+    );
+
+    -- A renamed agent's former name, so old links and thread refs resolve to its current name;
+    -- agent_id is the member's id in the project file (research R1).
+    CREATE TABLE agent_alias (
+        workspace TEXT NOT NULL,
+        old_name TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        renamed_at TEXT NOT NULL,
+        PRIMARY KEY (workspace, old_name)
+    );
+
+    -- Labels a removed agent's kept records until retention or a purge deletes them (R9, R10).
+    CREATE TABLE removed_agent (
+        workspace TEXT NOT NULL,
+        name TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        removed_at TEXT NOT NULL,
+        removed_by TEXT,                   -- board_user.id, NULL from the CLI
+        PRIMARY KEY (workspace, agent_id)
+    );
+
+    -- A removed project, with the retention it had, so its records age with no project file;
+    -- its name and prefix stay reserved while this row exists (R9, FR-024).
+    CREATE TABLE removed_project (
+        name TEXT PRIMARY KEY,
+        prefix TEXT NOT NULL,
+        history_max_age_days INTEGER,
+        history_max_messages INTEGER,
+        removed_at TEXT NOT NULL,
+        removed_by TEXT
+    );
+
+    -- The newest look at an agent's (or, agent '', the lead's) folder, with when (FR-018).
+    CREATE TABLE folder_observation (
+        workspace TEXT NOT NULL,
+        agent TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('present', 'missing', 'unreadable', 'refused')),
+        signals TEXT NOT NULL,             -- JSON list, as detected
+        inherited TEXT NOT NULL,           -- JSON list of {path, decided, excludable}
+        seen_before TEXT NOT NULL CHECK (seen_before IN ('yes', 'no', 'unknown')),
+        observed_at TEXT NOT NULL,
+        PRIMARY KEY (workspace, agent)
+    );
+
+    -- A removed agent left in a shared ticket after its records were deleted (FR-031).
+    ALTER TABLE ticket_agent ADD COLUMN removed INTEGER NOT NULL DEFAULT 0
+        CHECK (removed IN (0, 1));
+    -- The lead's roster at launch, for "roster changed since start" (FR-036).
+    ALTER TABLE launch_record ADD COLUMN roster_hash TEXT;
+    -- Where a settings change came from (FR-028). NULL: recorded before v21, not known.
+    ALTER TABLE settings_change ADD COLUMN source TEXT CHECK (source IN ('board', 'cli'));
     """,
 }
 

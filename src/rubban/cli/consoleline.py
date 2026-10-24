@@ -153,9 +153,11 @@ def given(cmd: Command, name: str, args: list[str]) -> dict[str, Any]:
 
 
 def all_projects(cmd: Command, params: dict[str, Any]) -> bool:
-    """``--all`` given to a command that declares it: every project, so none is filled in."""
+    """``--all`` (or ``--board``, 012: the board alone, no project) given to a command that
+    declares it: no project is meant, so none is filled in."""
     return any(
-        "--all" in getattr(p, "opts", ()) and params.get(getattr(p, "name", "")) is True
+        ("--all" in getattr(p, "opts", ()) or "--board" in getattr(p, "opts", ()))
+        and params.get(getattr(p, "name", "")) is True
         for p in cmd.params
     )
 
@@ -211,5 +213,14 @@ def parse(line: str, project: str | None, root: Command) -> Parsed:
     ):  # fmt: skip
         rest = ["-w", project, *rest]
         target = project
-    confirm = "down" if path == ("down",) and params.get("keep_service") is not True else None
+    confirm = "down" if path == ("down",) and stops_board(params) else None
     return Run(tuple([*path, *rest]), target, confirm, path)
+
+
+def stops_board(params: dict[str, Any]) -> bool:
+    """Whether a ``down`` stops the board, and the console it hosts (012 FR-003): only
+    ``--board``, and ``--all`` without ``--keep-service``. ``down`` alone stops nothing and
+    ``down -w <p>`` keeps the board."""
+    if params.get("board") is True:
+        return True
+    return params.get("all_projects") is True and params.get("keep_service") is not True

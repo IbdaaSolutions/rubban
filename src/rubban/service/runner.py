@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import fcntl
+import ipaddress
+import json
 import logging
 import os
 import signal
@@ -16,6 +18,7 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import uvicorn
@@ -42,11 +45,18 @@ def pidfile(locs: paths.Locations) -> Path:
 
 
 def _is_rubban_service(pid: int) -> bool:
-    """Only a process whose command line is the Rubban service counts (no PID-reuse accidents)."""
+    """Only a process whose command line is the Rubban service counts (no PID-reuse accidents):
+    the detached ``python -m rubban.service``, or ``rub serve`` in the foreground."""
     r = subprocess.run(  # noqa: S603
         ["/bin/ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True
     )
-    return r.returncode == 0 and "rubban.service" in r.stdout
+    if r.returncode != 0:
+        return False
+    words = r.stdout.split()
+    foreground = "serve" in words and any(
+        w in ("rub", "rubban.cli") or w.endswith("/rub") for w in words
+    )
+    return "rubban.service" in words or foreground
 
 
 def running_pid(locs: paths.Locations) -> int | None:
@@ -130,7 +140,70 @@ def board_sockets(listen: cfg.Listen) -> list[socket.socket]:
     return socks
 
 
-async def serve(locs: paths.Locations, workspace: str, sockets: list[socket.socket]) -> None:
+def _url(host: str, port: int) -> str:
+    return f"http://[{host}]:{port}/" if ":" in host else f"http://{host}:{port}/"
+
+
+def _loopback(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host.split("%")[0]).is_loopback
+    except ValueError:
+        return host == "localhost"
+
+
+def _pick(hosts: Sequence[str]) -> str:
+    """A loopback address when there is one (the host's own browser always reaches it), else
+    the first."""
+    return next((h for h in hosts if _loopback(h)), hosts[0])
+
+
+def board_url(listen: cfg.Listen) -> str:
+    """The configured address, for when no running service has recorded what it bound: a
+    loopback entry when the list has one (loopback for "private", always among its addresses),
+    else the first; in brackets when it is IPv6 (012 FR-001)."""
+    hosts = (listen.host,) if isinstance(listen.host, str) else listen.host
+    hosts = tuple("127.0.0.1" if h == cfg.PRIVATE else h for h in hosts)
+    return _url(_pick(hosts), listen.port)
+
+
+def addresses_file(locs: paths.Locations) -> Path:
+    """Beside the pidfile: the addresses the running service actually bound, and its PID."""
+    return locs.state / "service.addresses"
+
+
+def _bound(sockets: list[socket.socket]) -> list[tuple[str, int]]:
+    return [(str(s.getsockname()[0]), int(s.getsockname()[1])) for s in sockets]
+
+
+def listening_url(locs: paths.Locations) -> str | None:
+    """The board's address as the running service recorded it (Principle V: an address it
+    really listens on, never one it could not bind); None when no running service recorded
+    one (not running, or a record left by another process)."""
+    try:
+        data = json.loads(addresses_file(locs).read_text(encoding="utf-8"))
+        pid, bound = int(data["pid"]), [(str(h), int(p)) for h, p in data["addresses"]]
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+    if not bound or pid != running_pid(locs):
+        return None
+    host = _pick([h for h, _p in bound])
+    return _url(host, next(p for h, p in bound if h == host))
+
+
+def service_url(locs: paths.Locations) -> str | None:
+    """What `rub up`/`down` print: the recorded address of the running service, else the
+    configured one (None when the settings cannot be read: the service then refuses to start
+    too, and says why in its log)."""
+    recorded = listening_url(locs)
+    if recorded is not None:
+        return recorded
+    try:
+        return board_url(cfg.load_service(locs.service_config).listen)
+    except cfg.ConfigError:
+        return None
+
+
+async def serve(locs: paths.Locations, workspace: str | None, sockets: list[socket.socket]) -> None:
     conn = db.connect(locs.database)
     service_cfg = cfg.load_service(locs.service_config)
     # 007 W9.5: the owner's own gh, looked up once now; never a path from the environment later.
@@ -152,7 +225,9 @@ async def serve(locs: paths.Locations, workspace: str, sockets: list[socket.sock
     if replayed:
         log.info("replayed %d spooled events", replayed)
     server = await ingest.serve(locs.ingest_socket)
-    del workspace  # one service per host: it watches every workspace with running launches
+    # One service per host: it watches every project with running launches, and serves the
+    # board with none at all (012 FR-002), so the project it was started for is not needed.
+    del workspace
     reconciler = Reconciler(conn, "*", on_change=lambda _lid: changed.set(), locs=locs)
     if service_cfg.terminal.enabled:
         board.terminal = TerminalProxy(locs.runtime, service_cfg.terminal.idle_minutes)
@@ -256,9 +331,15 @@ async def _first(*events: asyncio.Event) -> None:
         await asyncio.gather(*waiters, return_exceptions=True)
 
 
-def run_foreground(locs: paths.Locations, workspace: str) -> None:
+def run_foreground(
+    locs: paths.Locations,
+    workspace: str | None = None,
+    on_listening: Callable[[], None] | None = None,
+) -> None:
     """Run the service. Exactly one per host: an exclusive lock held for the whole run means a
-    second copy (e.g. two quick `rub up`s) exits at once instead of serving twice."""
+    second copy (e.g. two quick `rub up`s) exits at once instead of serving twice.
+    ``on_listening`` runs once the board's sockets are bound and recorded, before serving.
+    Raises AlreadyRunningError, OSError (no address could be bound) or cfg.ConfigError."""
     paths.ensure_private_dir(locs.state)
     lock_fd = os.open(locs.state / "service.lock", os.O_RDWR | os.O_CREAT, paths.FILE_MODE)
     try:
@@ -267,28 +348,36 @@ def run_foreground(locs: paths.Locations, workspace: str) -> None:
         except BlockingIOError as exc:
             raise AlreadyRunningError from exc
         # Bind first: the pidfile says "running" only once the board can be reached, so a
-        # start that cannot listen is reported as failed (akhiq T090 cycle 4 W3).
+        # start that cannot listen is reported as failed (akhiq T090 cycle 4 W3). What was
+        # bound is recorded before the pidfile, so a running service always has its record.
         sockets = board_sockets(cfg.load_service(locs.service_config).listen)
+        record = {"pid": os.getpid(), "addresses": _bound(sockets)}
+        paths.write_private_file(addresses_file(locs), json.dumps(record).encode())
         paths.write_private_file(pidfile(locs), str(os.getpid()).encode())
         try:
+            if on_listening is not None:
+                on_listening()
             asyncio.run(serve(locs, workspace, sockets))
         finally:
             with contextlib.suppress(FileNotFoundError):
                 if pidfile(locs).read_text().strip() == str(os.getpid()):
                     pidfile(locs).unlink()
+                    addresses_file(locs).unlink(missing_ok=True)
     finally:
         os.close(lock_fd)
 
 
-def start_detached(locs: paths.Locations, workspace: str) -> int | None:
+def start_detached(locs: paths.Locations, workspace: str | None = None) -> int | None:
     """Start the service in the background (survives the CLI and the terminal). Returns its
-    PID once it is up and listening, or None if it did not come up (see service.log)."""
+    PID once it is up and listening, or None if it did not come up (see service.log). With no
+    ``workspace`` it starts for the board alone (012 FR-001, FR-002)."""
+    named = ["--workspace", workspace] if workspace else []
     log_path = locs.state / "service.log"
     paths.ensure_private_dir(log_path.parent)
     fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, paths.FILE_MODE)
     try:
         proc = subprocess.Popen(  # noqa: S603 — our own interpreter and module
-            [sys.executable, "-m", "rubban.service", "--workspace", workspace],
+            [sys.executable, "-m", "rubban.service", *named],
             stdin=subprocess.DEVNULL,
             stdout=fd,
             stderr=fd,

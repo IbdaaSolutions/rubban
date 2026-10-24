@@ -59,6 +59,7 @@
 
   /* pane widths (005): extra screen goes to panes, never to message text */
   --measure: 70ch;
+  --settings-max: 56rem; /* a settings page's column: form fields never span a wide screen */
   --rail-w: clamp(16rem, 28vw, 20rem); /* 768 wide keeps room for the thread */
   --rail-w-wide: 24rem;
   --context-w: 26rem;

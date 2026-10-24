@@ -20,7 +20,8 @@ from dataclasses import dataclass
 
 from rubban import paths
 from rubban.config import models as cfg
-from rubban.launch import lock, tmux
+from rubban.launch import conversation as conv
+from rubban.launch import tmux
 from rubban.store import repo
 
 KIND = "partner_shell"
@@ -30,7 +31,8 @@ SUFFIX = "_partner"  # slugs hold no "_": never a member's own session name or l
 
 class PartnerError(RuntimeError):
     """A partner shell that cannot be opened, with a stable code (missing_path, no_shell,
-    name_clash)."""
+    name_clash, and the launch guard's: agent_archived, agent_removed, project_archived,
+    resetting, not_found)."""
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
@@ -69,10 +71,29 @@ def open_shell(
 ) -> Opened:
     """The member's partner shell, reused while its shell runs, else started afresh: a dead
     pane (the shell exited) is replaced. Under a creation lock of its own, so two opens never
-    start two (WorkspaceLockedError past the wait). The caller checked the switches."""
+    start two (WorkspaceLockedError past the wait). The caller checked the switches.
+
+    A launch like any other (012 FR-015, research R9): under the launch guard, with the project
+    file read again inside it, so an archived or removed agent, an archived project or a reset
+    under way refuses it (``agent_archived``, ``agent_removed``, ``project_archived``,
+    ``resetting``)."""
     if not member.path.is_dir():
         raise PartnerError("missing_path")
-    with lock.launching(locs, ws.name, member.name + SUFFIX), tmux.partner_server():
+    try:
+        with conv.launch_guard(locs, ws.name, member.name + SUFFIX):
+            # The member as the project file says now (012 review ERROR-1): its folder there.
+            fresh = conv.fresh_workspace(locs, ws, member.name)
+            current = fresh.member(member.name)
+            assert current is not None  # require_active found it
+            if not current.path.is_dir():
+                raise PartnerError("missing_path")
+            return _open_locked(conn, fresh, current)
+    except conv.LaunchRefusedError as exc:
+        raise PartnerError(exc.code) from exc
+
+
+def _open_locked(conn: sqlite3.Connection, ws: cfg.Workspace, member: cfg.Member) -> Opened:
+    with tmux.partner_server():
         name = session_name(ws.name, member.name)
         found = tmux.find(name)
         if found is not None and (found.workspace, found.member) != (ws.name, member.name):

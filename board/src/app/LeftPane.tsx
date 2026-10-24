@@ -76,7 +76,7 @@ export function PaneBack({ to, label }: { to: string; label: string }) {
 }
 
 /** Which open conversation a needs-you item's thread belongs to (its ref begins with it). */
-const inTicket = (ref: string | null | undefined, ticket: Pick<TicketItem, "ref">) =>
+export const inTicket = (ref: string | null | undefined, ticket: Pick<TicketItem, "ref">) =>
   !!ref && (ref === ticket.ref || ref.startsWith(`${ticket.ref}-`));
 
 /** Conversations: each open one with its reference, title, agents and what needs you there. */

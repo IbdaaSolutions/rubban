@@ -3,10 +3,9 @@ import { useTranslation } from "react-i18next";
 
 import { Modal } from "../components/Modal";
 import { openConsole, useConsoleOffered } from "./consoleStore";
-import { itemHref } from "./Home";
 import { ROOM, useLive } from "./live";
 import { NewConversationDialog } from "./NewConversation";
-import { go, navigate, openProjectHref } from "./router";
+import { go, navigate, openItem, openProjectHref } from "./router";
 import { parseRef } from "./tickets";
 
 // The command palette (002 US4, FR-037): ⌘K or Ctrl+K, or the header's button on touch screens.
@@ -118,7 +117,7 @@ export function CommandPalette() {
                     project: p.project,
                   }),
             group: t("nav.needs_you"),
-            run: () => openHash(itemHref(p.project, item)),
+            run: () => openItem(item.kind === "agent_request" ? item.request : item.card), // 012 US9: over the page
           });
     const needle = text.toLocaleLowerCase(i18n.language);
     return out.filter((c) => c.id === "search" || c.id === "ref" || !needle || c.label.toLocaleLowerCase(i18n.language).includes(needle)).slice(0, 40);

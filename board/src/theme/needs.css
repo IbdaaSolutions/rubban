@@ -1,0 +1,88 @@
+/* 012 US9: what needs you, over the page (NeedsYouOverlay) and inline above the message box.
+   A centred dialog from 48rem; a full-height sheet on a phone. Tokens and logical properties only. */
+.needs-overlay {
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  inline-size: min(44rem, 94vw);
+  max-block-size: 90dvh;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  overflow-y: auto;
+}
+
+.needs-overlay::backdrop {
+  background: var(--backdrop);
+}
+
+.needs-overlay.is-phone {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  inline-size: 100%;
+  max-inline-size: none;
+  block-size: 100dvh;
+  max-block-size: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.needs-overlay[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.needs-overlay-head {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  padding-inline: var(--space-4);
+  border-block-end: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.needs-overlay-close {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.needs-overlay-body {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.needs-overlay-body .queue-detail-wrap,
+.needs-overlay-body .queue-detail {
+  block-size: auto;
+  min-block-size: 0;
+  overflow: visible;
+}
+
+.needs-gone {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+}
+
+.needs-inline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-inline: var(--space-3);
+  padding-block-start: var(--space-2);
+}
+
+.needs-inline-card .queue-ref {
+  margin-inline-start: var(--space-2);
+  font-weight: 400;
+  color: var(--ink-soft);
+}

@@ -19,6 +19,7 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import os
 import sqlite3
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
@@ -111,8 +112,10 @@ lead_dir = lead_mod.lead_dir
 
 
 def _folder(locs: paths.Locations, ws: cfg.Workspace, member: str | None) -> Path:
+    """Where the session runs: the member's folder; for the lead, the folder the owner chose
+    (``[lead] folder``, 012 FR-035) or Rubban's own lead folder."""
     if member is None:
-        return lead_dir(locs, ws.name)
+        return ws.lead.folder if ws.lead.folder is not None else lead_dir(locs, ws.name)
     m = ws.member(member)
     if m is None:
         raise LaunchRefusedError("unknown_member", member=member)
@@ -127,6 +130,17 @@ def _real(folder: Path) -> str:
     return repo.canonical_folder(str(folder))  # the spelling folder claims use (G010-2)
 
 
+def _own_lead_folder(locs: paths.Locations, ws: cfg.Workspace, folder: Path) -> bool:
+    """``folder`` is Rubban's own lead folder (not one the owner chose)."""
+    return _real(folder) == _real(lead_dir(locs, ws.name))
+
+
+def _lead_excludes(ws: cfg.Workspace, folder: Path) -> list[Path]:
+    """A lead in a chosen folder inherits only the files the owner kept (``[lead] inherit``,
+    FR-036a); Rubban's own lead folder inherits nothing to exclude."""
+    return inh.excludes_for(inh.scan(folder), set(ws.lead.inherit))
+
+
 def _new_session_id() -> str:
     return str(uuid.uuid7())
 
@@ -134,11 +148,89 @@ def _new_session_id() -> str:
 type _LaunchFn[**P] = Callable[
     Concatenate[paths.Locations, sqlite3.Connection, cfg.Workspace, P], Started
 ]
+# The brief a launch is given, decided from the project as it is at launch time (012 review
+# ERROR-1): a value already decided under the launch guard, or a function of the fresh project.
+type _BriefFor = Callable[[cfg.Workspace], brief.Given | None]
+
+
+# --- the launch guard (012 plan design note 3, research R9, FR-015) ------------------------------
+
+
+@contextmanager
+def launch_guard(locs: paths.Locations, project: str, name: str) -> Generator[None]:
+    """What every launch holds, in research R9's order: the reset barrier (shared), then the
+    session's ``lock.launching`` (``name``: a member, ``LEAD``, or a partner shell's lock). A
+    reset under way refuses it (``resetting``); another start of the same session past the
+    wait raises ``lock.WorkspaceLockedError`` as before. Inside it, call ``fresh_workspace``."""
+    try:
+        with lock.reset_barrier(locs, "shared"), lock.launching(locs, project, name):
+            yield
+    except (lock.ResettingError, lock.BarrierBusyError) as exc:
+        raise LaunchRefusedError("resetting") from exc
+
+
+def require_active(ws: cfg.Workspace, member: str | None) -> None:
+    """FR-015, FR-021: nothing starts in an archived project, nor for an archived agent or one
+    no longer in the project (``member`` None: the lead)."""
+    if ws.archived_at is not None:
+        raise LaunchRefusedError("project_archived")
+    if member is None:
+        return
+    m = ws.member(member)
+    if m is None:
+        raise LaunchRefusedError("agent_removed", member=member)
+    if m.archived_at is not None:
+        raise LaunchRefusedError("agent_archived", member=member)
+
+
+def fresh_workspace(locs: paths.Locations, ws: cfg.Workspace, member: str | None) -> cfg.Workspace:
+    """The project file as it is now, read inside the launch guard, with ``require_active``
+    run on it: a ``Workspace`` loaded before an archive or removal can never launch (R9). A
+    project file gone meanwhile is ``not_found``; one that no longer loads refuses with its
+    code (never a launch from a definition Rubban cannot read)."""
+    try:
+        current = cfg.load_workspace(locs.workspaces / f"{ws.name}.toml", locs)
+    except cfg.ConfigError as exc:
+        if exc.code == "config_not_found":
+            raise LaunchRefusedError("not_found") from exc
+        raise LaunchRefusedError("config_invalid", reason=exc.code, detail=exc.detail) from exc
+    except OSError as exc:
+        raise LaunchRefusedError("config_invalid", reason=type(exc).__name__) from exc
+    require_active(current, member)
+    return current
+
+
+def _folders_of(locs: paths.Locations, ws: cfg.Workspace) -> set[str]:
+    """Every folder a project's threads run in, resolved: its members' and its lead's."""
+    lead = ws.lead.folder if ws.lead.folder is not None else lead_dir(locs, ws.name)
+    return {_real(p) for p in (*(m.path for m in ws.members), lead)}
+
+
+def effective_folder_limit(
+    locs: paths.Locations, folder: Path | str, *, current: cfg.Workspace
+) -> int:
+    """FR-018a: the lowest ``[tickets] folder_limit`` among the projects using the resolved
+    ``folder`` (a member's or a lead's folder), archived projects left out. ``current`` (the
+    launching project, freshly loaded) always counts, and stands for its own file. A project
+    file that cannot be read is left out: its folders are not known."""
+    target = _real(Path(folder))
+    limit = current.tickets.folder_limit
+    for name in cfg.list_workspaces(locs):  # archived projects left out (FR-021)
+        if name == current.name:
+            continue
+        try:
+            other = cfg.load_workspace(locs.workspaces / f"{name}.toml")
+        except cfg.ConfigError, OSError:
+            continue
+        if target in _folders_of(locs, other):
+            limit = min(limit, other.tickets.folder_limit)
+    return limit
 
 
 def _one_at_a_time[**P](launch: _LaunchFn[P]) -> _LaunchFn[P]:
-    """One launch at a time per member session (CLI and service alike), with the launch's own
-    typed keywords: a misspelt one is a type error, never a TypeError inside the lock (W12)."""
+    """One launch at a time per member session (CLI and service alike), under the launch guard,
+    with the launch's own typed keywords: a misspelt one is a type error, never a TypeError
+    inside the lock (W12)."""
 
     @functools.wraps(launch)
     def run(
@@ -147,7 +239,7 @@ def _one_at_a_time[**P](launch: _LaunchFn[P]) -> _LaunchFn[P]:
     ) -> Started:  # fmt: skip
         member = kwargs.get("member")
         try:
-            with lock.launching(locs, ws.name, member if isinstance(member, str) else LEAD):
+            with launch_guard(locs, ws.name, member if isinstance(member, str) else LEAD):
                 return launch(locs, conn, ws, *args, **kwargs)
         except lock.WorkspaceLockedError as exc:
             raise LaunchRefusedError("launch_busy") from exc
@@ -160,7 +252,7 @@ def _launch_locked(
     conn: sqlite3.Connection,
     ws: cfg.Workspace,
     *,
-    conversation: str | Callable[[], str],
+    conversation: str | Callable[[cfg.Workspace], str],
     member: str | None,
     mode: str,
     origin: str,
@@ -172,24 +264,36 @@ def _launch_locked(
     model: str | None = None,
     side_windows: bool = True,
     plan_members: Sequence[str] = (),
-    brief_given: brief.Given | None = None,
+    brief_given: brief.Given | _BriefFor | None = None,
     worktree: str | None = None,
     remote_control: bool | str | None = None,
     restarting: bool = False,
 ) -> Started:
     """``folder`` (resume, branch) is the conversation's recorded folder, never re-derived from
     today's config (FR-014). ``conversation`` is an existing id, or a factory that creates the
-    conversation inside the same transaction as the launch, so a refused start leaves nothing
-    behind. ``mode`` is the conversation's start mode: plan mode is passed only to a new launch
-    (a resume restores it, research F3), and a lead in plan mode writes its plans inside its own
-    folder (S3). ``worktree`` (a member's opt-in only) runs it in Claude Code's own copy: the
-    session starts in the member's folder with ``--worktree``, in window ``wt-<slug>``, and the
-    folder claim is on the copy, so the member's own folder stays free (FR-073).
+    conversation (from the project as it is now) inside the same transaction as the launch, so
+    a refused start leaves nothing behind. ``mode`` is the conversation's start mode: plan mode
+    is passed only to a new launch (a resume restores it, research F3), and a lead in plan mode
+    writes its plans inside its own folder (S3). ``worktree`` (a member's opt-in only) runs it
+    in Claude Code's own copy: the session starts in the member's folder with ``--worktree``, in
+    window ``wt-<slug>``, and the folder claim is on the copy, so the member's own folder stays
+    free (FR-073).
     ``remote_control`` is a one-off choice for this launch; None follows the member's (or the
     lead's) setting, then the project's (D-27). A string turns it on with that session title.
     ``restarting``: the relaunch of a Restart (006 R5), whose failure is the launch's, not the
-    conversation's: it stays resumable, so it is never marked or logged "resume failed"."""
+    conversation's: it stays resumable, so it is never marked or logged "resume failed".
+
+    Called only under ``launch_guard`` (``_launch``, or a caller holding it): the project file
+    is read again here and ``require_active`` run on it (012 FR-015), and the folder's limit is
+    the lowest of every project using it (FR-018a). Everything after that reads the project
+    as it is now, never the caller's copy (012 review ERROR-1): the member's folder, settings,
+    brief tick, model and Remote Control, the board switch and a separate copy's opt-in
+    (Constitution II v1.5.0). ``brief_given`` may be a function of that fresh project."""
     name = member or LEAD
+    ws = fresh_workspace(locs, ws, member)  # looked up at call time (tests widen its window)
+    _policy(ws, origin)
+    if worktree is not None:
+        _copy_allowed(ws, member, worktree)  # the opt-in as recorded now, not as the caller saw
     try:
         argv_mod.claude_executable()  # before anything is recorded
     except argv_mod.ClaudeMissingError as exc:
@@ -198,13 +302,21 @@ def _launch_locked(
     # leaves a launch, a claim or "running" behind (Codex final-1): e.g. resuming the
     # conversation of a member since removed from the project.
     member_cfg = _member(ws, member) if member is not None else None
-    if member is None:
-        # The lead's folder must exist; its roster and brief are written only once this launch
-        # holds the folder, so a refused second lead never rewrites a running lead's files
-        # (Codex final-2).
-        paths.ensure_private_dir(lead_mod.lead_dir(locs, ws.name))
+    if brief_given is not None and not isinstance(brief_given, brief.Given):
+        brief_given = brief_given(ws)
     folder = folder or _folder(locs, ws, member)
-    if not folder.is_dir():
+    own_lead = member is None and _own_lead_folder(locs, ws, folder)
+    if own_lead:
+        # Rubban's own lead folder must exist; stale files in it are removed only once this
+        # launch holds the folder, so a refused second lead never touches a running lead's
+        # folder (Codex final-2).
+        paths.ensure_private_dir(lead_mod.lead_dir(locs, ws.name))
+    if member is None and not own_lead:
+        # A chosen lead folder (012 FR-039): missing or unreadable refuses the start; Rubban
+        # never creates it.
+        if not folder.is_dir() or not os.access(folder, os.R_OK | os.X_OK):
+            raise LaunchRefusedError("lead_folder_missing", path=str(folder))
+    elif not folder.is_dir():
         raise LaunchRefusedError("missing_path", member=name)
     session = tmux.session_name(ws.name, name)
     existing = tmux.find(session)
@@ -216,15 +328,17 @@ def _launch_locked(
     if isinstance(conversation, str):
         _clear_window(conn, ws, session, existing, _window(conn, ws, conversation, worktree),
                       claim, member)  # fmt: skip
-    # A separate copy is one conversation's; the member's own folder takes the project's limit.
-    limit = 1 if worktree is not None else ws.tickets.folder_limit
+    # A separate copy is one conversation's; a member's or a lead's own folder takes the lowest
+    # limit of the projects using it (FR-018a).
+    limit = 1 if worktree is not None else effective_folder_limit(locs, claim, current=ws)
     token = settings.new_token()
-    # Plan documents only where Rubban owns the folder: the lead's (research F7, S3).
-    plans = member is None and mode == "plan"
+    # Plan documents only where Rubban owns the folder: the lead's own (research F7, S3). A lead
+    # in a chosen folder gets no ``plansDirectory`` (012 research R3, host test H2 failed).
+    plans = own_lead and mode == "plan"
     lid = conversation_id = window = address = ""
     try:
         with repo.transaction(conn):
-            conversation_id = conversation if isinstance(conversation, str) else conversation()
+            conversation_id = conversation if isinstance(conversation, str) else conversation(ws)
             window = _window(conn, ws, conversation_id, worktree)
             address = _address(conn, ws, conversation_id, name, worktree)
             lid = repo.record_launch(
@@ -235,6 +349,7 @@ def _launch_locked(
                 launch_mode=launch_mode, board_origin=origin == "board",
                 brief_revision=brief_given.revision if brief_given else None,
                 session_name=address,
+                roster_hash=lead_mod.roster_hash(ws) if member is None else None,
             )  # fmt: skip
             sid = session_args.get("session_id") or session_args.get("resume")
             repo.link_launch(conn, lid, conversation_id, sid if isinstance(sid, str) else None)
@@ -254,7 +369,10 @@ def _launch_locked(
     except repo.ConversationError as exc:  # e.g. prefix_taken, raised creating its ticket
         raise LaunchRefusedError(exc.code) from exc
     try:
-        excludes = [] if member_cfg is None else _excludes(member_cfg)
+        if member_cfg is not None:
+            excludes = _excludes(member_cfg)
+        else:
+            excludes = [] if own_lead else _lead_excludes(ws, folder)
         rc = ws.remote_control_for(member)[0] if remote_control is None else remote_control
         status_line = _owner_status_line(folder, worktree)
         settings_file = settings.write(
@@ -264,14 +382,18 @@ def _launch_locked(
         )  # fmt: skip
         # This launch's own copy of the brief, written from the verified bytes (Codex G008-5).
         delivered = brief.deliver(locs, ws.name, lid, brief_given) if brief_given else None
-        if member is None:
-            lead_mod.write_folder(locs, ws, plan_members, delivered)
+        if own_lead:
+            lead_mod.clear_folder(locs, ws)  # files earlier versions wrote there (R2)
         # 011: the conversation's own section, with the brief a member is given, in one file
-        # (only the last --append-system-prompt-file applies, MEASURED).
+        # (only the last --append-system-prompt-file applies, MEASURED). 012 (research R2): a
+        # lead's roster, with the brief inlined, goes in the same file, never in its folder.
         prompt = _ticket_prompt(conn, ws, conversation_id, address)
         appended = delivered.instructions if delivered and member is not None else None
-        if prompt is not None:
-            member_brief = delivered.text if delivered and member is not None else None
+        if member is None:
+            lead_text = lead_mod.roster(ws, plan_members, delivered)
+            appended = lead_mod.write_prompt(locs, ws.name, lid, prompt, None, lead_text)
+        elif prompt is not None:
+            member_brief = delivered.text if delivered else None
             appended = lead_mod.write_prompt(locs, ws.name, lid, prompt, member_brief)
         model = model or (ws.lead.model if member_cfg is None else member_cfg.model)
         argv = argv_mod.build(
@@ -279,7 +401,7 @@ def _launch_locked(
             settings_file=settings_file, model=model, worktree=worktree,
             plan=mode == "plan" and launch_mode == "new",
             # The brief (FR-051): a member gets the instructions appended to its system prompt
-            # (S4); the lead imports them from its own folder. Both may read the documents.
+            # (S4); the lead has them inlined in its roster (012 R2). Both may read the documents.
             # 011: with its ticket section, in the one appended file.
             brief_file=appended,
             brief_docs=delivered.docs if delivered else None,
@@ -564,8 +686,15 @@ def start(
         _require("plan_mode")
     if worktree is not None:
         _copy_allowed(ws, member, worktree)
-    folder = _folder(locs, ws, member)
-    given = _brief(locs, conn, ws, member, chosen.brief if chosen else False)
+    _folder(locs, ws, member)  # an unknown member refuses before anything else is read
+    preset_brief = chosen.brief if chosen else False
+    given: brief.Given | None = None
+
+    def brief_for(now: cfg.Workspace) -> brief.Given | None:
+        nonlocal given  # the conversation records the revision it started with
+        given = _brief(locs, conn, now, member, preset_brief)
+        return given
+
     # Rubban chooses the session id when the CLI can take it; an older CLI (still enough for
     # `rub up`) is bound from the first verified SessionStart instead (001 behaviour, R1).
     sid = _new_session_id() if versioncheck.supports("session_id_flag", _version()) else None
@@ -577,15 +706,15 @@ def start(
     if not alongside and worktree is None:
         busy_check(conn, ws, member, joins)
 
-    def create() -> str:
+    def create(now: cfg.Workspace) -> str:
         # A new ticket: empty ones go first, so it takes the number they leave (never when it
         # links to another conversation, which may be one of them).
         if joins is None and related_to is None:
-            repo.drop_empty_tickets(conn, ws.name, grace_seconds=0)
-        tid, ref = _place(conn, ws, member, joins, origin=origin, user_id=user_id,
+            repo.drop_empty_tickets(conn, now.name, grace_seconds=0)
+        tid, ref = _place(conn, now, member, joins, origin=origin, user_id=user_id,
                           added_how=added_how, bootstrap=bootstrap)  # fmt: skip
         return repo.create_conversation(
-            conn, workspace=ws.name, member=member, folder=_real(folder),
+            conn, workspace=now.name, member=member, folder=_real(_folder(locs, now, member)),
             origin="plan_member" if plan_of else "related" if related_to else "new",
             origin_id=plan_of or related_to, start_mode=mode, worktree=worktree,
             state="stopped", claude_session_id=sid, bound_source="launch_flag" if sid else None,
@@ -599,7 +728,7 @@ def start(
         user_id=user_id, launch_mode="new", session_args={"session_id": sid} if sid else {},
         event="started", model=chosen.model if chosen else None,
         side_windows=chosen.side_windows if chosen else True, plan_members=plan_members,
-        brief_given=given, worktree=worktree, remote_control=remote_control,
+        brief_given=brief_for, worktree=worktree, remote_control=remote_control,
     )  # fmt: skip
 
 
@@ -968,8 +1097,11 @@ def _implement_one(
     held = repo.get_conversation(conn, expected) if expected else None
     stopping = held is not None and held.start_mode == "plan"
     try:
-        with lock.launching(locs, ws.name, name):
-            if _holder_id(conn, ws, name) != expected:
+        with launch_guard(locs, ws.name, name):
+            # FR-015: an agent archived or removed since the plan was reviewed is refused
+            # before its folder's holder is stopped (the start re-checks it too).
+            fresh = fresh_workspace(locs, ws, name)
+            if _holder_id(conn, fresh, name) != expected:  # its folder as the file says now
                 return MemberOutcome(name, "start_failed", code="holder_changed")
             if held is not None and stopping:
                 try:
@@ -985,6 +1117,8 @@ def _implement_one(
     except lock.WorkspaceLockedError:
         return MemberOutcome(name, "stop_failed" if stopping else "start_failed",
                              code="launch_busy")  # fmt: skip
+    except LaunchRefusedError as exc:  # resetting, agent_archived, agent_removed, …
+        return MemberOutcome(name, "start_failed", code=exc.code, params=exc.params)
     repo.add_lifecycle_event(
         conn, plan_id, "implementation_started", origin, user_id=user_id,
         detail={"conversation": s.conversation_id},
@@ -1039,7 +1173,7 @@ def _resume_locked(
     origin: str,
     user_id: str | None,
     remote_control: bool | str | None,
-    brief_given: brief.Given | None,
+    brief_given: brief.Given | _BriefFor | None,
     under_lock: bool,
     model: str | None = None,
 ) -> Started:
@@ -1078,7 +1212,7 @@ def resume(
         busy_check(conn, ws, c.member, c.ticket_id)
     started = _resume_locked(
         locs, conn, ws, c, origin=origin, user_id=user_id, remote_control=remote_control,
-        brief_given=_resumed_brief(locs, conn, ws, c), under_lock=False,
+        brief_given=lambda now: _resumed_brief(locs, conn, now, c), under_lock=False,
     )  # fmt: skip
     return started  # mark_running cleared any earlier resume failure
 
@@ -1122,7 +1256,8 @@ def restart(
     if c is None or c.workspace != ws.name:
         raise LaunchRefusedError("not_found")
     try:
-        with lock.launching(locs, ws.name, c.member or LEAD):
+        with launch_guard(locs, ws.name, c.member or LEAD):
+            ws = fresh_workspace(locs, ws, c.member)  # FR-015: before anything is stopped
             current = _live_launch(conn, conversation_id)
             if current is None:
                 raise LaunchRefusedError("not_running")
@@ -1182,18 +1317,23 @@ def branch(
         _copy_allowed(ws, c.member, c.worktree)
     sid = _new_session_id()
     origin_sid = c.claude_session_id
-    given = _resumed_brief(locs, conn, ws, c)
+    given: brief.Given | None = None
 
-    def create() -> str:
+    def brief_for(now: cfg.Workspace) -> brief.Given | None:
+        nonlocal given  # the branch records the revision it started with
+        given = _resumed_brief(locs, conn, now, c)
+        return given
+
+    def create(now: cfg.Workspace) -> str:
         # The title is a suffix on the origin's (catalogue text is not stored); renaming works.
         # 011: a branch is a new line of work, so a new ticket, linked through origin_id.
-        tid, ref = _place(conn, ws, c.member, None, origin=origin, user_id=user_id,
+        tid, ref = _place(conn, now, c.member, None, origin=origin, user_id=user_id,
                           added_how="started")  # fmt: skip
         if c.title:
             kept = "user" if c.title_source == "user" else "first_message"
             repo.set_ticket_title(conn, tid, c.title, kept)
         return repo.create_conversation(
-            conn, workspace=ws.name, member=c.member, folder=c.folder, origin="branch",
+            conn, workspace=now.name, member=c.member, folder=c.folder, origin="branch",
             origin_id=c.id, start_mode=c.start_mode, title=c.title,
             title_source=c.title_source, state="stopped", claude_session_id=sid,
             bound_source="launch_flag", brief_revision_started=given.revision if given else None,
@@ -1204,7 +1344,7 @@ def branch(
         locs, conn, ws, conversation=create, member=c.member, mode=c.start_mode, origin=origin,
         user_id=user_id, launch_mode="branch",
         session_args={"resume": origin_sid, "fork": True, "session_id": sid},
-        event="branched", folder=_recorded(c), brief_given=given, worktree=c.worktree,
+        event="branched", folder=_recorded(c), brief_given=brief_for, worktree=c.worktree,
         remote_control=remote_control,
     )  # fmt: skip
     return started

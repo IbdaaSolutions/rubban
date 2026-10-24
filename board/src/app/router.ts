@@ -14,12 +14,22 @@ import { useEffect, useState } from "react";
 //   /<project>/continue                the conversation this user had open last here (FR-011a)
 //   /<project>/history[/<agent>]       every conversation of the project, or of one agent
 //   /<project>/settings                the project's settings (owner)
+//   /<project>/settings/agents         the project's agents and lead (012 US3; read-only but
+//                                      for the owner)
 //   ?pane=conversations|agents|open    the left pane's tab and depth (FR-011b): a list, or the
 //                                      conversation or agent of the path opened in it; on a phone
 //                                      the pane is then the screen shown
 //   /-/queue/<project>/<card>          Home with one queue item open (005)
+//   ?item=<card or request>            012 US9: on any page, that needs-you item open over it
+//                                      (NeedsYouOverlay); Back closes it, the page stays
 //   /-/record/<id>                     one conversation's record (its project comes with it)
 //   /-/search?q=…  /-/usage?…  /-/users  /-/spaces  /-/more
+//   /-/new-project                     add a project (012 US2; owner): the setup wizard
+//   /-/readiness  /-/danger            Settings → Readiness (012 US6) and Danger zone (US8), owner
+//   /-/setup#<secret>                  the setup link `rub up` prints while there is no owner
+//                                      (012 FR-007, research R12): read before every other
+//                                      place, signed in or not; the secret never stays in the
+//                                      address (setupSecret.ts strips it before the board starts)
 // Old "#/…" addresses (and those from before projects) are read once and replaced by their clean
 // form (`legacy`); `/-/thread/<thread>` is a thread whose project the shell fills in.
 
@@ -36,14 +46,20 @@ export type Route =
   | { name: "history"; project: string | null; thread: string | null }
   | { name: "conversation"; id: string }
   | { name: "settings"; project: string }
+  | { name: "manage_agents"; project: string }
   | { name: "search"; query: string }
   | { name: "users" }
   | { name: "spaces" }
+  | { name: "new_project" }
+  | { name: "readiness" }
+  | { name: "danger" }
+  | { name: "setup" }
   | { name: "usage"; query: string };
 
 const ROOM = "room"; // the Lead's thread (live.tsx); "lead" in addresses
 const LEAD = "lead"; // never a member's name (config: reserved)
 const APP = "-"; // the board's own pages; never a project name
+export const SETUP_PATH = `/${APP}/setup`; // service/setup.py PATH: the link `rub up` prints
 const PANES: readonly string[] = ["conversations", "agents", "open"];
 
 const agentSeg = (thread: string) => (thread === ROOM ? LEAD : thread);
@@ -63,8 +79,14 @@ const paneOf = (q: URLSearchParams): Pane | null => {
   return p && PANES.includes(p) ? (p as Pane) : null;
 };
 
+/** The setup link's page (012): exactly /-/setup, a trailing slash allowed. */
+export function isSetupPath(pathname: string): boolean {
+  return pathname === SETUP_PATH || pathname === `${SETUP_PATH}/`;
+}
+
 /** A clean address (path and query) to its place. */
 export function parse(pathname: string, search = ""): Route {
+  if (isSetupPath(pathname)) return { name: "setup" }; // before every other place (R12)
   const parts = split(pathname);
   if (parts === null || parts.length === 0) return { name: "home" };
   const query = search.replace(/^\?/, "");
@@ -78,6 +100,9 @@ export function parse(pathname: string, search = ""): Route {
     if (second === "usage") return { name: "usage", query };
     if (second === "users") return { name: "users" };
     if (second === "spaces") return { name: "spaces" };
+    if (second === "new-project") return { name: "new_project" };
+    if (second === "readiness") return { name: "readiness" };
+    if (second === "danger") return { name: "danger" };
     if (second === "more") return { name: "more" };
     if (second === "thread" && third) return thread(null, third, fourth === "terminal", q, pane);
     if (second === "history") return { name: "history", project: null, thread: third ? threadOfSeg(third) : null };
@@ -85,7 +110,7 @@ export function parse(pathname: string, search = ""): Route {
   }
   const project = first;
   if (second === undefined) return { name: "list", project, ...(pane ? { pane } : {}) };
-  if (second === "settings") return { name: "settings", project };
+  if (second === "settings") return third === "agents" ? { name: "manage_agents", project } : { name: "settings", project };
   if (second === "history") return { name: "history", project, thread: third ? threadOfSeg(third) : null };
   if (second === "continue") return { name: "ticket", project, ref: null, thread: null };
   if (second === "agents") {
@@ -173,12 +198,22 @@ export function href(route: Route): string {
       return `/${APP}/record/${enc(route.id)}`;
     case "settings":
       return `/${enc(route.project)}/settings`;
+    case "manage_agents":
+      return `/${enc(route.project)}/settings/agents`;
     case "search":
       return route.query ? `/${APP}/search?${route.query}` : `/${APP}/search`;
     case "users":
       return `/${APP}/users`;
     case "spaces":
       return `/${APP}/spaces`;
+    case "new_project":
+      return `/${APP}/new-project`;
+    case "readiness":
+      return `/${APP}/readiness`;
+    case "danger":
+      return `/${APP}/danger`;
+    case "setup":
+      return SETUP_PATH;
     case "usage":
       return route.query ? `/${APP}/usage?${route.query}` : `/${APP}/usage`;
   }
@@ -186,6 +221,7 @@ export function href(route: Route): string {
 
 /** Shorthands for links. */
 export const homeHref = "/";
+export const newProjectHref = href({ name: "new_project" });
 export const projectHref = (project: string | null) => (project === null ? "/" : href({ name: "list", project }));
 export const threadHref = (project: string | null, thread: string) => href({ name: "thread", project, thread, terminal: false });
 export const ticketHref = (project: string, ref: string | null, thread: string | null = null, pane: Pane | null = null) =>
@@ -198,6 +234,7 @@ export const recordHref = (id: string) => href({ name: "conversation", id });
 /** The place the address names now (an old "#/…" address read as what it meant). */
 export function currentRoute(): Route {
   const { hash, pathname, search } = window.location;
+  if (isSetupPath(pathname)) return { name: "setup" }; // its fragment is a secret, never an old address
   if (hash.startsWith("#/")) return legacy(hash);
   return parse(pathname, search);
 }
@@ -256,7 +293,57 @@ function onLinkClick(e: MouseEvent): void {
   if (url.origin !== window.location.origin || /^\/(api|term|i18n|console|assets)(\/|$)/.test(url.pathname)) return;
   if (url.pathname === window.location.pathname && url.search === window.location.search && url.hash) return; // in-page
   e.preventDefault();
+  const item = url.pathname === window.location.pathname ? itemOf(url.search) : null;
+  if (item !== null && withItem(`${url.pathname}${url.search}`, null) === withItem(currentAddress(), null)) {
+    openItem(item); // the same page with an item over it (US9): Back closes it
+    return;
+  }
   navigate(`${url.pathname}${url.search}`);
+}
+
+// 012 US9 (FR-040, FR-041): a needs-you item open over the page the user is on. The page's own
+// address is kept as it is, with ?item= added, so Back closes the overlay and nothing reloads.
+const ITEM = "item";
+type ItemState = { rubbanItem?: boolean } | null;
+
+/** The needs-you item an address names (`?item=`), if any. */
+export function itemOf(search: string): string | null {
+  return new URLSearchParams(search.replace(/^\?/, "")).get(ITEM) || null;
+}
+
+/** An address with `?item=` set to `id` (null: removed); its path and other parameters kept. */
+export function withItem(address: string, id: string | null): string {
+  const at = address.indexOf("?");
+  const path = at < 0 ? address : address.slice(0, at);
+  const q = new URLSearchParams(at < 0 ? "" : address.slice(at + 1));
+  if (id === null) q.delete(ITEM);
+  else q.set(ITEM, id);
+  const s = q.toString();
+  return s ? `${path}?${s}` : path;
+}
+
+/** The current page with that item open over it (the address's own link form). */
+export const itemHref = (id: string) => withItem(currentAddress(), id);
+
+/** Open an item over the page: its own history entry (so Back closes it); an item already open
+ *  is replaced by this one (the next item), never stacked. */
+export function openItem(id: string): void {
+  const open = itemOf(window.location.search) !== null;
+  const state = open ? (window.history.state as unknown) : { ...((window.history.state as object | null) ?? {}), rubbanItem: true };
+  navigate(withItem(currentAddress(), id), open, state);
+}
+
+/** Close the overlay: step back when it was opened here; otherwise (a pasted link) drop ?item=. */
+export function closeItem(): void {
+  if ((window.history.state as ItemState)?.rubbanItem) window.history.back();
+  else navigate(withItem(currentAddress(), null), true, window.history.state);
+}
+
+/** The item open over the page now, following Back, Forward and the board's own navigation. */
+export function useItem(): string | null {
+  const [item, setItem] = useState(() => itemOf(window.location.search));
+  useEffect(() => onPlaceChange(() => setItem(itemOf(window.location.search))), []);
+  return item;
 }
 
 let installed = false;

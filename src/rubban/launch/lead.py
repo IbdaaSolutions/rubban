@@ -1,13 +1,17 @@
-"""The lead session (FR-012, FR-012a; research R10).
+"""The lead session (FR-012, FR-012a; research R10; 012 research R2, R6).
 
-The lead runs in a Rubban-owned folder (``<state>/workspaces/<ws>/lead``) whose CLAUDE.md is the
-roster: member names, roles and paths, and how to use native messaging. It loads no member's
-instruction files (Constitution III). The roster text is model-facing instructions, kept as an
-English template asset rather than UI catalogue text.
+The lead runs in Rubban's own folder (``<state>/workspaces/<ws>/lead``) or, when the owner chose
+one (``[lead] folder``), in that folder. Either way Rubban writes nothing in it: the roster
+(member names, roles and paths, how to use native messaging), the project brief (inlined) and
+the conversation's own section go into the launch's one appended prompt file, in Rubban's state
+folder (``write_prompt``). It loads no member's instruction files (Constitution III). The
+roster text is model-facing instructions, kept as an English template asset rather than UI
+catalogue text.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 import shlex
 import shutil
@@ -25,7 +29,8 @@ from rubban.config import models as cfg
 from rubban.launch import argv as argv_mod
 from rubban.store import repo
 
-_PLACEHOLDER = re.compile(r"\{\{(workspace|members|brief|plan)\}\}")
+_PLACEHOLDER = re.compile(r"\{\{(workspace|members|brief|plan|folder)\}\}")
+_BRIEF = re.compile(r"\{\{(revision|import|docs)\}\}")
 _TICKET = re.compile(r"\{\{(ref|address|title)\}\}")
 _TICKET_LEAD = re.compile(r"\{\{(ref|roster|rub)\}\}")
 
@@ -40,7 +45,37 @@ def _asset(name: str) -> str:
     return resources.files("rubban.launch").joinpath(name).read_text("utf-8")
 
 
-BRIEF_COPY = "brief.md"  # the brief's instructions, imported by the roster (``@brief.md``)
+# Files earlier versions wrote in Rubban's own lead folder; removed at the lead's next start
+# (012 research R2: everything now travels in the launch's appended prompt).
+STALE_FILES = ("CLAUDE.md", "brief.md")
+
+_OWN_FOLDER = (
+    "- Make changes through the members, in their own folders. This lead folder is Rubban's; it "
+    "is\n  not a project."
+)
+_CHOSEN_FOLDER = (
+    "- You run in a folder the user chose for you: `{path}`. Its own instructions apply to you as"
+    "\n  well. Changes in a member's folder are still made by that member."
+)
+
+
+def _member_lines(ws: cfg.Workspace) -> str:
+    """The members part of the roster: active members, then archived ones marked as such
+    (FR-015: they cannot be brought in)."""
+    lines = [f"- **{m.name}** — {m.role or '-'}\n  Folder: `{m.path}`"
+             for m in ws.members if m.archived_at is None]  # fmt: skip
+    lines += [f"- **{m.name}** (archived: it cannot be brought in) — {m.role or '-'}"
+              for m in ws.members if m.archived_at is not None]  # fmt: skip
+    return "\n".join(lines) or "- (none)"
+
+
+def roster_hash(ws: cfg.Workspace) -> str:
+    """The roster's fingerprint (FR-036, research R2): who the members are, their roles, folders
+    and archive state, and the lead's folder. Recorded on a lead's launch, so the board can say
+    when the roster changed since that lead started."""
+    lead_folder = str(ws.lead.folder) if ws.lead.folder is not None else ""
+    text = _member_lines(ws) + "\n" + lead_folder
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def roster(
@@ -49,9 +84,9 @@ def roster(
     brief_given: brief.Delivered | None = None,
 ) -> str:
     """``plan_members``: the member plan conversations that belong to this lead plan
-    conversation (FR-041); ``brief_given``: the project brief this launch gets (FR-051). Each
-    section is left out when there is nothing for it."""
-    lines = [f"- **{m.name}** — {m.role or '-'}\n  Folder: `{m.path}`" for m in ws.members]
+    conversation (FR-041); ``brief_given``: the project brief this launch gets (FR-051), its
+    text inlined (012 research R2: nothing resolves against the lead's folder). Each section is
+    left out when there is nothing for it."""
     plan = ""
     if plan_members:
         names = "\n".join(f"- **{name}**" for name in plan_members)
@@ -61,34 +96,25 @@ def roster(
         docs = ""
         if brief_given.docs is not None:
             docs = f"\nIts reference documents are in `{brief_given.docs}`.\n"
-        brief_section = (
-            _asset("lead_brief_template.md")
-            .replace("{{revision}}", str(brief_given.revision))
-            .replace("{{import}}", f"@{BRIEF_COPY}\n" if brief_given.text else "")
-            .replace("{{docs}}", docs)
-        )
+        text = brief_given.text.decode("utf-8", errors="replace").rstrip("\n")
+        parts = {"revision": str(brief_given.revision),
+                 "import": f"{text}\n" if text else "", "docs": docs}  # fmt: skip
+        brief_section = _BRIEF.sub(lambda m: parts[m[1]], _asset("lead_brief_template.md"))
+    folder = (_OWN_FOLDER if ws.lead.folder is None
+              else _CHOSEN_FOLDER.format(path=ws.lead.folder))  # fmt: skip
     # One pass: text put in (a member's role, the brief) is never read for further placeholders.
-    values = {"workspace": ws.name, "members": "\n".join(lines), "brief": brief_section,
-              "plan": plan}  # fmt: skip
+    values = {"workspace": ws.name, "members": _member_lines(ws), "brief": brief_section,
+              "plan": plan, "folder": folder}  # fmt: skip
     return _PLACEHOLDER.sub(lambda m: values[m[1]], _asset("lead_template.md"))
 
 
-def write_folder(
-    locs: paths.Locations,
-    ws: cfg.Workspace,
-    plan_members: Sequence[str] = (),
-    brief_given: brief.Delivered | None = None,
-) -> Path:
-    """The lead's own folder: its roster and, when there is one, a copy of the brief it imports
-    (a relative import, so a state path with spaces still works). The copy is written from the
-    verified bytes, never read back from a folder a session could change."""
+def clear_folder(locs: paths.Locations, ws: cfg.Workspace) -> Path:
+    """Rubban's own lead folder, with the roster and brief copy earlier versions wrote in it
+    removed (012 research R2). Only ever Rubban's own folder: a chosen lead folder is never
+    written to or deleted from (Constitution II)."""
     folder = lead_dir(locs, ws.name)
-    if brief_given is not None and brief_given.text:
-        paths.write_private_file(folder / BRIEF_COPY, brief_given.text)
-    else:
-        (folder / BRIEF_COPY).unlink(missing_ok=True)
-    text = roster(ws, plan_members, brief_given)
-    paths.write_private_file(folder / "CLAUDE.md", text.encode("utf-8"))
+    for name in STALE_FILES:
+        (folder / name).unlink(missing_ok=True)
     return folder
 
 
@@ -164,15 +190,21 @@ def rub_command() -> str:
 
 
 def write_prompt(
-    locs: paths.Locations, workspace: str, launch_id: str, ticket: TicketPrompt,
-    brief_text: bytes | None,
+    locs: paths.Locations, workspace: str, launch_id: str, ticket: TicketPrompt | None,
+    brief_text: bytes | None, lead_text: str | None = None,
 ) -> Path:  # fmt: skip
     """One launch's appended system prompt (Claude Code applies only the last
-    ``--append-system-prompt-file`` it is given, MEASURED 2026-10-22): the brief's instructions
-    when it gets them, then its ticket section. Owner-only, beside its settings file."""
-    body = (brief_text + b"\n\n" if brief_text else b"") + ticket_text(ticket).encode("utf-8")
+    ``--append-system-prompt-file`` it is given, MEASURED 2026-10-22): for a lead its roster
+    (with the brief inlined, ``lead_text``); for a member the brief's instructions when it gets
+    them; then the conversation's own section. Owner-only, beside its settings file, in
+    Rubban's state folder: never in a member's or a lead's folder (012 research R2)."""
+    parts = [lead_text.encode("utf-8")] if lead_text else []
+    if brief_text:
+        parts.append(brief_text)
+    if ticket is not None:
+        parts.append(ticket_text(ticket).encode("utf-8"))
     target = locs.workspace_state(workspace) / "launch" / f"{launch_id}.prompt.md"
-    paths.write_private_file(target, body)
+    paths.write_private_file(target, b"\n\n".join(parts))
     return target
 
 

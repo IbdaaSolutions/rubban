@@ -72,9 +72,12 @@ def test_start_passes_the_chosen_session_id_and_claims_the_folder(
     assert kinds == ["started"]
 
 
-def _limit(ws: cfg.Workspace, n: int) -> cfg.Workspace:
-    """The project with ``[tickets] folder_limit = n`` (011 FR-020a)."""
-    return ws.model_copy(update={"tickets": cfg.TicketsCfg(folder_limit=n)})
+def _limit(locs: paths.Locations, ws: cfg.Workspace, n: int) -> cfg.Workspace:
+    """The project with ``[tickets] folder_limit = n`` (011 FR-020a), saved: a launch reads the
+    limit from the project files as they are (012 FR-018a)."""
+    ws = ws.model_copy(update={"tickets": cfg.TicketsCfg(folder_limit=n)})
+    cfg.save_workspace(locs, ws)
+    return ws
 
 
 def test_a_second_start_in_the_same_folder_is_refused(
@@ -82,7 +85,7 @@ def test_a_second_start_in_the_same_folder_is_refused(
 ) -> None:
     """At the folder's limit (one here) a start is refused, naming the holder."""
     conn = db.connect(locs.database)
-    ws = _limit(ws, 1)
+    ws = _limit(locs, ws, 1)
     first = conv.start(locs, conn, ws, member="api")
     assert wait(lambda: window_alive("rub_demo_api"))
     with pytest.raises(conv.LaunchRefusedError) as exc:
@@ -261,7 +264,7 @@ def test_two_concurrent_starts_of_one_member_never_both_run(
     import threading
 
     results: list[str] = []
-    ws = _limit(ws, 1)
+    ws = _limit(locs, ws, 1)
 
     def go() -> None:
         conn = db.connect(locs.database)
@@ -622,12 +625,15 @@ def test_only_ticked_members_and_the_lead_get_the_brief(
     assert "metric" not in web_prompt and web_prompt.startswith("## This conversation: DE-2")
     assert _flag(of[web], "add-dir") == []  # not ticked: no brief at all
     lead_prompt = Path(_flag(of[lead], "append-system-prompt-file")[0]).read_text()
-    assert "metric" not in lead_prompt  # imported from its own folder instead
+    # 012 research R2: the roster with the brief inlined, then the ticket section, in one file.
+    assert "# Brief\nUse metric units." in lead_prompt and "@brief.md" not in lead_prompt
     assert "ticket request-agent" in lead_prompt  # how the lead asks for a member (R6)
     assert _flag(of[lead], "add-dir") == [str(snap / "docs")]
-    roster = (conv.lead_dir(locs, "demo") / "CLAUDE.md").read_text()
-    assert "@brief.md" in roster and str(snap / "docs") in roster
-    assert (conv.lead_dir(locs, "demo") / "brief.md").read_text() == "# Brief\nUse metric units."
+    assert str(snap / "docs") in lead_prompt
+    assert not (conv.lead_dir(locs, "demo") / "CLAUDE.md").exists()
+    assert not (conv.lead_dir(locs, "demo") / "brief.md").exists()
+    launch = repo.get_launch(conn, lead.launch_id)
+    assert launch is not None and launch.roster_hash  # FR-036
     for s, want in ((api, 2), (web, None), (lead, 2)):
         c = repo.get_conversation(conn, s.conversation_id)
         launch = repo.get_launch(conn, s.launch_id)
@@ -709,7 +715,6 @@ def test_a_launch_copy_is_its_own_and_goes_when_the_launch_ends(
     lead = conv.start(locs, conn, ws, member=None)
     theirs = locs.brief_snapshots("demo") / brief.LAUNCH / lead.launch_id
     assert (theirs / "docs" / "glossary.md").read_bytes() == b"terms"
-    assert (conv.lead_dir(locs, "demo") / "brief.md").read_text() == "# Brief\nUse metric units."
     conv.stop(conn, ws, first.conversation_id)
     sweep_retention(conn, locs)
     assert not mine.exists() and theirs.exists()  # only the ended launch's copy goes
@@ -840,12 +845,12 @@ def test_a_refused_second_lead_never_rewrites_the_running_leads_files(
     """Codex final-2: the roster and brief copy are written only once the launch holds the
     lead's folder."""
     conn = db.connect(locs.database)
-    ws = _limit(_with_brief(locs, ws, conn), 1)
+    ws = _limit(locs, _with_brief(locs, ws, conn), 1)
     conv.start(locs, conn, ws, member=None)
     assert wait(lambda: window_alive("rub_demo_lead"))
     lead = conv.lead_dir(locs, "demo")
+    (lead / "CLAUDE.md").write_text("left by an earlier version")  # removed at a start only
     before = {p.name: p.read_bytes() for p in lead.iterdir() if p.is_file()}
-    assert "brief.md" in before
     with pytest.raises(conv.LaunchRefusedError) as exc:
         conv.start(locs, conn, ws, member=None, mode="plan", plan_members=["api"])
     assert exc.value.code == "folder_held"
@@ -1085,3 +1090,219 @@ def test_a_running_conversation_without_a_ticket_still_makes_its_member_busy(
     with pytest.raises(conv.LaunchRefusedError) as exc:
         conv.start(locs, conn, ws, member="api")
     assert (exc.value.code, exc.value.params["holders"]) == ("busy_elsewhere", [old])
+
+
+# --- 012 T007: the launch guard (FR-015, FR-021, research R9, R11) ------------------------------
+
+
+def _write_archived(locs: paths.Locations, member: str | None) -> None:
+    """Archive a member (None: the project) in the file directly, as a change made while it
+    runs would leave it: ``manage`` refuses that, a launch must refuse it anyway."""
+    from datetime import UTC, datetime
+
+    now = datetime.now(UTC)
+    current = cfg.load_workspace(locs.workspaces / "demo.toml")
+    if member is None:
+        cfg.save_workspace(locs, current.model_copy(update={"archived_at": now}))
+        return
+    members = tuple(m.model_copy(update={"archived_at": now}) if m.name == member else m
+                    for m in current.members)  # fmt: skip
+    cfg.save_workspace(locs, current.model_copy(update={"members": members}))
+
+
+def _refused(call: Callable[[], object]) -> conv.LaunchRefusedError:
+    with pytest.raises(conv.LaunchRefusedError) as exc:
+        call()
+    return exc.value
+
+
+def test_every_launch_path_refuses_an_archived_agent(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """FR-015: start, resume, branch, related, implement, side windows, the partner shell and
+    the lead's request all refuse an archived agent, each holding a ``Workspace`` loaded before
+    the archive; nothing is recorded or started for it."""
+    from rubban.launch import partner
+    from rubban.launch import project as project_mod
+    from rubban.service import manage
+
+    conn = db.connect(locs.database)
+    s = conv.start(locs, conn, ws, member="api")
+    assert started(tmp_path, 1)
+    assert conv.stop(conn, ws, s.conversation_id, locs=locs)
+    assert wait(lambda: tmux.find("rub_demo_api") is None)
+    repo.add_conversation_message(conn, conversation_id=s.conversation_id, author="agent",
+                                  text="kept", max_age_days=None,
+                                  max_messages=None)  # not an empty ticket: it stays  # fmt: skip
+    lead = conv.start(locs, conn, ws, member=None)
+    first = repo.get_conversation(conn, lead.conversation_id)
+    assert first is not None and first.ticket_id is not None
+    request = repo.create_agent_request(conn, first.ticket_id, "api", lead.launch_id)
+    _write_archived(locs, "api")  # the lead asked first: ``manage`` would refuse it now
+    member = ws.member("api")
+    assert member is not None and member.archived_at is None  # the stale copy says active
+    launches = conn.execute("SELECT COUNT(*) FROM launch_record").fetchone()[0]
+    conversations = conn.execute("SELECT COUNT(*) FROM conversation").fetchone()[0]
+    cid = s.conversation_id
+    calls: tuple[Callable[[], object], ...] = (
+        lambda: conv.start(locs, conn, ws, member="api"),
+        lambda: conv.start(locs, conn, ws, member="api", ticket=first.ticket_id),
+        lambda: conv.resume(locs, conn, ws, cid, allow_unknown=True),
+        lambda: conv.branch(locs, conn, ws, cid, allow_unknown=True),
+        lambda: conv.related(locs, conn, ws, cid),
+        lambda: conv.join(locs, conn, ws, first.ticket_id, "api"),
+        lambda: conv.decide_request(locs, conn, ws, request.id, approve=True),
+    )
+    for i, call in enumerate(calls):
+        err = _refused(call)
+        assert (err.code, err.params.get("member")) == ("agent_archived", "api"), i
+    (outcome,) = conv.implement(locs, conn, ws, lead.conversation_id, {"api": None})
+    assert (outcome.outcome, outcome.code) == ("start_failed", "agent_archived")
+    assert project_mod.start_member(locs, conn, ws, member) == project_mod.MemberStart(
+        "failed:agent_archived")  # fmt: skip
+    with pytest.raises(partner.PartnerError) as exc:
+        partner.open_shell(locs, conn, ws, member)
+    assert exc.value.code == "agent_archived"
+    req = repo.get_agent_request(conn, request.id)
+    assert req is not None and req.state == "pending"  # still to be decided
+    assert conn.execute("SELECT COUNT(*) FROM launch_record").fetchone()[0] == launches
+    assert conn.execute("SELECT COUNT(*) FROM conversation").fetchone()[0] == conversations
+    assert tmux.find("rub_demo_api") is None
+    # A project start leaves an archived agent out, and refuses it when named (FR-015).
+    now = cfg.load_workspace(locs.workspaces / "demo.toml")
+    named = project_mod.start_project(locs, conn, now, no_lead=True, only=["api"])
+    assert named.members == {"api": "failed:agent_archived"}
+    every = project_mod.start_project(locs, conn, now, no_lead=True, all_members=True)
+    assert every.members == {"web": "started"}
+    # Restored as it was, it starts again from the same stale copy.
+    repo.decide_agent_request(conn, request.id, approve=False, choice=None, user_id=None,
+                              source="cli")  # fmt: skip
+    manage.restore_member(locs, "demo", "api", source="cli")
+    assert conv.start(locs, conn, ws, member="api").outcome == "started"
+
+
+def test_restart_and_side_windows_refuse_an_agent_archived_while_it_runs(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """FR-015 at the moment of launch: Restart and a plan's implementation refuse before they
+    stop anything, and `rub up` adds no side window, once the file says the running agent is
+    archived."""
+    from rubban.launch import project as project_mod
+
+    conn = db.connect(locs.database)
+    with_server = ws.model_copy(update={"members": (
+        ws.members[0].model_copy(update={"start_commands": (
+            cfg.StartCommand(name="server", command="sleep 30"),)}),
+        ws.members[1])})  # fmt: skip
+    s = conv.start(locs, conn, ws, member="api", mode="plan")
+    assert started(tmp_path, 1) and wait(lambda: window_alive("rub_demo_api"))
+    _write_archived(locs, "api")
+    err = _refused(lambda: conv.restart(locs, conn, ws, s.conversation_id, allow_unknown=True))
+    assert err.code == "agent_archived"
+    assert repo.is_live(conn, s.conversation_id)  # nothing was stopped
+    (outcome,) = conv.implement(locs, conn, ws, s.conversation_id, {"api": s.conversation_id})
+    assert (outcome.outcome, outcome.code) == ("start_failed", "agent_archived")
+    assert repo.is_live(conn, s.conversation_id)  # its plan conversation was not stopped
+    m = with_server.member("api")
+    assert m is not None
+    assert project_mod.start_member(locs, conn, with_server, m).outcome == "failed:agent_archived"
+    assert "server" not in {w.name for w in tmux.windows("rub_demo_api")}
+
+
+def test_a_removed_agent_an_archived_project_and_a_reset_refuse_every_start(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """FR-015, FR-021, research R11: a member gone from the file is ``agent_removed``; an
+    archived project starts nothing, lead or member (``project_archived``); a reset holding
+    the barrier refuses a start (``resetting``)."""
+    from rubban.launch import lock
+    from rubban.launch import project as project_mod
+    from rubban.service import manage
+
+    conn = db.connect(locs.database)
+    manage.remove_member(locs, "demo", "web", source="cli")
+    assert _refused(lambda: conv.start(locs, conn, ws, member="web")).code == "agent_removed"
+    with lock.reset_barrier(locs, "exclusive"):
+        assert _refused(lambda: conv.start(locs, conn, ws, member="api")).code == "resetting"
+        assert _refused(lambda: conv.start(locs, conn, ws, member=None)).code == "resetting"
+    manage.archive_project(locs, "demo", source="cli")
+    for member in ("api", None):
+        err = _refused(lambda m=member: conv.start(locs, conn, ws, member=m))
+        assert err.code == "project_archived"
+    # A project start that loaded the file before the archive: each launch still refuses.
+    stale = ws.model_copy(update={"lead": cfg.Lead(enabled=True)})
+    r = project_mod.start_project(locs, conn, stale, all_members=True)
+    assert r.members == {"api": "failed:project_archived", "web": "failed:project_archived"}
+    assert r.lead == "failed:project_archived"
+    archived = cfg.load_workspace(locs.workspaces / "demo.toml")
+    assert _refused(lambda: project_mod.start_project(locs, conn, archived)).code == (
+        "project_archived")  # fmt: skip
+    assert conn.execute("SELECT COUNT(*) FROM launch_record").fetchone()[0] == 0
+    assert tmux.find("rub_demo_api") is None and tmux.find("rub_demo_lead") is None
+
+
+def test_rub_up_refuses_an_archived_project(locs: paths.Locations, ws: cfg.Workspace) -> None:
+    """FR-021: `rub up -w` of an archived project starts nothing and says why (exit 3)."""
+    from typer.testing import CliRunner
+
+    from rubban.cli import app
+    from rubban.messages import msg
+    from rubban.service import manage
+
+    manage.archive_project(locs, "demo", source="cli")
+    r = CliRunner().invoke(app, ["up", "-w", "demo"])
+    assert r.exit_code == 3, r.output
+    assert msg("cli:conv.refused.project_archived") in r.output
+    assert tmux.find("rub_demo_lead") is None and tmux.find("rub_demo_api") is None
+    conn = db.connect(locs.database)
+    assert conn.execute("SELECT COUNT(*) FROM launch_record").fetchone()[0] == 0
+
+
+# --- 012 review ERROR-1: a launch reads the project file as it is now, never the caller's copy ---
+
+
+def test_a_launch_runs_in_the_folder_the_project_file_names_now(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """An idle member moved meanwhile starts in its new folder, and the claim is on that folder,
+    even when the caller holds a ``Workspace`` loaded before the move."""
+    from rubban.service import manage
+
+    conn = db.connect(locs.database)
+    moved = tmp_path / "elsewhere" / "api"
+    moved.mkdir(parents=True)
+    manage.relocate_member(locs, "demo", "api", moved, source="cli")
+    stale = ws.member("api")
+    assert stale is not None and stale.path != moved.resolve()  # the caller's copy is old
+    s = conv.start(locs, conn, ws, member="api")
+    launch = repo.get_launch(conn, s.launch_id)
+    assert launch is not None and launch.cwd == str(moved.resolve())
+    c = repo.get_conversation(conn, s.conversation_id)
+    assert c is not None and c.folder == repo.canonical_folder(str(moved))
+    assert repo.folder_holder(conn, repo.canonical_folder(str(moved))) == s.conversation_id
+    assert repo.folder_holder(conn, repo.canonical_folder(str(stale.path))) is None
+    assert started(tmp_path, 1)
+    # The partner shell, opened with the same stale member, also runs in the new folder.
+    from rubban.launch import partner
+
+    opened = partner.open_shell(locs, conn, ws, stale)
+    shell = repo.get_launch(conn, opened.card)
+    assert shell is not None and shell.cwd == str(moved.resolve())
+    partner.kill(shell)
+
+
+def test_a_copy_is_refused_once_the_opt_in_is_off_whatever_the_caller_holds(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    """Constitution II v1.5.0: a separate copy needs the opt-in the project file records now. A
+    caller holding a copy loaded while it was on is refused, and nothing starts."""
+    from rubban.service import manage
+
+    conn = db.connect(locs.database)
+    on = _copies_on(locs, ws)
+    manage.edit_member(locs, "demo", "api", {"worktrees": False}, source="cli")
+    err = _refused(lambda: conv.start(locs, conn, on, member="api", worktree="fix-1"))
+    assert err.code == "worktrees_not_enabled"
+    assert argvs(tmp_path) == []
+    assert conn.execute("SELECT COUNT(*) FROM conversation").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM launch_record").fetchone()[0] == 0

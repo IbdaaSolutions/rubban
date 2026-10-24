@@ -4,7 +4,7 @@
 // width clears a different seeded docs conversation, so runs never disturb one another.
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-import { axeClean, iso, layoutOf, noOverflow, prefer, signIn } from "./demo";
+import { axeClean, freshProject, iso, layoutOf, noOverflow, prefer, say, signIn } from "./demo";
 
 async function asBrother(browser: Browser, path: string): Promise<Page> {
   const other = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -443,4 +443,52 @@ test("Arabic at every width: the copy label, the copy is yours, and the copy opt
   await noOverflow(page);
   await axeClean(page);
   await page.keyboard.press("Escape");
+});
+
+// 012 T029/T035 (US3, US5; SC-002): the Agents page at phone width, on a service of its own: add
+// an agent through the folder picker (no path typed), edit it, archive it, remove it (records
+// kept). Each step is the service's answer, read back from the page.
+test("012: the owner adds, edits, archives and removes an agent from the Agents page at phone width", async ({ page }, info) => {
+  test.skip(!info.project.name.startsWith("phone"), "the phone-width flow");
+  test.setTimeout(120_000);
+  const svc = await freshProject(page, 2, "org");
+  try {
+    await page.goto(`${svc.base}/org/settings/agents`);
+    await expect(page.getByRole("heading", { level: 1, name: say("en", "agents.title") })).toBeVisible();
+    const card = (name: string) => page.locator("li.agent-card", { has: page.getByRole("heading", { level: 3, name, exact: true }) });
+    await expect(card("alpha")).toBeVisible();
+    await expect(card("alpha").locator(".observation, .thread-record-note").first()).toBeVisible(); // observed, or said not yet
+    // Add beta: picked, never typed.
+    await page.getByRole("button", { name: say("en", "agents.add") }).click();
+    const picker = page.locator(".agent-add li.scan-folder");
+    await picker.getByRole("button", { name: say("en", "wizard.folders.browse") }).click();
+    await picker.locator(".folder-picker").getByRole("button", { name: "beta" }).click();
+    await picker.locator(".folder-picker").getByRole("button", { name: say("en", "agents.add_here") }).click();
+    const editor = page.locator(".agent-add section.agent-editor");
+    await expect(editor.getByLabel(say("en", "agent_editor.name"))).toHaveValue("beta");
+    await editor.getByLabel(say("en", "agent_editor.role")).fill("Docs");
+    await page.locator(".agent-add").getByRole("button", { name: say("en", "agents.add") }).click();
+    await expect(card("beta")).toContainText("Docs");
+    await noOverflow(page);
+    await axeClean(page);
+    // Edit its role.
+    await card("beta").getByRole("button", { name: say("en", "presets.edit") }).click();
+    await card("beta").getByLabel(say("en", "agent_editor.role")).fill("API docs");
+    await card("beta").getByRole("button", { name: say("en", "organise.save") }).click();
+    await expect(card("beta")).toContainText("API docs");
+    // Archive it: listed under Archived agents.
+    await card("beta").getByRole("button", { name: say("en", "agents.archive") }).click();
+    await card("beta").locator(".confirm").getByRole("button", { name: say("en", "agents.archive") }).click();
+    const archived = page.locator("section.settings-section", { has: page.getByRole("heading", { level: 2, name: say("en", "agents.archived") }) });
+    await expect(archived.getByRole("heading", { level: 3, name: "beta" })).toBeVisible();
+    // Remove it, its records kept (the default of the two choices).
+    await archived.getByRole("button", { name: say("en", "agents.remove") }).click();
+    await expect(archived.getByRole("radio", { name: say("en", "agents.records_keep") })).toBeChecked();
+    await expect(archived.getByRole("radio", { name: say("en", "agents.records_clear") })).not.toBeChecked();
+    await archived.locator(".confirm").getByRole("button", { name: say("en", "agents.remove") }).click();
+    await expect(page.getByRole("heading", { level: 3, name: "beta" })).toHaveCount(0);
+    await expect(card("alpha")).toBeVisible();
+  } finally {
+    await svc.stop();
+  }
 });

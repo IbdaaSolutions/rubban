@@ -35,6 +35,7 @@ export function AgentTile({
   shown,
   messages,
   mini = false,
+  archived = false,
 }: {
   project: string | null;
   name: string;
@@ -44,6 +45,8 @@ export function AgentTile({
   shown: Shown;
   messages: RoomMessage[] | undefined;
   mini?: boolean;
+  /** 012 FR-015: archived, so it starts nothing until restored; said in words on the tile. */
+  archived?: boolean;
 }) {
   const { t } = useTranslation();
   const text = useStateText();
@@ -85,13 +88,14 @@ export function AgentTile({
     <li
       className={`tile${waiting ? " tile--waiting" : ""}${mini ? " tile--mini" : ""}`}
       data-state={shown.state}
+      data-archived={archived || undefined}
       style={{ ["--id" as string]: identityVar(index) }}
     >
       <article className="tile-card" aria-labelledby={heading}>
         <a
           className="tile-link"
           href={threadHref(project, name)}
-          aria-labelledby={`${heading} ${stateId}`}
+          aria-labelledby={`${heading}${archived ? ` ${heading}-archived` : ""} ${stateId}`}
           aria-describedby={main ? mainId : undefined}
         >
           <div className="tile-h">
@@ -99,6 +103,7 @@ export function AgentTile({
               <Ltr value={name} />
             </h3>
             <LockMark lock={card?.session_lock ?? null} />
+            {archived && <span id={`${heading}-archived`} className="archived-tag">{t("deck.archived_tag")}</span>}
           </div>
           {!mini && role && <span className="tile-role">{role}</span>}
           <span className="tile-state" id={stateId}>

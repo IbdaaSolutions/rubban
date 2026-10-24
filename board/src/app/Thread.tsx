@@ -701,6 +701,13 @@ export function Thread({
           {notice}
         </p>
       )}
+      {/* 012 FR-036: the roster Rubban gives a lead now is not the one this session started with;
+          its next conversation gets the new one. Said only when the service observed it. */}
+      {card?.kind === "lead_session" && card.roster_changed === true && (
+        <p className="thread-notice notice-block" role="note">
+          {t("thread.roster_changed")}
+        </p>
+      )}
       {thread === ROOM && layout === "phone" && !ticket && (
         <TeamStrip
           items={members.map((m) => ({

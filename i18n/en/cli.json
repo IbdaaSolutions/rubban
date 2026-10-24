@@ -5,7 +5,7 @@
     "arg_root": "Workspace root folder (default: current folder).",
     "option_name": "Workspace name (default: derived from the root folder).",
     "option_from": "Create the workspace from a filled-in example file instead of asking.",
-    "option_workspace": "Workspace to use (needed only when more than one exists).",
+    "option_workspace": "Project to act on. Most commands use the only project when just one exists; up, serve and down never pick one, so name it to start or stop a project.",
     "option_json": "Print machine-readable JSON.",
     "member": "Add, edit, remove or rescan workspace members.",
     "member_add": "Add a folder as a member.",
@@ -19,16 +19,16 @@
     "config_export": "Copy the workspace definition to a file you choose (opt-in).",
     "option_export_to": "Destination file (default: inside the workspace root).",
     "option_yes": "Do not ask for confirmation.",
-    "up": "Start the lead (members start when a conversation calls them), and the service.",
+    "up": "Start the board. With --workspace, also start that project's lead (members start when a conversation calls them).",
     "status": "Show each session's observed state, where it came from and how old it is.",
     "attach": "Open a member's (or the lead's) real session in this terminal.",
-    "down": "Stop every session and window Rubban started for the workspace.",
+    "down": "Stop one project's sessions (--workspace), every project and then the board (--all), or only the board (--board). With none of these, show what is running and stop nothing.",
     "serve": "Run the Rubban service (state from hooks and liveness checks).",
     "arg_member": "Member name, or \"lead\".",
     "option_no_lead": "Do not start the lead this time.",
     "option_only": "Also start this member, in a new conversation of its own (repeatable; the lead is then not started).",
     "option_show_config": "Also show each session's command line and excluded instruction files.",
-    "option_keep_service": "Leave the Rubban service running.",
+    "option_keep_service": "With --all: leave the board running.",
     "option_detach": "Run in the background.",
     "lead": "Start or stop the lead session on its own.",
     "lead_start": "Start the lead session (members can already be running).",
@@ -61,7 +61,8 @@
     "project_list": "List every project: whether it runs, how many sessions are up, how many need you, and its last activity.",
     "option_resume_last": "Resume each member's (and the lead's) most recent resumable conversation instead of starting a new one.",
     "option_status_all": "Show every project: running, partly running or stopped, and how many sessions need you.",
-    "option_down_all": "Stop every running project.",
+    "option_down_all": "Stop every running project, then the board.",
+    "option_down_board": "Stop only the board; running agents keep running.",
     "conv_rename": "Give a conversation your own title.",
     "conv_archive": "Archive a stopped conversation: it leaves the list but its record stays.",
     "conv_unarchive": "Bring an archived conversation back to the list.",
@@ -143,7 +144,29 @@
     "option_ticket_resume": "Also resume each member's newest thread in it.",
     "ticket_archive": "Archive a conversation that is not running.",
     "ticket_unarchive": "Bring an archived conversation back (closed).",
-    "ticket_clear": "Delete the record of every thread of a conversation. Claude Code's own history is untouched."
+    "ticket_clear": "Delete the record of every thread of a conversation. Claude Code's own history is untouched.",
+    "folders": "Choose the folders Rubban may scan for agent folders. The board's setup uses the same list.",
+    "folders_add": "Let Rubban scan a folder and everything inside it.",
+    "folders_rm": "Stop Rubban scanning a folder. Agents already inside it keep working.",
+    "folders_list": "Show the folders Rubban may scan.",
+    "arg_folder": "A folder's path (~ and paths relative to here work too).",
+    "member_rename": "Rename a member. Its conversations and old references keep working.",
+    "member_archive": "Archive a member: kept with its settings and records, but never started until restored.",
+    "member_restore": "Bring an archived member back as it was.",
+    "member_relocate": "Move a member to another folder.",
+    "member_refresh": "Accept what is in a member's folder now as its detected signals.",
+    "option_clear_records": "Also delete its records now, instead of keeping them labelled removed.",
+    "option_overlap_yes": "Confirm overlapping folders without asking (for scripts).",
+    "project_archive": "Archive a project: hidden from lists and never started until restored.",
+    "project_restore": "Bring an archived project back.",
+    "project_rm": "Remove a project. Its folders are not touched; its records are kept, labelled removed, until they age out.",
+    "lead_folder": "Choose the folder the lead runs in, or give it back Rubban's own folder (--rubban).",
+    "arg_lead_folder": "The folder the lead runs in.",
+    "option_lead_rubban": "Run the lead in the folder Rubban gives it (the default).",
+    "option_init_lead_folder": "Run the lead in this folder instead of the one Rubban gives it.",
+    "doctor": "Check what Rubban needs on this machine: the tools, the board's address, and whether Claude Code has run in each member's and the lead's folder. It only reports; it never blocks anything.",
+    "purge_removed": "Permanently delete the kept records of every removed member and project. Asks you to type a confirmation word.",
+    "reset": "Stop the board and every project, then permanently delete everything Rubban stores, as on first start. The board stays stopped. Asks you to type a confirmation word."
   },
   "errors": {
     "location": {
@@ -208,7 +231,8 @@
     "nothing_picked": "No members chosen; nothing was saved.",
     "pick_tick": "Tick the folders to make members:",
     "candidate_tick": "{{path}}  [{{signals}}]",
-    "tick_hint": "↑/↓ move · space tick · a all or none · Enter done"
+    "tick_hint": "↑/↓ move · space tick · a all or none · Enter done",
+    "lead_folder": "The lead will run in {{path}}. Rubban writes nothing there."
   },
   "kinds": {
     "claude_md": "CLAUDE.md",
@@ -245,7 +269,15 @@
     "brief_on": "{{name}}: new conversations get the project brief.",
     "brief_off": "{{name}}: new conversations get nothing from the project brief.",
     "worktrees_on": "{{name}}: conversations may now run in separate copies. Claude Code creates each one under {{path}}, inside the member's folder, on its own branch; Rubban never deletes, cleans or merges them.",
-    "worktrees_off": "{{name}}: no new conversation will run in a separate copy. Existing copies stay where they are."
+    "worktrees_off": "{{name}}: no new conversation will run in a separate copy. Existing copies stay where they are.",
+    "renamed": "Member {{old}} is now {{new}}. Its conversations and old references still work.",
+    "archived": "Member {{name}} archived. Its settings and records are kept; bring it back with: rub member restore {{name}}",
+    "restored": "Member {{name}} is back.",
+    "relocated": "Member {{name}} now works in {{path}}.",
+    "relocate_undecided": "  new inherited file, excluded until you keep it: {{path}}",
+    "relocate_rescan": "To keep any of them, run: rub member rescan {{name}}",
+    "refreshed": "What is in the folder of {{name}} now is its accepted baseline.",
+    "records_kept": "Its records are kept, labelled removed, until they age out; its name stays taken until then."
   },
   "workspace": {
     "header": "Workspace {{name}} — root {{root}}",
@@ -295,7 +327,12 @@
     "service_failed": "The Rubban service did not start (for example, its board address is in use). Details: {{log}}",
     "attach_hint": "See it with: rub status   ·   open a session with: rub attach <member>",
     "lead_trust": "The lead's folder is new to Claude Code: accept the trust question once with `rub attach lead` (Rubban never answers it).",
-    "members_on_demand": "members start when a conversation calls them (rub up --all-members starts them all now)"
+    "members_on_demand": "members start when a conversation calls them (rub up --all-members starts them all now)",
+    "needs_workspace": "--all-members, --only, --no-lead and --resume-last belong to a project: name it with --workspace (-w). On its own, rub up starts only the board.",
+    "board_at": "Rubban's board is at {{url}}",
+    "no_project_started": "No project was started. Start one with: rub up -w <project>",
+    "no_account": "No one can sign in to the board yet. Add its owner with: rub user add <name>",
+    "setup_link": "No account yet. Open this link within 15 minutes to create the owner account (it works once):\n  {{link}}\nOr run: rub user add <name>"
   },
   "status": {
     "header": "Workspace {{name}} — service {{service}}",
@@ -339,7 +376,9 @@
       "local": "the folder's local settings",
       "project": "the folder's project settings",
       "user": "your user-level settings"
-    }
+    },
+    "lead_folder_rubban": "lead folder: the one Rubban gives it",
+    "lead_folder_chosen": "lead folder: {{path}} (chosen)"
   },
   "lanes": {
     "working": "Working",
@@ -381,14 +420,35 @@
     "all_or_workspace": "Use --all or --workspace, not both.",
     "nothing_running": "No project is running.",
     "tmux_failed_project": "tmux reported an error while stopping {{name}}; some of its sessions may still be running. Check with: rub status --all",
-    "definition_missing": "The definition of project {{name}} cannot be read; its sessions are stopped by name."
+    "definition_missing": "The definition of project {{name}} cannot be read; its sessions are stopped by name.",
+    "board_alone": "Use --board on its own: it stops only the board, never a project.",
+    "running": "Running: {{names}}",
+    "board_running": "The board is running at {{url}}",
+    "board_not_running": "The board is not running.",
+    "nothing_stopped": "Nothing was stopped. Stop one project with rub down -w <project>, every project and then the board with rub down --all, or only the board with rub down --board.",
+    "board_kept": "The board keeps running (stop it with: rub down --board).",
+    "agents_kept": "Running agents were left as they are; the board shows them again once it is started (rub up).",
+    "keep_service_needs_all": "--keep-service goes only with --all: rub down -w <project> keeps the board running anyway."
   },
   "serve": {
-    "already_running": "The Rubban service is already running."
+    "already_running": "The Rubban service is already running.",
+    "cannot_listen": "The board could not listen on port {{port}}: another program may be using it. Choose another port under [listen] in {{config}}."
   },
   "lead": {
     "stopped": "Lead session stopped. Members keep running.",
-    "not_running": "No lead session was running."
+    "not_running": "No lead session was running.",
+    "folder_set": "The lead now runs in {{path}}. Rubban writes nothing there.",
+    "folder_rubban_set": "The lead runs in the folder Rubban gives it again.",
+    "folder_next_start": "This applies from the lead's next start; a running lead keeps its folder.",
+    "folder_usage": "Give either a folder or --rubban: rub lead folder PATH, or rub lead folder --rubban",
+    "overlap": "{{subject}} and {{agent}} (project {{project}}) work in overlapping folders: {{kind}} ({{path}}).",
+    "overlap_kind": {
+      "equal": "the same folder",
+      "ancestor": "one holds the other",
+      "descendant": "one is inside the other"
+    },
+    "overlap_confirm": "Both will read the instructions in the shared folder and may change the same files. Keep both?",
+    "overlap_cancelled": "Nothing was changed."
   },
   "user": {
     "password": "Password",
@@ -477,7 +537,12 @@
       "busy_elsewhere": "{{member}} is working in another conversation ({{conversation}}). Run it alongside that one with --alongside, or stop that one and move it here with --switch.",
       "already_in_ticket": "This conversation already has a running thread for {{member}}: {{conversation}}.",
       "ticket_closed": "That conversation is closed. Reopen it first: rub ticket reopen <reference>",
-      "prefix_taken": "Another project numbers its conversations with this prefix, now or before. Choose another: rub project set --ticket-prefix <letters>"
+      "prefix_taken": "Another project numbers its conversations with this prefix, now or before. Choose another: rub project set --ticket-prefix <letters>",
+      "agent_archived": "{{member}} is archived, so nothing was started. Restore it first.",
+      "agent_removed": "{{member}} is no longer in this project, so nothing was started.",
+      "project_archived": "This project is archived, so nothing in it starts. Restore it first.",
+      "resetting": "Rubban is being reset right now, so nothing was started. Try again when the reset is done.",
+      "lead_folder_missing": "Nothing was started: the lead's folder {{path}} is missing or can't be opened. Choose another with: rub lead folder PATH, or use Rubban's own: rub lead folder --rubban"
     },
     "bad_title": "A title must have 1 to {{max}} characters and no control characters.",
     "renamed": "Renamed conversation {{id}}.",
@@ -528,7 +593,10 @@
     "no_space": "-",
     "bad_on_off_project": "Use on, off or project, not {{value}}.",
     "remote_control_on": "New sessions start with Remote Control, unless a member or the lead has its own setting.",
-    "remote_control_off": "New sessions start without Remote Control, unless a member or the lead has its own setting."
+    "remote_control_off": "New sessions start without Remote Control, unless a member or the lead has its own setting.",
+    "archived": "Project {{name}} archived. It is hidden from lists and never starts; bring it back with: rub project restore {{name}}",
+    "restored": "Project {{name}} is back.",
+    "removed": "Project {{name}} removed. Its folders were not touched; its records are kept, labelled removed, until they age out."
   },
   "brief": {
     "none": "{{name}} has no brief yet. Write one with: rub brief edit",
@@ -673,5 +741,88 @@
     "unarchived": "Brought {{ref}} back.",
     "confirm_clear": "Delete the record of every thread of {{ref}}?",
     "cleared": "Cleared {{ref}} ({{count}} message(s) deleted)."
+  },
+  "manage": {
+    "not_found": "That project does not exist.",
+    "agent_live": "Nothing was changed: {{name}} has work running or starting (a conversation, a side window or a request to bring it in). Stop it first, then try again.",
+    "project_live": "Nothing was changed: sessions of this project are running or starting ({{sessions}}). Stop them first, then try again.",
+    "name_held": "The name {{name}} is still held: it is a renamed member's former name, or kept records use it. Choose another name.",
+    "name_taken": "The name {{name}} is already in use. Choose another name.",
+    "stale": "The project changed meanwhile, so nothing was saved. Look at it as it is now, then try again.",
+    "resetting": "Rubban is being reset right now, so nothing was changed. Try again when the reset is done.",
+    "liveness_unknown": "Rubban could not tell whether {{name}} has a session running (tmux did not answer), so nothing was changed. Try again.",
+    "rename_unfinished": "A rename in {{project}} isn't finished, and nothing else in that project can be changed until it is. Try again, or check with: rub status",
+    "lead_folder_missing": "{{path}} can't be the lead's folder: it does not exist or can't be opened.",
+    "lead_folder_rubban": "That folder can't be the lead's: it is one of the folders where Rubban keeps its own files. Choose another, or leave the lead in the folder Rubban gives it: rub lead folder --rubban",
+    "path_changed": "{{path}} is no longer there: it was moved or deleted since the scan. Scan again, then try again.",
+    "outside_scan_folders": "That folder is outside the folders Rubban may scan. First add a folder that holds it: rub folders add <path>",
+    "bad_field": "These settings can't be changed this way: {{fields}}.",
+    "path_not_absolute": "Give the full path, starting with / or ~: {{path}}",
+    "list_separator": ", ",
+    "not_a_folder": "{{path}} is not a folder, or it does not exist.",
+    "rubban_folder": "Rubban never scans {{path}}: it holds Rubban's own files, Claude Code's settings or credentials. Choose another folder.",
+    "refused_by_system": "macOS refused {{hint_app}} access to {{path}}. Allow {{hint_app}} in System Settings, Privacy & Security, Files and Folders, then try again.",
+    "folder_unreadable": "Rubban can't open {{path}}: its permissions don't let your user account read it. Change them, then try again.",
+    "scan_folder_unknown": "{{path}} is not one of the folders Rubban may scan. See them with: rub folders list",
+    "overlap_unconfirmed": "Nothing was saved: the lead's folder and an agent's folder overlap, and that must be confirmed first."
+  },
+  "folders": {
+    "added": "Rubban may now scan {{path}}.",
+    "removed": "Rubban no longer scans {{path}}. Agents already inside it keep working.",
+    "none": "No folders yet. Add one with: rub folders add <path>",
+    "item_board": "{{path}} (added from the board, {{at}})",
+    "item_cli": "{{path}} (added from the command line, {{at}})",
+    "refused_no_app": "The system refused Rubban access to {{path}}. On a Mac, allow the app you started Rubban from in System Settings, Privacy & Security, Files and Folders, then try again."
+  },
+  "doctor": {
+    "checked_at": "Readiness, checked {{at}}",
+    "group": {
+      "board": "Board",
+      "agents": "Starting members and the lead",
+      "terminal": "Web terminal",
+      "folders": "Member and lead folders"
+    },
+    "listen": "  Address: {{address}} ({{mode}}; from {{source}}, checked {{at}})",
+    "mode": {
+      "loopback": "this machine only",
+      "private": "this machine and its private network addresses",
+      "addresses": "the addresses listed in the settings"
+    },
+    "source": {
+      "settings": "the service settings",
+      "service": "the running service",
+      "claude_project_history": "Claude Code's project history",
+      "filesystem": "the folder itself"
+    },
+    "tool": {
+      "found": "  {{tool}}: version {{found}} found, {{needed}} or later needed (asked with {{source}}, checked {{at}})",
+      "too_old": "  {{tool}}: version {{found}} is too old, {{needed}} or later needed (asked with {{source}}, checked {{at}})",
+      "missing": "  {{tool}}: not found on PATH; {{needed}} or later needed (checked {{at}})",
+      "unknown": "  {{tool}}: unknown, it did not tell its version in time (asked with {{source}}, checked {{at}})"
+    },
+    "folder": "  {{project}} / {{agent}}: {{state}}; Claude Code ran here: {{seen}} (from {{source}}, checked {{at}})",
+    "state": {
+      "present": "present",
+      "missing": "missing",
+      "unreadable": "its permissions don't let Rubban read it",
+      "refused": "the system refused access"
+    },
+    "seen": {
+      "yes": "seen before",
+      "no": "not yet",
+      "unknown": "unknown"
+    },
+    "no_folders": "  No project yet, so there are no folders to check."
+  },
+  "danger": {
+    "confirm_word": "delete",
+    "type_word": "Type {{word}} to go ahead (anything else cancels)",
+    "not_confirmed": "Cancelled: the word did not match, so nothing was deleted.",
+    "purge_explain": "This permanently deletes the kept records of every removed member and project: their threads with messages, replies, plans, attachments and notes, and the conversations in which a removed member was the only one. A conversation shared with other members stays, showing the removed member as removed. Nothing of current members or projects is deleted, and no member or lead folder is touched.",
+    "purged": "Deleted: removed members {{agents}}, removed projects {{projects}}, threads {{threads}}, conversations {{tickets}}, attachments {{attachments}}.",
+    "reset_explain": "This stops the board and every project, then permanently deletes everything Rubban stores: projects and members, conversations, threads, plans, attachments, change records, the folders Rubban may scan, accounts and sign-ins. Kept: rubban.toml (listening, terminal and console settings). No member or lead folder is touched, nor anything of Claude Code's own.",
+    "reset_blocked": "Nothing was deleted: these sessions did not stop: {{sessions}}. Stop them, then run rub reset again.",
+    "reset_unknown": "Nothing was deleted: tmux could not be read, so Rubban cannot tell whether every session stopped. Run rub reset again once tmux answers.",
+    "reset_done": "Rubban was reset. Kept: {{kept}}. The board is stopped; rub up starts it at first start, with a link to create the owner account."
   }
 }

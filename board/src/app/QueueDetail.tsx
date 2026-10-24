@@ -16,7 +16,7 @@ import { ROOM, useLive } from "./live";
 import { Messages } from "./Messages";
 import { kindKey, queueHref, targetOf, type QueueEntry } from "./Queue";
 import type { Layout } from "./layout";
-import { RequestDetail } from "./AgentRequest";
+import { RequestDetail, type InPlace } from "./AgentRequest";
 import { threadHref } from "./router";
 
 // One queue item in full (005 US1): a permission with the exact command and its answers, a reply
@@ -32,6 +32,8 @@ type Props = {
   previous: QueueEntry | null;
   next: QueueEntry | null;
   layout: Layout;
+  /** 012 US9: shown over the page (NeedsYouOverlay) rather than as Home's open item. */
+  inPlace?: InPlace | null;
 };
 
 /** 011: a lead's request for an agent is decided in its own view; a session's card, here. */
@@ -48,6 +50,7 @@ function CardDetail({
   previous,
   next,
   layout,
+  inPlace = null,
 }: {
   entry: Exclude<QueueEntry, { kind: "agent_request" }> | null;
   index: number | null; // null: the item is no longer in the queue (a reply held after reading)
@@ -55,6 +58,7 @@ function CardDetail({
   previous: QueueEntry | null;
   next: QueueEntry | null;
   layout: Layout;
+  inPlace?: InPlace | null;
 }) {
   const { t, i18n } = useTranslation();
   const { summaryRevision, online } = useLive();
@@ -65,7 +69,8 @@ function CardDetail({
   const [reply, setReply] = useState<{ key: string; message: RoomMessage | null } | null>(null);
   const generation = useRef(0);
   // The live session pane beside the item (wide), hidden or shown as beside threads.
-  const contextHidden = useContextHidden();
+  // Over the page (US9) there is no pane beside it: the session is one action away instead.
+  const contextHidden = useContextHidden() || inPlace !== null;
   const showContext = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (contextHidden && takeContextFocus("opener")) showContext.current?.focus();
@@ -126,7 +131,7 @@ function CardDetail({
     return (
       <section className="queue-detail queue-detail-empty">
         <p className="empty">{t("queue.gone")}</p>
-        {layout === "phone" && (
+        {layout === "phone" && !inPlace && (
           <a className="button" href="/">
             {t("queue.back")}
           </a>
@@ -167,8 +172,8 @@ function CardDetail({
 
   return (
     <div className="queue-detail-wrap">
-      <section className="queue-detail" aria-labelledby="queue-detail-title">
-        {layout === "phone" && (
+      <section className="queue-detail" aria-labelledby={inPlace ? undefined : "queue-detail-title"}>
+        {layout === "phone" && !inPlace && (
           <nav className="queue-pager" aria-label={t("queue.label")}>
             <a className="button button-quiet icon-button" href="/" aria-label={t("queue.back")}>
               <Icon name="back" />
@@ -205,9 +210,9 @@ function CardDetail({
                 <Ltr value={entry.item.ref} />
               </span>
             )}
-            {layout !== "phone" && position && <span>{position}</span>}
+            {layout !== "phone" && !inPlace && position && <span>{position}</span>}
           </p>
-          {layout === "wide" && contextHidden && (
+          {layout === "wide" && contextHidden && !inPlace && (
             <button
               ref={showContext}
               id="context-show"
@@ -220,7 +225,7 @@ function CardDetail({
               <span className="label">{t("context.open")}</span>
             </button>
           )}
-          <h1 id="queue-detail-title" className="thread-title">
+          <h1 id={inPlace ? inPlace.titleId : "queue-detail-title"} className="thread-title">
             {answered ? t("queue.gone") : title}
           </h1>
           {!answered && (
@@ -242,7 +247,15 @@ function CardDetail({
             </p>
           ) : entry.kind === "permission" ? (
             waiting ? (
-              <PermissionCard project={project} thread={thread} name={name} card={waiting} form={layout === "phone" ? "touch" : "full"} />
+              <PermissionCard
+                project={project}
+                thread={thread}
+                name={name}
+                card={waiting}
+                form={layout === "phone" ? "touch" : "full"}
+                onDone={inPlace?.onAnswered}
+                onTerminal={inPlace?.onTerminal}
+              />
             ) : (
               null
             )
@@ -255,7 +268,9 @@ function CardDetail({
           ) : (
             <>
               {reason && <p className="thread-record-note">{reason}</p>}
-              {live?.error && <PermissionCard project={project} thread={thread} name={name} card={live} />}
+              {live?.error && (
+                <PermissionCard project={project} thread={thread} name={name} card={live} onDone={inPlace?.onAnswered} onTerminal={inPlace?.onTerminal} />
+              )}
             </>
           )}
           <p className="action-buttons">
@@ -264,9 +279,9 @@ function CardDetail({
             </a>
           </p>
         </div>
-        {layout !== "wide" && (
+        {(layout !== "wide" || inPlace) && (
           <div className="queue-detail-foot">
-            <SessionControl target={targetOf(project, entry.item, name)} variant="block" />
+            <SessionControl target={targetOf(project, entry.item, name)} variant="block" onTerminal={inPlace?.onTerminal} showReasons />
           </div>
         )}
       </section>

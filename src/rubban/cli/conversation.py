@@ -72,6 +72,12 @@ REFUSALS: dict[str, Exit] = {
     "already_in_ticket": Exit.CONFLICT,
     "ticket_closed": Exit.PRECONDITION,
     "prefix_taken": Exit.CONFLICT,
+    # 012: the launch guard (FR-015, FR-021, research R11)
+    "agent_archived": Exit.PRECONDITION,
+    "agent_removed": Exit.PRECONDITION,
+    "project_archived": Exit.PRECONDITION,
+    "lead_folder_missing": Exit.PRECONDITION,  # a chosen lead folder gone (012 FR-039)
+    "resetting": Exit.PRECONDITION,
 }
 
 
@@ -81,7 +87,7 @@ REFUSALS: dict[str, Exit] = {
 def _open() -> tuple[paths.Locations, sqlite3.Connection, list[str]]:
     """The state database, after the state folder has been checked against every project's
     root and members (conversations are addressed across projects; Constitution II)."""
-    locs, names = ready_all(locations())
+    locs, names = ready_all(locations(), include_archived=True)  # their records stay readable
     if not names:
         fail(Exit.PRECONDITION, "cli:errors.no_workspaces")
     return locs, db.connect(locs.database), names

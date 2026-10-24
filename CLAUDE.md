@@ -18,7 +18,9 @@ workspace member folder, plus a lead session and a live board.
   Rubban's config/state folders, never here.
 - Every user-visible board string comes from `i18n/` and is added to every locale in the
   same change (Constitution XI).
-- A check counts only once it has been shown to fail on known-bad input.
+- Keep tests few: one or two per behaviour that matters (security rules, data safety, the main
+  path), not a case per refusal or per input. Run them once when a task is done. Do not break
+  code on purpose to prove a test can fail.
 - Feature work follows spec-kit: specify → clarify → plan → tasks → implement.
 
 ## Quick commands
