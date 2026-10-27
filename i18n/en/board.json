@@ -1979,6 +1979,8 @@
   "in_place": {
     "close": "Close",
     "inline_label": "What needs you in this conversation",
+    "inline_more_one": "{{count}} more waiting: open",
+    "inline_more_other": "{{count}} more waiting: open",
     "open": "Open item"
   },
   "readiness": {

@@ -2099,6 +2099,12 @@
   "in_place": {
     "close": "أغلق",
     "inline_label": "ما ينتظرك في هذه المحادثة",
+    "inline_more_few": "تنتظر {{count}} طلبات أخرى: افتحها",
+    "inline_more_many": "تنتظر {{count}} طلبًا آخر: افتحها",
+    "inline_more_one": "ينتظر طلب آخر: افتحه",
+    "inline_more_other": "تنتظر {{count}} طلب آخر: افتحها",
+    "inline_more_two": "ينتظر طلبان آخران: افتحهما",
+    "inline_more_zero": "لا شيء آخر ينتظر",
     "open": "افتح"
   },
   "readiness": {

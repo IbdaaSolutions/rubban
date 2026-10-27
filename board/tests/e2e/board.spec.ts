@@ -2258,22 +2258,27 @@ test("the Lead's request waits in Needs you; deciding it is its own action (FR-0
 
 // --- 012 US9: what needs you, answered where you are (SC-011) ---------------------------------
 
-/** One Lead's request shown to the board as the service would send it (the demo's Lead never
- *  asks), until `gone()`: the next summary leaves it out, as after an answer anywhere. */
-async function leadRequest(page: Page, id: string, ref: string) {
-  const item = { kind: "agent_request", request: id, ticket: `t-${id}`, ref, title: "Where are we with the pricing page?", agent: "docs",
-    requested_at: new Date(Date.now() - 60_000).toISOString(), holders: [] };
-  let present = true;
+/** The Lead's requests shown to the board as the service would send them (the demo's Lead never
+ *  asks): one per agent in `agents`, in the same conversation, the first the oldest. Each stays
+ *  until answered: the next summary leaves it out, as after an answer anywhere. One agent's
+ *  request has the id `id`; several have `<id>-<agent>`. */
+async function leadRequest(page: Page, id: string, ref: string, alone = false, agents: readonly string[] = ["docs"]) {
+  const items = agents.map((agent, i) => ({
+    kind: "agent_request", request: agents.length === 1 ? id : `${id}-${agent}`, ticket: `t-${id}`, ref,
+    title: "Where are we with the pricing page?", agent,
+    requested_at: new Date(Date.now() - 60_000 * (agents.length + 1 - i)).toISOString(), holders: [],
+  }));
+  const present = new Set(items.map((i) => i.request));
   let last: string | null = null;
   let send: ((m: string) => void) | null = null;
   const shape = (m: string) => {
     const data = JSON.parse(m) as { type?: string; projects?: { project: string; needs_you: number; needs_you_items: unknown[] }[] };
-    if (data.type === "summary" && present)
-      for (const p of data.projects ?? [])
-        if (p.project === "harbour") {
-          p.needs_you_items = [...p.needs_you_items, item];
-          p.needs_you += 1;
-        }
+    if (data.type === "summary")
+      for (const p of data.projects ?? []) {
+        if (alone) [p.needs_you_items, p.needs_you] = [[], 0]; // only these requests: answered, the overlay closes
+        const shown = items.filter((i) => present.has(i.request));
+        if (p.project === "harbour") [p.needs_you_items, p.needs_you] = [[...p.needs_you_items, ...shown], p.needs_you + shown.length];
+      }
     return JSON.stringify(data);
   };
   await page.routeWebSocket("**/api/v1/live", (ws) => {
@@ -2287,16 +2292,23 @@ async function leadRequest(page: Page, id: string, ref: string) {
     });
   });
   const decided: unknown[] = [];
-  const gone = () => {
-    present = false; // answered: the next summary leaves it out
-    if (last && send) send(shape(last)); // the summary again, without it
+  /** Which requests were answered, in order. */
+  const answered: string[] = [];
+  for (const { request } of items)
+    await page.route(`**/api/v1/agent-requests/${request}`, async (route) => {
+      const body = route.request().postDataJSON() as { decision: string };
+      decided.push(body);
+      answered.push(request);
+      await route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ request, decision: body.decision }) });
+      present.delete(request); // answered: the next summary leaves it out
+      if (last && send) send(shape(last)); // the summary again, without it
+    });
+  /** The Lead asks again (the same requests shown anew). */
+  const again = () => {
+    for (const i of items) present.add(i.request);
+    if (last && send) send(shape(last));
   };
-  await page.route(`**/api/v1/agent-requests/${id}`, async (route) => {
-    decided.push(route.request().postDataJSON());
-    await route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ request: id, decision: "approve" }) });
-    gone();
-  });
-  return { decided };
+  return { decided, answered, again };
 }
 
 /** What must not move when an item is answered in place (FR-041): the address, the draft, the scroll. */
@@ -2346,6 +2358,130 @@ test("SC-011: a request approved from Needs you leaves the same page and draft; 
   }
   await expect(page).toHaveURL(/\/harbour\/HA-3$/);
   expect(await place(page)).toEqual(before);
+});
+
+test("FR-040: in its own conversation, the Lead's request shows above the message box unasked, and is answered there; approved from Needs you or inline, the owner stays put (SC-011)", async ({ page }) => {
+  const rq = await leadRequest(page, "rq-inline", "HA-3", true);
+  const approve = say("en", "request.approve");
+  // Where the owner is: its address, the left pane's tab, what the conversation shows, the draft.
+  const where = async () => ({
+    url: page.url(),
+    tab: isPhone(page) ? null : await page.locator(".pane-tabs [aria-current=page]").innerText(),
+    title: await page.locator("#thread-title").innerText(),
+    draft: await page.locator("textarea.message-box").inputValue(),
+  });
+  // Reached from the Agents tab's list, as people do: a step back too many lands there.
+  await signIn(page, "/harbour/agents");
+  // The Lead's live session, opened as the agent (not by the conversation's address): its thread
+  // is HA-3's, so the request for HA-3 shows above its box all the same.
+  await page.goto("/harbour/agents/lead");
+  const inline = page.locator("section.needs-inline");
+  const card = inline.getByRole("group", { name: say("en", "queue.title.agent_request", { agent: "docs" }) });
+  await expect(card).toBeVisible(); // nothing clicked
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.locator("textarea.message-box").fill("Draft kept");
+  let before = await where();
+  await card.getByRole("button", { name: approve, exact: true }).click();
+  await expect.poll(() => rq.decided).toEqual([{ decision: "approve", choice: "start" }]);
+  await expect(card).toHaveCount(0);
+  await expect(page).toHaveURL(/\/harbour\/agents\/lead$/); // answered in place
+  expect(await where()).toEqual(before);
+  // The conversation's own page: the same request opened over it from Needs you (the left pane's
+  // row; a phone's header count), approved there; the overlay closes and the page stays.
+  rq.again();
+  await page.goto("/harbour/HA-3");
+  await page.locator("textarea.message-box").fill("Draft kept");
+  before = await where();
+  await (isPhone(page) ? page.locator("header a.pill-attention") : page.locator("a.request-row")).click();
+  const overlay = page.getByRole("dialog", { name: say("en", "queue.title.agent_request", { agent: "docs" }) });
+  await overlay.getByRole("button", { name: approve, exact: true }).click();
+  await expect.poll(() => rq.decided.length).toBe(2);
+  await expect(overlay).toHaveCount(0);
+  await expect(page).toHaveURL(/\/harbour\/HA-3$/);
+  expect(await where()).toEqual(before);
+  await page.goBack(); // the step before is the Lead's session, never skipped to
+  await expect(page).toHaveURL(/\/harbour\/agents\/lead$/);
+});
+
+test("FR-040: four requests from one Lead turn show the first above the box and a button for the rest, each answered alone; the overlay counts them down (SC-011)", async ({ page }) => {
+  // The Lead ran `rub ticket request-agent <member>` for four members in one turn: four pending
+  // requests in HA-3 (one per agent: asking for the same agent twice is one request, repo unit test).
+  const agents = ["docs", "site", "infra", "billing"];
+  const rq = await leadRequest(page, "rq-four", "HA-3", true, agents);
+  const titled = (agent: string) => say("en", "queue.title.agent_request", { agent });
+  const approve = say("en", "request.approve");
+  const position = (n: number, total: number) => say("en", "queue.position", { n: String(n), total: String(total) });
+  const box = page.locator("textarea.message-box");
+  const cards = page.locator("section.needs-inline .needs-inline-card");
+  const more = page.locator("section.needs-inline .needs-inline-more");
+  const where = async () => ({
+    url: page.url(),
+    tab: isPhone(page) ? null : await page.locator(".pane-tabs [aria-current=page]").innerText(),
+    title: await page.locator("#thread-title").innerText(),
+    draft: await box.inputValue(),
+  });
+  // The box stays on screen above the stack, above a phone's bottom tabs, nothing sideways.
+  const boxInView = async () => {
+    const b = await box.boundingBox();
+    const floor = isPhone(page) ? ((await page.locator(".bottom-tabs").boundingBox())?.y ?? 0) : (page.viewportSize()?.height ?? 0);
+    expect(b).not.toBeNull();
+    expect((b?.y ?? 0) + (b?.height ?? 0)).toBeLessThanOrEqual(floor);
+    await noOverflow(page);
+  };
+  await signIn(page, "/harbour/agents");
+  for (const path of ["/harbour/agents/lead", "/harbour/HA-3"]) {
+    await page.goto(path);
+    await expect(cards).toHaveCount(1);
+    await expect(more).toHaveText(say("en", "in_place.inline_more_other", { count: "3" }));
+    const card = cards.first();
+    await expect(card).toContainText(titled("docs"));
+    await expect(card.getByRole("button", { name: approve, exact: true })).toHaveCount(1);
+    await expect(card.getByRole("button", { name: say("en", "request.decline"), exact: true })).toHaveCount(1);
+    await boxInView();
+  }
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await axeClean(page);
+  if (isPhone(page)) await expect(page.locator(".bottom-tabs .count")).toHaveText("4");
+  else await expect(page.locator("a.request-row")).toHaveCount(4);
+  await expect(page.locator("header a.pill-attention")).toContainText(say("en", "header.needs_you_other", { count: "4" }));
+  // Approving the first leaves the other three as they were, and the page as it was.
+  await box.fill("Draft kept");
+  const before = await where();
+  await cards.first().getByRole("button", { name: approve, exact: true }).click();
+  await expect.poll(() => rq.answered).toEqual(["rq-four-docs"]);
+  await expect(cards.first()).toContainText(titled("site"));
+  await expect(more).toHaveText(say("en", "in_place.inline_more_other", { count: "2" }));
+  expect(await where()).toEqual(before);
+  await boxInView();
+  // From Needs you: "1 of 4"; Back closes it; each answer counts down; the last closes it.
+  rq.again();
+  await expect(more).toHaveText(say("en", "in_place.inline_more_other", { count: "3" }));
+  await more.click();
+  await expect(page.getByRole("dialog").locator(".needs-overlay-head .queue-position")).toHaveText(position(2, 4));
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const open = () => (isPhone(page) ? page.locator("header a.pill-attention") : page.locator("a.request-row").first()).click();
+  const overlay = page.getByRole("dialog");
+  const pos = overlay.locator(".needs-overlay-head .queue-position");
+  await open();
+  await expect(pos).toHaveText(position(1, 4));
+  await noOverflow(page);
+  await page.goBack();
+  await expect(overlay).toHaveCount(0);
+  expect(await where()).toEqual(before);
+  await open();
+  await expect(pos).toHaveText(position(1, 4));
+  await overlay.getByRole("button", { name: say("en", "request.decline"), exact: true }).click();
+  await expect(pos).toHaveText(position(1, 3));
+  for (const left of [2, 1]) {
+    await overlay.getByRole("button", { name: approve, exact: true }).click();
+    await expect(pos).toHaveText(position(1, left));
+  }
+  await overlay.getByRole("button", { name: approve, exact: true }).click();
+  await expect(overlay).toHaveCount(0);
+  expect(rq.decided.slice(1).map((d) => (d as { decision: string }).decision)).toEqual(["decline", "approve", "approve", "approve"]);
+  await expect(cards).toHaveCount(0);
+  expect(await where()).toEqual(before);
 });
 
 test("a conversation's ⋯: rename it everywhere, close and reopen it, and who may bring agents in (T028, T034, FR-014a)", async ({ page }) => {

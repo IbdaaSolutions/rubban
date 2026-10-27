@@ -13,9 +13,11 @@ Rubban is a personal, local-first tool. It does not replace Claude Code. It star
 - **`rub init`** scans a workspace root for candidate folders: git repositories, `CLAUDE.md`,
   `AGENTS.md`, `.claude/` and spec-kit setups. You pick the members. Instruction files a member
   would inherit from parent folders are listed, and you choose which ones to keep.
-- **`rub up`** starts one `claude` session per member (cwd = the member folder, so it loads only
-  that member's rules), each member's side windows (a dev server, for example), the lead, and the
-  Rubban service.
+- **`rub up`** starts the Rubban service and the board, nothing else: no agent starts until you
+  start a project. On a fresh host it prints a one-time link that creates your owner account.
+  **`rub up -w <project>`** starts that project's lead; members start when a conversation calls
+  them (cwd = the member folder, so each loads only that member's rules), with their side windows
+  (a dev server, for example).
 - **`rub status`**, **`rub attach <member>`** and **`rub down`** do what they say. Plain
   `tmux attach` also works, because these are ordinary tmux sessions.
 - **The board** opens on what needs you across every project (permission questions first, then
@@ -303,19 +305,57 @@ command text.
 ## Requirements
 
 - macOS (Apple silicon is the tested platform), tmux ≥ 3.7, Python ≥ 3.14, uv
-- Claude Code ≥ 2.1.303, signed in by you
+- Node.js with npm, to build the board once after cloning (the build output is not in the repo)
+- Claude Code ≥ 2.1.303, signed in by you (needed when you start a project's agents, not to start
+  the board)
 - Optional: ttyd ≥ 1.7.7 for the in-browser terminal
 
 ## Install
 
+### Quick start from a fresh clone
+
 ```bash
-uv tool install .      # from a checkout; the built board ships inside the package
-rub -h
-rub up                 # starts the board and prints a one-time setup link for the owner account
-# or on the host: rub user add owner   (the first board user becomes the owner)
-rub init ~/path/to/workspace-root      # or use the board's wizard
-rub up -w <project>    # start a project's agents
+git clone <repository-url> rubban && cd rubban
+(cd board && npm ci && npm run build)   # builds the board into src/rubban/service/static
+uv tool install .                        # installs `rub`; the built board ships inside the package
+rub up                                   # starts the board and prints a one-time setup link
 ```
+
+Build the board **before** `uv tool install .`: the build output is git-ignored, so a fresh clone
+has no board until you build it, and an install made without it has no web page to serve.
+
+1. Open the setup link `rub up` printed (it works once and expires after 15 minutes). Choose a
+   username and a password of at least 12 characters, and type it twice. That account is the
+   owner. Prefer the terminal? `rub user add <name>` creates the first account on the host.
+2. The wizard walks you through your first project: it checks the computer (tmux, Claude Code),
+   asks which folders Rubban may look inside (it never opens credential folders and writes
+   nothing in your repositories), finds candidate agents, lets you review each one and choose the
+   lead's folder, then creates the project. The CLI alternative is `rub init <workspace-root>`.
+3. Start the project from the board's Home, or with `rub up -w <project>`. Starting agents needs
+   `claude` and tmux and runs your own signed-in Claude Code.
+
+Rubban keeps its settings and records in your user's config and state folders (on macOS,
+`~/Library/Application Support/rubban`; set `RUBBAN_CONFIG_DIR` and `RUBBAN_STATE_DIR` to put them
+elsewhere, for example to try it in a throwaway folder). Nothing private is written in the
+repository.
+
+**Starting over.** `rub reset` (or Settings → Danger zone) stops every project and deletes all of
+Rubban's records and project files, keeping only `rubban.toml` and your private denylist. It never
+touches your repositories. The next `rub up` prints a new setup link.
+
+### Updating
+
+After `git pull`, rebuild the board and reinstall, then restart the board so it loads the new
+code. Agents keep running when only the board stops:
+
+```bash
+(cd board && npm ci && npm run build)
+uv tool install --reinstall .
+rub down --board && rub up
+```
+
+The first start after an update migrates the database in place. Keep a copy of the state folder
+first if you want a way back.
 
 The board listens on `127.0.0.1:8420` by default. To reach it from other devices on your LAN or
 VPN, set `listen.host = "private"` (loopback plus every private address of this machine), or put

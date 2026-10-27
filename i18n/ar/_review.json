@@ -10971,6 +10971,12 @@
         "ar": "أو اجعل أحد هذه المجلدات مجلد القائدة: تعمل القائدة فيه، ولا يكون وكيلًا.",
         "en": "Or make one of them the lead's folder: the lead works there, and that folder is not an agent.",
         "note": "New (012). Follows wizard.agents.note; أحد هذه المجلدات = the found folders. Unconfirmed."
+      },
+      {
+        "key": "board:in_place.inline_more",
+        "ar": "تنتظر {{count}} طلبات أخرى: افتحها",
+        "en": "{{count}} more waiting: open",
+        "note": "New (FR-040 button under the first inline request; opens the overlay at the next). Six plural forms composed in Arabic; says requests waiting, not a word-for-word copy. Unconfirmed."
       }
     ]
   },

@@ -79,10 +79,20 @@
   gap: var(--space-2);
   padding-inline: var(--space-3);
   padding-block-start: var(--space-2);
+  /* Several at once (the Lead asking for four agents in one turn) never push the message box
+     off a phone's screen or squeeze the conversation away: the stack scrolls in its own frame. */
+  flex-shrink: 0;
+  max-block-size: min(40dvh, 22rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .needs-inline-card .queue-ref {
   margin-inline-start: var(--space-2);
   font-weight: 400;
   color: var(--ink-soft);
+}
+
+.needs-inline-more {
+  align-self: flex-start;
 }

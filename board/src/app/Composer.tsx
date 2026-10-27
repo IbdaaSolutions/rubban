@@ -269,7 +269,7 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
   };
 
   // 012 FR-040: what needs you in this conversation, above the message box as it arrives.
-  const inline = <NeedsInline card={card?.id ?? null} />;
+  const inline = <NeedsInline thread={thread} card={card?.id ?? null} />;
   if (disabled)
     return (
       <>
