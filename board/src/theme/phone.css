@@ -355,9 +355,9 @@
   flex: none;
 }
 
-/* --- the phone's message box: one row (FR-008) -------------------------------------------- */
+/* --- the message box: one row at every size (FR-008) ----------------------------------------- */
 
-.composer.is-phone {
+.composer.is-one-row {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) auto;
   grid-template-areas:
@@ -370,49 +370,49 @@
   padding: var(--space-1) var(--space-2) var(--space-2);
 }
 
-.composer.is-phone > .composer-status {
+.composer.is-one-row > .composer-status {
   grid-area: line;
   min-block-size: 0;
   padding-inline: var(--space-1);
   font-size: var(--text-xs);
 }
 
-.composer.is-phone > .recipients {
+.composer.is-one-row > .recipients {
   grid-area: recip;
   gap: var(--space-1);
 }
 
 /* the lead's own thread says who it goes to in its title: only the mentions and @ here */
-.composer.is-phone .recipients-label,
-.composer.is-phone .recipients > .chip-static {
+.composer.is-one-row .recipients-label,
+.composer.is-one-row .recipients > .chip-static {
   display: none;
 }
 
-.composer.is-phone .recipients .chip {
+.composer.is-one-row .recipients .chip {
   min-block-size: var(--touch);
 }
 
-.composer.is-phone > .composer-locked {
+.composer.is-one-row > .composer-locked {
   grid-area: lock;
 }
 
-.composer.is-phone > .saved-prompts-fold {
+.composer.is-one-row > .saved-prompts-fold {
   grid-area: prompts;
 }
 
-.composer.is-phone > .composer-box {
+.composer.is-one-row > .composer-box {
   grid-area: box;
 }
 
-.composer.is-phone > .composer-foot {
+.composer.is-one-row > .composer-foot {
   display: contents;
 }
 
-.composer.is-phone .attach-compact {
+.composer.is-one-row .attach-compact {
   grid-area: attach;
 }
 
-.composer.is-phone .composer-send {
+.composer.is-one-row .composer-send {
   grid-area: send;
   margin: 0;
   min-inline-size: var(--touch);
@@ -421,7 +421,7 @@
   justify-content: center;
 }
 
-.composer.is-phone .composer-box textarea {
+.composer.is-one-row .composer-box textarea {
   resize: none;
   min-block-size: var(--touch);
   max-block-size: 40dvh;
@@ -515,7 +515,7 @@ html[data-keyboard="open"] .shell > .bottom-tabs {
   display: none;
 }
 
-.composer.is-phone .message-box::placeholder {
+.composer.is-one-row .message-box::placeholder {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -637,4 +637,21 @@ html[data-keyboard="open"] .shell > .bottom-tabs {
 .queue-step-blank {
   display: inline-block;
   inline-size: var(--touch);
+}
+
+/* beside a pane, @ Mention and its chips join the box's row: one row, not two */
+@media (min-width: 48rem) {
+  .composer.is-one-row {
+    padding: var(--space-2) var(--space-4) var(--space-3);
+    grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "line line line line line"
+      "lock lock lock lock lock"
+      "prompts attach recip box send";
+  }
+
+  .composer.is-one-row > .recipients {
+    align-self: center;
+    max-inline-size: 22rem;
+  }
 }

@@ -1,17 +1,18 @@
 import { useSyncExternalStore } from "react";
 
 // Whether this viewer hid the live session pane beside threads (wide layout). One choice for
-// every thread, kept on this device; shown unless hidden. Focus follows the toggle: hiding moves
-// it to the thread header's "Live session" button, showing moves it into the pane.
-const KEY = "rubban.context.hidden";
+// every thread, kept on this device; hidden unless shown: its facts are the session strip's, so
+// the conversation keeps the width (a file or a tool still opens it). Focus follows the toggle:
+// hiding moves it to the thread header's "Live session" button, showing moves it into the pane.
+const KEY = "rubban.context.shown";
 const listeners = new Set<() => void>();
 let pending: "pane" | "opener" | null = null;
 
 function read(): boolean {
   try {
-    return localStorage.getItem(KEY) === "1";
+    return localStorage.getItem(KEY) !== "1";
   } catch {
-    return false; // storage unavailable: shown
+    return true; // storage unavailable: hidden
   }
 }
 
@@ -21,8 +22,8 @@ export function setContextHidden(value: boolean): void {
   hidden = value;
   pending = value ? "opener" : "pane";
   try {
-    if (value) localStorage.setItem(KEY, "1");
-    else localStorage.removeItem(KEY);
+    if (value) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, "1");
   } catch {
     // kept for this page only
   }
@@ -43,6 +44,6 @@ export function useContextHidden(): boolean {
       return () => listeners.delete(notify);
     },
     () => hidden,
-    () => false,
+    () => true,
   );
 }

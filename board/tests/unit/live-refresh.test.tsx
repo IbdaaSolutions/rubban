@@ -80,6 +80,25 @@ const threadAt = (c: CardData, thread = "app") => (
   </LiveContext.Provider>
 );
 
+/** Unfold the session strip under the thread's name: every reading with its source on screen. */
+const openFacts = () => {
+  const strip = document.querySelector(".session-strip > .status-fold");
+  if (strip?.getAttribute("aria-expanded") === "false") fireEvent.click(strip);
+};
+
+/** A reading's source and age, as the unfolded strip says it. */
+const whyOf = (fact: Element | null | undefined) => fact?.querySelector(".fact-why")?.textContent;
+
+/** Open the box's saved prompts (a sheet at every size, 010 FR-008) and press the one labelled so. */
+const promptsSheet = async () => {
+  fireEvent.click(screen.getByRole("button", { name: "Saved prompts" }));
+  return waitFor(() => document.querySelector("dialog.saved-prompts-sheet") as HTMLDialogElement);
+};
+const pickPrompt = (sheet: Element, label: string) =>
+  fireEvent.click(
+    [...sheet.querySelectorAll(".saved-prompts-use")].find((b) => b.querySelector(".saved-prompts-label")?.textContent === label) as Element,
+  );
+
 /** The new-conversation dialog, from a thread of the demo project. */
 const renderNewConversation = (thread = "app") =>
   render(
@@ -1688,16 +1707,18 @@ test("composer: a chip fills the box without sending; Send waits for the upload,
   vi.stubGlobal("XMLHttpRequest", HeldXhr);
   try {
     const { container } = render(threadAt(card()));
-    const group = await screen.findByRole("group", { name: "Saved prompts" });
-    await within(group).findByRole("button", { name: "Check" });
-    const uses = Array.from(group.querySelectorAll(".prompt-chip-use")).map((b) => b.textContent);
+    sheetStub();
+    let sheet = await promptsSheet();
+    await within(sheet).findByText("Check");
+    const uses = Array.from(sheet.querySelectorAll(".saved-prompts-use .saved-prompts-label")).map((b) => b.textContent);
     expect(uses).toEqual(["Check", "Run the tests"]); // the member's own, then the project's; never web's
     const box = screen.getByLabelText(`Message to ${"⁨app⁩"}`) as HTMLTextAreaElement;
-    fireEvent.click(within(group).getByRole("button", { name: "Run the tests" }));
+    pickPrompt(sheet, "Run the tests");
     expect(box.value).toBe("Run the tests text"); // an empty box becomes the text
     fireEvent.focus(box);
     box.setSelectionRange(3, 3);
-    fireEvent.click(within(group).getByRole("button", { name: "Check" }));
+    sheet = await promptsSheet();
+    pickPrompt(sheet, "Check");
     expect(box.value).toBe("RunCheck text the tests text"); // at the caret, as written
     expect(posts(fetchMock)).toHaveLength(0); // nothing sent by a chip
     fireEvent.change(box, { target: { value: "" } });
@@ -1729,10 +1750,9 @@ test("Attach is off with the card's reason, said to screen readers too", async (
   try {
     render(threadAt(card({ attach_block_reason: "too_old" })));
     const attach = screen.getByRole("button", { name: "Attach image" }) as HTMLButtonElement;
-    expect(attach.disabled).toBe(true);
+    expect(attach.getAttribute("aria-disabled")).toBe("true"); // a press says why (010 FR-011)
     const reason = document.getElementById(attach.getAttribute("aria-describedby") ?? "");
     expect(reason?.textContent).toBe("Attaching images needs a newer Claude Code on the host.");
-    expect(await screen.findByRole("button", { name: "New saved prompt" })).toBeTruthy(); // none yet: only "+ New"
   } finally {
     vi.unstubAllGlobals();
   }
@@ -1762,7 +1782,7 @@ test("locked: box, Send, Attach and prompts are off with the lock line; Unlock i
     expect(send.disabled).toBe(true);
     expect(describedText(send)).toMatch(LOCK_LINE);
     const attach = screen.getByRole("button", { name: "Attach image" }) as HTMLButtonElement;
-    expect(attach.disabled).toBe(true);
+    expect(attach.getAttribute("aria-disabled")).toBe("true");
     expect(describedText(attach)).toMatch(LOCK_LINE); // the lock line, not a second sentence
     // The user's name is an LTR island inside the sentence; the header says it too.
     const lines = screen.getAllByText((_, el) => el?.tagName === "SPAN" && LOCK_LINE.test(el.textContent ?? "") && el.querySelector("bdi[dir='ltr']") !== null);
@@ -1979,28 +1999,29 @@ const USAGE = {
 
 test("status bar: effort, a context meter with its text, lines labelled as Claude Code's count; cost only when shown", () => {
   const { rerender } = render(threadAt(card({ usage: USAGE, usage_missing: null, effort: "high" })));
-  const meter = screen.getByRole("meter", { name: "Context" });
+  openFacts();
+  const meter = screen.getAllByRole("meter", { name: "Context" }).at(-1) as HTMLElement;
   expect(meter.getAttribute("aria-valuenow")).toBe("61");
   expect(meter.getAttribute("aria-valuetext")).toContain("61%");
   expect(document.body.textContent).toContain("61%"); // the % as text, never colour alone
   expect(screen.getAllByText("high").length).toBeGreaterThan(0);
   expect(screen.getByText("Added: ⁨412⁩, removed: ⁨96⁩")).toBeTruthy();
-  expect(document.querySelector("[title^=\"Claude Code's count of this session's edits\"]")).not.toBeNull();
-  expect(screen.queryByText("Claude Code's estimate")).toBeNull(); // cost hidden: no money at all
+  expect(screen.getByText(/^Claude Code's count of this session's edits/)).toBeTruthy();
+  expect(screen.queryByText("Claude Code's estimate", { selector: "dt" })).toBeNull(); // cost hidden: no money at all
   // Not shown: no cost fact even if a figure arrived.
   rerender(threadAt(card({ usage: { ...USAGE, cost_usd: 3.12 }, usage_missing: null, cost_shown: false })));
-  expect(screen.queryByText("Claude Code's estimate")).toBeNull();
+  expect(screen.queryByText("Claude Code's estimate", { selector: "dt" })).toBeNull();
   rerender(threadAt(card({ usage: { ...USAGE, cost_usd: 3.12 }, usage_missing: null, cost_shown: true })));
-  expect(screen.getByText("Claude Code's estimate")).toBeTruthy();
+  expect(screen.getByText("Claude Code's estimate", { selector: "dt" })).toBeTruthy();
   // The catalogue's words in the page direction, only the amount an LTR island (XI).
-  const shownCost = screen.getByText("Claude Code's estimate").parentElement?.querySelector("dd");
+  const shownCost = screen.getByText("Claude Code's estimate", { selector: "dt" }).parentElement?.querySelector("dd");
   expect(shownCost?.textContent).toBe("≈ $3.12");
   expect(shownCost?.querySelector("bdi[dir='ltr']")?.textContent).toBe("$3.12");
   // Shown but not reported: "—" with why, never hidden and never 0.
   rerender(threadAt(card({ usage: USAGE, usage_missing: null, cost_shown: true })));
-  const costFact = screen.getByText("Claude Code's estimate").parentElement;
+  const costFact = screen.getByText("Claude Code's estimate", { selector: "dt" }).parentElement;
   expect(costFact?.querySelector("dd")?.textContent).toBe("—");
-  expect(costFact?.getAttribute("title")).toBe("Not reported by Claude Code");
+  expect(whyOf(costFact)).toBe("Not reported by Claude Code");
   // Stale: said in words beside the dimmed figures.
   rerender(threadAt(card({ usage: { ...USAGE, stale: true }, usage_missing: null })));
   expect(screen.getAllByText(/^as of /).length).toBeGreaterThan(0);
@@ -2009,6 +2030,7 @@ test("status bar: effort, a context meter with its text, lines labelled as Claud
 test("status bar and tile: no sample shows a dash with the reason, never a number", () => {
   const why = "Rubban can't read context use from this Claude Code version.";
   render(threadAt(card({ usage: null, usage_missing: "too_old" })));
+  openFacts();
   expect(screen.queryByRole("meter")).toBeNull();
   expect(screen.getAllByText(why).length).toBeGreaterThan(0);
   cleanup();
@@ -2027,8 +2049,9 @@ test("status bar and tile: no sample shows a dash with the reason, never a numbe
   cleanup();
   // A sample with a null field: that field only, "not reported by Claude Code".
   render(threadAt(card({ usage: { ...USAGE, lines_added: null }, usage_missing: null })));
-  expect(screen.getByRole("meter", { name: "Context" })).toBeTruthy();
-  expect(document.querySelector("[title='Not reported by Claude Code']")).not.toBeNull();
+  openFacts();
+  expect(screen.getAllByRole("meter", { name: "Context" }).length).toBeGreaterThan(0);
+  expect(screen.getByText("Not reported by Claude Code")).toBeTruthy();
 });
 
 // XI: the context sentence is the catalogue's own, in the page direction; only its numbers are
@@ -2062,17 +2085,18 @@ test("context text in Arabic: the sentence in the page direction, numbers as isl
 
 test("status bar and tile: model and effort from the sample, with its age; launch model only as a labelled fallback", () => {
   const { rerender } = render(threadAt(card({ usage: { ...USAGE, model: "claude-sonnet-4" }, usage_missing: null, model: "opus", effort: "high" })));
+  openFacts();
   const modelFact = screen.getByText("Model").parentElement;
   expect(modelFact?.querySelector("dd")?.textContent).toBe("claude-sonnet-4");
-  expect(modelFact?.getAttribute("title")).toMatch(/^From Claude Code's status line, /);
+  expect(whyOf(modelFact)).toMatch(/^From Claude Code's status line, /);
   rerender(threadAt(card({ usage: { ...USAGE, model: null }, usage_missing: null, model: "opus" })));
   const fallback = screen.getByText("Model").parentElement;
   expect(fallback?.querySelector("dd")?.textContent).toBe("opus");
-  expect(fallback?.getAttribute("title")).toBe("From the launch settings");
+  expect(whyOf(fallback)).toBe("From the launch settings");
   rerender(threadAt(card({ usage: null, usage_missing: "too_old", model: null })));
   const none = screen.getByText("Model").parentElement;
   expect(none?.querySelector("dd")?.textContent).toBe("—");
-  expect(none?.getAttribute("title")).toBe("Started without a model choice: Claude Code's default");
+  expect(whyOf(none)).toBe("Started without a model choice: Claude Code's default");
   cleanup();
   const c = card({ usage: USAGE, usage_missing: null, effort: "high" });
   render(
@@ -2195,14 +2219,15 @@ test("a new conversation in the thread starts the box and status bar afresh; the
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     const failed = i18next.t("errors.unknown_error");
     await waitFor(() => expect(document.querySelector(".composer-status")?.textContent).toBe(failed));
-    // Compact while busy: the status bar says why.
+    // Compact while busy: the unfolded strip says why.
+    openFacts();
     fireEvent.click(screen.getByRole("button", { name: i18next.t("statusbar.compact") }));
     const why = i18next.t("statusbar.compact_blocked.working");
     expect(document.querySelector(".statusbar-result")?.textContent).toBe(why);
     fireEvent.change(screen.getByLabelText(`Message to ${"⁨app⁩"}`), { target: { value: "next" } });
     rerender(at("c2"));
     expect(document.querySelector(".composer-status")?.textContent).not.toBe(failed);
-    expect(document.querySelector(".statusbar-result")?.textContent).toBe("");
+    expect(document.querySelector(".statusbar-result")?.textContent ?? "").toBe(""); // afresh: folded, nothing said
     expect((screen.getByLabelText(`Message to ${"⁨app⁩"}`) as HTMLTextAreaElement).value).toBe("next"); // FR-091
   } finally {
     vi.unstubAllGlobals();
@@ -2329,7 +2354,7 @@ test("phone: the box is one row, its reason above it; a pending permission keeps
     const asking = card({ lane: "waiting_on_me", composer_available: false, composer_block_reason: "waiting_on_me" });
     render(threadAt(asking));
     const form = document.querySelector("form.composer") as HTMLFormElement;
-    expect(form.classList.contains("is-phone")).toBe(true);
+    expect(form.classList.contains("is-one-row")).toBe(true);
     const box = screen.getByLabelText(`Message to ${"⁨app⁩"}`) as HTMLTextAreaElement;
     expect(box.disabled).toBe(true);
     expect((form.querySelector("button[type=submit]") as HTMLButtonElement).disabled).toBe(true);
@@ -2511,21 +2536,20 @@ test("touch at a split width: the status line and the box are compact, the head 
   sheetStub();
   try {
     render(threadAt(card({ usage: USAGE, usage_missing: null })));
-    expect(document.querySelector(".status-fold")).toBeTruthy();
-    expect(document.querySelector("form.composer.is-phone")).toBeTruthy();
+    expect(document.querySelector(".session-strip > .status-fold")).toBeTruthy();
+    expect(document.querySelector("form.composer.is-one-row")).toBeTruthy();
     expect(document.querySelector(".thread-sub")).toBeTruthy(); // not a phone: the subtitle stays
-    expect(screen.queryByRole("toolbar", { name: /Tools for/ })).toBeNull(); // its tools are in ⋯
+    expect(screen.getByRole("toolbar", { name: /Tools for/ }).closest(".session-strip")).not.toBeNull(); // on the strip
   } finally {
     vi.unstubAllGlobals();
   }
-  // A desktop with a fine pointer and enough height: the full bar and box.
+  // A desktop with a fine pointer and enough height: the same strip and one-row box (the room is the conversation's).
   cleanup();
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("min-width"), media: q, addEventListener: () => undefined, removeEventListener: () => undefined }));
   try {
     render(threadAt(card({ usage: USAGE, usage_missing: null })));
-    expect(document.querySelector(".status-fold")).toBeNull();
-    expect(document.querySelector(".statusbar-facts")).toBeTruthy();
-    expect(document.querySelector("form.composer.is-phone")).toBeNull();
+    expect(document.querySelector(".session-strip > .status-fold")).toBeTruthy(); // the same strip and box
+    expect(document.querySelector("form.composer.is-one-row")).toBeTruthy();
   } finally {
     vi.unstubAllGlobals();
   }

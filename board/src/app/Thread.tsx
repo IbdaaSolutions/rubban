@@ -19,7 +19,7 @@ import { errorText } from "./ConversationList";
 import { cardFor, ROOM, shownFor, useLive } from "./live";
 import { Messages } from "./Messages";
 import { NewConversation, NewConversationDialog } from "./NewConversation";
-import { useCompactThread, useFoldedHead, useLayout } from "./layout";
+import { useFoldedHead, useLayout } from "./layout";
 import { StatusBar } from "./StatusBar";
 import { ContextDrawer, ContextPane } from "./ContextPane";
 import { Toolbar } from "./Toolbar";
@@ -71,7 +71,6 @@ export function Thread({
   const [drawer, setDrawer] = useState(false); // the live session, 768–1279: a drawer
   const layout = useLayout();
   const phone = useFoldedHead(); // a phone, or a very short screen (landscape): 010 FR-007
-  const compact = useCompactThread(); // touch, short or a phone: the tools go into ⋯ (FR-017)
   const more = useRef<HTMLButtonElement>(null); // "More actions": where that dialog returns focus
   // 010 FR-007, FR-015: on a phone, ⋯ and the record's notice (ⓘ) open as bottom sheets.
   const [sheet, setSheet] = useState<"more" | "about" | null>(null);
@@ -204,7 +203,7 @@ export function Thread({
   // Interrupt off: said by the lock line while locked, by the waiting note while it asks.
   const interruptWhy = (waitingId: string) => (locked ? lockId : waiting ? waitingId : undefined);
   // The toolbar (and its Lock) is not shown on a phone or in the deck's room column: Lock is in ⋯.
-  const toolbarShown = variant === "full" && !phone && !compact; // compact (010): its tools are in ⋯
+  const toolbarShown = variant === "full" && !phone; // on the session strip; a phone's are in ⋯
   const rcFailed = (err: unknown) => {
     setNotice(errorText(t, err, ["thread.remote_control.failed", "composer.result", "errors"], { name }));
     setSeenAt(messages.length);
@@ -504,7 +503,10 @@ export function Thread({
 
   return (
     <section className={`thread thread-${variant}${phone ? " is-folded" : ""}`} aria-labelledby="thread-title">
-      <header className="thread-head">
+      {/* 011: unfolded, the conversation line is a row of its own above the name and the
+          actions, the whole head wide (a laptop's labelled actions leave the name little room). */}
+      <header className={`thread-head${ticket && !phone ? " has-ticket" : ""}`}>
+        {ticket && !phone && <TicketLine ticket={ticket} />}
         {ticket ? (
           // 011: back to the conversation's agents (a phone lists them on a screen of their own).
           <a className="button button-quiet icon-button thread-back" href={rosterHref(ticket, thread, "open")} aria-label={t("roster.back")}>
@@ -516,7 +518,7 @@ export function Thread({
           </a>
         )}
         <div className="thread-title-block">
-          {ticket && <TicketLine ticket={ticket} />}
+          {ticket && phone && <TicketLine ticket={ticket} />}
           <div className="thread-title-row">
             <h1 id="thread-title" className="thread-title">
               {thread === ROOM ? name : <Ltr value={name} />}
@@ -531,7 +533,7 @@ export function Thread({
         <div className="thread-actions">
           {variant === "full" && (
             <>
-              <a className="button button-quiet thread-act" href={historyHref(project, thread)}>
+              <a className="button button-quiet thread-act" href={historyHref(project, thread)} title={t("history.open")}>
                 <Icon name="history" size={18} />
                 <span className="label">{t("history.open")}</span>
               </a>
@@ -560,6 +562,7 @@ export function Thread({
               type="button"
               className="button button-quiet thread-act"
               aria-expanded={layout === "wide" ? false : undefined}
+              title={t("context.open")}
               onClick={() => (layout === "wide" ? setContextHidden(false) : setDrawer(true))}
             >
               <Icon name="panel" size={18} />
@@ -601,6 +604,20 @@ export function Thread({
           )}
         </div>
       </header>
+      {/* The session strip, right under the name (keyed as the box below: a new conversation
+          starts it afresh). */}
+      {variant === "full" && (
+        <StatusBar
+          key={`strip:${threadMeta[thread]?.conversation ?? ""}`}
+          card={card}
+          meta={threadMeta[thread]}
+          name={name}
+          sheet={phone}
+          tools={
+            toolbarShown && <Toolbar project={project} thread={thread} name={name} card={card} owner={owner} onNotice={say} />
+          }
+        />
+      )}
       {phone && sheet === "more" && (
         <Modal
           variant="sheet"
@@ -768,8 +785,6 @@ export function Thread({
           draft itself is the thread's (FR-091) and stays. */}
       <Fragment key={threadMeta[thread]?.conversation ?? ""}>
         <Composer thread={thread} card={card} members={members} />
-        {toolbarShown && <Toolbar project={project} thread={thread} name={name} card={card} owner={owner} onNotice={say} />}
-        {variant === "full" && <StatusBar card={card} meta={threadMeta[thread]} name={name} />}
       </Fragment>
     </section>
   );

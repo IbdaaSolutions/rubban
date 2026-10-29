@@ -2,7 +2,7 @@ import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type CardData, type ThreadMeta } from "../api";
-import { ContextMeter, Fact, UsageFacts, useUsageAge } from "../components/ContextMeter";
+import { ContextMeter, Cost, Fact, UsageFacts, useUsageAge } from "../components/ContextMeter";
 import { Icon } from "../components/Icon";
 import { useLockLine } from "../components/LockMark";
 import { Ltr } from "../components/Ltr";
@@ -11,7 +11,7 @@ import { showWhy } from "../components/WhyNote";
 import { duration, messageTime } from "../components/time";
 import { Confirm, refusalText } from "./ConversationActions";
 import { errorText } from "./ConversationList";
-import { useCompactThread } from "./layout";
+import { SessionFacts } from "./ContextPane";
 import { useLive } from "./live";
 
 // A session's facts (005 FR-019): its model and how long this conversation has run, each with
@@ -21,12 +21,26 @@ import { useLive } from "./live";
 // for a session with a conversation; the result of a press is said here, from the catalogue.
 const COMPACT = "/compact"; // Claude Code's own command: a code island in every sentence
 
-export function StatusBar({ card, meta, name }: { card: CardData | null; meta: ThreadMeta | undefined; name: string }) {
+export function StatusBar({
+  card,
+  meta,
+  name,
+  sheet,
+  tools,
+}: {
+  card: CardData | null;
+  meta: ThreadMeta | undefined;
+  name: string;
+  /** A phone (or a folded head): every reading opens as a sheet; elsewhere they unfold in place. */
+  sheet: boolean;
+  /** The session's tools, at the strip's end where they fit (not on a phone: they are in ⋯). */
+  tools?: ReactNode;
+}) {
   const { t, i18n } = useTranslation();
   const { serviceNow } = useLive();
-  const phone = useCompactThread(); // a phone, or a short screen (landscape)
   const [open, setOpen] = useState(false);
   const fold = useRef<HTMLButtonElement>(null);
+  const panel = useId();
   const started = meta?.started_at ? Date.parse(meta.started_at) : NaN;
   const age = Number.isNaN(started) ? null : duration((serviceNow().getTime() - started) / 1000, i18n.language);
   // The model Claude Code reports (its status line, with the sample's age) wins over the one the
@@ -56,42 +70,75 @@ export function StatusBar({ card, meta, name }: { card: CardData | null; meta: T
       </Fact>
     </dl>
   );
-  if (!phone)
-    return (
-      <div className="statusbar">
-        {facts(false)}
-        <SessionActions card={card} name={name} />
-      </div>
-    );
-  // 010 FR-006: on a phone, one line (the context meter, the model, and a stale or unknown flag:
-  // never hidden by the fold, Constitution V). A press opens every reading, each with its source
-  // and age on screen, with Compact and Restart.
+  // 010 FR-006: one line under the thread's name, at every size (the context meter, the model,
+  // and a stale or unknown flag: never hidden by the fold, Constitution V). A press shows every
+  // reading, each with its source and age on screen, the session's own facts (what the live
+  // session pane held), and Compact and Restart: in place beside the thread, a sheet on a phone.
   const usage = card?.usage ?? null;
+  const effort = card?.effort ?? usage?.effort ?? null;
   const flag = usage?.stale ? "stale" : usage === null || usage.context_pct === null ? "unknown" : null;
   return (
-    <div className="statusbar statusbar-fold">
+    <div className={sheet ? "statusbar statusbar-fold" : "statusbar statusbar-fold session-strip"}>
       <button
         ref={fold}
         type="button"
         className="status-fold touch-target"
-        aria-haspopup="dialog"
+        aria-haspopup={sheet ? "dialog" : undefined}
         aria-expanded={open}
-        onClick={() => setOpen(true)}
+        aria-controls={sheet ? undefined : panel}
+        onClick={() => setOpen(sheet ? true : !open)}
       >
-        <span className="visually-hidden">{t("statusbar.label")}</span>
+        {sheet && <span className="visually-hidden">{t("statusbar.label")}</span>}
         <ContextMeter usage={usage} missing={card?.usage_missing ?? null} compact />
         <span className="status-fold-model">{model ? <Ltr value={model} /> : t("context.unknown")}</span>
+        {/* Beside a pane the line has room for the rest of the pulse: effort, cost where the
+            project shows it, and the conversation's age; their sources are in the unfolded facts. */}
+        {!sheet && effort && (
+          <span className="status-fold-extra">
+            <span className="visually-hidden">{t("usage.effort")} </span>
+            {effort}
+          </span>
+        )}
+        {!sheet && card?.cost_shown === true && usage?.cost_usd != null && (
+          <span className="status-fold-extra">
+            <span className="visually-hidden">{t("usage.estimate")} </span>
+            <Cost usd={usage.cost_usd} />
+          </span>
+        )}
+        {!sheet && age && (
+          <span className="status-fold-extra">
+            <span className="visually-hidden">{t("statusbar.conversation")} </span>
+            {age}
+          </span>
+        )}
         {flag && (
           <span className={`status-fold-flag is-${flag}`}>
             <Icon name={flag === "stale" ? "check_pending" : "check_unknown"} size={14} />
             <span>{t(`display.${flag}`)}</span>
           </span>
         )}
-        <span className="status-fold-more" aria-hidden="true">
-          <Icon name="more" size={16} />
-        </span>
+        {/* Beside a pane the press is said in words at the line's end, where the eye looks for
+            more; a phone's whole line is one press, its ⋯ enough. */}
+        {sheet ? (
+          <span className="status-fold-more" aria-hidden="true">
+            <Icon name="more" size={16} />
+          </span>
+        ) : (
+          <span className="status-fold-more status-fold-open">
+            <span className="status-fold-label">{t("statusbar.label")}</span>
+            <Icon name="expand" size={16} />
+          </span>
+        )}
       </button>
-      {open && (
+      {!sheet && tools}
+      {!sheet && open && (
+        <div id={panel} className="session-panel" role="region" aria-label={t("statusbar.label")}>
+          {facts(true)}
+          <SessionFacts card={card} />
+          <SessionActions card={card} name={name} />
+        </div>
+      )}
+      {sheet && open && (
         <Modal variant="sheet" title={t("statusbar.label")} className="statusbar-sheet" onClose={() => setOpen(false)} returnFocus={fold}>
           {facts(true)}
           <SessionActions card={card} name={name} />

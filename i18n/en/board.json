@@ -148,8 +148,8 @@
     "control_characters": "Control characters (such as Escape) can't be sent. Remove them and try again.",
     "board_start_disabled": "Starting conversations from the board is turned off for this project. Use rub on the host.",
     "unknown_member": "This project has no such member.",
-    "folder_held": "Another conversation is running in this folder, and only one can run there at a time.",
-    "folder_held_by": "The conversation “{{title}}” is running in this folder, and only one can run there at a time.",
+    "folder_held": "This folder already runs as many conversations as its project allows. Stop one first, or raise “Running threads per folder” in the project's settings.",
+    "folder_held_by": "This folder already runs as many conversations as its project allows, “{{title}}” among them. Stop one first, or raise “Running threads per folder” in the project's settings.",
     "running": "This conversation is already running.",
     "unsupported": "The Claude Code installed on the host can't do this ({{capability}}). Update Claude Code, then try again.",
     "launch_busy": "This session is already being started. Try again in a moment.",
@@ -1789,7 +1789,8 @@
     "ticket_state": {
       "closed": "Closed",
       "archived": "Archived"
-    }
+    },
+    "note_toggle": "What these threads are"
   },
   "choice": {
     "title": "{{name}} is busy",
@@ -1875,7 +1876,9 @@
     "agent_note": "{{name}}'s threads in the open conversations, and its live session.",
     "agent_none": "{{name}} has no thread in an open conversation.",
     "needs_show": "Show",
-    "needs_hide": "Collapse"
+    "needs_hide": "Collapse",
+    "rail_hide": "Hide conversations and agents",
+    "rail_show": "Show conversations and agents"
   },
   "shared_start": {
     "title": "Start {{name}} beside other threads?",

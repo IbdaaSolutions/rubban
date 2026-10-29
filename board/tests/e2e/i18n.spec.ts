@@ -275,10 +275,10 @@ test("Arabic: the usage page right to left at 1440 and 390, figures as LTR islan
   // studio's status bar in Arabic: the cost fact keeps its label, the figure an LTR island in the
   // locale's own digits.
   await page.goto("/#/p/harbour/t/studio");
-  // On a phone the facts are in the sheet the folded status line opens (010 FR-006).
+  // The facts unfold under the session strip, or on a phone open as its sheet (010 FR-006).
   const phone = info.project.name === "phone-390";
-  if (phone) await page.locator(".status-fold").click();
-  const bar = page.locator(phone ? "dialog.statusbar-sheet" : ".statusbar");
+  await page.locator(".statusbar-fold > .status-fold").click();
+  const bar = page.locator(phone ? "dialog.statusbar-sheet" : ".session-panel");
   const cost = bar.locator(".statusbar-facts > div", { has: page.locator("dt", { hasText: say("ar", "usage.estimate") }) });
   await expect(cost.locator("dd bdi[dir=ltr]").first()).toHaveText(/\S/);
   await expect(bar.getByRole("meter", { name: say("ar", "usage.context") })).toHaveAttribute("aria-valuenow", "61");

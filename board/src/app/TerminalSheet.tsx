@@ -113,7 +113,8 @@ export function frameSeeThrough(frame: HTMLIFrameElement | null, on: boolean): v
   if (style) return;
   const added = doc.createElement("style");
   added.id = SEE_THROUGH;
-  added.textContent = "html, body, .xterm, .xterm-viewport, .xterm-screen { background-color: transparent !important; }";
+  added.textContent =
+    ":root { color-scheme: dark; } html, body, .xterm, .xterm-viewport, .xterm-screen { background-color: transparent !important; }";
   doc.head.appendChild(added);
 }
 
