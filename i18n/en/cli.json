@@ -166,7 +166,16 @@
     "option_init_lead_folder": "Run the lead in this folder instead of the one Rubban gives it.",
     "doctor": "Check what Rubban needs on this machine: the tools, the board's address, and whether Claude Code has run in each member's and the lead's folder. It only reports; it never blocks anything.",
     "purge_removed": "Permanently delete the kept records of every removed member and project. Asks you to type a confirmation word.",
-    "reset": "Stop the board and every project, then permanently delete everything Rubban stores, as on first start. The board stays stopped. Asks you to type a confirmation word."
+    "reset": "Stop the board and every project, then permanently delete everything Rubban stores, as on first start. The board stays stopped. Asks you to type a confirmation word.",
+    "option_outcome": "How it ended: done, dropped or replaced (with --by). Without it, it reads \"not recorded\".",
+    "option_outcome_by": "With replaced: the conversation that replaces it (its reference, e.g. RB-1090).",
+    "option_outcome_note": "A short note on how it ended (at most 500 characters).",
+    "option_outcome_filter": "Only closed and archived conversations that ended so: done, dropped, replaced, inactive or not_recorded.",
+    "ticket_outcome": "Change how a closed or archived conversation ended.",
+    "arg_outcome": "How it ended: done, dropped or replaced.",
+    "ticket_suggest_close": "For the lead session only: suggest the user close its conversation, saying how it ended. Nothing closes until the user confirms. Prints one line: suggested or refused <reason>.",
+    "option_auto_close_days": "Close conversations nobody has touched for this many days (1 to 365), when nothing in them runs or waits on you.",
+    "option_auto_close_off": "Never close conversations for no activity (the default)."
   },
   "errors": {
     "location": {
@@ -596,7 +605,12 @@
     "remote_control_off": "New sessions start without Remote Control, unless a member or the lead has its own setting.",
     "archived": "Project {{name}} archived. It is hidden from lists and never starts; bring it back with: rub project restore {{name}}",
     "restored": "Project {{name}} is back.",
-    "removed": "Project {{name}} removed. Its folders were not touched; its records are kept, labelled removed, until they age out."
+    "removed": "Project {{name}} removed. Its folders were not touched; its records are kept, labelled removed, until they age out.",
+    "auto_close_on_one": "{{name}}: conversations with no activity for {{count}} day are closed.",
+    "auto_close_on_other": "{{name}}: conversations with no activity for {{count}} days are closed.",
+    "auto_close_off": "{{name}}: conversations are never closed for no activity.",
+    "auto_close_both": "Choose one: --auto-close-days or --auto-close-off.",
+    "auto_close_range": "Out of range: --auto-close-days takes 1 to 365. Nothing was changed."
   },
   "brief": {
     "none": "{{name}} has no brief yet. Write one with: rub brief edit",
@@ -740,7 +754,26 @@
     "archived": "Archived {{ref}}.",
     "unarchived": "Brought {{ref}} back.",
     "confirm_clear": "Delete the record of every thread of {{ref}}?",
-    "cleared": "Cleared {{ref}} ({{count}} message(s) deleted)."
+    "cleared": "Cleared {{ref}} ({{count}} message(s) deleted).",
+    "state_outcome": "{{state}} · {{outcome}}",
+    "outcome": {
+      "done": "done",
+      "dropped": "dropped",
+      "replaced": "replaced by {{ref}}",
+      "replaced_removed": "replaced by a removed conversation",
+      "inactive_one": "closed for no activity ({{count}} day)",
+      "inactive_other": "closed for no activity ({{count}} days)",
+      "not_recorded": "not recorded"
+    },
+    "outcome_note": "  Note: {{note}}",
+    "replaces": "  Replaces: {{refs}}",
+    "suggestion": "  The lead suggests closing: {{outcome}} ({{at}})",
+    "outcome_set": "{{ref}} ended: {{outcome}}.",
+    "bad_outcome": "How it ended must be done, dropped or replaced; --by and --note go with --outcome.",
+    "bad_outcome_filter": "Unknown outcome {{outcome}}. Use one of: {{outcomes}}.",
+    "note_too_long": "The note is too long: at most {{max}} characters. Nothing was changed.",
+    "replaced_by_invalid": "Replaced needs --by naming another conversation of this project, and --by goes only with replaced. Nothing was changed.",
+    "not_closed": "{{ref}} is open. Close it first: rub ticket close {{ref}}"
   },
   "manage": {
     "not_found": "That project does not exist.",

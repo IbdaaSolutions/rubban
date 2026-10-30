@@ -267,11 +267,13 @@ _PREFIX = re.compile(r"^[A-Za-z]{1,6}$")
 class TicketsCfg(_Strict):
     """Conversations as tickets (011): the reference prefix (``RB`` in ``RB-1083``), whether the
     lead may bring agents in without the user confirming, and how many running threads may share
-    one folder (data-model.md, ``[tickets]``)."""
+    one folder (data-model.md, ``[tickets]``). 013: after how many days without activity an
+    open conversation is closed, None (the default) for never."""
 
     prefix: str | None = None  # None: derived from the project name (``derive_prefix``)
     lead_may_add_agents: bool = False
     folder_limit: int = Field(default=3, ge=1, le=8)
+    auto_close_days: int | None = Field(default=None, ge=1, le=365)
 
     @field_validator("prefix")
     @classmethod

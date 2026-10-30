@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, ApiError, type CardData, type TicketDetail } from "../api";
+import { api, ApiError, type CardData, type ConversationItem, type TicketDetail } from "../api";
 import { Ltr } from "../components/Ltr";
 import { useLockLine } from "../components/LockMark";
 import { Menu } from "../components/Menu";
@@ -15,6 +15,8 @@ import { PermissionCard } from "../components/PermissionCard";
 import { PermissionModeBadge } from "../components/PermissionModeBadge";
 import { ProgressLine } from "../components/ProgressLine";
 import { Composer } from "./Composer";
+import { ConversationActions } from "./ConversationActions";
+import { shownState } from "../components/ConversationState";
 import { errorText } from "./ConversationList";
 import { cardFor, ROOM, shownFor, useLive } from "./live";
 import { Messages } from "./Messages";
@@ -32,7 +34,7 @@ import { TOOL_ICONS } from "./Toolbar";
 import { openTool, toolsFor, useProjectTools } from "./workbench";
 import { RosterBadge, rosterHref, rosterShown } from "./Roster";
 import { TicketLine } from "./TicketLine";
-import { TicketDialog, TicketMenuItems, type TicketDialogKind } from "./TicketActions";
+import { OutcomeNote, SuggestionBar, TicketDialog, TicketMenuItems, type TicketDialogKind } from "./TicketActions";
 import { agentStateKey, rosterAgent, rosterOrder, threadOf, ticketCard } from "./tickets";
 
 // One conversation (FR-088 to FR-092, FR-100, FR-103): the lead's room or one agent. The header
@@ -158,9 +160,15 @@ export function Thread({
       : t("card.observed", { source: t(`thread.remote_control.pending_${rcRequested}`), age: relativeAge(rcAskedAge, i18n.language) })
     : null;
   const waiting = card?.lane === "waiting_on_me";
+  // 013: a stopped thread of a stored conversation is continued here (Resume, Branch or a related
+  // one), unless its conversation is closed (then Reopen). "rub up" only for a session no
+  // conversation launched.
+  const stored = threadMeta[thread]?.conversation ?? null;
   const activity =
     card === null
-      ? t("thread.not_running", { name })
+      ? stored
+        ? null
+        : t("thread.not_running", { name })
       : card.lane === "working"
         ? card.turn_from
           ? t(`thread.working_from.${card.turn_from.kind}`, { name, sender: card.turn_from.name ?? "" })
@@ -618,6 +626,9 @@ export function Thread({
           }
         />
       )}
+      {/* 013: the Lead's suggestion to close, or how a closed conversation ended (source, age, note). */}
+      {ticket && variant === "full" && <SuggestionBar ticket={ticket} onClose={() => setTicketDialog("close_suggested")} />}
+      {ticket && variant === "full" && <OutcomeNote ticket={ticket} />}
       {phone && sheet === "more" && (
         <Modal
           variant="sheet"
@@ -777,6 +788,7 @@ export function Thread({
       ) : (
         <Messages thread={thread} messages={messages} conversation={threadMeta[thread]?.conversation ?? null} />
       )}
+      {card === null && stored && (!ticket || ticket.state === "open") && <StoppedThread key={stored} id={stored} />}
       <p className="thread-activity" role="status">
         {activity}
       </p>
@@ -787,6 +799,39 @@ export function Thread({
         <Composer thread={thread} card={card} members={members} />
       </Fragment>
     </section>
+  );
+}
+
+/** A stopped thread's conversation, read as its record view reads it: its own actions (resume,
+ * branch, related) by its observed state, never offered while its ticket is closed. */
+function StoppedThread({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const [conversation, setConversation] = useState<ConversationItem | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.conversation(id).then(
+      (r) => live && setConversation(r.conversation),
+      (err: unknown) => live && setFailed(errorText(t, err)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [id, t]);
+  if (failed)
+    return (
+      <p className="thread-notice" role="alert">
+        {failed}
+      </p>
+    );
+  if (!conversation || conversation.ticket_outcome) return null;
+  const state = shownState(conversation);
+  if (state === "running" || state === "starting") return null; // its card is on its way
+  return (
+    <div className="thread-stopped">
+      <p className="thread-record-note">{t("thread.stopped_continue")}</p>
+      <ConversationActions conversation={conversation} onChanged={setConversation} />
+    </div>
   );
 }
 

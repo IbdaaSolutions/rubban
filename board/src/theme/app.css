@@ -5980,6 +5980,75 @@ a.files-row:hover {
   font-weight: 600;
 }
 
+/* 013: how a conversation ended. "Replaced by TA-9" / "Replaces TA-7" links sit in the
+   conversation line (they keep their own width there; the title shrinks first); the Lead's
+   suggestion and the outcome's source and note sit under the heading. */
+.ticket-link {
+  flex: none;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.suggestion-bar,
+.outcome-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.suggestion-bar p,
+.outcome-note p {
+  margin: 0;
+}
+
+.suggestion-what,
+.outcome-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+}
+
+.suggestion-age {
+  color: var(--ink-soft);
+}
+
+.suggestion-note,
+.outcome-note-text {
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+
+.suggestion-bar .action-buttons {
+  flex-wrap: wrap;
+}
+
+.outcome-suggested {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.outcome-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.outcome-picker > .button {
+  align-self: flex-start;
+}
+
+.outcome-filter {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* 011 FR-011b: the left pane's two tabs (links, the current one marked by its rule and weight as
    well as its colour), its ← back, the conversations list and Needs you pinned below (FR-018a) */
 .pane-tabs ul {
@@ -6371,4 +6440,9 @@ a.files-row:hover {
     clip-path: inset(50%);
     white-space: nowrap;
   }
+}
+
+/* 013: a stopped thread's way to continue, above its activity line. */
+.thread-stopped {
+  padding-block-end: var(--space-2);
 }

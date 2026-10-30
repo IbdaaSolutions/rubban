@@ -339,16 +339,18 @@ settings_values = manage.settings_values  # the one definition, shared with ``ru
 
 
 def ticket_settings(value: object) -> bool:
-    """A board edit of ``[tickets]`` (011): only the switch and the limit, of the right types
-    (the ranges are the definition's own validators')."""
+    """A board edit of ``[tickets]`` (011): only the switch, the limit and (013) the auto-close
+    days (null: off), of the right types (the ranges are the definition's own validators')."""
     if not isinstance(value, dict) or not value:
         return False
     v = cast(dict[str, object], value)
-    if set(v) - {"lead_may_add_agents", "folder_limit"}:
+    if set(v) - {"lead_may_add_agents", "folder_limit", "auto_close_days"}:
         return False
     switch_ok = "lead_may_add_agents" not in v or isinstance(v["lead_may_add_agents"], bool)
     limit = v.get("folder_limit", 1)
-    return switch_ok and isinstance(limit, int) and not isinstance(limit, bool)
+    days = v.get("auto_close_days", 1)
+    days_ok = days is None or (isinstance(days, int) and not isinstance(days, bool))
+    return switch_ok and days_ok and isinstance(limit, int) and not isinstance(limit, bool)
 
 
 def create_app(board: Board) -> FastAPI:
@@ -3304,12 +3306,16 @@ def create_app(board: Board) -> FastAPI:
         except ValueError:
             return error(400, "bad_request")
         states = [x for x in q.get("state", "").split(",") if x] or None
+        outcome = q.get("outcome") or None  # 013: only threads of tickets that ended so
+        if outcome is not None and outcome not in repo.OUTCOMES:
+            return error(400, "bad_request")
         try:
             page = repo.list_conversations(
                 board.conn, workspaces=[project], member=q.get("member") or None,
                 lead_only=q.get("lead") in ("1", "true"), states=states,
                 include_archived=q.get("archived") in ("1", "true") or "archived" in (states or []),
                 cursor=q.get("cursor") or None, limit=limit, viewer_id=s.user.id,
+                outcome=outcome,
             )  # fmt: skip
         except ValueError:
             return error(400, "bad_cursor")

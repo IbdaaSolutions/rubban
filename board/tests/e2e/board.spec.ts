@@ -2516,7 +2516,7 @@ test("FR-040: four requests from one Lead turn show the first above the box and 
   expect(await where()).toEqual(before);
 });
 
-test("a conversation's ⋯: rename it everywhere, close and reopen it, and who may bring agents in (T028, T034, FR-014a)", async ({ page }) => {
+test("a conversation's ⋯: rename it everywhere, close it as Done and reopen it, and who may bring agents in (T028, T034, FR-014a, 013)", async ({ page }) => {
   await signIn(page, "/harbour/HA-1");
   const more = async () => {
     if (isPhone(page)) {
@@ -2541,9 +2541,16 @@ test("a conversation's ⋯: rename it everywhere, close and reopen it, and who m
   await (await more()).getByRole("button", { name: say("en", "ticket_menu.close") }).click();
   const close = page.getByRole("dialog", { name: say("en", "ticket_menu.close_title", { ref: "HA-1" }) });
   await expect(close).toContainText(say("en", "ticket_menu.close_none"));
+  // 013 FR-001: how it ended is asked; Close is off until it is chosen. The head then says both.
+  const confirm = close.getByRole("button", { name: say("en", "ticket_menu.close_confirm") });
+  await expect(confirm).toBeDisabled();
+  await close.getByRole("radio", { name: new RegExp(`^${say("en", "outcome.choice.done")}`) }).check();
   await axeClean(page);
-  await close.getByRole("button", { name: say("en", "ticket_menu.close_confirm") }).click();
-  await expect(head(page).locator(".ticket-state")).toHaveText(say("en", "roster.ticket_state.closed"));
+  await noOverflow(page);
+  await confirm.click();
+  await expect(head(page).locator(".ticket-state")).toHaveText(
+    say("en", "outcome.state_line", { state: say("en", "roster.ticket_state.closed"), outcome: say("en", "outcome.value.done") }),
+  );
   // Reopen alone starts nothing.
   await (await more()).getByRole("button", { name: say("en", "ticket_menu.reopen_open") }).click();
   const reopen = page.getByRole("dialog", { name: say("en", "ticket_menu.reopen_title", { ref: "HA-1" }) });

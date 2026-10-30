@@ -606,7 +606,7 @@ def settings_values(data: Mapping[str, object]) -> dict[str, object]:
         out[key] = data.get(key)
     tickets_part = data.get("tickets")
     if isinstance(tickets_part, dict):
-        for key in ("prefix", "lead_may_add_agents", "folder_limit"):
+        for key in ("prefix", "lead_may_add_agents", "folder_limit", "auto_close_days"):
             out[f"tickets.{key}"] = cast(dict[str, object], tickets_part).get(key)
     lead_part = data.get("lead")
     if isinstance(lead_part, dict):

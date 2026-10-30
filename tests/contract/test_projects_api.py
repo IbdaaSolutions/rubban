@@ -2438,15 +2438,25 @@ def test_ticket_settings_from_the_board(client) -> None:  # type: ignore[no-unty
     assert r.status_code == 200, r.text
     assert r.json()["tickets"]["lead_may_add_agents"] is True
     r = c.patch(url, json={"tickets": {"folder_limit": 2}})
-    assert r.json()["tickets"] == {"prefix": None, "lead_may_add_agents": True, "folder_limit": 2}
+    assert r.json()["tickets"] == {"prefix": None, "lead_may_add_agents": True, "folder_limit": 2,
+                                   "auto_close_days": None}  # fmt: skip
+    # 013: auto-close, 1 to 365 days, null for off
+    for bad in (0, 366, True, "7"):
+        assert c.patch(url, json={"tickets": {"auto_close_days": bad}}).status_code == 400, bad
+    r = c.patch(url, json={"tickets": {"auto_close_days": 7}})
+    assert r.status_code == 200 and r.json()["tickets"]["auto_close_days"] == 7
+    r = c.patch(url, json={"tickets": {"auto_close_days": None}})
+    assert r.status_code == 200 and r.json()["tickets"]["auto_close_days"] is None
     keys = [x["key"] for x in c.get(f"{url}/history").json()["changes"]]
     assert "tickets.lead_may_add_agents" in keys and "tickets.folder_limit" in keys
+    assert "tickets.auto_close_days" in keys
 
 
 def test_a_project_says_its_ticket_settings(client) -> None:  # type: ignore[no-untyped-def]
     c, _board = client
     assert c.get("/api/v1/projects/demo").json()["tickets"] == {
-        "prefix": None, "lead_may_add_agents": False, "folder_limit": 3}  # fmt: skip
+        "prefix": None, "lead_may_add_agents": False, "folder_limit": 3,
+        "auto_close_days": None}  # fmt: skip
 
 
 # --- 012 US2 (T018): scan folders, browsing, scans, readiness, a new project ----------------------

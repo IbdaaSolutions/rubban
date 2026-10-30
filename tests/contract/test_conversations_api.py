@@ -1502,6 +1502,57 @@ def test_tickets_need_sign_in_and_list_with_their_roster(
     assert [t["thread_id"] for t in detail["threads"]] == ["DE-1"]
 
 
+def test_013_close_with_an_outcome_links_both_and_a_user_prompt_ends_a_suggestion(
+    locs: paths.Locations, tmp_path: Path
+) -> None:
+    from rubban.service.ingest import Ingest
+
+    e = make_env(locs, tmp_path)
+    a, _lead = _ticket(e)
+    b, _other = _ticket(e)
+    h = {"x-rubban-csrf": e.login()}
+    close = f"/api/v1/tickets/{a}/close"
+    r = e.client.post(close, json={"outcome": "finished"}, headers=h)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "bad_outcome"
+    r = e.client.post(close, json={"outcome": "replaced", "replaced_by": a}, headers=h)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "replaced_by_invalid"
+    assert repo.require_ticket(e.board.conn, a).state == "open"  # refused before anything
+    # "suggested" counts only when it matches the Lead's current suggestion.
+    repo.suggest_close(e.board.conn, a, "replaced", note=None, replaced_by=b)
+    r = e.client.post(close, json={"outcome": "replaced", "replaced_by": "DE-2", "note": None,
+                                   "suggested": True}, headers=h)  # fmt: skip
+    assert r.status_code == 202, r.text
+    outcome = r.json()["ticket"]["outcome"]
+    assert outcome["value"] == "replaced" and outcome["suggested"] is True
+    assert outcome["replaced_by"] == {"id": b, "ref": "DE-2", "title": ""}
+    assert outcome["source"] == "board" and outcome["note"] is None
+    other = e.client.get(f"/api/v1/tickets/{b}").json()
+    assert other["replaces"] == [{"id": a, "ref": "DE-1", "title": ""}]
+    put = e.client.put(f"/api/v1/tickets/{a}/outcome", json={"outcome": "done", "note": "ok"},
+                       headers=h)  # fmt: skip
+    assert put.status_code == 200 and put.json()["outcome"]["note"] == "ok"
+    assert e.client.put(f"/api/v1/tickets/{b}/outcome", json={"outcome": "done"},
+                        headers=h).status_code == 409  # still open  # fmt: skip
+    listed = e.client.get("/api/v1/projects/demo/conversations", params={"outcome": "done"})
+    assert [c["ticket_outcome"] for c in listed.json()["items"]] == ["done"]
+    # The Lead suggests on b; the user writing to it again ends the suggestion.
+    api = repo.create_conversation(e.board.conn, workspace="demo", member="api",
+                                   folder=str(tmp_path / "ws" / "api"), ticket_id=b,
+                                   thread_ref="api")  # fmt: skip
+    repo.link_launch(e.board.conn, e.launch_id, api, "s1")
+    repo.bind_claude_session(e.board.conn, e.launch_id, "s1", "2026-01-01T00:00:00.000+00:00")
+    repo.suggest_close(e.board.conn, b, "done")
+    assert e.client.get(f"/api/v1/tickets/{b}").json()["suggestion"]["outcome"] == "done"
+    Ingest(e.board.conn).handle(json.dumps({
+        "v": 1, "ws": "demo", "member": "api", "event": "UserPromptSubmit",
+        "received_at": "2099-01-01T12:00:00.000+00:00", "session_id": "s1",
+        "cwd": str(tmp_path / "ws" / "api"), "prompt_origin": "user",
+    }))  # fmt: skip
+    assert e.client.get(f"/api/v1/tickets/{b}").json()["suggestion"] is None
+    kinds = [x["kind"] for x in repo.ticket_events(e.board.conn, b)]
+    assert kinds[-2:] == ["close_suggested", "suggestion_dismissed"]
+
+
 def test_a_typed_reference_resolves_to_its_ticket_and_thread(
     locs: paths.Locations, tmp_path: Path
 ) -> None:

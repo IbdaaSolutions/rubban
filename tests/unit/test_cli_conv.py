@@ -611,6 +611,29 @@ def test_request_agent_is_for_the_lead_and_waits_for_the_user(
     assert as_session(_as_session(member.id), "roster")[0] == 3
 
 
+def test_013_suggest_close_is_the_leads_and_closes_nothing(
+    locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
+) -> None:
+    assert ticket("new", "--with", "api")[0] == 0
+    conn = db.connect(locs.database)
+    lead = next(lch for lch in repo.active_launches(conn, "demo") if lch.kind == "lead_session")
+    member = next(lch for lch in repo.active_launches(conn, "demo") if lch.member == "api")
+    assert ticket("suggest-close", "done") == (3, "refused not_a_lead_session\n")
+    assert as_session(_as_session(member.id), "suggest-close", "done")[0] == 3
+    env = _as_session(lead.id)
+    assert as_session(env, "suggest-close", "finished")[1] == "refused bad_outcome\n"
+    assert as_session(env, "suggest-close", "done", "--note", "All published.") == (
+        0, "suggested\n")  # fmt: skip
+    shown = json.loads(ticket("show", "1", "--json")[1])
+    assert shown["state"] == "open" and shown["suggestion"]["outcome"] == "done"
+    assert shown["suggestion"]["note"] == "All published."
+    # The user closes, with how it ended; the suggestion is no longer current.
+    assert ticket("close", "1", "--yes", "--outcome", "dropped", "--note", "Not needed")[0] == 0
+    shown = json.loads(ticket("show", "1", "--json")[1])
+    assert shown["suggestion"] is None and shown["outcome"]["value"] == "dropped"
+    assert shown["outcome"]["source"] == "cli"
+
+
 def test_with_lead_may_add_agents_a_free_member_joins_at_once(
     locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
 ) -> None:

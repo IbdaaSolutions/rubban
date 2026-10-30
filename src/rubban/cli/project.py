@@ -128,14 +128,25 @@ def project_set(
     folder_limit: int | None = typer.Option(
         None, "--folder-limit", help=msg("cli:help.option_folder_limit")
     ),
+    auto_close_days: int | None = typer.Option(
+        None, "--auto-close-days", help=msg("cli:help.option_auto_close_days")
+    ),
+    auto_close_off: bool = typer.Option(
+        False, "--auto-close-off", help=msg("cli:help.option_auto_close_off")
+    ),
 ) -> None:
     """Owner settings (FR-006, FR-018), with the board's rules (PATCH /projects/{p}/settings):
     the workspace definition's own validators decide the ranges. 011: the conversations'
-    prefix (reserved for good, FR-003), "Lead may add agents" and the folder limit."""
+    prefix (reserved for good, FR-003), "Lead may add agents" and the folder limit. 013:
+    auto-close after N days without activity (1 to 365), or off."""
     given = (max_age_days, max_messages, board_start, remote_control, lead_remote_control,
-             ticket_prefix, lead_may_add_agents, folder_limit)  # fmt: skip
-    if all(v is None for v in given):
+             ticket_prefix, lead_may_add_agents, folder_limit, auto_close_days)  # fmt: skip
+    if all(v is None for v in given) and not auto_close_off:
         fail(Exit.USAGE, "cli:project.set_nothing")
+    if auto_close_off and auto_close_days is not None:
+        fail(Exit.USAGE, "cli:project.auto_close_both")
+    if auto_close_days is not None and not 1 <= auto_close_days <= 365:
+        fail(Exit.USAGE, "cli:project.auto_close_range")
     for value in (board_start, remote_control, lead_may_add_agents):
         if value not in (None, "on", "off"):
             fail(Exit.USAGE, "cli:project.bad_on_off", value=value)
@@ -167,6 +178,8 @@ def project_set(
             tickets_cfg["lead_may_add_agents"] = lead_may_add_agents == "on"
         if folder_limit is not None:
             tickets_cfg["folder_limit"] = folder_limit
+        if auto_close_days is not None or auto_close_off:
+            tickets_cfg["auto_close_days"] = auto_close_days
 
     try:
         new = manage.change_project(locs, name, change, source="cli").workspace
@@ -192,6 +205,10 @@ def project_set(
         say(f"cli:remote_control.{'on' if on else 'off'}_{source}", name=msg("cli:conv.lead"))
     if remote_control is not None or lead_remote_control is not None:
         say("cli:remote_control.new_sessions_only")
+    if auto_close_days is not None or auto_close_off:
+        days = new.tickets.auto_close_days
+        say("cli:project.auto_close_off" if days is None else "cli:project.auto_close_on",
+            name=new.name, count=days or 0)  # fmt: skip
 
 
 # --- 012: archive, restore and remove a project (FR-021 to FR-024, contracts/cli.md) -----------

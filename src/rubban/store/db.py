@@ -19,7 +19,7 @@ from pathlib import Path
 
 from rubban import paths
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 
 # launch_conversation.claude_session_id while a launch has not reported its session yet (part of
 # the primary key, so it cannot be NULL). Never a real session id; ingest replaces it on binding.
@@ -915,6 +915,55 @@ _MIGRATIONS: dict[int, str] = {
     ALTER TABLE launch_record ADD COLUMN roster_hash TEXT;
     -- Where a settings change came from (FR-028). NULL: recorded before v21, not known.
     ALTER TABLE settings_change ADD COLUMN source TEXT CHECK (source IN ('board', 'cli'));
+    """,
+    # 22 (013): how a conversation ended. A closed or archived ticket has one current outcome,
+    # NULL while open; the note is the user's (or the Lead's suggested) own words, kept like a
+    # title and cleared with the ticket's records; events keep only the outcome word, the
+    # replacing ticket's id and the period (Constitution VI). The current Lead suggestion lives
+    # on the row too. ticket_event is rebuilt for its new kinds and the ``rubban`` source
+    # (CHECKs cannot be altered); nothing references it. Tickets closed before this get
+    # ``not_recorded``, never a guess (Constitution V).
+    22: """
+    ALTER TABLE ticket ADD COLUMN outcome TEXT
+        CHECK (outcome IN ('done', 'dropped', 'replaced', 'inactive', 'not_recorded'));
+    ALTER TABLE ticket ADD COLUMN outcome_note TEXT CHECK (length(outcome_note) <= 500);
+    ALTER TABLE ticket ADD COLUMN outcome_ticket TEXT REFERENCES ticket (id) ON DELETE SET NULL;
+    ALTER TABLE ticket ADD COLUMN outcome_days INTEGER CHECK (outcome_days BETWEEN 1 AND 365);
+    ALTER TABLE ticket ADD COLUMN outcome_source TEXT
+        CHECK (outcome_source IN ('board', 'cli', 'rubban', 'migrated'));
+    ALTER TABLE ticket ADD COLUMN outcome_suggested INTEGER NOT NULL DEFAULT 0
+        CHECK (outcome_suggested IN (0, 1));
+    ALTER TABLE ticket ADD COLUMN outcome_at TEXT;
+    ALTER TABLE ticket ADD COLUMN suggested_outcome TEXT
+        CHECK (suggested_outcome IN ('done', 'dropped', 'replaced'));
+    ALTER TABLE ticket ADD COLUMN suggested_note TEXT CHECK (length(suggested_note) <= 500);
+    ALTER TABLE ticket ADD COLUMN suggested_ticket TEXT REFERENCES ticket (id) ON DELETE SET NULL;
+    ALTER TABLE ticket ADD COLUMN suggested_at TEXT;
+    UPDATE ticket SET outcome = 'not_recorded', outcome_source = 'migrated',
+        outcome_at = COALESCE(closed_at, last_activity_at)
+        WHERE state IN ('closed', 'archived');
+
+    CREATE TABLE ticket_event_v22 (
+        id TEXT PRIMARY KEY,
+        ticket_id TEXT NOT NULL REFERENCES ticket (id) ON DELETE CASCADE,
+        at TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN (
+            'created', 'agent_added', 'agent_removed', 'agent_requested', 'request_approved',
+            'request_declined', 'request_expired', 'switched', 'alongside', 'renamed',
+            'resumed_in', 'title_proposed', 'title_settled', 'closed', 'reopened', 'archived',
+            'unarchived', 'outcome_set', 'outcome_cleared', 'close_suggested',
+            'suggestion_dismissed')),
+        agent TEXT,
+        user_id TEXT,
+        source TEXT NOT NULL
+            CHECK (source IN ('board', 'cli', 'lead', 'rubban') OR source LIKE 'hook:_%'),
+        detail TEXT NOT NULL DEFAULT '{}'
+    );
+    INSERT INTO ticket_event_v22 (rowid, id, ticket_id, at, kind, agent, user_id, source, detail)
+        SELECT rowid, id, ticket_id, at, kind, agent, user_id, source, detail FROM ticket_event;
+    DROP TABLE ticket_event;
+    ALTER TABLE ticket_event_v22 RENAME TO ticket_event;
+    CREATE INDEX ticket_event_by_ticket ON ticket_event (ticket_id, at);
     """,
 }
 

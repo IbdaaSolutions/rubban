@@ -353,3 +353,74 @@ def test_012_old_thread_refs_resolve_through_a_rename(conn: sqlite3.Connection) 
     assert repo.alias_thread_ref(conn, "alpha", "api-2", members) == "svc-2"
     assert repo.thread_by_ref(conn, tid, "svc-2") is not None
     assert repo.alias_thread_ref(conn, "alpha", "web", members) is None
+
+
+# --- 013: how a conversation ended (plan.md "Data") ---
+
+
+def test_013_outcome_rules_through_close_reopen_and_close(conn: sqlite3.Connection) -> None:
+    a, b = _ticket(conn), _ticket(conn)
+    elsewhere = _ticket(conn, "beta", prefix="BE")
+    with pytest.raises(repo.ConversationError, match="not_closed"):
+        repo.set_outcome(conn, a, "done", source="board")
+    repo.set_ticket_state(conn, a, "closed", source="cli", user_id=None)
+    t = repo.require_ticket(conn, a)
+    assert (t.outcome, t.outcome_source) == ("not_recorded", "cli")  # never a guess
+    for outcome, by, note, code in (
+        ("replaced", a, None, "replaced_by_invalid"),  # itself
+        ("replaced", elsewhere, None, "replaced_by_invalid"),  # another project's
+        ("replaced", None, None, "replaced_by_invalid"),
+        ("done", b, None, "replaced_by_invalid"),
+        ("done", None, "x" * 501, "note_too_long"),
+        ("inactive", None, None, "bad_outcome"),  # Rubban's alone
+    ):
+        with pytest.raises(repo.ConversationError, match=code):
+            repo.set_outcome(conn, a, outcome, replaced_by=by, note=note, source="board")
+    repo.set_outcome(conn, a, "replaced", replaced_by=b, note="moved on", source="board",
+                     user_id="u1", suggested=True)  # fmt: skip
+    t = repo.require_ticket(conn, a)
+    assert (t.outcome, t.outcome_ticket, t.outcome_note, t.outcome_suggested) == (
+        "replaced", b, "moved on", True)  # fmt: skip
+    assert [r.id for r in repo.replacing(conn, b)] == [a]
+    assert [x.id for x in repo.list_tickets(conn, "alpha", outcome="replaced")] == [a]
+    repo.set_ticket_state(conn, a, "open", source="board", user_id="u1")
+    t = repo.require_ticket(conn, a)
+    assert (t.outcome, t.outcome_note, t.outcome_ticket) == (None, None, None)
+    repo.set_ticket_state(conn, a, "closed", source="board", user_id="u1")
+    assert repo.require_ticket(conn, a).outcome == "not_recorded"  # asked again, not kept
+    kinds = [e["kind"] for e in repo.ticket_events(conn, a)]
+    assert kinds[-5:] == ["outcome_set", "reopened", "outcome_cleared", "closed", "outcome_set"]
+    details = " ".join(e["detail"] for e in repo.ticket_events(conn, a))
+    assert "moved on" not in details  # Constitution VI: the note stays on the row
+
+
+def test_013_auto_close_skips_live_pending_and_suggested(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    from rubban.config import models as cfg
+    from rubban.launch import conversation
+
+    def used(tid: str) -> str:
+        repo.set_ticket_title(conn, tid, f"work {tid[-4:]}", "user")
+        _age(conn, tid)
+        return tid
+
+    idle, suggested = used(_ticket(conn)), used(_ticket(conn))
+    repo.suggest_close(conn, suggested, "done", note="all published")
+    live = _launched(conn)  # its launch still works in it
+    used(live[0])
+    pending = _launched(conn)
+    _stop(conn, *pending)
+    used(pending[0])
+    repo.create_agent_request(conn, pending[0], "api", pending[2])
+    ws = cfg.Workspace.model_validate(
+        {"name": "alpha", "root": str(tmp_path), "tickets": {"auto_close_days": 7}}
+    )
+    assert conversation.auto_close(conn, ws) == [idle]
+    t = repo.require_ticket(conn, idle)
+    assert (t.state, t.outcome, t.outcome_days, t.outcome_source) == (
+        "closed", "inactive", 7, "rubban")  # fmt: skip
+    for kept in (suggested, live[0], pending[0]):
+        assert repo.require_ticket(conn, kept).state == "open"
+    repo.set_ticket_state(conn, idle, "open", source="board", user_id="u1")
+    assert conversation.auto_close(conn, ws) == []  # its clock starts again at the reopening

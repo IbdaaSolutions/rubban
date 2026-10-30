@@ -269,6 +269,9 @@ export interface ConversationItem {
   ticket?: string | null;
   ref?: string | null;
   thread_ref?: string | null;
+  // 013: how its ticket ended, while the ticket is closed or archived (null: open).
+  ticket_outcome?: TicketOutcomeValue | null;
+  ticket_outcome_days?: number | null; // the auto-close period, with inactive
   member: string | null; // null: the lead
   former_member: boolean;
   title: string; // may be "": the board shows its own wording for an untitled conversation
@@ -436,6 +439,8 @@ export interface TicketSettings {
   lead_may_add_agents: boolean;
   folder_limit: number; // running threads one folder may hold, 1-8
   prefix?: string | null;
+  // 013 FR-020: close conversations left without activity this many days (1-365); null: off.
+  auto_close_days?: number | null;
 }
 
 // 007 (research W1): the project's workbench tools, each off until the owner turns it on. Notes
@@ -716,6 +721,49 @@ export interface TicketItem {
   roster: RosterAgent[];
   created_at: string;
   last_activity_at: string;
+  // 013 (plan "API (board)"): how it ended while closed or archived, the tickets it replaced, and
+  // the Lead's current suggestion. Absent from an older service, which reads as none.
+  outcome?: TicketOutcome | null;
+  replaces?: TicketLink[];
+  suggestion?: TicketSuggestion | null;
+}
+
+/** 013: the outcomes a user (or the Lead's suggestion) may choose. */
+export const CLOSE_OUTCOMES = ["done", "dropped", "replaced"] as const;
+export type CloseOutcome = (typeof CLOSE_OUTCOMES)[number];
+/** Every recorded outcome: the chosen ones, auto-close's, and none chosen (FR-004). */
+export const OUTCOME_VALUES = [...CLOSE_OUTCOMES, "inactive", "not_recorded"] as const;
+export type TicketOutcomeValue = (typeof OUTCOME_VALUES)[number];
+
+/** Another ticket named by an outcome: its id, reference and title as written. */
+export interface TicketLink {
+  id: string;
+  ref: string;
+  title: string;
+}
+
+export interface TicketOutcome {
+  value: TicketOutcomeValue;
+  note: string | null; // as written (FR-002); null once the conversation's records are cleared
+  replaced_by: TicketLink | null; // `replaced` only; null there too once that ticket is removed
+  days: number | null; // `inactive` only: the period used
+  source: string; // "board", "cli", "rubban" or "migrated"
+  suggested: boolean; // the user confirmed the Lead's suggestion
+  at: string | null;
+}
+
+export interface TicketSuggestion {
+  outcome: CloseOutcome;
+  note: string | null;
+  replaced_by: TicketLink | null;
+  at: string;
+}
+
+/** What closing (or changing how it ended) sends; `replaced_by` is a ticket id or reference. */
+export interface OutcomeBody {
+  outcome: CloseOutcome;
+  replaced_by?: string | null;
+  note?: string | null;
 }
 
 export interface TicketThread {
@@ -1328,11 +1376,15 @@ export const api = {
       // Stop only: conversations in separate copies it ended. Their copies stay (FR-072).
       copies?: { conversation: string; member: string; worktree: string; copy_path: string }[];
     }>("POST", `/api/v1/projects/${encodeURIComponent(project)}/${action}`),
-  conversations: (project: string, q: { member?: string; lead?: boolean; cursor?: string | null; archived?: boolean }) => {
+  conversations: (
+    project: string,
+    q: { member?: string; lead?: boolean; cursor?: string | null; archived?: boolean; outcome?: TicketOutcomeValue | null },
+  ) => {
     const params = new URLSearchParams();
     if (q.lead) params.set("lead", "1");
     else if (q.member) params.set("member", q.member);
     if (q.archived) params.set("archived", "1");
+    if (q.outcome) params.set("outcome", q.outcome); // 013 FR-031: archived ones included
     if (q.cursor) params.set("cursor", q.cursor);
     return call<{ items: ConversationItem[]; next_cursor: string | null }>(
       "GET",
@@ -1425,7 +1477,7 @@ export const api = {
       remote_control?: boolean;
       show_cost?: boolean;
       tools?: Partial<Tools>;
-      tickets?: Partial<Pick<TicketSettings, "lead_may_add_agents" | "folder_limit">>;
+      tickets?: Partial<Pick<TicketSettings, "lead_may_add_agents" | "folder_limit" | "auto_close_days">>;
     },
   ) =>
     call<{
@@ -1600,9 +1652,19 @@ export const api = {
     // Owner only: lets the Lead bring agents in without asking (null: as the project says).
     setLeadMayAdd: (id: string, value: boolean | null) =>
       call<TicketDetail>("PATCH", `/api/v1/tickets/${encodeURIComponent(id)}`, { lead_may_add: value }),
-    // Close stops its running threads (records kept); reopen starts nothing unless resume.
-    close: (id: string) =>
-      call<{ ticket: TicketDetail; result: { stopped: string[] } }>("POST", `/api/v1/tickets/${encodeURIComponent(id)}/close`),
+    // Close stops its running threads (records kept); reopen starts nothing unless resume. 013:
+    // with how it ended (the outcome is checked before anything stops); `suggested` when the
+    // user confirmed the Lead's suggestion.
+    close: (id: string, body: (OutcomeBody & { suggested?: boolean }) | null = null) =>
+      call<{ ticket: TicketDetail; result: { stopped: string[] } }>(
+        "POST",
+        `/api/v1/tickets/${encodeURIComponent(id)}/close`,
+        body ?? undefined,
+      ),
+    // 013 FR-005: change how a closed or archived conversation ended (409 not_closed otherwise).
+    setOutcome: (id: string, body: OutcomeBody) => call<TicketDetail>("PUT", `/api/v1/tickets/${encodeURIComponent(id)}/outcome`, body),
+    // 013 FR-012: the Lead's suggestion is no longer current; nothing closes.
+    dismissSuggestion: (id: string) => call<TicketDetail>("DELETE", `/api/v1/tickets/${encodeURIComponent(id)}/suggestion`),
     reopen: (id: string, resume: boolean) =>
       call<{ ticket: TicketDetail; result: { threads: { agent: string; conversation: string; outcome: string }[] } }>(
         "POST",

@@ -450,6 +450,10 @@ def conversation_json(
         and current_brief != c.brief_revision_started,
         # 006: kept on the conversation across stop, restart and resume.
         "session_lock": session_lock_json(board, c.id, names),
+        # 013: how its ticket ended, null while open (or with no ticket).
+        "ticket_outcome": (ended := repo.ticket_outcome(board.conn, c.ticket_id) if c.ticket_id
+                           else (None, None))[0],
+        "ticket_outcome_days": ended[1],
     }  # fmt: skip
 
 
@@ -850,6 +854,7 @@ def ticket_json(
         "title_source": t.title_source, "title_settled": t.title_settled, "state": t.state,
         "started_agent": t.started_agent, "roster": roster,
         "created_at": t.created_at, "last_activity_at": t.last_activity_at,
+        **launch_conv.outcome_view(board.conn, t, prefix),
     }  # fmt: skip
     if detail:
         effective = ws.tickets.lead_may_add_agents if t.lead_may_add is None else t.lead_may_add

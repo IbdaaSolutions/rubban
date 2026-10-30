@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, ApiError, type ConversationItem } from "../api";
+import { api, ApiError, OUTCOME_VALUES, type ConversationItem, type TicketOutcomeValue } from "../api";
 import { BackLink } from "../components/BackLink";
 import { ConversationState, CopyTag, shownState, stateObserved, stateWord } from "../components/ConversationState";
 import { Ltr } from "../components/Ltr";
@@ -13,6 +13,7 @@ import { NewConversation } from "./NewConversation";
 import { ConversationMenu } from "./Organise";
 import { useLiveRefresh } from "./refresh";
 import { projectHref, recordHref, threadHref } from "./router";
+import { outcomeKey } from "./tickets";
 
 // History (002 US1, FR-004, FR-005): the conversations of one member, of the lead ("room"), or
 // of the whole project, grouped by date with running and pinned ones first. A removed member's
@@ -78,21 +79,30 @@ export function ConversationList({ thread }: { thread: string | null }) {
   const request = useRef(0); // only the newest load may land
 
   const [archived, setArchived] = useState(false); // the Archived filter (FR-033)
+  // 013 FR-031: how its conversation ended ("" any); the service includes archived ones then.
+  const [outcome, setOutcome] = useState<TicketOutcomeValue | "">("");
   const query = useMemo(
-    () => ({ ...(thread === null ? {} : thread === ROOM ? { lead: true } : { member: thread }), archived }),
-    [thread, archived],
+    () => ({
+      ...(thread === null ? {} : thread === ROOM ? { lead: true } : { member: thread }),
+      archived,
+      ...(outcome ? { outcome } : {}),
+    }),
+    [thread, archived, outcome],
   );
 
   // One conversation changed (here, or on another board): that row changes in place. An
-  // archived one leaves the list unless the Archived filter is on.
+  // archived one leaves the list unless the Archived filter is on; under an outcome filter, one
+  // whose outcome no longer matches leaves it.
   const replace = useCallback(
     (c: ConversationItem) =>
       setItems((old) =>
         old === null
           ? old
-          : old.flatMap((o) => (o.id !== c.id ? [o] : c.state === "archived" && !archived ? [] : [c])),
+          : old.flatMap((o) =>
+              o.id !== c.id ? [o] : (c.state === "archived" && !archived && !outcome) || (outcome && c.ticket_outcome !== outcome) ? [] : [c],
+            ),
       ),
-    [archived],
+    [archived, outcome],
   );
   useEffect(() => {
     if (changed) replace(changed.conversation);
@@ -192,6 +202,8 @@ export function ConversationList({ thread }: { thread: string | null }) {
             )}
             <CopyTag worktree={c.worktree} />
             {c.former_member && <span className="conv-tag">{t("history.former_member")}</span>}
+            {/* 013 FR-030: how its conversation ended, while closed or archived. */}
+            {c.ticket_outcome && <span className="conv-tag conv-outcome">{t(...outcomeKey({ value: c.ticket_outcome, days: c.ticket_outcome_days ?? null }))}</span>}
           </span>
         </span>
       </a>
@@ -219,6 +231,26 @@ export function ConversationList({ thread }: { thread: string | null }) {
           </h1>
         </div>
         <div className="thread-actions">
+          {thread === null && (
+            <label className="field outcome-filter">
+              <span>{t("outcome.filter_label")}</span>
+              <select
+                className="select select-small select-touch"
+                value={outcome}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setOutcome((OUTCOME_VALUES as readonly string[]).includes(v) ? (v as TicketOutcomeValue) : "");
+                }}
+              >
+                <option value="">{t("outcome.filter.any")}</option>
+                {OUTCOME_VALUES.map((v) => (
+                  <option key={v} value={v}>
+                    {t(`outcome.filter.${v}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="filter-toggle">
             <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />
             <span>{t("organise.show_archived")}</span>

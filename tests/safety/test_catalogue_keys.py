@@ -22,7 +22,7 @@ from rubban.launch.lead import LEAD_OUTCOMES
 from rubban.launch.project import MEMBER_OUTCOMES
 from rubban.launch.settings import SHOWN_OUTCOMES
 from rubban.paths import LOCATION_CODES
-from rubban.store.repo import SETTING_SOURCES
+from rubban.store.repo import OUTCOMES, SETTING_SOURCES
 
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src" / "rubban"
@@ -52,6 +52,8 @@ DYNAMIC = {
     "cli:status.status_line_layer.": list(STATUS_LINE_LAYERS),
     # 012: `rub folders list` words where each scan folder was added from.
     "cli:folders.item_": list(SETTING_SOURCES),
+    # 013: outcome words without parameters (replaced and inactive are literal keys).
+    "cli:ticket.outcome.": [o for o in OUTCOMES if o not in ("replaced", "inactive")],
 }
 
 
