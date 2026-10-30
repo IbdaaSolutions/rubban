@@ -142,9 +142,20 @@ def derive(
     last_end = ends[-1] if ends else None
     last_end_at = last_end.at if last_end else None
 
+    # Turns run one at a time, so a turn that ended closes every prompt submitted before its own:
+    # Claude Code may take two queued prompts as one turn and end only the later id.
+    asked_at = {
+        o.prompt_id: o.at
+        for o in reversed(activity)
+        if o.kind == "prompt_submitted" and o.prompt_id
+    }
+    last_ended_ask = max((asked_at[i] for i in ended_ids if i in asked_at), default=None)
+
     def is_open(o: Obs) -> bool:
         if o.prompt_id:
-            return o.prompt_id not in ended_ids
+            asked = asked_at.get(o.prompt_id, o.at)
+            later = last_ended_ask is None or asked > last_ended_ask
+            return o.prompt_id not in ended_ids and later
         return last_end_at is None or o.at > last_end_at
 
     open_acts = [o for o in activity if o.kind in TURN_ACTIVITY and is_open(o)]
