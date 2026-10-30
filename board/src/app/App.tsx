@@ -49,6 +49,7 @@ import { NotInTicket } from "./Roster";
 import { PaneTabs, type PaneState } from "./LeftPane";
 import { useTicketRoute } from "./ticketRoute";
 import { rosterAgent, threadOf, ticketCard } from "./tickets";
+import { railHidden } from "./viewPrefs";
 import { readLastProject, writeLastProject } from "./lastTicket";
 
 export function App() {
@@ -328,13 +329,18 @@ function Shell({ me }: { me: Me }) {
   const paneThread = route.name === "thread" ? route.thread : shown;
   const paneCard = route.name === "ticket" ? ticketCard(cards, rosterAgent(ticket, shown)) : cardFor(cards, paneThread);
   const tabs = layout === "wide" && route.name === "thread" && !unknownProject && workspace?.workspace;
+  // The conversations pane beside a page (split and wide) may be hidden on this device for the
+  // page's room; never the list's own screen, where it is the page.
+  const railOffered = layout !== "phone" && !home && route.name !== "list";
+  const railOff = railHidden.use() && railOffered;
+  const rail = !home && (route.name !== "list" || listRail) && !railOff;
 
   return (
     <div
       className="shell"
       data-layout={layout}
       data-view={home ? "home" : paneScreen ? "list" : "main"}
-      data-rail={home || (route.name === "list" && !listRail) ? "none" : "shown"}
+      data-rail={rail ? "shown" : "none"}
     >
       <a
         className="skip-link"
@@ -346,11 +352,11 @@ function Shell({ me }: { me: Me }) {
       >
         {t("nav.skip_to_message")}
       </a>
-      <Header me={me} />
+      <Header me={me} rail={railOffered ? !railOff : undefined} />
       <CommandPalette />
       {layout === "wide" && <IconNav route={route} owner={me.is_owner} />}
       <div className="workspace">
-        {!home && (route.name !== "list" || listRail) && (
+        {rail && (
           <ThreadList
             selected={
               route.name === "history"

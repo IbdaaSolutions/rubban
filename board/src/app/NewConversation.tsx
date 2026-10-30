@@ -29,7 +29,7 @@ export function NewConversation({ thread, className = "button button-quiet" }: {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button ref={opener} type="button" className={className} onClick={() => setOpen(true)} disabled={!project}>
+      <button ref={opener} type="button" className={className} title={t("new.open")} onClick={() => setOpen(true)} disabled={!project}>
         <Icon name="new" size={18} />
         <span className="label">{t("new.open")}</span>
       </button>

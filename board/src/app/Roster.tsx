@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type AddChoice, type CardData, type RosterAgent, type TicketDetail, type TicketHolder } from "../api";
@@ -115,6 +115,8 @@ export function RosterSection({ ticket, selected, members }: { ticket: TicketDet
   const { cards, project } = useLive();
   const text = useStateText();
   const [showAll, setShowAll] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const aboutId = useId();
   const adding = useAddAgent(ticket);
   const [removed, setRemoved] = useState<{ ok: boolean; text: string } | null>(null);
   const order = rosterOrder(ticket);
@@ -220,12 +222,28 @@ export function RosterSection({ ticket, selected, members }: { ticket: TicketDet
 
   return (
     <section aria-labelledby="roster-heading" className="roster">
-      <h2 className="threads-heading rail-heading" id="roster-heading">
-        <Icon name="team" size={16} />
-        <span>{t("roster.heading")}</span>
-      </h2>
-      {/* FR-022: linked threads, never a full record of what the agents said to each other. */}
-      <p className="roster-note">{t("roster.linked_note")}</p>
+      <div className="threads-heading-row roster-heading-row">
+        <h2 className="threads-heading rail-heading" id="roster-heading">
+          <Icon name="team" size={16} />
+          <span>{t("roster.heading")}</span>
+        </h2>
+        {/* FR-022: linked threads, never a full record of what the agents said to each other.
+            One press away (and in the thread's ⓘ), not six lines on every visit. */}
+        <button
+          type="button"
+          className="button button-quiet icon-button roster-about"
+          aria-label={t("roster.note_toggle")}
+          title={t("roster.note_toggle")}
+          aria-expanded={aboutOpen}
+          aria-controls={aboutId}
+          onClick={() => setAboutOpen((v) => !v)}
+        >
+          <Icon name="info" size={16} />
+        </button>
+      </div>
+      <p id={aboutId} className="roster-note" hidden={!aboutOpen}>
+        {t("roster.linked_note")}
+      </p>
       <ul className="thread-rows">{order.map(row)}</ul>
       {others.length > 0 && (
         <p className="roster-toggle">

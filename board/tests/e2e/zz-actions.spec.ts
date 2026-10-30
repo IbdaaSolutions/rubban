@@ -114,8 +114,9 @@ test("Terminal from a tile, a queue item and the context pane opens that session
   await expect(page).toHaveURL(new RegExp(`/harbour/agents/infra/terminal\\?card=${ids.infra}$`));
   await expect(page.locator("iframe.terminal-frame")).toBeVisible();
   await page.getByRole("button", { name: "Close terminal" }).click();
-  // The context pane opens it in place, never by itself (research R7).
+  // The context pane (shown from the header) opens it in place, never by itself (research R7).
   await page.goto("/#/p/harbour/t/studio");
+  await page.locator(".thread-head").getByRole("button", { name: say("en", "context.open") }).click();
   const pane = page.locator("aside.context");
   await expect(pane.locator("iframe")).toHaveCount(0);
   await pane.getByRole("button", { name: "Terminal", exact: true }).click();
@@ -130,12 +131,13 @@ test("each part of the session control says why it cannot open: terminal off, no
     if (c.name === "studio") Object.assign(c, { terminal_state: "off", terminal_available: false, remote_control: null });
   });
   await signIn(page, "/#/p/harbour");
-  for (const [path, control] of [
-    ["/#/p/harbour", () => tile(page, "studio").locator(".session-control")],
-    ["/#/p/harbour/t/studio", () => page.locator(".thread-head .session-control")],
-    ["/#/p/harbour/t/studio", () => page.locator("aside.context .session-control")],
+  for (const [path, control, pane] of [
+    ["/#/p/harbour", () => tile(page, "studio").locator(".session-control"), false],
+    ["/#/p/harbour/t/studio", () => page.locator(".thread-head .session-control"), false],
+    ["/#/p/harbour/t/studio", () => page.locator("aside.context .session-control"), true], // shown from the header
   ] as const) {
     await page.goto(path);
+    if (pane) await page.locator(".thread-head").getByRole("button", { name: say("en", "context.open") }).click();
     const terminal = control().getByRole("button", { name: /Terminal/ });
     await expect(terminal).toHaveAttribute("aria-disabled", "true");
     await expect(terminal).toHaveAccessibleDescription(say("en", "terminal.off"));
@@ -157,11 +159,15 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 test("a saved prompt's chip fills the message box and sends nothing (006 US1)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/studio");
   const before = paneText("studio");
-  const chips = page.getByRole("group", { name: say("en", "prompts.title") });
-  await chips.getByRole("button", { name: "Run the tests", exact: true }).click();
+  // The box's ⚡ opens them as a sheet (010 FR-008); a press puts the text in and closes it.
+  const pick = async (label: string) => {
+    await page.locator("form.composer").getByRole("button", { name: say("en", "prompts.title") }).click();
+    await page.locator("dialog.saved-prompts-sheet .saved-prompts-use", { has: page.locator(".saved-prompts-label", { hasText: label }) }).click();
+  };
+  await pick("Run the tests");
   const box = page.getByLabel(`Message to ${iso("studio")}`);
   await expect(box).toHaveValue("Run the tests and tell me what fails.");
-  await chips.getByRole("button", { name: "Open a PR", exact: true }).click(); // studio's own
+  await pick("Open a PR"); // studio's own
   await expect(box).toHaveValue(/Open a pull request for this work\./);
   expect(paneText("studio")).toBe(before); // nothing reached the session
   await box.fill(""); // the draft would outlive the test
@@ -173,7 +179,8 @@ test("Restart asks first, and warns that a working session's turn is cut off (00
     if (c.name === "studio") Object.assign(c, { lane: "working", compact_block_reason: "working" });
   });
   await signIn(page, "/#/p/harbour/t/studio");
-  const bar = page.locator(".statusbar");
+  await page.locator(".session-strip > .status-fold").click(); // unfolded: Compact and Restart
+  const bar = page.locator(".session-panel");
   const compact = bar.getByRole("button", { name: "Compact", exact: true });
   await expect(compact).toHaveAttribute("aria-disabled", "true");
   await expect(compact).toHaveAccessibleDescription(say("en", "statusbar.compact_blocked.working"));
@@ -189,7 +196,8 @@ test("Restart asks first, and warns that a working session's turn is cut off (00
 
 test("Compact asks first, then says it was sent (006 US4)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/studio"); // its turn ended: Compact may be pressed
-  const bar = page.locator(".statusbar");
+  await page.locator(".session-strip > .status-fold").click();
+  const bar = page.locator(".session-panel");
   await bar.getByRole("button", { name: "Compact", exact: true }).click();
   const confirm = page.getByRole("dialog", { name: "Compact" });
   await expect(confirm).toContainText(say("en", "statusbar.compact_confirm", { name: "studio", command: COMPACT }));
@@ -221,7 +229,7 @@ test("a locked conversation's message box is off, says who locked it, and Unlock
   await expect(line).toContainText(/^Locked from the board by owner at ⁨.+⁩/) // the user an LTR island;
   await expect(page.getByLabel(`Message to ${iso("infra")}`)).toBeDisabled();
   await expect(composer.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
-  await expect(composer.getByRole("button", { name: say("en", "attach.button") })).toBeDisabled();
+  await expect(composer.getByRole("button", { name: say("en", "attach.button") })).toHaveAttribute("aria-disabled", "true");
   await composer.getByRole("button", { name: "Unlock", exact: true }).click();
   await expect(line).toHaveCount(0, { timeout: 10_000 });
   await expect(page.getByRole("toolbar").getByRole("button", { name: "Lock", exact: true })).toHaveAttribute("aria-pressed", "false");

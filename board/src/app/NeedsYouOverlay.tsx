@@ -8,13 +8,14 @@ import { Modal } from "../components/Modal";
 import { formatCount } from "../components/numbers";
 import "../theme/needs.css";
 import { RequestActions, type InPlace } from "./AgentRequest";
-import { inTicket } from "./LeftPane";
+import { inTicket, useOpenTickets } from "./LeftPane";
 import { ROOM, useLive } from "./live";
 import { useLayout } from "./layout";
 import { entryId, kindKey, queueOf, type QueueEntry } from "./Queue";
 import { QueueDetail } from "./QueueDetail";
 import { closeItem, openItem, useItem } from "./router";
 import { TerminalSheet } from "./TerminalSheet";
+import { active, agentOf } from "./tickets";
 
 // 012 US9 (FR-040 to FR-044): what needs you, answered where you are. Pressed from Needs you, the
 // header's count or the palette, an item opens over the page (?item=, so Back closes it), in the
@@ -247,33 +248,59 @@ function ItemTerminal({
 /** The items of the open conversation (FR-040), inline above its message box as they arrive:
  *  the Lead's requests with their answers (and the busy agent's choice), and what waits in its
  *  other threads, opened over the page. The thread on screen shows its own card already. */
-export function NeedsInline({ card }: { card: string | null }) {
+export function NeedsInline({ thread, card }: { thread: string; card: string | null }) {
   const { t } = useTranslation();
-  const { projects, project, ticket, online } = useLive();
+  const { projects, project, ticket: viewed, online, threadMeta } = useLive();
   const titleId = useId();
   const summary = projects?.find((p) => p.project === project) ?? null;
   const entries = useMemo(() => (summary ? queueOf([summary]) : []), [summary]);
+  // An agent's live session opened outside a conversation's address (/<project>/agents/<agent>)
+  // is still a thread of one: the open conversation whose roster holds this thread's
+  // conversation or session. Looked up only then; a conversation's address names its own. There
+  // only the Lead's requests show: the other threads' items stay with the conversation's page.
+  const open = useOpenTickets(viewed ? null : project);
+  const conversation = threadMeta[thread]?.conversation ?? null;
+  const ticket =
+    viewed ??
+    (open.items ?? []).find((c) =>
+      c.roster.some(
+        (a) =>
+          active(a) &&
+          agentOf(thread) === a.agent &&
+          ((conversation !== null && a.conversation === conversation) || (card !== null && a.card === card)),
+      ),
+    ) ??
+    null;
   // Offline what needs you is last known, not current: not offered as if it were (Principle VI).
   const here =
     online && ticket
       ? entries.filter(
           (e) =>
             inTicket(e.item.ref, ticket) &&
-            (e.kind === "agent_request" || e.item.card !== card),
+            (e.kind === "agent_request" || (viewed !== null && e.item.card !== card)),
         )
       : [];
-  if (here.length === 0) return null;
+  const [first, next] = here;
+  if (!first) return null;
+  const e = first;
   return (
     <section className="needs-inline" aria-labelledby={titleId}>
       <h2 id={titleId} className="visually-hidden">
         {t("in_place.inline_label")}
       </h2>
-      {here.map((e) =>
-        e.kind === "agent_request" ? (
-          <InlineRequest key={entryId(e)} request={e.item} />
-        ) : (
-          <InlineCard key={entryId(e)} entry={e} />
-        ),
+      {e.kind === "agent_request" ? (
+        <InlineRequest request={e.item} />
+      ) : (
+        <InlineCard entry={e} />
+      )}
+      {next && (
+        <button
+          type="button"
+          className="button touch-target needs-inline-more"
+          onClick={() => openItem(entryId(next))}
+        >
+          {t("in_place.inline_more", { count: here.length - 1 })}
+        </button>
       )}
     </section>
   );

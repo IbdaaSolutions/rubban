@@ -333,10 +333,22 @@ export function openItem(id: string): void {
   navigate(withItem(currentAddress(), id), open, state);
 }
 
-/** Close the overlay: step back when it was opened here; otherwise (a pasted link) drop ?item=. */
+// A step back from the overlay lands a moment later, and two in that moment go back two entries,
+// past the page (an answer's advance and a Close, or a second summary): the owner stays on the
+// page they answered from (SC-011), so while one is under way a close only drops ?item= from the
+// entry it is still on.
+let leaving = false;
+if (typeof window !== "undefined") window.addEventListener("popstate", () => (leaving = false));
+
+/** Close the overlay: step back when it was opened here; otherwise (a pasted link, or a step
+ *  back already under way) drop ?item=. Nothing open: nothing to do, never a step back. */
 export function closeItem(): void {
-  if ((window.history.state as ItemState)?.rubbanItem) window.history.back();
-  else navigate(withItem(currentAddress(), null), true, window.history.state);
+  if (itemOf(window.location.search) === null) return;
+  const state = window.history.state as ItemState;
+  if (state?.rubbanItem && !leaving) {
+    leaving = true;
+    window.history.back();
+  } else navigate(withItem(currentAddress(), null), true, state?.rubbanItem ? { ...state, rubbanItem: false } : state);
 }
 
 /** The item open over the page now, following Back, Forward and the board's own navigation. */

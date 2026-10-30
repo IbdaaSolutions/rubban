@@ -81,6 +81,14 @@ Vocabulary is that of 001 to 011. On the board a member is an **agent**, as in 0
   CLAUDE.md already acts as a lead for the repositories under it, instead of always living in
   Rubban's own state folder. A clash with an agent's folder is warned about (FR-035 to FR-039).
 
+### Session 2026-10-27
+
+- Maintainer addition (with screenshots on a 13–14" laptop): the conversation was cramped. Its
+  header, a toolbar, a status bar, a five-row composer and the live session pane together left the
+  messages about a third of the screen, and showed the terminal three times and the session's facts
+  in three places. Amends 010 FR-006, FR-008 and FR-017 beside a pane: one place for each thing
+  (FR-045 to FR-048).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Start Rubban without choosing a project (Priority: P1)
@@ -628,6 +636,28 @@ and the first conversation is still shown.
   longer needing the user, and MUST NOT accept an action.
 - **FR-044**: With several items waiting, the overlay MUST offer the next after an answer (with
   its position, e.g. "1 of 3"); Home's queue MUST stay as the overview of every item.
+
+**The conversation's room (2026-10-27)**
+
+- **FR-045**: Under a thread's name, at every size, one session strip MUST carry the session's
+  pulse: the context meter, the model, a stale or unknown flag (never folded away, Principle V)
+  and, where it fits, effort, cost where the project shows it, and the conversation's age. Beside
+  a pane its tools (Record, the workbench tools, Lock) sit at its end; the terminal is the
+  header's alone. Pressing the strip MUST unfold in place every reading with its source and age,
+  the session's own facts (this turn, started, session, path) and Compact and Restart; a phone
+  keeps the sheet (amends 010 FR-006 and FR-017, which kept a full status bar and toolbar on a
+  desktop).
+- **FR-046**: The message box MUST be one row at every size (saved prompts as a sheet, Attach as
+  an icon, the box growing with its text); beside a pane, @ Mention and its chips share that row.
+  The keyboard shortcut is said by Send (hover and `aria-keyshortcuts`), not by a line of its own
+  (amends 010 FR-008, which was phone-only).
+- **FR-047**: Beside a wide thread the live session pane MUST be hidden unless the viewer shows it
+  (the header's "Live session"); the choice is kept on the device. A file or workbench tool still
+  opens it.
+- **FR-048**: The conversations pane MUST be hideable beside a page (split and wide) from a header
+  button, kept on the device; never on the list's own screen. The "In this conversation"
+  explanation (FR-022 of 011) is one press away behind an ⓘ, and in the thread's ⓘ, not six lines
+  on every visit.
 
 **Cross-cutting**
 

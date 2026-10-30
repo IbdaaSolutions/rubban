@@ -16,6 +16,7 @@ import { openConsole, useConsoleOffered, useConsoleUnavailable } from "./console
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import { prefWriter } from "./prefs";
 import { go, itemHref, projectHref } from "./router";
+import { railHidden } from "./viewPrefs";
 import { applyPalette, applyTheme, knownPalette, PALETTES, type Palette, type Theme } from "./theme";
 
 const ACCOUNT_EVENT = "rubban:account-menu"; // IconNav's and More's Settings (005)
@@ -57,7 +58,7 @@ export function PaletteSwatches({ value, onChange }: { value: Palette; onChange:
 // need you across every project (010 FR-014: the Needs you tab's count), the connection, and
 // an account menu holding every setting. On a phone the account menu opens as a bottom sheet
 // (010 FR-015).
-export function Header({ me }: { me: Me }) {
+export function Header({ me, rail }: { me: Me; /** The conversations pane: shown, hidden, or not offered here. */ rail?: boolean }) {
   const { t, i18n } = useTranslation();
   const { online, projects } = useLive();
   const phone = useLayout() === "phone";
@@ -247,6 +248,18 @@ export function Header({ me }: { me: Me }) {
 
   return (
     <header className="header">
+      {rail !== undefined && (
+        // Shown or hidden on this device, for the page's room; the button stays where it was.
+        <button
+          type="button"
+          className="button button-quiet icon-button rail-toggle"
+          aria-label={t(rail ? "pane.rail_hide" : "pane.rail_show")}
+          title={t(rail ? "pane.rail_hide" : "pane.rail_show")}
+          onClick={() => railHidden.set(rail)}
+        >
+          <Icon name="rail" />
+        </button>
+      )}
       <a className="wordmark" href="/">
         {t("app.name")}
       </a>

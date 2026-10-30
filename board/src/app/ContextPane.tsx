@@ -43,7 +43,7 @@ export function ContextPane({
   /** Beside a thread at wide widths the pane can be hidden; the thread header brings it back. */
   onHide?: () => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [terminal, setTerminal] = useState(false);
   const close = useRef<HTMLButtonElement>(null);
   const hide = useRef<HTMLButtonElement>(null);
@@ -58,10 +58,6 @@ export function ContextPane({
     setShownFor(id);
     setTerminal(false);
   }
-  const turn = card?.turn_from
-    ? t(`nav.turn.${card.turn_from.kind}`, { name: card.turn_from.name ?? "" })
-    : null;
-  const dash = t("context.unknown");
   // The pane's `file` mode (004 US4): Close goes back to the live session.
   // The pane's tool mode (007): a file opened from it is shown in its place, and Close goes back
   // to the list (kept, hidden, so focus returns to the row that opened the file).
@@ -99,29 +95,42 @@ export function ContextPane({
       ) : (
         <div className="context-body">
           <SessionControl target={cardTarget(project, thread, name, card)} variant="block" onTerminal={() => setTerminal(true)} />
-          <dl className="facts">
-            <div>
-              <dt>{t("context.turn")}</dt>
-              {/* "No turn running" only when the session was seen to finish its turn (idle, ready
-                  to review, or a failed turn); otherwise what it answers is not known: a dash. */}
-              <dd>{turn ?? (card && (card.lane === "idle" || card.lane === "ready_to_review" || card.error) && !card.turn_started_at ? t("context.no_turn") : dash)}</dd>
-            </div>
-            <div>
-              <dt>{t("context.started")}</dt>
-              <dd>{card?.turn_started_at ? messageTime(card.turn_started_at, i18n.language) : dash}</dd>
-            </div>
-            <div>
-              <dt>{t("context.session")}</dt>
-              <dd className="mono">{card?.session ? <Ltr value={card.session} /> : dash}</dd>
-            </div>
-            <div>
-              <dt>{t("context.path")}</dt>
-              <dd className="mono">{card?.path ? <Ltr value={card.path} /> : dash}</dd>
-            </div>
-          </dl>
+          <SessionFacts card={card} />
         </div>
       )}
     </aside>
+  );
+}
+
+/** The session's own facts (005 FR-008): what this turn answers, when it began, the session's
+ *  name and folder. Every fact is observed or configured; one not known is a dash. */
+export function SessionFacts({ card }: { card: CardData | null }) {
+  const { t, i18n } = useTranslation();
+  const turn = card?.turn_from
+    ? t(`nav.turn.${card.turn_from.kind}`, { name: card.turn_from.name ?? "" })
+    : null;
+  const dash = t("context.unknown");
+  return (
+    <dl className="facts">
+      <div>
+        <dt>{t("context.turn")}</dt>
+        {/* "No turn running" only when the session was seen to finish its turn (idle, ready
+            to review, or a failed turn); otherwise what it answers is not known: a dash. */}
+        <dd>{turn ?? (card && (card.lane === "idle" || card.lane === "ready_to_review" || card.error) && !card.turn_started_at ? t("context.no_turn") : dash)}</dd>
+      </div>
+      <div>
+        <dt>{t("context.started")}</dt>
+        <dd>{card?.turn_started_at ? messageTime(card.turn_started_at, i18n.language) : dash}</dd>
+      </div>
+      <div>
+        <dt>{t("context.session")}</dt>
+        <dd className="mono">{card?.session ? <Ltr value={card.session} /> : dash}</dd>
+      </div>
+      <div>
+        <dt>{t("context.path")}</dt>
+        <dd className="mono">{card?.path ? <Ltr value={card.path} /> : dash}</dd>
+      </div>
+    </dl>
   );
 }
 

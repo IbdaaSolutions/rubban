@@ -10971,6 +10971,42 @@
         "ar": "أو اجعل أحد هذه المجلدات مجلد القائدة: تعمل القائدة فيه، ولا يكون وكيلًا.",
         "en": "Or make one of them the lead's folder: the lead works there, and that folder is not an agent.",
         "note": "New (012). Follows wizard.agents.note; أحد هذه المجلدات = the found folders. Unconfirmed."
+      },
+      {
+        "key": "board:in_place.inline_more",
+        "ar": "تنتظر {{count}} طلبات أخرى: افتحها",
+        "en": "{{count}} more waiting: open",
+        "note": "New (FR-040 button under the first inline request; opens the overlay at the next). Six plural forms composed in Arabic; says requests waiting, not a word-for-word copy. Unconfirmed."
+      },
+      {
+        "key": "board:pane.rail_hide",
+        "ar": "أخفِ قائمة المحادثات والوكلاء",
+        "en": "Hide conversations and agents",
+        "note": "New (header button; hides the left pane on this device). قائمة, not لوحة: اللوحة is the board. Unconfirmed."
+      },
+      {
+        "key": "board:pane.rail_show",
+        "ar": "اعرض قائمة المحادثات والوكلاء",
+        "en": "Show conversations and agents",
+        "note": "New (the same button when the pane is hidden). Unconfirmed."
+      },
+      {
+        "key": "board:roster.note_toggle",
+        "ar": "ما هذه الخيوط",
+        "en": "What these threads are",
+        "note": "New (ⓘ beside In this conversation; shows roster.linked_note). خيوط as in roster.linked_note. Unconfirmed."
+      },
+      {
+        "key": "board:errors.folder_held",
+        "ar": "يعمل في هذا المجلد أقصى عدد من المحادثات يسمح به المشروع. أوقف إحداها أولًا، أو ارفع «الخيوط العاملة في كل مجلد» في إعدادات المشروع.",
+        "en": "This folder already runs as many conversations as its project allows. Stop one first, or raise “Running threads per folder” in the project's settings.",
+        "note": "Reworded (D-30: a folder holds up to its project's limit, not one). Names the setting by its label settings_project.folder_limit. Unconfirmed."
+      },
+      {
+        "key": "board:errors.folder_held_by",
+        "ar": "يعمل في هذا المجلد أقصى عدد من المحادثات يسمح به المشروع، ومنها «{{title}}». أوقف إحداها أولًا، أو ارفع «الخيوط العاملة في كل مجلد» في إعدادات المشروع.",
+        "en": "This folder already runs as many conversations as its project allows, “{{title}}” among them. Stop one first, or raise “Running threads per folder” in the project's settings.",
+        "note": "Reworded (D-30: a folder holds up to its project's limit, not one). Names the setting by its label settings_project.folder_limit. Unconfirmed."
       }
     ]
   },

@@ -357,3 +357,10 @@ def test_progress_with_a_tool_counts_at_least_one() -> None:
     """Only a PostToolUse was observed (its PreToolUse lost): one tool, never "0 tools"."""
     obs = [*START, o("prompt_submitted", 10, "p"), o("tool_completed", 11, "p", tool="Read")]
     assert progress(obs) == {"tool": "Read", "count": 1, "since": at(10).isoformat()}
+
+
+def test_two_queued_prompts_taken_as_one_turn_end_together() -> None:
+    # Claude Code may run two prompts submitted together as one turn and end only the later id.
+    obs = [*START, o("prompt_submitted", 10, "a"), o("prompt_submitted", 10.3, "b"),
+           o("turn_ended", 13, "b")]  # fmt: skip
+    assert card(obs, now=20, opened=15).lane is Lane.IDLE
