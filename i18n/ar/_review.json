@@ -11008,6 +11008,536 @@
         "en": "This folder already runs as many conversations as its project allows, “{{title}}” among them. Stop one first, or raise “Running threads per folder” in the project's settings.",
         "note": "Reworded (D-30: a folder holds up to its project's limit, not one). Names the setting by its label settings_project.folder_limit. Unconfirmed."
       }
+    ],
+    "close_outcomes_013": [
+      {
+        "key": "board:errors.bad_outcome",
+        "ar": "اختر كيف انتهت: أُنجزت، أو أُلغيت، أو حلّت محلّها محادثة أخرى.",
+        "en": "Choose how it ended: Done, Dropped or Replaced by.",
+        "note": "Changed (013 review): replaced by worded as حلّت محلّها (استُبدلت بـ reads the reverse). Unconfirmed."
+      },
+      {
+        "key": "board:errors.note_too_long",
+        "ar": "الملاحظة 500 حرف على الأكثر.",
+        "en": "A note may be at most 500 characters.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:errors.replaced_by_invalid",
+        "ar": "اختر محادثة أخرى من هذا المشروع: لا تحلّ محادثة محلّ نفسها، ولا تحلّ محلّها محادثة من مشروع آخر.",
+        "en": "Choose another conversation of this project: a conversation cannot be replaced by itself or by one in another project.",
+        "note": "Changed (013 review): replaced by worded as حلّت محلّها (استُبدلت بـ reads the reverse). Unconfirmed."
+      },
+      {
+        "key": "board:errors.not_closed",
+        "ar": "هذه المحادثة مفتوحة. يمكن تحديد كيف انتهت بعد إغلاقها.",
+        "en": "This conversation is open. How it ended can be set once it is closed.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.change_key.tickets_auto_close_days",
+        "ar": "إغلاق المحادثات التي لا نشاط فيها",
+        "en": "Close conversations with no activity",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.auto_close",
+        "ar": "إغلاق المحادثات التي لا نشاط فيها",
+        "en": "Close conversations with no activity",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.auto_close_days",
+        "ar": "تُغلق بعد هذا العدد من الأيام بلا نشاط (من 1 إلى 365)",
+        "en": "Close after this many days without activity (1–365)",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.auto_close_note",
+        "ar": "متوقف ما لم تشغّله. لا تُغلق محادثة إلا إذا لم يكن فيها خيط يعمل أو حالته غير معروفة، ولا شيء فيها ينتظرك، ولا اقتراح من القائدة ينتظر. تظهر نتيجتها «أُغلقت لعدم النشاط»، ويمكنك إعادة فتحها.",
+        "en": "Off unless you turn it on. A conversation is closed only when no thread in it is running or in an unknown state, nothing in it waits for you, and the Lead has no suggestion waiting. Its outcome reads Closed for no activity, and you can reopen it.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.value.done",
+        "ar": "أُنجزت",
+        "en": "Done",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.value.dropped",
+        "ar": "أُلغيت",
+        "en": "Dropped",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.value.replaced",
+        "ar": "استُبدلت",
+        "en": "Replaced",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.value.inactive",
+        "ar": "أُغلقت لعدم النشاط",
+        "en": "Closed for no activity",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.value.not_recorded",
+        "ar": "غير مسجّلة",
+        "en": "Not recorded",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.value.unknown",
+        "ar": "غير معروفة",
+        "en": "Not known",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.state_line",
+        "ar": "{{state}} · {{outcome}}",
+        "en": "{{state}} · {{outcome}}",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.replaced_by",
+        "ar": "حلّت محلّها المحادثة {{ref}}",
+        "en": "Replaced by {{ref}}",
+        "note": "Changed (013 review): replaced by worded as حلّت محلّها (استُبدلت بـ reads the reverse). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.replaces",
+        "ar": "تحلّ محلّ المحادثة {{ref}}",
+        "en": "Replaces {{ref}}",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.replaced_by_removed",
+        "ar": "حلّت محلّها محادثة أُزيلت",
+        "en": "Replaced by a removed conversation",
+        "note": "Changed (013 review): replaced by worded as حلّت محلّها (استُبدلت بـ reads the reverse). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.question",
+        "ar": "كيف انتهت؟",
+        "en": "How did it end?",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.choice.done",
+        "ar": "أُنجزت",
+        "en": "Done",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.choice.dropped",
+        "ar": "أُلغيت",
+        "en": "Dropped",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.choice.replaced",
+        "ar": "حلّت محلّها محادثة أخرى",
+        "en": "Replaced by",
+        "note": "Changed (013 review): replaced by worded as حلّت محلّها (استُبدلت بـ reads the reverse). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.choice_hint.done",
+        "ar": "أُنجز العمل الذي فُتحت من أجله.",
+        "en": "The work it was for is finished.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.choice_hint.dropped",
+        "ar": "لن يُنجز: أُلغي، أو لم تعد له حاجة، أو لن يُعمل عليه.",
+        "en": "It will not be done: cancelled, not needed, or won't do.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.choice_hint.replaced",
+        "ar": "يستمر العمل في محادثة أخرى من هذا المشروع.",
+        "en": "The work continues in another conversation of this project.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.suggested_label",
+        "ar": "اقترحته القائدة",
+        "en": "Suggested by the Lead",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.note_label",
+        "ar": "ملاحظة (اختيارية، حتى 500 حرف)",
+        "en": "Note (optional, up to 500 characters)",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.by_label",
+        "ar": "المحادثة البديلة",
+        "en": "Replacing conversation",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.by_hint",
+        "ar": "اكتب معرّفها أو جزءًا من عنوانها، ثم اخترها.",
+        "en": "Type its ID or part of its title, then choose it.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.by_find",
+        "ar": "ابحث عن هذا المعرّف",
+        "en": "Find this ID",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.by_none",
+        "ar": "لا تطابق أي محادثة أخرى.",
+        "en": "No other conversation matches.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.change",
+        "ar": "غيّر كيف انتهت",
+        "en": "Change how it ended",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.change_title",
+        "ar": "كيف انتهت المحادثة {{ref}}",
+        "en": "How {{ref}} ended",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.suggestion_label",
+        "ar": "اقتراح القائدة",
+        "en": "The Lead's suggestion",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.suggests",
+        "ar": "تقترح القائدة إغلاقها: {{outcome}}",
+        "en": "The Lead suggests closing: {{outcome}}",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.close_as_suggested",
+        "ar": "أغلقها كما اقتُرح",
+        "en": "Close as suggested",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.dismiss",
+        "ar": "تجاهل الاقتراح",
+        "en": "Dismiss",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.source.board",
+        "ar": "حُدّدت في اللوحة",
+        "en": "Set on the board",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.source.cli",
+        "ar": "حُدّدت من سطر الأوامر",
+        "en": "Set from the command line",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.source.rubban",
+        "ar": "أغلقها ربّان",
+        "en": "Closed by Rubban",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.source.migrated",
+        "ar": "أُغلقت قبل أن تُسجَّل النتائج",
+        "en": "Closed before outcomes were recorded",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.source.suggested",
+        "ar": "اقترحتها القائدة وأُكّدت في اللوحة",
+        "en": "Suggested by the Lead, confirmed on the board",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.source.unknown",
+        "ar": "مصدرها غير معروف",
+        "en": "Where this came from is not known",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.filter_label",
+        "ar": "النتيجة",
+        "en": "Outcome",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.filter.any",
+        "ar": "الكل",
+        "en": "Any",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.filter.done",
+        "ar": "أُنجزت",
+        "en": "Done",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.filter.dropped",
+        "ar": "أُلغيت",
+        "en": "Dropped",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.filter.replaced",
+        "ar": "استُبدلت",
+        "en": "Replaced",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.filter.inactive",
+        "ar": "بلا نشاط",
+        "en": "No activity",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.filter.not_recorded",
+        "ar": "غير مسجّلة",
+        "en": "Not recorded",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.inactive_days_one",
+        "ar": "أُغلقت لعدم النشاط (يوم واحد)",
+        "en": "Closed for no activity ({{count}} day)",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:outcome.inactive_days_other",
+        "ar": "أُغلقت لعدم النشاط ({{count}} يوم)",
+        "en": "Closed for no activity ({{count}} days)",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_outcome",
+        "ar": "كيف انتهت: done أو dropped أو replaced (مع --by). من دونه تُسجَّل «غير مسجّلة».",
+        "en": "How it ended: done, dropped or replaced (with --by). Without it, it reads \"not recorded\".",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_outcome_by",
+        "ar": "مع replaced: المحادثة التي تحلّ محلّها (مرجعها، مثل RB-1090).",
+        "en": "With replaced: the conversation that replaces it (its reference, e.g. RB-1090).",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_outcome_note",
+        "ar": "ملاحظة قصيرة عن كيف انتهت (500 حرف على الأكثر).",
+        "en": "A short note on how it ended (at most 500 characters).",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_outcome_filter",
+        "ar": "المحادثات المغلقة والمؤرشفة التي انتهت هكذا فقط: done أو dropped أو replaced أو inactive أو not_recorded.",
+        "en": "Only closed and archived conversations that ended so: done, dropped, replaced, inactive or not_recorded.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:help.ticket_outcome",
+        "ar": "غيّر كيف انتهت محادثة مغلقة أو مؤرشفة.",
+        "en": "Change how a closed or archived conversation ended.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:help.arg_outcome",
+        "ar": "كيف انتهت: done أو dropped أو replaced.",
+        "en": "How it ended: done, dropped or replaced.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:help.ticket_suggest_close",
+        "ar": "للجلسة القائدة فقط: اقترح على المستخدم إغلاق محادثتها مع بيان كيف انتهت. لا يُغلق شيء حتى يؤكد المستخدم. يطبع سطرًا واحدًا: suggested أو refused <reason>.",
+        "en": "For the lead session only: suggest the user close its conversation, saying how it ended. Nothing closes until the user confirms. Prints one line: suggested or refused <reason>.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_auto_close_days",
+        "ar": "أغلق المحادثات التي لم يلمسها أحد طوال هذا العدد من الأيام (من 1 إلى 365)، حين لا يعمل فيها شيء ولا ينتظرك فيها شيء.",
+        "en": "Close conversations nobody has touched for this many days (1 to 365), when nothing in them runs or waits on you.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_auto_close_off",
+        "ar": "لا تُغلق المحادثات لعدم النشاط أبدًا (الافتراضي).",
+        "en": "Never close conversations for no activity (the default).",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:project.auto_close_off",
+        "ar": "{{name}}: لا تُغلق المحادثات لعدم النشاط أبدًا.",
+        "en": "{{name}}: conversations are never closed for no activity.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:project.auto_close_both",
+        "ar": "اختر واحدًا: --auto-close-days أو --auto-close-off.",
+        "en": "Choose one: --auto-close-days or --auto-close-off.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:project.auto_close_range",
+        "ar": "خارج النطاق: يأخذ --auto-close-days من 1 إلى 365. لم يتغيّر شيء.",
+        "en": "Out of range: --auto-close-days takes 1 to 365. Nothing was changed.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.state_outcome",
+        "ar": "{{state}} · {{outcome}}",
+        "en": "{{state}} · {{outcome}}",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.outcome.done",
+        "ar": "أُنجزت",
+        "en": "done",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.outcome.dropped",
+        "ar": "أُلغيت",
+        "en": "dropped",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.outcome.replaced",
+        "ar": "حلّت محلّها {{ref}}",
+        "en": "replaced by {{ref}}",
+        "note": "Changed (013 review): replaced by worded as حلّت محلّها. Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.outcome.replaced_removed",
+        "ar": "حلّت محلّها محادثة أُزيلت",
+        "en": "replaced by a removed conversation",
+        "note": "Changed (013 review): replaced by worded as حلّت محلّها. Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.outcome.not_recorded",
+        "ar": "غير مسجّلة",
+        "en": "not recorded",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.outcome_note",
+        "ar": "  ملاحظة: {{note}}",
+        "en": "  Note: {{note}}",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.replaces",
+        "ar": "  تحلّ محلّ: {{refs}}",
+        "en": "  Replaces: {{refs}}",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.suggestion",
+        "ar": "  تقترح القائدة إغلاقها: {{outcome}} ({{at}})",
+        "en": "  The lead suggests closing: {{outcome}} ({{at}})",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.outcome_set",
+        "ar": "انتهت {{ref}}: {{outcome}}.",
+        "en": "{{ref}} ended: {{outcome}}.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.bad_outcome",
+        "ar": "يجب أن تكون النتيجة done أو dropped أو replaced، ويأتي --by و--note مع --outcome.",
+        "en": "How it ended must be done, dropped or replaced; --by and --note go with --outcome.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.bad_outcome_filter",
+        "ar": "نتيجة غير معروفة: {{outcome}}. استخدم إحدى: {{outcomes}}.",
+        "en": "Unknown outcome {{outcome}}. Use one of: {{outcomes}}.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.note_too_long",
+        "ar": "الملاحظة طويلة: {{max}} حرف على الأكثر. لم يتغيّر شيء.",
+        "en": "The note is too long: at most {{max}} characters. Nothing was changed.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.replaced_by_invalid",
+        "ar": "تحتاج replaced إلى --by يسمّي محادثة أخرى من هذا المشروع، ولا يأتي --by إلا مع replaced. لم يتغيّر شيء.",
+        "en": "Replaced needs --by naming another conversation of this project, and --by goes only with replaced. Nothing was changed.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.not_closed",
+        "ar": "{{ref}} مفتوحة. أغلقها أولًا: rub ticket close {{ref}}",
+        "en": "{{ref}} is open. Close it first: rub ticket close {{ref}}",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:project.auto_close_on_one",
+        "ar": "{{name}}: تُغلق المحادثات التي لا نشاط فيها منذ يوم واحد.",
+        "en": "{{name}}: conversations with no activity for {{count}} day are closed.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:project.auto_close_on_other",
+        "ar": "{{name}}: تُغلق المحادثات التي لا نشاط فيها منذ {{count}} يوم.",
+        "en": "{{name}}: conversations with no activity for {{count}} days are closed.",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.outcome.inactive_one",
+        "ar": "أُغلقت لعدم النشاط (يوم واحد)",
+        "en": "closed for no activity ({{count}} day)",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.outcome.inactive_other",
+        "ar": "أُغلقت لعدم النشاط ({{count}} يوم)",
+        "en": "closed for no activity ({{count}} days)",
+        "note": "New (013). Unconfirmed."
+      },
+      {
+        "key": "board:thread.stopped_continue",
+        "ar": "توقفت هذه الجلسة، ويمكنك متابعتها من هنا.",
+        "en": "This session has stopped. You can continue it from here.",
+        "note": "New (013): a stopped thread offers Resume in place. Unconfirmed."
+      },
+      {
+        "key": "board:ticket_menu.reopen_hint",
+        "ar": "إعادة الفتح مع الاستئناف تحاول استئناف آخر خيط لكل وكيل، وتخبرك بما جرى لكلٍّ منها. أما إعادة الفتح وحدها فتُبقي الوكلاء متوقفين، ويمكنك استئناف كلٍّ منهم لاحقًا من خيطه.",
+        "en": "Reopen and resume tries to resume each agent's latest thread and says how each one went. Reopen alone leaves the agents stopped; you can resume each one later from its thread.",
+        "note": "Changed (013): Reopen and resume is now the primary button; plain Reopen leaves agents stopped. Unconfirmed."
+      },
+      {
+        "key": "board:outcome.required_hint",
+        "ar": "اختر واحدًا. وإن حلّت محلّها محادثة أخرى، فاختر تلك المحادثة أيضًا.",
+        "en": "Choose one. For Replaced by, also choose the conversation that took its place.",
+        "note": "New (013): under How did it end?, why Close/Save is off until chosen. Unconfirmed."
+      },
+      {
+        "key": "board:outcome.inactive_days_two",
+        "ar": "أُغلقت لعدم النشاط (يومان)",
+        "en": "Closed for no activity ({{count}} days)",
+        "note": "Changed (013 review): dual in the nominative. Unconfirmed."
+      },
+      {
+        "key": "cli:ticket.outcome.inactive_two",
+        "ar": "أُغلقت لعدم النشاط (يومان)",
+        "en": "closed for no activity ({{count}} days)",
+        "note": "Changed (013 review): dual in the nominative. Unconfirmed."
+      }
     ]
   },
   "carried_from_001": {

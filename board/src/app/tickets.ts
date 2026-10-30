@@ -1,4 +1,4 @@
-import type { CardData, RosterAgent, RosterState, TicketItem } from "../api";
+import { OUTCOME_VALUES, type CardData, type RosterAgent, type RosterState, type TicketItem, type TicketOutcome } from "../api";
 import type { DisplayState } from "../components/displayState";
 
 // 011: tickets, called "conversations" on the board and always shown with their reference
@@ -143,4 +143,18 @@ export function openingTicket(
   const open = recent.filter((t) => t.project === project && t.state === "open");
   const newest = [...open].sort((a, b) => (a.last_activity_at < b.last_activity_at ? 1 : a.last_activity_at > b.last_activity_at ? -1 : 0))[0];
   return newest?.id ?? null;
+}
+
+/** 013: an outcome's words (FR-004): `inactive` with the period it used, a value the board does
+ *  not know as not known (never a guess). Returns the key and its values for t(). */
+export function outcomeKey(outcome: { value: string; days?: number | null }): [string, Record<string, unknown>] {
+  const value = outcome.value;
+  if (value === "inactive" && typeof outcome.days === "number") return ["outcome.inactive_days", { count: outcome.days }];
+  return (OUTCOME_VALUES as readonly string[]).includes(value) ? [`outcome.value.${value}`, {}] : ["outcome.value.unknown", {}];
+}
+
+/** 013: where a recorded outcome came from (Constitution V). */
+export function outcomeSourceKey(outcome: Pick<TicketOutcome, "source" | "suggested">): string {
+  if (outcome.suggested) return "outcome.source.suggested";
+  return ["board", "cli", "rubban", "migrated"].includes(outcome.source) ? `outcome.source.${outcome.source}` : "outcome.source.unknown";
 }

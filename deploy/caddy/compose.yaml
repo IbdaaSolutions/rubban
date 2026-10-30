@@ -1,0 +1,19 @@
+# A TLS proxy in front of the Rubban service on this host (see ../README.md, option B).
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDRESS:?set BIND_ADDRESS in .env}:443:443"
+    environment:
+      BOARD_HOST: ${BOARD_HOST:?set BOARD_HOST in .env}
+      RUBBAN_UPSTREAM: ${RUBBAN_UPSTREAM:-host.docker.internal:8420}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+      - caddy_data:/data
+
+volumes:
+  caddy_data:

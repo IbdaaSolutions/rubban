@@ -1537,10 +1537,12 @@ def list_conversations(
     cursor: str | None = None,
     limit: int = LIST_PAGE,
     viewer_id: str | None = None,
+    outcome: str | None = None,
 ) -> ConversationPage:
     """Conversations of the given projects (the ones the caller may see): running first, then
     the ones ``viewer_id`` pinned, then most recently active (FR-004), across pages, so neither
-    is ever pushed to a later page. Archived ones only with ``include_archived``.
+    is ever pushed to a later page. Archived ones only with ``include_archived``, or with
+    ``outcome`` (013): only the threads of tickets that ended so, archived ones included.
     ValueError("bad_cursor") for a cursor this function did not produce."""
     if not workspaces:
         return ConversationPage([], None)
@@ -1554,7 +1556,10 @@ def list_conversations(
     if states is not None:
         where.append("state IN (SELECT value FROM json_each(?))")
         args.append(json.dumps(list(states)))
-    if not include_archived:
+    if outcome is not None:
+        where.append("ticket_id IN (SELECT id FROM ticket WHERE outcome = ?)")
+        args.append(outcome)
+    elif not include_archived:
         where.append("state != 'archived'")
     rank = (
         "(CASE WHEN state = 'running' THEN 2 ELSE 0 END + CASE WHEN EXISTS (SELECT 1 FROM pin"
@@ -3240,8 +3245,9 @@ def prune_console_lines(conn: sqlite3.Connection, keep_days: int) -> int:
 # --- tickets (011: conversations as tickets, data-model.md) ----------------------------------
 
 TICKET_EVENT_DETAIL_KEYS = frozenset(
-    {"from_ticket", "reply_n", "choice", "request", "conversation"}
-)
+    {"from_ticket", "reply_n", "choice", "request", "conversation",
+     "outcome", "outcome_ref", "days", "suggested", "reason"}  # 013: never the note
+)  # fmt: skip
 REQUEST_EXPIRY = timedelta(minutes=30)
 
 
@@ -3261,6 +3267,19 @@ class Ticket:
     created_at: str
     last_activity_at: str
     closed_at: str | None
+    # 013: how it ended, while closed or archived (None while open), and the Lead's current
+    # suggestion, while open (None when there is none).
+    outcome: str | None = None  # one of OUTCOMES
+    outcome_note: str | None = None
+    outcome_ticket: str | None = None  # the replacing ticket; None once it is gone
+    outcome_days: int | None = None  # the auto-close period (``inactive`` only)
+    outcome_source: str | None = None  # "board" | "cli" | "rubban" | "migrated"
+    outcome_suggested: bool = False  # the user confirmed a Lead suggestion
+    outcome_at: str | None = None
+    suggested_outcome: str | None = None  # one of USER_OUTCOMES
+    suggested_note: str | None = None
+    suggested_ticket: str | None = None
+    suggested_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -3294,6 +3313,12 @@ def _ticket(r: sqlite3.Row) -> Ticket:
         lead_may_add=None if r["lead_may_add"] is None else bool(r["lead_may_add"]),
         bootstrap=bool(r["bootstrap"]), created_at=r["created_at"],
         last_activity_at=r["last_activity_at"], closed_at=r["closed_at"],
+        outcome=r["outcome"], outcome_note=r["outcome_note"],
+        outcome_ticket=r["outcome_ticket"], outcome_days=r["outcome_days"],
+        outcome_source=r["outcome_source"], outcome_suggested=bool(r["outcome_suggested"]),
+        outcome_at=r["outcome_at"], suggested_outcome=r["suggested_outcome"],
+        suggested_note=r["suggested_note"], suggested_ticket=r["suggested_ticket"],
+        suggested_at=r["suggested_at"],
     )  # fmt: skip
 
 
@@ -3409,18 +3434,26 @@ def list_tickets(
     states: Sequence[str] = ("open",),
     limit: int = 50,
     before: str | None = None,
+    outcome: str | None = None,
 ) -> list[Ticket]:
     """Newest activity first. An unused bootstrap ticket (011 research R9) is not listed.
     ``before`` is a ``ticket_cursor``: the page after that ticket, so tickets sharing a time
-    (migrated ones all do) are never skipped at a page boundary. A bad one is ``bad_cursor``."""
+    (migrated ones all do) are never skipped at a page boundary. A bad one is ``bad_cursor``.
+    013: ``outcome`` keeps the closed and archived ones (of ``states``, or both when ``states``
+    names only open) that ended so."""
+    if outcome is not None:
+        states = tuple(s for s in states if s != "open") or ("closed", "archived")
     marks = ", ".join("?" for _ in states)
     args: list[object] = [workspace, *states]
     page = ""
+    if outcome is not None:
+        page += " AND t.outcome = ?"
+        args.append(outcome)
     if before is not None:
         at, number = _parse_page_cursor(before)
         if not number.isdigit():
             raise ValueError("bad_cursor")
-        page = " AND (t.last_activity_at, t.number) < (?, ?)"
+        page += " AND (t.last_activity_at, t.number) < (?, ?)"
         args += [at, int(number)]
     rows = conn.execute(
         f"SELECT t.* FROM ticket t WHERE t.workspace = ? AND t.state IN ({marks}){page}"  # noqa: S608 - fixed fragments only
@@ -3635,9 +3668,19 @@ def record_title_reply(conn: sqlite3.Connection, ticket_id: str, proposal: str |
 
 
 def set_ticket_state(
-    conn: sqlite3.Connection, ticket_id: str, state: str, *, source: str, user_id: str | None
+    conn: sqlite3.Connection,
+    ticket_id: str,
+    state: str,
+    *,
+    source: str,
+    user_id: str | None,
+    outcome_follows: bool = False,
+    suggestion_taken: bool = False,
 ) -> bool:
-    """open / closed / archived (data-model.md transitions). False when it already was."""
+    """open / closed / archived (data-model.md transitions). False when it already was.
+    013: leaving ``open`` gives a ticket with no outcome ``not_recorded`` (never a guess) unless
+    the caller sets one in the same transaction (``outcome_follows``), and ends any current
+    suggestion (``taken`` or ``closed``); reopening clears the outcome, kept in history."""
     t = require_ticket(conn, ticket_id)
     if t.state == state:
         return False
@@ -3646,15 +3689,223 @@ def set_ticket_state(
     if (t.state, state) not in allowed:
         raise ConversationError("bad_state", ticket_id)
     at = now()
-    conn.execute(
-        "UPDATE ticket SET state = ?, closed_at = CASE WHEN ? = 'open' THEN NULL"
-        " ELSE COALESCE(closed_at, ?) END WHERE id = ?",
-        (state, state, at, ticket_id),
-    )
-    kind = {"open": "reopened" if t.state == "closed" else "unarchived", "closed": "closed",
-            "archived": "archived"}[state]  # fmt: skip
-    add_ticket_event(conn, ticket_id, kind, source, user_id=user_id, at=at)
+    with transaction(conn):
+        conn.execute(
+            "UPDATE ticket SET state = ?, closed_at = CASE WHEN ? = 'open' THEN NULL"
+            " ELSE COALESCE(closed_at, ?) END WHERE id = ?",
+            (state, state, at, ticket_id),
+        )
+        kind = {"open": "reopened" if t.state == "closed" else "unarchived", "closed": "closed",
+                "archived": "archived"}[state]  # fmt: skip
+        add_ticket_event(conn, ticket_id, kind, source, user_id=user_id, at=at)
+        if t.state == "open":
+            dismiss_suggestion(conn, ticket_id, reason="taken" if suggestion_taken else "closed",
+                               source=source, user_id=user_id)  # fmt: skip
+            if t.outcome is None and not outcome_follows:
+                conn.execute(
+                    "UPDATE ticket SET outcome = 'not_recorded', outcome_source = ?,"
+                    " outcome_at = ? WHERE id = ?",
+                    (_outcome_source(source), at, ticket_id),
+                )
+                add_ticket_event(conn, ticket_id, "outcome_set", source, user_id=user_id,
+                                 detail={"outcome": "not_recorded"}, at=at)  # fmt: skip
+        elif state == "open":
+            conn.execute(f"UPDATE ticket SET {_NO_OUTCOME} WHERE id = ?", (ticket_id,))  # noqa: S608 - fixed fragment
+            add_ticket_event(conn, ticket_id, "outcome_cleared", source, user_id=user_id,
+                             detail={"outcome": t.outcome}, at=at)  # fmt: skip
     return True
+
+
+# --- 013: how a conversation ended (plan.md "Data") -------------------------------------------
+
+OUTCOMES = ("done", "dropped", "replaced", "inactive", "not_recorded")
+USER_OUTCOMES = ("done", "dropped", "replaced")  # what a person (or the Lead) may choose
+OUTCOME_SOURCES = ("board", "cli", "rubban")  # who sets one now ("migrated": before 013)
+OUTCOME_NOTE_MAX = 500
+_NO_OUTCOME = (
+    "outcome = NULL, outcome_note = NULL, outcome_ticket = NULL, outcome_days = NULL,"
+    " outcome_source = NULL, outcome_suggested = 0, outcome_at = NULL"
+)
+_NO_SUGGESTION = (
+    "suggested_outcome = NULL, suggested_note = NULL, suggested_ticket = NULL, suggested_at = NULL"
+)
+
+
+def _outcome_source(source: str) -> str:
+    """An outcome's source for an event's: the board, Rubban, else the CLI."""
+    return source if source in OUTCOME_SOURCES else "cli"
+
+
+def check_outcome(
+    conn: sqlite3.Connection,
+    t: Ticket,
+    outcome: str,
+    *,
+    note: str | None = None,
+    replaced_by: str | None = None,
+    source: str = "board",
+) -> None:
+    """The rules every outcome (set or suggested) meets, checked before anything changes:
+    a person or the Lead chooses only ``done``, ``dropped`` or ``replaced``, Rubban only
+    ``inactive`` (``bad_outcome``); a note of at most OUTCOME_NOTE_MAX characters
+    (``note_too_long``); ``replaced`` names another ticket of the same project and the others
+    name none (``replaced_by_invalid``)."""
+    allowed = ("inactive",) if source == "rubban" else USER_OUTCOMES
+    if outcome not in allowed:
+        raise ConversationError("bad_outcome", t.id)
+    if note is not None and len(note) > OUTCOME_NOTE_MAX:
+        raise ConversationError("note_too_long", t.id)
+    if outcome != "replaced":
+        if replaced_by is not None:
+            raise ConversationError("replaced_by_invalid", t.id)
+        return
+    other = get_ticket(conn, replaced_by) if replaced_by else None
+    if other is None or other.id == t.id or other.workspace != t.workspace:
+        raise ConversationError("replaced_by_invalid", t.id)
+
+
+def set_outcome(
+    conn: sqlite3.Connection,
+    ticket_id: str,
+    outcome: str,
+    *,
+    note: str | None = None,
+    replaced_by: str | None = None,
+    days: int | None = None,
+    source: str,
+    user_id: str | None = None,
+    suggested: bool = False,
+) -> None:
+    """Set or change how a closed or archived ticket ended (``not_closed`` while open), with
+    ``check_outcome``'s rules. Every change is an ``outcome_set`` event with its source; the
+    note stays on the row only (Constitution VI). An empty note is no note."""
+    t = require_ticket(conn, ticket_id)
+    if t.state == "open":
+        raise ConversationError("not_closed", ticket_id)
+    note = note or None
+    check_outcome(conn, t, outcome, note=note, replaced_by=replaced_by, source=source)
+    days = days if outcome == "inactive" else None
+    at = now()
+    with transaction(conn):
+        conn.execute(
+            "UPDATE ticket SET outcome = ?, outcome_note = ?, outcome_ticket = ?,"
+            " outcome_days = ?, outcome_source = ?, outcome_suggested = ?, outcome_at = ?"
+            " WHERE id = ?",
+            (outcome, note, replaced_by, days, _outcome_source(source), int(suggested), at,
+             ticket_id),
+        )  # fmt: skip
+        add_ticket_event(conn, ticket_id, "outcome_set", source, user_id=user_id, at=at,
+                         detail={"outcome": outcome, "outcome_ref": replaced_by, "days": days,
+                                 "suggested": suggested})  # fmt: skip
+
+
+def suggest_close(
+    conn: sqlite3.Connection,
+    ticket_id: str,
+    outcome: str,
+    *,
+    note: str | None = None,
+    replaced_by: str | None = None,
+) -> None:
+    """The Lead suggests closing an open ticket (``not_open`` otherwise) with an outcome, under
+    ``check_outcome``'s rules; it replaces any current suggestion (kept in history as
+    ``replaced``) and changes nothing else (the user closes). The event keeps the outcome, never
+    the note."""
+    t = require_ticket(conn, ticket_id)
+    if t.state != "open":
+        raise ConversationError("not_open", ticket_id)
+    note = note or None
+    check_outcome(conn, t, outcome, note=note, replaced_by=replaced_by, source="lead")
+    at = now()
+    with transaction(conn):
+        dismiss_suggestion(conn, ticket_id, reason="replaced", source="lead")
+        conn.execute(
+            "UPDATE ticket SET suggested_outcome = ?, suggested_note = ?, suggested_ticket = ?,"
+            " suggested_at = ? WHERE id = ?",
+            (outcome, note, replaced_by, at, ticket_id),
+        )
+        add_ticket_event(conn, ticket_id, "close_suggested", "lead", agent="", at=at,
+                         detail={"outcome": outcome, "outcome_ref": replaced_by})  # fmt: skip
+
+
+def dismiss_suggestion(
+    conn: sqlite3.Connection,
+    ticket_id: str,
+    *,
+    reason: str,
+    source: str,
+    user_id: str | None = None,
+) -> bool:
+    """End the current suggestion, kept in history: ``dismissed`` by the user, ``user_wrote``
+    to the conversation again, ``replaced`` by a newer one, ``taken`` when the user closed as
+    suggested, or the ticket ``closed`` otherwise. False when there was none."""
+    t = require_ticket(conn, ticket_id)
+    if t.suggested_outcome is None:
+        return False
+    with transaction(conn):
+        conn.execute(f"UPDATE ticket SET {_NO_SUGGESTION} WHERE id = ?", (ticket_id,))  # noqa: S608 - fixed fragment
+        add_ticket_event(conn, ticket_id, "suggestion_dismissed", source, user_id=user_id,
+                         detail={"reason": reason, "outcome": t.suggested_outcome})  # fmt: skip
+    return True
+
+
+def ticket_outcome(conn: sqlite3.Connection, ticket_id: str) -> tuple[str | None, int | None]:
+    """How a ticket ended (None while open) and its auto-close period, read alone for a
+    conversation list item."""
+    r = conn.execute(
+        "SELECT outcome, outcome_days FROM ticket WHERE id = ?", (ticket_id,)
+    ).fetchone()
+    return (r["outcome"], r["outcome_days"]) if r is not None else (None, None)
+
+
+def replacing(conn: sqlite3.Connection, ticket_id: str) -> list[Ticket]:
+    """The tickets whose outcome is ``replaced`` by this one, oldest number first."""
+    rows = conn.execute(
+        "SELECT * FROM ticket WHERE outcome = 'replaced' AND outcome_ticket = ? ORDER BY number",
+        (ticket_id,),
+    ).fetchall()
+    return [_ticket(r) for r in rows]
+
+
+def clear_ticket_notes(conn: sqlite3.Connection, ticket_id: str) -> None:
+    """Clearing a ticket's records (011 FR-041) clears its outcome note and suggested note too;
+    the outcome itself stays while the ticket is listed."""
+    conn.execute(
+        "UPDATE ticket SET outcome_note = NULL, suggested_note = NULL WHERE id = ?", (ticket_id,)
+    )
+
+
+# Open, idle, and nothing in it that could still be working or waiting: no conversation stored
+# as running, holding a folder or current in an unended launch (a running, unknown or stale
+# thread blocks it, Constitution V), no pending agent request and no current suggestion (one
+# naming a replacing ticket that is gone can't be taken, so it doesn't count).
+# Activity is the later of its last activity and its last reopening.
+_AUTO_CLOSE = f"""
+SELECT t.id FROM ticket t
+WHERE t.workspace = ? AND t.state = 'open'
+AND (t.suggested_outcome IS NULL
+     OR (t.suggested_outcome = 'replaced' AND t.suggested_ticket IS NULL))
+AND julianday(MAX(t.last_activity_at, COALESCE((SELECT MAX(e.at) FROM ticket_event e
+    WHERE e.ticket_id = t.id AND e.kind IN ('reopened', 'unarchived')), ''))) < julianday(?)
+AND NOT ({_UNUSED})
+AND NOT EXISTS (SELECT 1 FROM agent_request r WHERE r.ticket_id = t.id AND r.state = 'pending')
+AND NOT EXISTS (SELECT 1 FROM conversation c WHERE c.ticket_id = t.id AND (
+    c.state = 'running'
+    OR EXISTS (SELECT 1 FROM folder_claim fc WHERE fc.conversation_id = c.id)
+    OR EXISTS (SELECT 1 FROM launch_conversation lc JOIN launch_record l ON l.id = lc.launch_id
+               WHERE lc.conversation_id = c.id AND lc.to_at IS NULL AND l.ended_at IS NULL)))
+ORDER BY t.number
+"""  # noqa: S608 - fixed fragments only
+
+
+def auto_close_candidates(
+    conn: sqlite3.Connection, workspace: str, days: int, at: str | None = None
+) -> list[str]:
+    """The project's open tickets auto-close may close now (013 FR-021): idle for ``days``
+    with nothing running, unknown, stale or waiting in them. An unused ticket is left to
+    ``drop_empty_tickets``."""
+    cutoff = (datetime.fromisoformat(at or now()) - timedelta(days=days)).isoformat()
+    return [r["id"] for r in conn.execute(_AUTO_CLOSE, (workspace, cutoff)).fetchall()]
 
 
 EMPTY_GRACE_SECONDS = 60  # a ticket this new may still be starting: never dropped as empty

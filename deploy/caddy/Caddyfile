@@ -1,0 +1,16 @@
+{
+	auto_https disable_redirects
+	admin off
+}
+
+{$BOARD_HOST} {
+	# Inside the container by default; with host networking (Linux) set CADDY_BIND to the
+	# private address so Caddy never listens on every interface.
+	bind {$CADDY_BIND:0.0.0.0}
+	tls /certs/board.crt /certs/board.key
+	# Caddy sets X-Forwarded-For, -Proto and -Host itself; Rubban honours them only from a
+	# trusted proxy.
+	reverse_proxy {$RUBBAN_UPSTREAM} {
+		flush_interval -1
+	}
+}

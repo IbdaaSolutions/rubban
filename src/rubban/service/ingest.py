@@ -842,6 +842,8 @@ class Ingest:
             )  # fmt: skip
         if launch_id and not spooled:
             self._remote_control(env, launch_id)
+        if launch_id and origin == "user" and env.get("event") == "UserPromptSubmit":
+            self._user_wrote(launch_id, conversation_id, _received_at(env))
         if launch_id and env.get("event") == "Stop":
             if conversation_id is not None:
                 self._conversation_reply(env, launch_id, conversation_id)
@@ -851,6 +853,19 @@ class Ingest:
         if launch_id:
             self.on_change(launch_id)
         return True
+
+    def _user_wrote(self, launch_id: str, conversation_id: str | None, at: str | None) -> None:
+        """013 FR-012: the user writing to a conversation again (in the terminal or from the
+        board) ends a close suggestion made before it; it stays in history."""
+        cid = conversation_id or repo.launch_conversation_of(self.conn, launch_id)
+        c = repo.get_conversation(self.conn, cid) if cid else None
+        t = repo.get_ticket(self.conn, c.ticket_id) if c is not None and c.ticket_id else None
+        if t is None or t.suggested_at is None:
+            return
+        if at is not None and datetime.fromisoformat(at) <= datetime.fromisoformat(t.suggested_at):
+            return  # the suggestion came after this prompt
+        repo.dismiss_suggestion(self.conn, t.id, reason="user_wrote",
+                                source="hook:UserPromptSubmit")  # fmt: skip
 
     def _remote_control(self, env: dict[str, object], launch_id: str) -> None:
         """What a live hook of this launch says about its Remote Control connection: on with the

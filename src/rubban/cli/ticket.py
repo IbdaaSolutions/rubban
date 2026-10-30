@@ -91,22 +91,74 @@ def _ticket_json(conn: sqlite3.Connection, ws: cfg.Workspace, t: repo.Ticket) ->
         "title_source": t.title_source, "title_settled": t.title_settled, "state": t.state,
         "started_agent": t.started_agent, "roster": roster, "created_at": t.created_at,
         "last_activity_at": t.last_activity_at,
+        **conv.outcome_view(conn, t, ws.ticket_prefix),
     }  # fmt: skip
+
+
+# --- 013: how a conversation ended -----------------------------------------------------------
+
+
+def _outcome_words(conn: sqlite3.Connection, ws: cfg.Workspace, value: str,
+                   ticket_id: str | None, days: int | None) -> str:  # fmt: skip
+    """An outcome as a person reads it; a replacing conversation that is gone says so."""
+    if value == "replaced":
+        other = repo.get_ticket(conn, ticket_id) if ticket_id else None
+        if other is None:
+            return msg("cli:ticket.outcome.replaced_removed")
+        return msg("cli:ticket.outcome.replaced", ref=tickets.format_ref(ws.ticket_prefix,
+                                                                         other.number))  # fmt: skip
+    if value == "inactive":
+        return msg("cli:ticket.outcome.inactive", count=days or 0)
+    return msg(f"cli:ticket.outcome.{value}")
+
+
+def _state_words(conn: sqlite3.Connection, ws: cfg.Workspace, t: repo.Ticket) -> str:
+    """The state, with how it ended once closed or archived (FR-030)."""
+    state = msg(f"cli:ticket.state.{t.state}")
+    if t.outcome is None:
+        return state
+    words = _outcome_words(conn, ws, t.outcome, t.outcome_ticket, t.outcome_days)
+    return msg("cli:ticket.state_outcome", state=state, outcome=words)
+
+
+def _outcome_options(conn: sqlite3.Connection, ws: cfg.Workspace, t: repo.Ticket,
+                     outcome: str, by: str | None, note: str | None) -> str | None:  # fmt: skip
+    """Check a chosen outcome before anything changes; the replacing ticket's id."""
+    replaced_by = conv.resolve_ticket(conn, ws, by) if by else None
+    try:
+        repo.check_outcome(conn, t, outcome, note=note or None, replaced_by=replaced_by,
+                           source="cli")  # fmt: skip
+    except repo.ConversationError as exc:
+        _outcome_refused(exc, ws, t)
+    return replaced_by
+
+
+def _outcome_refused(exc: repo.ConversationError, ws: cfg.Workspace, t: repo.Ticket) -> NoReturn:
+    code = Exit.CONFLICT if exc.code in ("not_closed", "replaced_by_invalid") else Exit.USAGE
+    fail(code, f"cli:ticket.{exc.code}", ref=tickets.format_ref(ws.ticket_prefix, t.number),
+         max=repo.OUTCOME_NOTE_MAX)  # fmt: skip
 
 
 @ticket_app.command("list", help=msg("cli:help.ticket_list"))
 def ticket_list(
     workspace: str | None = WORKSPACE_OPTION,
     state: str = typer.Option("open", "--state", help=msg("cli:help.option_ticket_state")),
+    outcome: str | None = typer.Option(
+        None, "--outcome", help=msg("cli:help.option_outcome_filter")
+    ),
     as_json: bool = JSON_OPTION,
 ) -> None:
     states = STATES.get(state)
     if states is None:
         fail(Exit.USAGE, "cli:conv.bad_state", state=state, states="|".join(STATES))
+    if outcome is not None and outcome not in repo.OUTCOMES:
+        fail(Exit.USAGE, "cli:ticket.bad_outcome_filter", outcome=outcome,
+             outcomes="|".join(repo.OUTCOMES))  # fmt: skip
     ws, conn = _open(workspace)
     items: list[repo.Ticket] = []
     before: str | None = None
-    while page := repo.list_tickets(conn, ws.name, states=states, before=before, limit=200):
+    while page := repo.list_tickets(conn, ws.name, states=states, before=before, limit=200,
+                                    outcome=outcome):  # fmt: skip
         items += page
         before = repo.ticket_cursor(page[-1])
         if len(page) < 200:
@@ -120,7 +172,7 @@ def ticket_list(
     for t in items:
         agents = [e.agent for e in repo.roster(conn, t.id)]
         say("cli:ticket.row", ref=tickets.format_ref(ws.ticket_prefix, t.number),
-            state=msg(f"cli:ticket.state.{t.state}"),
+            state=_state_words(conn, ws, t),
             title=t.title or msg("cli:conv.untitled"),
             agents=", ".join(_agent_name(a) for a in agents), last=t.last_activity_at)  # fmt: skip
 
@@ -138,8 +190,21 @@ def ticket_show(
         typer.echo(json.dumps(data, ensure_ascii=False, indent=2))
         return
     say("cli:ticket.header", ref=data["ref"], title=t.title or msg("cli:conv.untitled"),
-        state=msg(f"cli:ticket.state.{t.state}"),
+        state=_state_words(conn, ws, t),
         source=msg(f"cli:ticket.title_source.{t.title_source}"))  # fmt: skip
+    if t.outcome is not None and t.outcome_note:
+        say("cli:ticket.outcome_note", note=t.outcome_note)
+    replaced = repo.replacing(conn, t.id)
+    if replaced:
+        say("cli:ticket.replaces", refs=", ".join(tickets.format_ref(ws.ticket_prefix, r.number)
+                                                  for r in replaced))  # fmt: skip
+    # A suggestion naming a replacing ticket that is gone is none, as on the board.
+    gone = t.suggested_outcome == "replaced" and t.suggested_ticket is None
+    if t.suggested_outcome is not None and not gone:
+        words = _outcome_words(conn, ws, t.suggested_outcome, t.suggested_ticket, None)
+        say("cli:ticket.suggestion", outcome=words, at=t.suggested_at)
+        if t.suggested_note:
+            say("cli:ticket.outcome_note", note=t.suggested_note)
     for e in repo.roster(conn, t.id, with_removed=True):
         latest = repo.latest_thread(conn, t.id, e.agent)
         if e.removed_at is not None:
@@ -396,6 +461,27 @@ def ticket_roster() -> None:
         typer.echo("\t".join((address, e.agent or tickets.LEAD_THREAD, state)))
 
 
+@ticket_app.command("suggest-close", help=msg("cli:help.ticket_suggest_close"))
+def ticket_suggest_close(
+    outcome: str = typer.Argument(..., help=msg("cli:help.arg_outcome")),
+    by: str | None = typer.Option(None, "--by", help=msg("cli:help.option_outcome_by")),
+    note: str | None = typer.Option(None, "--note", help=msg("cli:help.option_outcome_note")),
+) -> None:
+    """For the lead session (013 FR-010): suggest closing its conversation with how it ended.
+    Nothing closes or stops: the user decides. ``suggested``, else ``refused <reason>``."""
+    locs = locations()
+    conn = db.connect(locs.database)
+    _launch, t = _caller(conn)
+    ws = load_workspace(locs, t.workspace)
+    replaced_by = conv.resolve_ticket(conn, ws, by) if by else None
+    try:
+        repo.suggest_close(conn, t.id, outcome, note=note, replaced_by=replaced_by)
+    except repo.ConversationError as exc:
+        _refuse(exc.code, Exit.USAGE if exc.code in ("bad_outcome", "note_too_long")
+                else Exit.CONFLICT)  # fmt: skip
+    _line("suggested")
+
+
 # --- deciding the lead's requests from the CLI (FR-014) -----------------------------------------
 
 
@@ -491,18 +577,53 @@ def ticket_close(
     ref: str = typer.Argument(..., help=msg("cli:help.arg_ticket")),
     workspace: str | None = WORKSPACE_OPTION,
     yes: bool = typer.Option(False, "--yes", "-y", help=msg("cli:help.option_yes")),
+    outcome: str | None = typer.Option(None, "--outcome", help=msg("cli:help.option_outcome")),
+    by: str | None = typer.Option(None, "--by", help=msg("cli:help.option_outcome_by")),
+    note: str | None = typer.Option(None, "--note", help=msg("cli:help.option_outcome_note")),
 ) -> None:
+    """013 FR-007: how it ended is optional here; without it the conversation reads "not
+    recorded". It is checked before any thread stops."""
     locs = locations()
     ws, conn = _open(workspace)
     t = find(conn, ws, ref)
     ref = tickets.format_ref(ws.ticket_prefix, t.number)
+    if outcome is None and (by is not None or note is not None):
+        fail(Exit.USAGE, "cli:ticket.bad_outcome")
+    replaced_by = _outcome_options(conn, ws, t, outcome, by, note) if outcome else None
     running = [c for c in repo.ticket_conversations(conn, t.id) if repo.is_live(conn, c.id)]
     if running and not yes:
         names = ", ".join(_agent_name(c.member or "") for c in running)
         if not typer.confirm(msg("cli:ticket.confirm_close", ref=ref, names=names)):
             raise typer.Exit(int(Exit.FAILURE))
-    conv.close_ticket(locs, conn, ws, t.id, origin="cli")
+    try:
+        conv.close_ticket(locs, conn, ws, t.id, origin="cli", outcome=outcome, note=note,
+                          replaced_by=replaced_by)  # fmt: skip
+    except repo.ConversationError as exc:
+        _outcome_refused(exc, ws, t)
     say("cli:ticket.closed", ref=ref, count=len(running))
+    if outcome is not None:
+        say("cli:ticket.outcome_set", ref=ref,
+            outcome=_outcome_words(conn, ws, outcome, replaced_by, None))  # fmt: skip
+
+
+@ticket_app.command("outcome", help=msg("cli:help.ticket_outcome"))
+def ticket_outcome(
+    ref: str = typer.Argument(..., help=msg("cli:help.arg_ticket")),
+    outcome: str = typer.Argument(..., help=msg("cli:help.arg_outcome")),
+    workspace: str | None = WORKSPACE_OPTION,
+    by: str | None = typer.Option(None, "--by", help=msg("cli:help.option_outcome_by")),
+    note: str | None = typer.Option(None, "--note", help=msg("cli:help.option_outcome_note")),
+) -> None:
+    """013 FR-005: change how a closed or archived conversation ended."""
+    ws, conn = _open(workspace)
+    t = find(conn, ws, ref)
+    replaced_by = conv.resolve_ticket(conn, ws, by) if by else None
+    try:
+        repo.set_outcome(conn, t.id, outcome, note=note, replaced_by=replaced_by, source="cli")
+    except repo.ConversationError as exc:
+        _outcome_refused(exc, ws, t)
+    say("cli:ticket.outcome_set", ref=tickets.format_ref(ws.ticket_prefix, t.number),
+        outcome=_outcome_words(conn, ws, outcome, replaced_by, None))  # fmt: skip
 
 
 @ticket_app.command("reopen", help=msg("cli:help.ticket_reopen"))
@@ -568,4 +689,5 @@ def ticket_clear(
     removed = sum(
         repo.clear_conversation(conn, c.id) for c in repo.ticket_conversations(conn, t.id)
     )
+    repo.clear_ticket_notes(conn, t.id)  # 013: the outcome stays, its note goes
     say("cli:ticket.cleared", ref=ref, count=removed)

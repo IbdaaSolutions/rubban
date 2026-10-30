@@ -257,7 +257,11 @@
     "bad_confirm": "The word you typed isn't the one asked for. Nothing was deleted.",
     "reset_blocked_one": "Session {{sessions}} didn't stop, so nothing was deleted. Stop it, then try again.",
     "reset_blocked_other": "{{count}} sessions didn't stop ({{sessions}}), so nothing was deleted. Stop them, then try again.",
-    "reset_blocked_unknown": "Rubban couldn't tell which sessions are still running, so nothing was deleted. Try again in a moment."
+    "reset_blocked_unknown": "Rubban couldn't tell which sessions are still running, so nothing was deleted. Try again in a moment.",
+    "bad_outcome": "Choose how it ended: Done, Dropped or Replaced by.",
+    "note_too_long": "A note may be at most 500 characters.",
+    "replaced_by_invalid": "Choose another conversation of this project: a conversation cannot be replaced by itself or by one in another project.",
+    "not_closed": "This conversation is open. How it ended can be set once it is closed."
   },
   "composer": {
     "send": "Send",
@@ -406,6 +410,7 @@
     "new_messages": "New messages ↓",
     "origin_message": "Reply to a message from another session",
     "not_running": "{{name}} isn't running. Start it with rub up on the host.",
+    "stopped_continue": "This session has stopped. You can continue it from here.",
     "working": "{{name}} is working…",
     "waiting": "{{name}} is waiting for you in its session. Open the terminal to answer.",
     "failed": "The last turn failed ({{code}}).",
@@ -1065,7 +1070,8 @@
       "scan_folder_add": "Folder added to the folders Rubban may look inside",
       "scan_folder_rm": "Folder removed from the folders Rubban may look inside",
       "tickets_prefix": "Conversation prefix",
-      "lead_detected": "What was found in the lead's folder"
+      "lead_detected": "What was found in the lead's folder",
+      "tickets_auto_close_days": "Close conversations with no activity"
     },
     "conversations": "Conversations",
     "lead_may_add": "Lead may add agents without asking",
@@ -1077,7 +1083,10 @@
       "board": "Board",
       "cli": "Command line",
       "unknown": "Not known"
-    }
+    },
+    "auto_close": "Close conversations with no activity",
+    "auto_close_days": "Close after this many days without activity (1–365)",
+    "auto_close_note": "Off unless you turn it on. A conversation is closed only when no thread in it is running or in an unknown state, nothing in it waits for you, and the Lead has no suggestion waiting. Its outcome reads Closed for no activity, and you can reopen it."
   },
   "plan": {
     "title": "Plan",
@@ -1841,7 +1850,7 @@
     "reopen_open": "Reopen conversation",
     "reopen": "Reopen",
     "reopen_title": "Reopen {{ref}}",
-    "reopen_hint": "Reopen alone starts nothing. Reopen and resume tries to resume each agent's latest thread and says how each one went.",
+    "reopen_hint": "Reopen and resume tries to resume each agent's latest thread and says how each one went. Reopen alone leaves the agents stopped; you can resume each one later from its thread.",
     "reopen_resume": "Reopen and resume",
     "outcomes": "What happened to each thread",
     "outcome": {
@@ -2062,6 +2071,63 @@
     "after_start": {
       "interrupted": "A reset of Rubban was cut short before it deleted anything. Nothing was deleted; everything is as it was.",
       "finished": "A reset of Rubban was cut short while deleting; Rubban finished it when it started again."
+    }
+  },
+  "outcome": {
+    "value": {
+      "done": "Done",
+      "dropped": "Dropped",
+      "replaced": "Replaced",
+      "inactive": "Closed for no activity",
+      "not_recorded": "Not recorded",
+      "unknown": "Not known"
+    },
+    "inactive_days_one": "Closed for no activity ({{count}} day)",
+    "inactive_days_other": "Closed for no activity ({{count}} days)",
+    "state_line": "{{state}} · {{outcome}}",
+    "replaced_by": "Replaced by {{ref}}",
+    "replaces": "Replaces {{ref}}",
+    "replaced_by_removed": "Replaced by a removed conversation",
+    "question": "How did it end?",
+    "required_hint": "Choose one. For Replaced by, also choose the conversation that took its place.",
+    "choice": {
+      "done": "Done",
+      "dropped": "Dropped",
+      "replaced": "Replaced by"
+    },
+    "choice_hint": {
+      "done": "The work it was for is finished.",
+      "dropped": "It will not be done: cancelled, not needed, or won't do.",
+      "replaced": "The work continues in another conversation of this project."
+    },
+    "suggested_label": "Suggested by the Lead",
+    "note_label": "Note (optional, up to 500 characters)",
+    "by_label": "Replacing conversation",
+    "by_hint": "Type its ID or part of its title, then choose it.",
+    "by_find": "Find this ID",
+    "by_none": "No other conversation matches.",
+    "change": "Change how it ended",
+    "change_title": "How {{ref}} ended",
+    "suggestion_label": "The Lead's suggestion",
+    "suggests": "The Lead suggests closing: {{outcome}}",
+    "close_as_suggested": "Close as suggested",
+    "dismiss": "Dismiss",
+    "source": {
+      "board": "Set on the board",
+      "cli": "Set from the command line",
+      "rubban": "Closed by Rubban",
+      "migrated": "Closed before outcomes were recorded",
+      "suggested": "Suggested by the Lead, confirmed on the board",
+      "unknown": "Where this came from is not known"
+    },
+    "filter_label": "Outcome",
+    "filter": {
+      "any": "Any",
+      "done": "Done",
+      "dropped": "Dropped",
+      "replaced": "Replaced",
+      "inactive": "No activity",
+      "not_recorded": "Not recorded"
     }
   }
 }

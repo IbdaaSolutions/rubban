@@ -25,10 +25,12 @@ import uvicorn
 
 from rubban import paths
 from rubban.config import models as cfg
+from rubban.launch import conversation
 from rubban.service import console as console_mod
 from rubban.service import prs
 from rubban.service.app import Board, broadcast, create_app
 from rubban.service.ingest import Ingest
+from rubban.service.live import project_config
 from rubban.service.reconcile import Reconciler
 from rubban.service.terminal import TerminalProxy
 from rubban.store import db, repo
@@ -38,6 +40,7 @@ RECONCILE_EVERY = 2.0
 BROADCAST_EVERY = 10.0
 CONSOLE_EVERY = 1.0  # 009: consoles of ended sign-ins close within 5 s (SC-006)
 PRUNE_EVERY = 24 * 3600.0  # 009 FR-006: the console record's retention, daily
+AUTO_CLOSE_EVERY = 15 * 60.0  # 013 FR-022: idle conversations close within 15 minutes
 
 
 def pidfile(locs: paths.Locations) -> Path:
@@ -263,6 +266,7 @@ async def serve(locs: paths.Locations, workspace: str | None, sockets: list[sock
         asyncio.create_task(watch_consoles(board.console)) if board.console is not None else None
     )
     last_broadcast = 0.0
+    last_auto_close: float | None = None  # None: not yet, so the first pass runs at start
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -284,6 +288,10 @@ async def serve(locs: paths.Locations, workspace: str | None, sockets: list[sock
             if time.monotonic() - last_prune >= PRUNE_EVERY:
                 repo.prune_console_lines(conn, service_cfg.console.keep_days)
                 last_prune = time.monotonic()
+            if last_auto_close is None or time.monotonic() - last_auto_close >= AUTO_CLOSE_EVERY:
+                last_auto_close = time.monotonic()
+                if auto_close_all(board):
+                    changed.set()
             # Push on every change, and at least every BROADCAST_EVERY: time alone moves lanes
             # (Working -> Unknown "stale") and ends sign-ins, and broadcast() closes the live
             # sockets of sessions that expired or were revoked (also via the CLI).
@@ -315,6 +323,21 @@ async def serve(locs: paths.Locations, workspace: str | None, sockets: list[sock
         for sock in sockets:
             sock.close()
         conn.close()
+
+
+def auto_close_all(board: Board) -> int:
+    """013 FR-021, FR-022: one auto-close pass over every project that turned it on; how many
+    conversations it closed. A project that fails is logged and the others still run."""
+    closed = 0
+    for name in board.active_projects():
+        ws = project_config(board, name)
+        if ws is None or ws.tickets.auto_close_days is None:
+            continue
+        try:
+            closed += len(conversation.auto_close(board.conn, ws))
+        except Exception:
+            log.exception("auto-close failed for a project; trying again later")
+    return closed
 
 
 class AlreadyRunningError(RuntimeError):

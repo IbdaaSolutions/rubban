@@ -307,15 +307,18 @@ function ShowCost({ project, detail, onSaved }: { project: string; detail: Proje
 
 /** 011: whether the Lead may bring agents into its conversations without asking (FR-014; each
  *  conversation may say otherwise), and how many running threads one folder may hold (FR-020a).
- *  Never worded like Claude Code's permission modes (FR-014a). */
+ *  Never worded like Claude Code's permission modes (FR-014a). 013 FR-020: whether conversations
+ *  left without activity are closed, and after how many days (off by default). */
 function Conversations({ project, detail, onSaved }: { project: string; detail: ProjectDetail; onSaved: (d: ProjectDetail) => void }) {
   const { t } = useTranslation();
   const [saved, setSaved] = useState<Saved>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const known = detail.tickets;
   const [limit, setLimit] = useState(String(known.folder_limit));
+  const autoKnown = known.auto_close_days ?? null;
+  const [days, setDays] = useState(String(autoKnown ?? AUTO_CLOSE_DEFAULT));
   const id = useId();
-  const save = async (change: { lead_may_add_agents?: boolean; folder_limit?: number }) => {
+  const save = async (change: { lead_may_add_agents?: boolean; folder_limit?: number; auto_close_days?: number | null }) => {
     setSaved(null);
     setFailed(null);
     try {
@@ -323,6 +326,7 @@ function Conversations({ project, detail, onSaved }: { project: string; detail: 
       if (r.tickets) {
         onSaved({ ...detail, tickets: r.tickets });
         setLimit(String(r.tickets.folder_limit));
+        if (r.tickets.auto_close_days) setDays(String(r.tickets.auto_close_days));
       }
       setSaved("saved");
     } catch (err) {
@@ -331,6 +335,8 @@ function Conversations({ project, detail, onSaved }: { project: string; detail: 
   };
   const n = Number(limit);
   const limitOk = Number.isInteger(n) && n >= 1 && n <= 8;
+  const d = Number(days);
+  const daysOk = Number.isInteger(d) && d >= 1 && d <= 365;
   return (
     <section className="panel panel-wide settings-section" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`} className="sheet-title">
@@ -377,10 +383,51 @@ function Conversations({ project, detail, onSaved }: { project: string; detail: 
       <p id={`${id}-limit-note`} className="thread-record-note">
         {t("settings_project.folder_limit_note")}
       </p>
+      <label className="filter-toggle" htmlFor={`${id}-auto`}>
+        <input
+          id={`${id}-auto`}
+          type="checkbox"
+          checked={autoKnown !== null}
+          aria-describedby={`${id}-auto-note`}
+          onChange={(e) => void save({ auto_close_days: e.target.checked ? (daysOk ? d : AUTO_CLOSE_DEFAULT) : null })}
+        />
+        <span>{t("settings_project.auto_close")}</span>
+      </label>
+      {autoKnown !== null && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (daysOk) void save({ auto_close_days: d });
+          }}
+        >
+          <label className="field" htmlFor={`${id}-days`}>
+            <span>{t("settings_project.auto_close_days")}</span>
+            <input
+              id={`${id}-days`}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={365}
+              value={days}
+              onChange={(e) => setDays(e.target.value)}
+            />
+          </label>
+          <div className="action-buttons">
+            <button type="submit" className="button button-primary" disabled={!daysOk || d === autoKnown}>
+              {t("organise.save")}
+            </button>
+          </div>
+        </form>
+      )}
+      <p id={`${id}-auto-note`} className="thread-record-note">
+        {t("settings_project.auto_close_note")}
+      </p>
       <Result saved={saved} failed={failed} />
     </section>
   );
 }
+
+const AUTO_CLOSE_DEFAULT = 30; // days offered when auto-close is first turned on
 
 const NO_TOOLS: Tools = { files: false, notes: false, prs: false, memory: false, partner: false };
 

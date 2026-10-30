@@ -1,5 +1,6 @@
 """The board's ticket routes (011 contracts/api.md): list and open tickets, resolve a typed
-reference, rename, the per-ticket "Lead may add agents" switch, and add or remove an agent.
+reference, rename, the per-ticket "Lead may add agents" switch, and add or remove an agent;
+013: close with an outcome, change it, dismiss the Lead's close suggestion.
 
 Every route is signed in, CSRF-checked for a change, and authorised as the board's other routes
 are (Principle VIII). Starting an agent goes through the same launch code as the CLI, so the
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 STATES = {"open": ("open",), "closed": ("closed",), "archived": ("archived",),
           "all": ("open", "closed", "archived")}  # fmt: skip
 CHOICES = ("start", "switch", "alongside")
+type Given = tuple[str | None, str | None, str | None]  # 013: outcome, note, replacing ticket
 type Work = Callable[
     [sqlite3.Connection, cfg.Workspace, repo.Ticket, str, dict[str, object]], object
 ]
@@ -287,26 +289,95 @@ def mount(app: FastAPI, board: Board) -> None:
         except conversation.LaunchRefusedError as exc:
             return refused(exc)
         except repo.ConversationError as exc:
-            return error(409, exc.code)
+            return outcome_error(exc)
         await broadcast(board)
         fresh = repo.require_ticket(board.conn, t.id)
         return JSONResponse({"ticket": ticket_json(board, fresh, ws, detail=True),
                              "result": result}, status_code=202)  # fmt: skip
 
+    def outcome_error(exc: repo.ConversationError) -> JSONResponse:
+        """013: a malformed outcome or note is the request's fault (400); a replacing ticket
+        outside the project, or a ticket in the wrong state, a conflict (409)."""
+        if exc.code == "note_too_long":
+            return error(400, exc.code, max=repo.OUTCOME_NOTE_MAX)
+        return error(400 if exc.code == "bad_outcome" else 409, exc.code)
+
+    def outcome_body(body: dict[str, object], conn: sqlite3.Connection,
+                     ws: cfg.Workspace) -> Given | None:  # fmt: skip
+        """``outcome``, ``note`` and ``replaced_by`` (a ticket id or a reference, resolved in
+        the project) of a close or outcome body; None when one has the wrong type. A null or
+        empty note is no note."""
+        outcome, note, by = body.get("outcome"), body.get("note"), body.get("replaced_by")
+        if any(v is not None and not isinstance(v, str) for v in (outcome, note, by)):
+            return None
+        resolved = conversation.resolve_ticket(conn, ws, by) if isinstance(by, str) and by else None
+        return cast(str | None, outcome), cast(str | None, note) or None, resolved
+
     @app.post("/api/v1/tickets/{ticket_id}/close")
     async def ticket_close(ticket_id: str, request: Request) -> Response:
+        """Close (FR-040); 013: with how it ended, all optional (``not_recorded`` without)."""
+
         def work(
             conn: sqlite3.Connection,
             ws: cfg.Workspace,
             t: repo.Ticket,
             user_id: str,
-            _body: dict[str, object],
+            body: dict[str, object],
         ) -> object:
-            stopped = conversation.close_ticket(board.locs, conn, ws, t.id, origin="board",
-                                                user_id=user_id)  # fmt: skip
+            given = outcome_body(body, conn, ws)
+            if given is None or not isinstance(body.get("suggested", False), bool):
+                raise repo.ConversationError("bad_outcome", t.id)
+            outcome, note, by = given
+            stopped = conversation.close_ticket(
+                board.locs, conn, ws, t.id, origin="board", user_id=user_id, outcome=outcome,
+                note=note, replaced_by=by, suggested=body.get("suggested") is True,
+            )  # fmt: skip
             return {"stopped": stopped}
 
         return await lifecycle(request, ticket_id, Action.CONVERSATION_STOP, work)
+
+    @app.put("/api/v1/tickets/{ticket_id}/outcome")
+    async def ticket_outcome(ticket_id: str, request: Request) -> Response:
+        """013 FR-005: change how a closed or archived ticket ended (``not_closed`` while open);
+        the same action as closing it."""
+        s = guard(request, Action.CONVERSATION_STOP, write=True)
+        if isinstance(s, Response):
+            return s
+        body = await json_object(request)
+        hit = found(ticket_id)
+        if hit is None:
+            return error(404, "not_found")
+        t, ws = hit
+        given = outcome_body(body, board.conn, ws) if body is not None else None
+        if body is None or set(body) - {"outcome", "replaced_by", "note"} or given is None:
+            return error(400, "bad_request")
+        outcome, note, by = given
+        if outcome is None:
+            return error(400, "bad_outcome")
+        try:
+            repo.set_outcome(board.conn, t.id, outcome, note=note, replaced_by=by,
+                             source="board", user_id=s.user.id)  # fmt: skip
+        except repo.ConversationError as exc:
+            return outcome_error(exc)
+        await broadcast(board)
+        return JSONResponse(ticket_json(board, repo.require_ticket(board.conn, t.id), ws,
+                                        detail=True))  # fmt: skip
+
+    @app.delete("/api/v1/tickets/{ticket_id}/suggestion")
+    async def ticket_dismiss_suggestion(ticket_id: str, request: Request) -> Response:
+        """013 FR-012: the user dismisses the Lead's close suggestion; nothing else changes."""
+        s = guard(request, Action.CONVERSATION_STOP, write=True)
+        if isinstance(s, Response):
+            return s
+        hit = found(ticket_id)
+        if hit is None:
+            return error(404, "not_found")
+        t, ws = hit
+        if repo.dismiss_suggestion(board.conn, t.id, reason="dismissed", source="board",
+                                   user_id=s.user.id):  # fmt: skip
+            await broadcast(board)
+        return JSONResponse(ticket_json(board, repo.require_ticket(board.conn, t.id), ws,
+                                        detail=True))  # fmt: skip
 
     @app.post("/api/v1/tickets/{ticket_id}/reopen")
     async def ticket_reopen(ticket_id: str, request: Request) -> Response:
@@ -354,6 +425,7 @@ def mount(app: FastAPI, board: Board) -> None:
             removed = 0
             for c in repo.ticket_conversations(conn, t.id):
                 removed += repo.clear_conversation(conn, c.id)
+            repo.clear_ticket_notes(conn, t.id)  # 013: the outcome stays, its note goes
             return {"removed": removed}
 
         return await lifecycle(request, ticket_id, Action.CONVERSATION_CLEAR, work)

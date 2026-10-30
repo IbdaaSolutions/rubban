@@ -25,6 +25,7 @@ import { Thread } from "../../src/app/Thread";
 import { ThreadList } from "../../src/app/ThreadList";
 import { NeedsPinned } from "../../src/app/LeftPane";
 import { NotInTicket } from "../../src/app/Roster";
+import { TicketDialog } from "../../src/app/TicketActions";
 import { PlanWindows } from "../../src/app/AppFooter";
 import { AgentTile } from "../../src/components/AgentTile";
 import { ContextMeter } from "../../src/components/ContextMeter";
@@ -256,6 +257,47 @@ test("a running conversation is never offered Resume, and Stop asks first", () =
   expect(screen.getByText("Stop this conversation? Its Claude Code session ends; its record stays here.")).toBeTruthy();
 });
 
+// 013: a stopped thread of a stored conversation (after a plain Reopen) is continued in place:
+// Resume goes to the service; never while its ticket is closed; "rub up" only with no conversation.
+test("a stopped thread offers its conversation's Resume in place, not rub up; none while its ticket is closed", async () => {
+  const hint = i18next.t("thread.not_running", { name: "app" });
+  const shown = (c: ConversationItem, meta: Live["threadMeta"] = { app: { conversation: "c1", pruned: false } }) => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
+      new Response(
+        JSON.stringify(
+          init?.method === "POST"
+            ? { conversation: item({ running: true, state: "running", resumable: null }) }
+            : { conversation: c, record: { messages: [], before: null } },
+        ),
+        { status: url.endsWith("/resume") ? 202 : 200 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const view = render(
+      <LiveContext.Provider value={live({ threadMeta: meta })}>
+        <Thread thread="app" />
+      </LiveContext.Provider>,
+    );
+    return { fetchMock, view };
+  };
+  const open = shown(item());
+  fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+  await waitFor(() => expect(open.fetchMock).toHaveBeenCalledWith("/api/v1/conversations/c1/resume", expect.objectContaining({ method: "POST" })));
+  expect(screen.queryByText(hint)).toBeNull();
+  open.view.unmount();
+
+  const closed = shown(item({ ticket_outcome: "done" }));
+  await waitFor(() => expect(closed.fetchMock).toHaveBeenCalled());
+  await act(async () => new Promise((r) => setTimeout(r, 0))); // its answer is in
+  expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+  closed.view.unmount();
+
+  shown(item(), {});
+  expect(screen.getByText(hint)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+  vi.unstubAllGlobals();
+});
+
 // 002 US3 (T058): addresses name their project; addresses from before projects still parse.
 test("routes: Home, projects, their places, legacy forms, and round trips", async () => {
   const { href, legacy, parse } = await import("../../src/app/router");
@@ -305,7 +347,7 @@ test("after a project start, the sessions that did not start are listed with why
   expect(fetchMock).toHaveBeenCalledWith("/api/v1/projects/atlas/start", expect.objectContaining({ method: "POST" }));
   expect(report.textContent).toContain("These did not start:");
   expect(report.textContent).toContain("mobile");
-  expect(report.textContent).toContain("Another conversation is running in this folder");
+  expect(report.textContent).toContain(i18next.t("errors.folder_held"));
   expect(report.textContent).toContain("The session couldn't be started on the host."); // the lead
   expect(report.textContent).not.toContain("backend"); // it started
   expect(screen.getByRole("link", { name: "Open that conversation" }).getAttribute("href")).toBe("/-/record/c9");
@@ -474,7 +516,7 @@ test("a lead plan names members: sent as `with`, each member's outcome said apar
   expect(calls.at(-1)?.body).toEqual({ lead: true, mode: "plan", with: ["app", "site"] });
   expect(screen.getByRole("link", { name: "Open its conversation", hidden: true }).getAttribute("href")).toBe("/-/record/A1");
   expect(screen.getByText("Its plan conversation didn't start.")).toBeTruthy();
-  expect(screen.getByText(/The conversation “\u2068S0\u2069” is running in this folder/)).toBeTruthy(); // named by its short id
+  expect(screen.getByText(i18next.t("errors.folder_held_by", { title: "S0" }))).toBeTruthy(); // named by its short id
   expect(screen.getByRole("link", { name: "Open that conversation", hidden: true }).getAttribute("href")).toBe("/-/record/S0");
 });
 
@@ -871,7 +913,7 @@ test("a held folder: the notice names the holder and is the only way on (no seco
   fireEvent.click(screen.getByRole("button", { name: "Start", hidden: true }));
   const alert = await screen.findByRole("alert", { hidden: true });
   expect(alert.textContent).toContain("⁨Fix the login page⁩");
-  expect(alert.textContent).toContain("is running in this folder");
+  expect(alert.textContent).toContain(i18next.t("errors.folder_held_by", { title: "Fix the login page" }));
   expect(buttons("Start")).toHaveLength(0); // it would only be refused again
   expect(buttons("Cancel")).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Stop it first", hidden: true }));
@@ -2946,6 +2988,41 @@ test("not in this conversation: the Lead under its own name and without Add, a m
   lead.unmount();
   shown("app");
   expect(screen.getByRole("button", { name: i18next.t("roster.add_label", { name: "app" }) })).toBeTruthy();
+});
+
+// 013 FR-001, FR-011: Close asks how it ended and stays off until an outcome is chosen; "Close as
+// suggested" opens it filled in from the Lead's suggestion, labelled so, and says so to the service.
+test("close: off until an outcome is chosen; a suggestion fills it in and is sent as suggested", async () => {
+  const ticket = {
+    id: "t1", project: "harbour", number: 3, ref: "HA-3", title: "", title_source: "first_message", title_settled: false,
+    state: "open", started_agent: "app", roster: [], created_at: "2026-10-22T10:00:00Z", last_activity_at: "2026-10-22T10:00:00Z",
+    lead_may_add: null, lead_may_add_effective: false, threads: [],
+    suggestion: { outcome: "dropped", note: "Not needed after all", replaced_by: null, at: "2026-10-22T11:00:00Z" },
+  } as unknown as TicketDetail;
+  sheetStub();
+  const fetchMock = answer(202, { ticket, result: { stopped: [] } });
+  const sent = () => JSON.parse(String((posts(fetchMock).at(-1) as [string, RequestInit])[1].body)) as Record<string, unknown>;
+  const confirm = () => screen.getByRole("button", { name: i18next.t("ticket_menu.close_confirm") }) as HTMLButtonElement;
+
+  const plain = render(<TicketDialog kind="close" ticket={ticket} onClose={vi.fn()} />);
+  expect(confirm().disabled).toBe(true); // nothing chosen in advance, even with a suggestion waiting
+  expect(screen.queryByText(i18next.t("outcome.suggested_label"))).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: new RegExp(`^${i18next.t("outcome.choice.done")}`) }));
+  expect(confirm().disabled).toBe(false);
+  fireEvent.click(confirm());
+  await waitFor(() => expect(posts(fetchMock)).toHaveLength(1));
+  expect(posts(fetchMock)[0]?.[0]).toBe("/api/v1/tickets/t1/close");
+  expect(sent()).toEqual({ outcome: "done", note: null });
+  plain.unmount();
+
+  const onClose = vi.fn();
+  render(<TicketDialog kind="close_suggested" ticket={ticket} onClose={onClose} />);
+  expect(screen.getByText(i18next.t("outcome.suggested_label"))).toBeTruthy();
+  expect((screen.getByRole("radio", { name: new RegExp(`^${i18next.t("outcome.choice.dropped")}`) }) as HTMLInputElement).checked).toBe(true);
+  expect((screen.getByRole("textbox", { name: i18next.t("outcome.note_label") }) as HTMLTextAreaElement).value).toBe("Not needed after all");
+  fireEvent.click(confirm());
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(sent()).toEqual({ outcome: "dropped", note: "Not needed after all", suggested: true });
 });
 
 // 011 FR-018a: folded Needs you is kept with the requests waiting then; a new one opens it again

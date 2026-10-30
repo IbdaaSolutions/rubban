@@ -896,20 +896,101 @@ def close_ticket(
     *,
     origin: str = "cli",
     user_id: str | None = None,
+    outcome: str | None = None,
+    note: str | None = None,
+    replaced_by: str | None = None,
+    suggested: bool = False,
 ) -> list[str]:
     """Close a ticket (011 FR-040): its running threads stop (records kept), then it is closed.
-    Returns the conversations stopped. A stop that fails leaves the ticket open."""
+    Returns the conversations stopped. A stop that fails leaves the ticket open. 013: with
+    ``outcome`` (and its note and replacing ticket), checked before any thread stops, it is
+    recorded as how the ticket ended; without one the ticket reads ``not_recorded``.
+    ``suggested``: the user confirmed the Lead's suggestion."""
     t = repo.get_ticket(conn, ticket)
     if t is None or t.workspace != ws.name:
         raise LaunchRefusedError("not_found")
+    source = event_source(origin)
+    if outcome is not None:
+        repo.check_outcome(conn, t, outcome, note=note or None, replaced_by=replaced_by,
+                           source=source)  # fmt: skip
+    elif note is not None or replaced_by is not None:
+        raise repo.ConversationError("bad_outcome", t.id)
+    # Only a suggestion that is current and says the same is recorded as confirmed (Principle V).
+    suggested = (suggested and t.suggested_outcome is not None and t.suggested_outcome == outcome
+                 and (t.suggested_ticket or None) == (replaced_by or None))  # fmt: skip
     stopped: list[str] = []
     for c in repo.ticket_conversations(conn, t.id):
         if repo.is_live(conn, c.id) and stop(conn, ws, c.id, origin=origin, user_id=user_id,
                                              locs=locs):  # fmt: skip
             stopped.append(c.id)
-    if t.state == "open":
-        repo.set_ticket_state(conn, t.id, "closed", source=event_source(origin), user_id=user_id)
+    with repo.transaction(conn):
+        if t.state == "open":
+            repo.set_ticket_state(conn, t.id, "closed", source=source, user_id=user_id,
+                                  outcome_follows=outcome is not None,
+                                  suggestion_taken=suggested)  # fmt: skip
+        if outcome is not None:
+            repo.set_outcome(conn, t.id, outcome, note=note, replaced_by=replaced_by,
+                             source=source, user_id=user_id, suggested=suggested)  # fmt: skip
     return stopped
+
+
+def resolve_ticket(conn: sqlite3.Connection, ws: cfg.Workspace, text: str) -> str:
+    """The project's ticket a typed id or reference (``RB-9``, ``9``, a thread's, an old
+    prefix's) names; the text itself when none does, which the outcome rules then refuse."""
+    t = repo.get_ticket(conn, text)
+    if t is not None and t.workspace == ws.name:
+        return t.id
+    q = tk.parse_ref(text)
+    if q is None:
+        return text
+    old_prefix = q.prefix is not None and q.prefix != ws.ticket_prefix
+    if old_prefix and repo.prefix_owner(conn, str(q.prefix)) != ws.name:
+        return text
+    t = repo.ticket_by_number(conn, ws.name, q.number)
+    return t.id if t is not None else text
+
+
+def outcome_view(conn: sqlite3.Connection, t: repo.Ticket, prefix: str) -> dict[str, object]:
+    """013 (plan.md "API", the board's ``TicketItem`` and ``rub ticket --json``): how the ticket
+    ended (None while open), the tickets it replaces, and the Lead's current suggestion (None
+    when there is none). A replacing ticket that is gone reads None; the outcome stays."""
+
+    def link(ticket_id: str | None) -> dict[str, object] | None:
+        other = repo.get_ticket(conn, ticket_id) if ticket_id else None
+        if other is None:
+            return None
+        return {"id": other.id, "ref": tk.format_ref(prefix, other.number), "title": other.title}
+
+    outcome = None if t.outcome is None else {
+        "value": t.outcome, "note": t.outcome_note, "replaced_by": link(t.outcome_ticket),
+        "days": t.outcome_days, "source": t.outcome_source, "suggested": t.outcome_suggested,
+        "at": t.outcome_at,
+    }  # fmt: skip
+    # A suggestion to mark it replaced by a ticket that is gone can't be taken: none (FR-013).
+    gone = t.suggested_outcome == "replaced" and t.suggested_ticket is None
+    suggestion = None if t.suggested_outcome is None or gone else {
+        "outcome": t.suggested_outcome, "note": t.suggested_note,
+        "replaced_by": link(t.suggested_ticket), "at": t.suggested_at,
+    }  # fmt: skip
+    return {"outcome": outcome, "replaces": [link(r.id) for r in repo.replacing(conn, t.id)],
+            "suggestion": suggestion}  # fmt: skip
+
+
+def auto_close(conn: sqlite3.Connection, ws: cfg.Workspace, *, at: str | None = None) -> list[str]:
+    """013 FR-021: with the project's ``auto_close_days`` set, close each open ticket idle that
+    long with nothing running, unknown, stale or waiting in it, as ``inactive`` with the period
+    and the source ``rubban``. Nothing is stopped: such a ticket has no live thread. Chosen and
+    closed in one transaction, so a start in between keeps its ticket open. Returns the ids."""
+    days = ws.tickets.auto_close_days
+    if days is None:
+        return []
+    with repo.transaction(conn):
+        closed = repo.auto_close_candidates(conn, ws.name, days, at)
+        for tid in closed:
+            repo.set_ticket_state(conn, tid, "closed", source="rubban", user_id=None,
+                                  outcome_follows=True)  # fmt: skip
+            repo.set_outcome(conn, tid, "inactive", days=days, source="rubban")
+    return closed
 
 
 @dataclass(frozen=True)

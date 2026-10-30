@@ -721,8 +721,43 @@ V21_TABLES = ("scan_folder", "setup_token", "agent_alias", "removed_agent", "rem
               "folder_observation")  # fmt: skip
 
 
+def undo_v22(conn: sqlite3.Connection) -> None:
+    """Back to a v21 database: ticket without its 013 columns (two carry a foreign key, so it is
+    rebuilt, keys off, as undo_v19 does) and ticket_event with its v21 CHECKs."""
+    sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'ticket'").fetchone()[0]
+    cut = re.sub(r", outcome TEXT.*suggested_at TEXT", "", sql, flags=re.S)
+    assert cut != sql
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(ticket)")
+            if not r["name"].startswith(("outcome", "suggested"))]  # fmt: skip
+    events = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'ticket_event'").fetchone()[0]
+    old = events.replace(
+        ", 'outcome_set', 'outcome_cleared', 'close_suggested',\n"
+        "            'suggestion_dismissed'",
+        "",
+    ).replace(", 'rubban'", "")
+    assert old != events
+    conn.execute("PRAGMA foreign_keys=OFF")
+    conn.execute("PRAGMA legacy_alter_table=ON")
+    try:
+        for table, create, keep in (("ticket", cut, cols), ("ticket_event", old, None)):
+            name = re.sub(r'^CREATE TABLE "?\w+"?', f"CREATE TABLE {table}_old", create)
+            conn.execute(name)
+            columns = ", ".join(keep) if keep else "*"
+            conn.execute(f"INSERT INTO {table}_old SELECT {columns} FROM {table}")
+            conn.execute(f"DROP TABLE {table}")
+            conn.execute(f"ALTER TABLE {table}_old RENAME TO {table}")
+        conn.execute(
+            "CREATE INDEX ticket_by_ws ON ticket (workspace, state, last_activity_at DESC)"
+        )
+        conn.execute("CREATE INDEX ticket_event_by_ticket ON ticket_event (ticket_id, at)")
+    finally:
+        conn.execute("PRAGMA legacy_alter_table=OFF")
+        conn.execute("PRAGMA foreign_keys=ON")
+
+
 def undo_v21(conn: sqlite3.Connection) -> None:
     """Back to a v20 database: the 012 tables and columns go."""
+    undo_v22(conn)
     for table in V21_TABLES:
         conn.execute(f"DROP TABLE {table}")
     conn.execute("ALTER TABLE ticket_agent DROP COLUMN removed")
@@ -2138,7 +2173,7 @@ def test_v17_keeps_every_launch_and_adds_the_mode_event(tmp_path: Path) -> None:
     conn.execute("PRAGMA user_version=16")
     before = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 21
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
     after = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
     assert after.pop("permission_mode_event") is None and after.pop("session_name") is None
     assert after.pop("roster_hash") is None
@@ -2162,7 +2197,7 @@ def test_v18_adds_the_console_record_and_keeps_every_launch(tmp_path: Path) -> N
     undo_v18(conn)
     conn.execute("PRAGMA user_version=17")
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 21
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
     after = conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone()
     assert dict(after) == before
     assert repo.console_lines(conn) == []
@@ -2336,7 +2371,7 @@ def test_v21_migrates_a_v20_database_with_its_data(tmp_path: Path) -> None:
     )
     roster_before = [dict(r) for r in conn.execute("SELECT * FROM ticket_agent")]
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 21
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert set(V21_TABLES) <= tables
     for table in V21_TABLES:
@@ -2348,6 +2383,32 @@ def test_v21_migrates_a_v20_database_with_its_data(tmp_path: Path) -> None:
     assert roster_before[0]["ticket_id"] == tid
     change = conn.execute("SELECT source FROM settings_change").fetchone()
     assert change["source"] is None  # recorded before v21: where from is not known
+
+
+def test_v22_keeps_closed_tickets_as_not_recorded(tmp_path: Path) -> None:
+    """013: a ticket closed or archived before outcomes reads ``not_recorded`` (never a guess),
+    an open one none; every event is kept in its order."""
+    from rubban.store import repo
+
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    ids = [repo.create_ticket(conn, workspace="alpha", prefix="AL", started_agent="").id
+           for _ in range(3)]  # fmt: skip
+    repo.set_ticket_state(conn, ids[1], "closed", source="cli", user_id=None)
+    repo.set_ticket_state(conn, ids[2], "archived", source="board", user_id="u1")
+    conn.execute("DELETE FROM ticket_event WHERE kind = 'outcome_set'")  # no such event before 22
+    undo_v22(conn)
+    conn.execute("PRAGMA user_version=21")
+    events = [tuple(r) for r in conn.execute("SELECT id, kind FROM ticket_event ORDER BY rowid")]
+    db.migrate(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
+    got = [repo.require_ticket(conn, t) for t in ids]
+    assert [t.outcome for t in got] == [None, "not_recorded", "not_recorded"]
+    assert [t.outcome_source for t in got] == [None, "migrated", "migrated"]
+    assert got[1].outcome_at == got[1].closed_at
+    assert [tuple(r) for r in conn.execute("SELECT id, kind FROM ticket_event ORDER BY rowid")
+            ] == events  # fmt: skip
+    repo.add_ticket_event(conn, ids[0], "close_suggested", "rubban")  # the new CHECKs hold
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
 def test_v21_checks(conn: sqlite3.Connection) -> None:
@@ -2460,7 +2521,10 @@ NOT_NAMES = {
     "session_lock": "id conversation_id locked_by locked_at unlocked_by unlocked_at",
     "settings_change": "id workspace key user_id at source",
     "setup_token": "token_hash issued_at expires_at used_at",
-    "ticket": "id workspace title_source state created_at last_activity_at closed_at",
+    "ticket": "id workspace title_source state created_at last_activity_at closed_at"
+    # 013: the notes are the user's or the Lead's words, never rewritten by a rename
+    " outcome outcome_note outcome_ticket outcome_source outcome_at suggested_outcome"
+    " suggested_note suggested_ticket suggested_at",
     "ticket_agent": "ticket_id added_at added_by added_how user_id removed_at",
     "ticket_counter": "workspace",
     "ticket_event": "id ticket_id at kind user_id source detail",
