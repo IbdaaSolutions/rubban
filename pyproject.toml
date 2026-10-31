@@ -7,6 +7,7 @@ requires-python = ">=3.14"
 # License: TODO(LICENSE) — permissive, no-warranty licence to be chosen before publishing.
 dependencies = [
     "typer==0.27.3",
+    "rich==15.0.0",
     "fastapi==0.148.0",
     "uvicorn==0.54.0",
     "pydantic==2.14.1",

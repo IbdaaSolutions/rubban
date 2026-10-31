@@ -2300,6 +2300,17 @@ def _session_lock(r: sqlite3.Row) -> SessionLock:
     )  # fmt: skip
 
 
+def launch_ticket(conn: sqlite3.Connection, launch_id: str) -> str | None:
+    """The ticket of the conversation a launch last worked in, ended or not (`rub status`
+    groups sessions by it); None when it never had one."""
+    r = conn.execute(
+        "SELECT c.ticket_id FROM launch_conversation lc JOIN conversation c"
+        " ON c.id = lc.conversation_id WHERE lc.launch_id = ? ORDER BY lc.from_at DESC LIMIT 1",
+        (launch_id,),
+    ).fetchone()
+    return r["ticket_id"] if r else None
+
+
 def launch_conversation_of(conn: sqlite3.Connection, launch_id: str) -> str | None:
     """The conversation a launch works in now (its lock is that conversation's)."""
     current = current_session(conn, launch_id)

@@ -16,8 +16,11 @@ import time
 from typing import NoReturn, cast
 
 import typer
+from rich.console import RenderableType
+from rich.text import Text
 
 from rubban import paths
+from rubban.cli import out as fmt
 from rubban.cli.common import (
     JSON_OPTION,
     WORKSPACE_OPTION,
@@ -38,6 +41,8 @@ from rubban.store import db, repo, tickets
 HELP = {"help_option_names": ["-h", "--help"]}
 STATES = {"open": ("open",), "closed": ("closed",), "archived": ("archived",),
           "all": ("open", "closed", "archived")}  # fmt: skip
+TICKET_TONES = {"open": "active", "closed": "off", "archived": "off"}
+AGENT_TONES = {"running": "active", "stopped": "off", "not_started": "off", "removed": "off"}
 
 ticket_app = typer.Typer(context_settings=HELP, no_args_is_help=True, help=msg("cli:help.ticket"))
 
@@ -169,12 +174,19 @@ def ticket_list(
         return
     if not items:
         say("cli:ticket.none", name=ws.name)
+        return
+    table = fmt.table("ref", "state", "title", "agents", "last_activity", wrap=("title", "agents"))
+    members = [m.name for m in ws.members]
     for t in items:
         agents = [e.agent for e in repo.roster(conn, t.id)]
-        say("cli:ticket.row", ref=tickets.format_ref(ws.ticket_prefix, t.number),
-            state=_state_words(conn, ws, t),
-            title=t.title or msg("cli:conv.untitled"),
-            agents=", ".join(_agent_name(a) for a in agents), last=t.last_activity_at)  # fmt: skip
+        closed = t.state != "open"
+        table.add_row(fmt.styled(tickets.format_ref(ws.ticket_prefix, t.number), "bold"),
+                      fmt.styled(_state_words(conn, ws, t), TICKET_TONES.get(t.state)),
+                      fmt.styled(t.title or msg("cli:conv.untitled"),
+                                 "dim" if closed else "bold"),
+                      fmt.agents(agents, members, _agent_name("")),
+                      fmt.dim(fmt.ago_iso(t.last_activity_at)))  # fmt: skip
+    fmt.show_panel(msg("cli:out.tickets_title", name=ws.name), table)
 
 
 @ticket_app.command("show", help=msg("cli:help.ticket_show"))
@@ -189,22 +201,28 @@ def ticket_show(
     if as_json:
         typer.echo(json.dumps(data, ensure_ascii=False, indent=2))
         return
-    say("cli:ticket.header", ref=data["ref"], title=t.title or msg("cli:conv.untitled"),
-        state=_state_words(conn, ws, t),
-        source=msg(f"cli:ticket.title_source.{t.title_source}"))  # fmt: skip
+    title = fmt.styled(t.title or msg("cli:conv.untitled"), "bold")
+    meta = msg("cli:out.ticket_meta", source=msg(f"cli:ticket.title_source.{t.title_source}"),
+               last=fmt.ago_iso(t.last_activity_at))  # fmt: skip
+    state = fmt.styled(_state_words(conn, ws, t), TICKET_TONES.get(t.state))
+    head = fmt.heading(str(data["ref"]), " · ", title)
+    lines: list[RenderableType] = [fmt.heading(state, fmt.dim("  " + meta))]
     if t.outcome is not None and t.outcome_note:
-        say("cli:ticket.outcome_note", note=t.outcome_note)
+        lines.append(Text(msg("cli:ticket.outcome_note", note=t.outcome_note)))
     replaced = repo.replacing(conn, t.id)
     if replaced:
-        say("cli:ticket.replaces", refs=", ".join(tickets.format_ref(ws.ticket_prefix, r.number)
-                                                  for r in replaced))  # fmt: skip
+        refs = ", ".join(tickets.format_ref(ws.ticket_prefix, r.number) for r in replaced)
+        lines.append(Text(msg("cli:ticket.replaces", refs=refs)))
     # A suggestion naming a replacing ticket that is gone is none, as on the board.
     gone = t.suggested_outcome == "replaced" and t.suggested_ticket is None
     if t.suggested_outcome is not None and not gone:
         words = _outcome_words(conn, ws, t.suggested_outcome, t.suggested_ticket, None)
-        say("cli:ticket.suggestion", outcome=words, at=t.suggested_at)
+        lines.append(Text(msg("cli:ticket.suggestion", outcome=words,
+                              at=fmt.local_time(t.suggested_at))))  # fmt: skip
         if t.suggested_note:
-            say("cli:ticket.outcome_note", note=t.suggested_note)
+            lines.append(Text(msg("cli:ticket.outcome_note", note=t.suggested_note)))
+    members = [m.name for m in ws.members]
+    table = fmt.table("agent", "thread", "state", "added_by", "added", wrap=("added_by",))
     for e in repo.roster(conn, t.id, with_removed=True):
         latest = repo.latest_thread(conn, t.id, e.agent)
         if e.removed_at is not None:
@@ -215,9 +233,13 @@ def ticket_show(
             key = "running" if repo.is_live(conn, latest.id) else "stopped"
         thread = (tickets.thread_id(ws.ticket_prefix, t.number, latest.thread_ref)
                   if latest is not None else "-")  # fmt: skip
-        say("cli:ticket.agent", agent=_agent_name(e.agent), thread=thread,
-            state=msg(f"cli:ticket.agent_state.{key}"),
-            by=msg(f"cli:ticket.added_by.{e.added_by}"), at=e.added_at)  # fmt: skip
+        who = fmt.agent(e.agent, members, _agent_name(e.agent))
+        table.add_row(fmt.styled(who.plain, "dim") if key == "removed" else who,
+                      fmt.dim(thread),
+                      fmt.styled(msg(f"cli:ticket.agent_state.{key}"), AGENT_TONES[key]),
+                      fmt.dim(msg(f"cli:ticket.added_by.{e.added_by}")),
+                      fmt.dim(fmt.local_time(e.added_at)))  # fmt: skip
+    fmt.show_panel(head, *lines, Text(""), table)
 
 
 @ticket_app.command("new", help=msg("cli:help.ticket_new"))
@@ -499,8 +521,12 @@ def ticket_requests(workspace: str | None = WORKSPACE_OPTION, as_json: bool = JS
         return
     if not rows:
         say("cli:ticket.no_requests", name=ws.name)
+        return
+    table = fmt.table("id", "ref", "agent", "requested")
     for row in rows:
-        say("cli:ticket.request_row", **row)
+        table.add_row(fmt.styled(row["id"], "bold"), str(row["ref"]), str(row["agent"]),
+                      fmt.dim(fmt.ago_iso(str(row["requested_at"]))))  # fmt: skip
+    fmt.show(table)
 
 
 @ticket_app.command("approve", help=msg("cli:help.ticket_approve"))

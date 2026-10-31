@@ -19,6 +19,7 @@ from typing import NoReturn
 import typer
 
 from rubban import paths
+from rubban.cli import out as fmt
 from rubban.cli.common import (
     JSON_OPTION,
     WORKSPACE_OPTION,
@@ -281,6 +282,10 @@ def conversation_json(
     }  # fmt: skip
 
 
+# "no live session": stored as running with nothing behind it, so not known to be running.
+CONV_TONES = {"running": "active", "stopped": "off", "archived": "off", "not_live": "unknown"}
+
+
 def _state_key(conn: sqlite3.Connection, c: repo.Conversation) -> str:
     """A stored "running" with no live launch behind it is shown as such, never as running."""
     if c.state == "running" and not repo.is_live(conn, c.id):
@@ -362,17 +367,21 @@ def conv_list(
         return
     if not items:
         say("cli:conv.none", name=ws.name)
+    table = fmt.table("id", "state", "agent", "mode", "resumable", "last_activity", "title",
+                      wrap=("resumable", "title"))  # fmt: skip
     for c in items:
-        say(
-            "cli:conv.row",
-            id=shorts.get(c.id, c.id),
-            state=msg(f"cli:conv.state.{_state_key(conn, c)}"),
-            who=_who(c.member),
-            mode=msg(f"cli:conv.mode.{'plan' if c.start_mode == 'plan' else 'normal'}"),
-            resumable=_resumable_label(resumable.check(c, version)),
-            last=c.last_activity_at,
-            title=c.title or msg("cli:conv.untitled"),
+        key = _state_key(conn, c)
+        table.add_row(
+            fmt.styled(shorts.get(c.id, c.id), "bold"),
+            fmt.styled(msg(f"cli:conv.state.{key}"), CONV_TONES.get(key, "unknown")),
+            _who(c.member),
+            fmt.dim(msg(f"cli:conv.mode.{'plan' if c.start_mode == 'plan' else 'normal'}")),
+            fmt.dim(_resumable_label(resumable.check(c, version))),
+            fmt.dim(fmt.ago_iso(c.last_activity_at, now)),
+            fmt.styled(c.title or msg("cli:conv.untitled")),
         )
+    if items:
+        fmt.show(table)
     conn.close()
 
 

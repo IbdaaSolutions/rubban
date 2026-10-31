@@ -11,8 +11,11 @@ from datetime import UTC, datetime
 from typing import cast
 
 import typer
+from rich.console import RenderableType
+from rich.text import Text
 
 from rubban import paths, versioncheck
+from rubban.cli import out as fmt
 from rubban.cli.common import (
     Exit,
     fail,
@@ -40,8 +43,8 @@ from rubban.launch import settings as settings_mod
 from rubban.messages import MissingMessageError, msg
 from rubban.service import runner
 from rubban.service.reconcile import Reconciler
-from rubban.service.state import Card, derive
-from rubban.store import db, repo
+from rubban.service.state import Card, Lane, derive
+from rubban.store import db, repo, tickets
 
 
 def _check_tools() -> None:
@@ -225,7 +228,11 @@ def _reason(code: str | None) -> str:
 
 
 def status(
-    workspace: str | None, show_config: bool, as_json: bool, all_projects: bool = False
+    workspace: str | None,
+    show_config: bool,
+    as_json: bool,
+    all_projects: bool = False,
+    show_ended: bool = False,
 ) -> None:
     if all_projects:
         if workspace:
@@ -287,50 +294,41 @@ def status(
         typer.echo(json.dumps(out, ensure_ascii=False, indent=2))
         conn.close()
         return
-    say("cli:status.header", name=ws.name, service=msg(f"cli:status.service_{service}"))
-    for lch, c in sessions:
-        age = c.age_seconds(now)
-        say(
-            "cli:status.row",
-            name=lch.name,
-            lane=msg(f"cli:lanes.{c.lane.value}"),
-            reason=_reason(c.reason),
-            source=c.source or "-",
-            age=msg("cli:status.age", seconds=age)
-            if age is not None
-            else msg("cli:status.age_unknown"),
-        )
-        for a, _ac in rows:
-            if a.kind == "aux_window" and a.tmux_session == lch.tmux_session:
-                st, code = aux_state(conn, a)
-                say(
-                    f"cli:status.window_{st}",
-                    name=a.tmux_window,
-                    code="?" if code is None else code,
-                )
-        if show_config:
-            say("cli:status.argv", argv=" ".join(lch.argv))
-            # This session's Remote Control as launched, and what the next launch gets (D-27).
-            # Whether it is on now comes from its hooks, which only the service sees (002
-            # research F-rc): `rub status` never claims it.
-            rc_on, rc_source = ws.remote_control_for(lch.member)
-            say(f"cli:status.remote_control.{rc_source}", state=_rc_text(lch),
-                next=msg("cli:status.on" if rc_on else "cli:status.off"))  # fmt: skip
-            if lch.ended_at is None:
-                say("cli:status.rc_live")
-            for p in excluded_paths(lch.settings_path):
-                say("cli:status.excluded", path=p)
-            member = ws.member(lch.member) if lch.member else None
-            for p in member.inherit if member else ():
-                say("cli:status.included", path=p)
-            if member is not None:  # FR-051: the brief choice beside the inheritance choices
-                state = msg("cli:status.on" if member.brief else "cli:status.off")
-                given = "-" if lch.brief_revision is None else lch.brief_revision
-                say("cli:status.brief", state=state, revision=given)
-                copies = msg("cli:status.on" if member.worktrees else "cli:status.off")
-                say("cli:status.worktrees", state=copies)
-            typer.echo(_status_line_text(lch))
-    if lead_row is None:
+    hidden = [] if show_ended else [r for r in sessions if ended(r[1])]
+    shown = [r for r in sessions if r not in hidden]
+    body = _status_view(conn, ws, rows, shown, now)
+    if hidden:  # never hidden silently: counted, and `--ended` lists them
+        body.append(fmt.dim(msg("cli:out.ended_hidden", count=len(hidden))))
+    if not body:
+        body.append(fmt.dim(msg("cli:out.no_sessions")))
+    title = msg("cli:out.status_title", name=ws.name, service=msg(f"cli:status.service_{service}"))
+    fmt.show_panel(title, *body)
+    for lch, _c in _ordered(shown) if show_config else ():
+        fmt.show(fmt.heading(lch.name, "  ", fmt.dim(lch.session_name or "")))
+        say("cli:status.argv", argv=" ".join(lch.argv))
+        # This session's Remote Control as launched, and what the next launch gets (D-27).
+        # Whether it is on now comes from its hooks, which only the service sees (002
+        # research F-rc): `rub status` never claims it.
+        rc_on, rc_source = ws.remote_control_for(lch.member)
+        say(f"cli:status.remote_control.{rc_source}", state=_rc_text(lch),
+            next=msg("cli:status.on" if rc_on else "cli:status.off"))  # fmt: skip
+        if lch.ended_at is None:
+            say("cli:status.rc_live")
+        for p in excluded_paths(lch.settings_path):
+            say("cli:status.excluded", path=p)
+        member = ws.member(lch.member) if lch.member else None
+        for p in member.inherit if member else ():
+            say("cli:status.included", path=p)
+        if member is not None:  # FR-051: the brief choice beside the inheritance choices
+            state = msg("cli:status.on" if member.brief else "cli:status.off")
+            given = "-" if lch.brief_revision is None else lch.brief_revision
+            say("cli:status.brief", state=state, revision=given)
+            copies = msg("cli:status.on" if member.worktrees else "cli:status.off")
+            say("cli:status.worktrees", state=copies)
+        typer.echo(_status_line_text(lch))
+    # An exited lead's launch stays recorded (Offline) until its conversation starts again or
+    # the project stops: it is listed, but it is no running lead.
+    if not any(lch.kind == "lead_session" and c.lane is not Lane.OFFLINE for lch, c in sessions):
         say("cli:status.no_lead")
     if show_config:  # 012 FR-035, FR-036a: where the lead runs and what it loads there
         if ws.lead.folder is None:
@@ -342,6 +340,81 @@ def status(
             for p in inh.excludes_for(inh.scan(ws.lead.folder), set(ws.lead.inherit)):
                 say("cli:status.excluded", path=p)
     conn.close()
+
+
+def _ordered(sessions: list[tuple[repo.Launch, Card]]) -> list[tuple[repo.Launch, Card]]:
+    """The lead before members, then by name and start."""
+    return sorted(sessions, key=lambda r: (r[0].kind != "lead_session", r[0].name,
+                                           r[0].started_at))  # fmt: skip
+
+
+def ended(card: Card) -> bool:
+    """A session tmux saw exit. Its launch stays recorded (Offline) until its conversation starts
+    again or the project stops. Anything else, unknown and stale included, may still be running
+    and is always listed (Principle V)."""
+    return card.lane is Lane.OFFLINE and card.reason == "pane_not_running"
+
+
+def _session_rows(
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    rows: list[tuple[repo.Launch, Card]],
+    lch: repo.Launch,
+    c: Card,
+    now: datetime,
+) -> list[tuple[Text, Text, Text]]:
+    """One session's row: its agent, its state with the reason folded in, and its age with the
+    source it came from (Principle V); its start-command windows beneath it."""
+    members = [m.name for m in ws.members]
+    state = fmt.styled(msg(f"cli:lanes.{c.lane.value}"), fmt.LANE_TONES[c.lane.value])
+    if c.reason:
+        state.append(f" · {_reason(c.reason)}", style="dim")
+    age = c.age_seconds(now)
+    when = fmt.ago(age) if age is not None else msg("cli:status.age_unknown")
+    since = fmt.dim(f"{when} · {c.source}" if c.source else when)
+    out = [(fmt.agent(lch.member or "", members, lch.name), state, since)]
+    for a, _ac in rows:
+        if a.kind == "aux_window" and a.tmux_session == lch.tmux_session:
+            st, code = aux_state(conn, a)
+            tone = {"running": "active", "exited": "off"}.get(st, "unknown")
+            words = msg(f"cli:out.window_state.{st}", code="?" if code is None else code)
+            out.append((fmt.dim("  " + msg("cli:out.window", name=a.tmux_window)),
+                        fmt.styled(words, tone), Text("")))  # fmt: skip
+    return out
+
+
+def _status_view(
+    conn: sqlite3.Connection,
+    ws: cfg.Workspace,
+    rows: list[tuple[repo.Launch, Card]],
+    sessions: list[tuple[repo.Launch, Card]],
+    now: datetime,
+) -> list[RenderableType]:
+    """`rub status` for a person: a box titled with the project, one group per conversation
+    (its reference and title), its agents beneath. Exited sessions are one line unless asked."""
+    groups: dict[str | None, list[tuple[Text, Text, Text]]] = {}
+    for lch, c in _ordered(sessions):
+        key = repo.launch_ticket(conn, lch.id)
+        groups.setdefault(key, []).extend(_session_rows(conn, ws, rows, lch, c, now))
+    found = {k: repo.get_ticket(conn, k) for k in groups if k is not None}
+    order = sorted(groups, key=lambda k: (k is None or found[k] is None,
+                                          -(t.number if k and (t := found[k]) else 0)))  # fmt: skip
+    widths = [max((len(r[i]) for g in groups.values() for r in g), default=0) for i in range(3)]
+    body: list[RenderableType] = []
+    for k in order:
+        t = found.get(k) if k else None
+        if t is None:
+            head = fmt.dim(msg("cli:out.no_conversation"))
+        else:
+            head = fmt.heading(tickets.format_ref(ws.ticket_prefix, t.number), " · ",
+                               t.title or msg("cli:conv.untitled"))  # fmt: skip
+        table = fmt.table("agent", "state", "since", wrap=("state",), header=False)
+        for col, w in zip(table.columns, widths, strict=True):
+            col.min_width = w
+        for r in groups[k]:
+            table.add_row(*r)
+        body += [head, fmt.indent(table)]
+    return body
 
 
 def _lead_folder_json(ws: cfg.Workspace) -> dict[str, object]:

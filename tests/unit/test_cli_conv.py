@@ -7,6 +7,7 @@ conversations are named by a full id or a unique prefix of at least eight charac
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -500,6 +501,16 @@ def test_an_ended_session_says_what_it_started_with(locs: paths.Locations) -> No
 # --- 011: rub ticket (contracts/cli.md) ---
 
 
+def test_ages_read_as_words() -> None:
+    """Human output says "5 days ago", never a count of seconds or a raw ISO time."""
+    from rubban.cli import out as fmt
+
+    assert fmt.ago(59) == msg("cli:out.age.just_now")
+    assert (fmt.ago(60), fmt.ago(7200)) == ("1 minute ago", "2 hours ago")
+    assert fmt.ago(464085) == "5 days ago"
+    assert fmt.ago_iso("not a time") == "not a time"  # shown as written, never dropped
+
+
 def ticket(*args: str) -> tuple[int, str]:
     r = cli.invoke(app, ["ticket", *args])
     return r.exit_code, r.output
@@ -523,6 +534,16 @@ def test_ticket_new_with_list_show_rename_and_remove(
     assert ticket("show", "2")[0] == 2
     assert ticket("rename", "1", "Pricing page")[0] == 0
     assert json.loads(ticket("show", "1", "--json")[1])["title_source"] == "user"
+    # A person's list is a table: headers from the catalogue, the title exactly as written
+    # (Arabic in logical order, brackets not read as styling), no escape codes off a terminal.
+    assert ticket("rename", "1", "[مسودة] صفحة الأسعار")[0] == 0
+    code, out = ticket("list")
+    title, header, row = out.splitlines()  # off a terminal: the box's title, no box characters
+    assert code == 0 and "\x1b" not in out and row.startswith("DE-1  ") and row == row.rstrip()
+    assert title == msg("cli:out.tickets_title", name="demo")
+    cols = ("ref", "state", "title", "agents", "last_activity")
+    assert re.split(r"\s{2,}", header) == [msg(f"cli:out.col.{c}") for c in cols]
+    assert "[مسودة] صفحة الأسعار" in row and msg("cli:out.age.just_now") in row
     assert ticket("remove", "1", "")[0] == 2  # the agent it started on stays
     code, out = ticket("remove", "1", "web", "--yes")
     assert code == 0, out

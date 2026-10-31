@@ -67,6 +67,9 @@ class Run:
 class Refused:
     reason: str
     command: str | None  # the first word, only when it is a rub command name
+    # ``unknown_command``: the group typed, the word that is none of its commands, and its
+    # commands, so the refusal can name them.
+    params: tuple[tuple[str, str], ...] = ()
 
 
 Parsed = Empty | Builtin | Run | Refused
@@ -175,8 +178,22 @@ def help_path(root: Command, args: tuple[str, ...]) -> tuple[str, ...] | None:
     return path if len(path) == len(args) else None
 
 
+def asks_help(root: Command, line: str) -> tuple[str, ...] | None:
+    """``ticket help``, ``ticket ?`` or ``?``: help for that command path, as ``help ticket``
+    gives it. Only when every word before is a command name, so ``conv rename x help`` stays a
+    title."""
+    words = line.split()
+    if not words or words[-1] not in ("help", "?"):
+        return None
+    if words == ["help"]:
+        return None  # the builtin itself
+    return help_path(root, tuple(words[:-1]))
+
+
 def parse(line: str, project: str | None, root: Command) -> Parsed:
     commands = subcommands(root)
+    if (asked := asks_help(root, line)) is not None:
+        return Builtin("help", asked)
     lead = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9_-]*)", line)
     command = lead.group(1) if lead and lead.group(1) in commands else None
     why = scan(line)
@@ -203,6 +220,13 @@ def parse(line: str, project: str | None, root: Command) -> Parsed:
     # A group takes no options or arguments of its own here: anything after it but help would
     # let Click pick the sub-command past the checks above (``conv -- attach``, Codex review).
     if subcommands(cmd) and rest and rest[0] not in ("-h", "--help"):
+        if not rest[0].startswith("-"):  # a word that is none of the group's commands
+            names = ", ".join(
+                n for n, c in subcommands(cmd).items() if not getattr(c, "hidden", False)
+            )
+            group = " ".join(path)
+            return Refused("unknown_command", first,
+                           (("group", group), ("word", rest[0]), ("names", names)))  # fmt: skip
         return Refused("group_args", first)
     params = given(cmd, path[-1], rest)
     named = params.get("workspace")

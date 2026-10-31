@@ -61,6 +61,7 @@
     "project_list": "اعرض كل مشروع: هل يعمل، وكم جلسة تعمل فيه، وكم منها ينتظرك، ومتى كان آخر نشاط فيه.",
     "option_resume_last": "استأنف أحدث محادثة قابلة للاستئناف لكل عضو (وللقائدة) بدلًا من بدء محادثة جديدة.",
     "option_status_all": "اعرض كل المشاريع: يعمل أو يعمل جزئيًا أو متوقف، وكم جلسة تنتظرك.",
+    "option_status_ended": "اعرض أيضًا الجلسات التي انتهت (خرجت عمليتها)؛ فهي تُعدّ افتراضيًا دون أن تُعرض. للعرض المقروء فقط: ‎--json‎ يسرد كل الجلسات دائمًا.",
     "option_down_all": "أوقف كل المشاريع العاملة، ثم اللوحة.",
     "option_down_board": "أوقف اللوحة وحدها، ويبقى الوكلاء العاملون على حالهم.",
     "conv_rename": "اختر عنوانًا خاصًا بك لمحادثة.",
@@ -348,18 +349,12 @@
     "setup_link": "لا حساب بعد. افتح هذا الرابط خلال 15 دقيقة لإنشاء حساب المالك (لا يعمل إلا مرة واحدة):\n  {{link}}\nأو أنشئه بالأمر: rub user add <name>"
   },
   "status": {
-    "header": "مساحة العمل {{name}} — الخدمة {{service}}",
     "service_running": "تعمل",
     "service_stopped": "متوقفة (قد تكون الحالة أدناه قديمة)",
-    "row": "{{name}}  {{lane}}  {{reason}}  [{{source}}، {{age}}]",
-    "age": "قبل {{seconds}} ث",
     "age_unknown": "لا إشارة بعد",
     "argv": "    الأمر: {{argv}}",
     "excluded": "    مستبعَد: {{path}}",
     "no_lead": "لا توجد جلسة قائدة تعمل",
-    "window_running": "    النافذة {{name}}: تعمل",
-    "window_exited": "    النافذة {{name}}: انتهت (الرمز {{code}})",
-    "window_unknown": "    النافذة {{name}}: غير معروفة (لم تُرصد بعد)",
     "included": "    مُبقًى عليه: {{path}}",
     "all_or_workspace": "استخدم --all أو --workspace، لا كليهما.",
     "on": "مفعّل",
@@ -481,7 +476,6 @@
     "lead": "القائدة",
     "untitled": "(بلا عنوان)",
     "none": "لا محادثات مطابقة في {{name}}.",
-    "row": "{{id}}  {{state}}  {{who}}  {{mode}}  {{resumable}}  {{last}}  {{title}}",
     "state": {
       "running": "تعمل",
       "stopped": "متوقفة",
@@ -590,7 +584,6 @@
   "project": {
     "service": "خدمة ربّان: {{service}}",
     "none": "لم يُعرَّف أي مشروع بعد. نفّذ: rub init",
-    "row": "{{name}}  المساحة {{space}}  {{state}}  الجلسات {{running}}/{{expected}}  تنتظرك {{needs}}  آخر نشاط {{last}}",
     "no_activity": "لا نشاط بعد",
     "state": {
       "running": "يعمل",
@@ -676,7 +669,7 @@
     "new_sessions_only": "تحتفظ الجلسات العاملة بما بدأت به، ويسري التغيير عليها من تشغيلها التالي."
   },
   "console": {
-    "welcome": "وحدة تحكم rub: اكتب أوامر rub دون كلمة \"rub\" (مثل: status). الأمر help يسردها، والمفتاح Tab يُكمل الكتابة، وexit أو Ctrl-D للخروج.",
+    "welcome": "وحدة تحكم rub: اكتب أوامر rub دون كلمة \"rub\" (مثل: status). الأمر help يسردها، وhelp conv (أو conv help) يشرح أمرًا واحدًا؛ ومفتاح Tab يكمل الكتابة؛ وexit أو Ctrl-D للخروج.",
     "prompt": "rub> ",
     "prompt_project": "rub ({{project}})> ",
     "confirm_down": "سيُوقف هذا الأمر اللوحة ووحدة التحكم هذه أيضًا. هل تريد إيقافهما؟ [y/N] ",
@@ -690,8 +683,6 @@
     "log_no_project": "(بلا مشروع)",
     "log_no_status": "غير مسجّل",
     "log_no_command": "(ليس أمر rub)",
-    "log_ran": "{{at}}  {{user}} من {{address}}  {{project}}  rub {{command}}  رمز الخروج: {{status}}",
-    "log_refused": "{{at}}  {{user}} من {{address}}  {{project}}  رُفض ({{reason}}): {{command}}",
     "refused": {
       "not_rub": "لا يُشغَّل هنا إلا أوامر rub (اكتبها دون \"rub\"). الأمر help يسردها.",
       "operator": "لم يُشغَّل: الأنابيب (|) و ; و & وإعادة التوجيه والأقواس صياغةٌ خاصة بالصدفة، وهذه ليست صدفة. ضع النص بين علامتي اقتباس.",
@@ -707,14 +698,12 @@
       "serve": "لم يُشغَّل: خدمة ربّان تعمل بالفعل (فهي التي تشغّل وحدة التحكم هذه).",
       "nested_console": "أنت داخل وحدة التحكم بالفعل.",
       "help_args": "لا يقبل help إلا أسماء الأوامر، مثل: help conv rename",
-      "group_args": "لم يُشغَّل: اكتب الأمر كاملًا أولًا، ثم خياراته ووسائطه (مثل: conv rename ID TITLE)."
+      "group_args": "لم يُشغَّل: اكتب الأمر كاملًا أولًا، ثم خياراته ووسائطه (مثل: conv rename ID TITLE).",
+      "unknown_command": "لم يُنفَّذ: «{{group}} {{word}}» ليس أمرًا. أوامر {{group}} هي: {{names}}. اكتب help {{group}} لترى ما يفعله كلٌّ منها."
     }
   },
   "ticket": {
     "none": "لا توجد محادثات في {{name}}.",
-    "row": "{{ref}}  {{state}}  {{title}}  [{{agents}}]  {{last}}",
-    "header": "{{ref}}  {{title}}  ({{state}}؛ العنوان: {{source}})",
-    "agent": "  {{agent}}  {{thread}}  {{state}}  ({{by}}، {{at}})",
     "started": "بدأت المحادثة {{ref}} مع {{who}}.",
     "joined": "انضم {{who}} إلى {{ref}}.",
     "join_failed": "تعذّر أن ينضم {{who}} إلى {{ref}} ({{code}}).",
@@ -749,7 +738,6 @@
     "switch_or_alongside": "اختر واحدًا فقط: --switch أو --alongside.",
     "confirm_switch": "يعمل {{who}} الآن في محادثات أخرى (عددها {{count}}). أتوقفه هناك وتشركه في {{ref}}؟",
     "no_requests": "لا طلبات منتظرة في {{name}}.",
-    "request_row": "{{id}}  {{ref}}  {{agent}}  {{requested_at}}",
     "approved": "تمت الموافقة: صار العضو في المحادثة.",
     "declined": "رُفض الطلب.",
     "request_not_pending": "هذا الطلب لم يعد منتظرًا (حُسم أو انتهت مهلته أو لا وجود له).",
@@ -869,5 +857,72 @@
     "reset_blocked": "لم يُحذف شيء: هذه الجلسات لم تتوقف: {{sessions}}. أوقفها ثم شغّل rub reset من جديد.",
     "reset_unknown": "لم يُحذف شيء: تعذّرت قراءة tmux، فلا يعرف ربّان هل توقفت كل الجلسات. شغّل rub reset من جديد حين يستجيب tmux.",
     "reset_done": "أُعيد تعيين ربّان. بقي: {{kept}}. اللوحة متوقفة؛ والأمر rub up يشغّلها كأول مرة، مع رابط لإنشاء حساب المالك."
+  },
+  "out": {
+    "age": {
+      "just_now": "قبل لحظات",
+      "minutes_zero": "قبل {{count}} دقيقة",
+      "minutes_one": "قبل دقيقة",
+      "minutes_two": "قبل دقيقتين",
+      "minutes_few": "قبل {{count}} دقائق",
+      "minutes_many": "قبل {{count}} دقيقة",
+      "minutes_other": "قبل {{count}} دقيقة",
+      "hours_zero": "قبل {{count}} ساعة",
+      "hours_one": "قبل ساعة",
+      "hours_two": "قبل ساعتين",
+      "hours_few": "قبل {{count}} ساعات",
+      "hours_many": "قبل {{count}} ساعة",
+      "hours_other": "قبل {{count}} ساعة",
+      "days_zero": "قبل {{count}} يوم",
+      "days_one": "قبل يوم",
+      "days_two": "قبل يومين",
+      "days_few": "قبل {{count}} أيام",
+      "days_many": "قبل {{count}} يومًا",
+      "days_other": "قبل {{count}} يوم",
+      "unknown": "غير معروف"
+    },
+    "col": {
+      "agent": "الوكيل",
+      "state": "الحالة",
+      "since": "آخر إشارة",
+      "ref": "المرجع",
+      "title": "العنوان",
+      "agents": "الوكلاء",
+      "last_activity": "آخر نشاط",
+      "thread": "الخيط",
+      "added_by": "أُضيف بطلب من",
+      "added": "أُضيف في",
+      "id": "المعرّف",
+      "mode": "الوضع",
+      "resumable": "الاستئناف",
+      "project": "المشروع",
+      "space": "المساحة",
+      "sessions": "الجلسات",
+      "needs_you": "تنتظرك",
+      "requested": "وقت الطلب",
+      "time": "الوقت",
+      "user": "المستخدم",
+      "from": "من",
+      "command": "الأمر",
+      "result": "النتيجة"
+    },
+    "window": "النافذة {{name}}",
+    "window_state": {
+      "running": "تعمل",
+      "exited": "انتهت (الرمز {{code}})",
+      "unknown": "غير معروفة (لم تُرصد بعد)"
+    },
+    "ticket_meta": "العنوان: {{source}} · آخر نشاط {{last}}",
+    "refused": "رُفض ({{reason}})",
+    "status_title": "{{name}} · الخدمة {{service}}",
+    "tickets_title": "{{name}} · المحادثات",
+    "no_conversation": "خارج أي محادثة",
+    "no_sessions": "لا جلسات تعمل.",
+    "ended_hidden_zero": "{{count}} جلسة منتهية لم تُعرض — يعرضها rub status ‎--ended‎",
+    "ended_hidden_one": "جلسة منتهية واحدة لم تُعرض — يعرضها rub status ‎--ended‎",
+    "ended_hidden_two": "جلستان منتهيتان لم تُعرضا — يعرضهما rub status ‎--ended‎",
+    "ended_hidden_few": "{{count}} جلسات منتهية لم تُعرض — يعرضها rub status ‎--ended‎",
+    "ended_hidden_many": "{{count}} جلسة منتهية لم تُعرض — يعرضها rub status ‎--ended‎",
+    "ended_hidden_other": "{{count}} جلسة منتهية لم تُعرض — يعرضها rub status ‎--ended‎"
   }
 }

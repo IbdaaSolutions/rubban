@@ -2372,11 +2372,6 @@
         "en": "No conversations in {{name}} match."
       },
       {
-        "key": "cli:conv.row",
-        "ar": "{{id}}  {{state}}  {{who}}  {{mode}}  {{resumable}}  {{last}}  {{title}}",
-        "en": "{{id}}  {{state}}  {{who}}  {{mode}}  {{resumable}}  {{last}}  {{title}}"
-      },
-      {
         "key": "cli:conv.state.running",
         "ar": "تعمل",
         "en": "running"
@@ -2779,11 +2774,6 @@
         "key": "cli:project.none",
         "ar": "لم يُعرَّف أي مشروع بعد. نفّذ: rub init",
         "en": "No project is defined yet. Run: rub init"
-      },
-      {
-        "key": "cli:project.row",
-        "ar": "{{name}}  المساحة {{space}}  {{state}}  الجلسات {{running}}/{{expected}}  تنتظرك {{needs}}  آخر نشاط {{last}}",
-        "en": "{{name}}  space {{space}}  {{state}}  sessions {{running}}/{{expected}}  needs you {{needs}}  last activity {{last}}"
       },
       {
         "key": "cli:project.no_activity",
@@ -7020,24 +7010,12 @@
         "key": "cli:console.log_no_status",
         "ar": "غير مسجّل",
         "en": "no status",
-        "note": "New (009 rub console). Fills {{status}} after رمز الخروج: in log_ran, so it reads 'exit code: not recorded'. Unconfirmed."
+        "note": "New (009 rub console). Shown in the Result column of rub console log when no exit code was recorded. Unconfirmed."
       },
       {
         "key": "cli:console.log_no_command",
         "ar": "(ليس أمر rub)",
         "en": "(not a rub command)",
-        "note": "New (009 rub console). Unconfirmed."
-      },
-      {
-        "key": "cli:console.log_ran",
-        "ar": "{{at}}  {{user}} من {{address}}  {{project}}  rub {{command}}  رمز الخروج: {{status}}",
-        "en": "{{at}}  {{user}} from {{address}}  {{project}}  rub {{command}}  → {{status}}",
-        "note": "New (009 rub console). English uses an arrow before the status; a right-pointing arrow reads backwards in Arabic, so the status is labelled رمز الخروج instead. Unconfirmed."
-      },
-      {
-        "key": "cli:console.log_refused",
-        "ar": "{{at}}  {{user}} من {{address}}  {{project}}  رُفض ({{reason}}): {{command}}",
-        "en": "{{at}}  {{user}} from {{address}}  {{project}}  refused ({{reason}}): {{command}}",
         "note": "New (009 rub console). Unconfirmed."
       },
       {
@@ -11564,6 +11542,382 @@
         "en": "Bold outlines and hard shadows, with any colours.",
         "note": "One-line hint under the Comic style tick box; addresses the user, as the account menu does."
       }
+    ],
+    "console_help": [
+      {
+        "key": "cli:console.welcome",
+        "ar": "وحدة تحكم rub: اكتب أوامر rub دون كلمة \"rub\" (مثل: status). الأمر help يسردها، وhelp conv (أو conv help) يشرح أمرًا واحدًا؛ ومفتاح Tab يكمل الكتابة؛ وexit أو Ctrl-D للخروج.",
+        "en": "rub console: type rub commands without \"rub\" (for example: status). help lists them, and help conv (or conv help) explains one; Tab completes; exit or Ctrl-D leaves.",
+        "note": "Changed: now also says how to get one command's help."
+      },
+      {
+        "key": "cli:console.refused.unknown_command",
+        "ar": "لم يُنفَّذ: «{{group}} {{word}}» ليس أمرًا. أوامر {{group}} هي: {{names}}. اكتب help {{group}} لترى ما يفعله كلٌّ منها.",
+        "en": "Not run: \"{{group}} {{word}}\" is not a command. {{group}} has: {{names}}. Type help {{group}} to see what each does.",
+        "note": "Shown in the rub console when a word after a command group is none of its commands; {{names}} is the list of its commands, left in English."
+      }
+    ],
+    "cli_output": [
+      {
+        "key": "cli:out.age.just_now",
+        "ar": "قبل لحظات",
+        "en": "just now",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.minutes_zero",
+        "ar": "قبل {{count}} دقيقة",
+        "en": "{{count}} minutes ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.minutes_one",
+        "ar": "قبل دقيقة",
+        "en": "{{count}} minute ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.minutes_two",
+        "ar": "قبل دقيقتين",
+        "en": "{{count}} minutes ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.minutes_few",
+        "ar": "قبل {{count}} دقائق",
+        "en": "{{count}} minutes ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.minutes_many",
+        "ar": "قبل {{count}} دقيقة",
+        "en": "{{count}} minutes ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.minutes_other",
+        "ar": "قبل {{count}} دقيقة",
+        "en": "{{count}} minutes ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.hours_zero",
+        "ar": "قبل {{count}} ساعة",
+        "en": "{{count}} hours ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.hours_one",
+        "ar": "قبل ساعة",
+        "en": "{{count}} hour ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.hours_two",
+        "ar": "قبل ساعتين",
+        "en": "{{count}} hours ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.hours_few",
+        "ar": "قبل {{count}} ساعات",
+        "en": "{{count}} hours ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.hours_many",
+        "ar": "قبل {{count}} ساعة",
+        "en": "{{count}} hours ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.hours_other",
+        "ar": "قبل {{count}} ساعة",
+        "en": "{{count}} hours ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.days_zero",
+        "ar": "قبل {{count}} يوم",
+        "en": "{{count}} days ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.days_one",
+        "ar": "قبل يوم",
+        "en": "{{count}} day ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.days_two",
+        "ar": "قبل يومين",
+        "en": "{{count}} days ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.days_few",
+        "ar": "قبل {{count}} أيام",
+        "en": "{{count}} days ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.days_many",
+        "ar": "قبل {{count}} يومًا",
+        "en": "{{count}} days ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.days_other",
+        "ar": "قبل {{count}} يوم",
+        "en": "{{count}} days ago",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.age.unknown",
+        "ar": "غير معروف",
+        "en": "unknown",
+        "note": "Relative ages in CLI tables (rub status, ticket list, conv list); counts use all six plural forms; just_now is under a minute."
+      },
+      {
+        "key": "cli:out.col.agent",
+        "ar": "الوكيل",
+        "en": "Agent",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.state",
+        "ar": "الحالة",
+        "en": "State",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.since",
+        "ar": "آخر إشارة",
+        "en": "Last signal",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.ref",
+        "ar": "المرجع",
+        "en": "Ref",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.title",
+        "ar": "العنوان",
+        "en": "Title",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.agents",
+        "ar": "الوكلاء",
+        "en": "Agents",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.last_activity",
+        "ar": "آخر نشاط",
+        "en": "Last activity",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.thread",
+        "ar": "الخيط",
+        "en": "Thread",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.added_by",
+        "ar": "أُضيف بطلب من",
+        "en": "Added by",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.added",
+        "ar": "أُضيف في",
+        "en": "Added",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.id",
+        "ar": "المعرّف",
+        "en": "ID",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.mode",
+        "ar": "الوضع",
+        "en": "Mode",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.resumable",
+        "ar": "الاستئناف",
+        "en": "Resume",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.project",
+        "ar": "المشروع",
+        "en": "Project",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.space",
+        "ar": "المساحة",
+        "en": "Space",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.sessions",
+        "ar": "الجلسات",
+        "en": "Sessions",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.needs_you",
+        "ar": "تنتظرك",
+        "en": "Needs you",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.requested",
+        "ar": "وقت الطلب",
+        "en": "Requested",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.time",
+        "ar": "الوقت",
+        "en": "Time",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.user",
+        "ar": "المستخدم",
+        "en": "User",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.from",
+        "ar": "من",
+        "en": "From",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.command",
+        "ar": "الأمر",
+        "en": "Command",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.col.result",
+        "ar": "النتيجة",
+        "en": "Result",
+        "note": "Column headers of the CLI tables."
+      },
+      {
+        "key": "cli:out.window",
+        "ar": "النافذة {{name}}",
+        "en": "window {{name}}",
+        "note": "A start-command window row under its session in rub status."
+      },
+      {
+        "key": "cli:out.window_state.running",
+        "ar": "تعمل",
+        "en": "running",
+        "note": "That window's state, in the State column (feminine, agreeing with النافذة)."
+      },
+      {
+        "key": "cli:out.window_state.exited",
+        "ar": "انتهت (الرمز {{code}})",
+        "en": "exited (code {{code}})",
+        "note": "That window's state, in the State column (feminine, agreeing with النافذة)."
+      },
+      {
+        "key": "cli:out.window_state.unknown",
+        "ar": "غير معروفة (لم تُرصد بعد)",
+        "en": "unknown (not observed yet)",
+        "note": "That window's state, in the State column (feminine, agreeing with النافذة)."
+      },
+      {
+        "key": "cli:out.ticket_meta",
+        "ar": "العنوان: {{source}} · آخر نشاط {{last}}",
+        "en": "title: {{source}} · last activity {{last}}",
+        "note": "Second line of rub ticket show, after the state; {{source}} is how the title was set, {{last}} a relative age such as قبل يومين."
+      },
+      {
+        "key": "cli:out.refused",
+        "ar": "رُفض ({{reason}})",
+        "en": "refused ({{reason}})",
+        "note": "Result column of rub console log for a refused line; {{reason}} is a code left in English."
+      },
+      {
+        "key": "cli:out.status_title",
+        "ar": "{{name}} · الخدمة {{service}}",
+        "en": "{{name}} · service {{service}}",
+        "note": "Title in the border of rub status's box: the project's name and the service state (يعمل / متوقف …)."
+      },
+      {
+        "key": "cli:out.tickets_title",
+        "ar": "{{name}} · المحادثات",
+        "en": "{{name}} · conversations",
+        "note": "Title in the border of rub ticket list's box."
+      },
+      {
+        "key": "cli:out.no_conversation",
+        "ar": "خارج أي محادثة",
+        "en": "Not in a conversation",
+        "note": "Heading in rub status for sessions not in any conversation."
+      },
+      {
+        "key": "cli:out.no_sessions",
+        "ar": "لا جلسات تعمل.",
+        "en": "No sessions running.",
+        "note": "rub status when no session is listed."
+      },
+      {
+        "key": "cli:out.ended_hidden_zero",
+        "ar": "{{count}} جلسة منتهية لم تُعرض — يعرضها rub status ‎--ended‎",
+        "en": "{{count}} ended sessions not listed — rub status --ended lists them",
+        "note": "Dim last line of rub status: exited sessions counted, not listed; all six plural forms; the option is wrapped in LRM marks as elsewhere."
+      },
+      {
+        "key": "cli:out.ended_hidden_one",
+        "ar": "جلسة منتهية واحدة لم تُعرض — يعرضها rub status ‎--ended‎",
+        "en": "{{count}} ended session not listed — rub status --ended lists it",
+        "note": "Dim last line of rub status: exited sessions counted, not listed; all six plural forms; the option is wrapped in LRM marks as elsewhere."
+      },
+      {
+        "key": "cli:out.ended_hidden_two",
+        "ar": "جلستان منتهيتان لم تُعرضا — يعرضهما rub status ‎--ended‎",
+        "en": "{{count}} ended sessions not listed — rub status --ended lists them",
+        "note": "Dim last line of rub status: exited sessions counted, not listed; all six plural forms; the option is wrapped in LRM marks as elsewhere."
+      },
+      {
+        "key": "cli:out.ended_hidden_few",
+        "ar": "{{count}} جلسات منتهية لم تُعرض — يعرضها rub status ‎--ended‎",
+        "en": "{{count}} ended sessions not listed — rub status --ended lists them",
+        "note": "Dim last line of rub status: exited sessions counted, not listed; all six plural forms; the option is wrapped in LRM marks as elsewhere."
+      },
+      {
+        "key": "cli:out.ended_hidden_many",
+        "ar": "{{count}} جلسة منتهية لم تُعرض — يعرضها rub status ‎--ended‎",
+        "en": "{{count}} ended sessions not listed — rub status --ended lists them",
+        "note": "Dim last line of rub status: exited sessions counted, not listed; all six plural forms; the option is wrapped in LRM marks as elsewhere."
+      },
+      {
+        "key": "cli:out.ended_hidden_other",
+        "ar": "{{count}} جلسة منتهية لم تُعرض — يعرضها rub status ‎--ended‎",
+        "en": "{{count}} ended sessions not listed — rub status --ended lists them",
+        "note": "Dim last line of rub status: exited sessions counted, not listed; all six plural forms; the option is wrapped in LRM marks as elsewhere."
+      },
+      {
+        "key": "cli:help.option_status_ended",
+        "ar": "اعرض أيضًا الجلسات التي انتهت (خرجت عمليتها)؛ فهي تُعدّ افتراضيًا دون أن تُعرض. للعرض المقروء فقط: ‎--json‎ يسرد كل الجلسات دائمًا.",
+        "en": "Also list sessions that have ended (their process exited); by default they are counted, not listed. Human output only: --json always lists every session.",
+        "note": "Help for rub status --ended."
+      }
     ]
   },
   "carried_from_001": {
@@ -11921,19 +12275,13 @@
       "cli:signals.claude_md",
       "cli:signals.git",
       "cli:signals.specify",
-      "cli:status.age",
       "cli:status.age_unknown",
       "cli:status.argv",
       "cli:status.excluded",
-      "cli:status.header",
       "cli:status.included",
       "cli:status.no_lead",
-      "cli:status.row",
       "cli:status.service_running",
       "cli:status.service_stopped",
-      "cli:status.window_exited",
-      "cli:status.window_running",
-      "cli:status.window_unknown",
       "cli:up.attach_hint",
       "cli:up.lead.clash",
       "cli:up.lead.not_implemented",

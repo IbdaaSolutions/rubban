@@ -11,6 +11,7 @@ import json
 import re
 from pathlib import Path
 
+from rubban.cli import out
 from rubban.cli.common import _REFUSALS as REFUSALS_CLI  # pyright: ignore[reportPrivateUsage]
 from rubban.cli.conversation import REFUSALS
 from rubban.cli.session import STATUS_LINE_LAYERS
@@ -35,7 +36,8 @@ DYNAMIC = {
     "cli:init.inherit.effect.": [e.value for e in Effect],
     "cli:init.inherit.why.": ["import", "user_rules"],
     "cli:workspace.inherit_": ["kept", "excluded"],
-    "cli:status.window_": ["running", "exited", "unknown"],
+    "cli:out.window_state.": list(out.WINDOW_STATES),
+    "cli:out.col.": list(out.COLUMNS),
     # Derived from the code's own outcome lists (akhiq review E5): a removed key fails.
     "cli:up.member.": list(MEMBER_OUTCOMES),
     "cli:conv.refused.": [c for c in REFUSALS if c != "not_resumable"],

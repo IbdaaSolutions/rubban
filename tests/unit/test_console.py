@@ -46,7 +46,7 @@ REFUSED = [
     ("status $HOME", "substitution"),
     ("status ${HOME}", "substitution"),
     ("conv list *", "glob"),
-    ("conv list ?", "glob"),
+    ("conv list a?", "glob"),
     ("conv list [a]", "glob"),
     ("init ~/code", "tilde"),
     ("status # comment", "comment"),
@@ -131,6 +131,21 @@ def test_the_project_is_filled_in_only_where_a_command_takes_one() -> None:
 
 def test_console_help_runs_but_the_prompt_does_not() -> None:
     assert parse("console --help") == cl.Run(("console", "--help"), None, None, ("console",))
+
+
+def test_help_after_a_command_and_a_word_that_is_no_command() -> None:
+    """``ticket help`` and ``ticket ?`` are ``help ticket``; a title that says help stays one;
+    a mistyped sub-command is refused naming the group's commands."""
+    assert parse("ticket help") == cl.Builtin("help", ("ticket",))
+    assert parse("ticket close ?") == cl.Builtin("help", ("ticket", "close"))
+    assert parse("?") == cl.Builtin("help", ())
+    assert parse("conv rename x help") == cl.Run(
+        ("conv", "rename", "-w", "demo", "x", "help"), "demo", None, ("conv", "rename")
+    )
+    r = parse("ticket status")
+    assert isinstance(r, cl.Refused) and r.reason == "unknown_command"
+    p = dict(r.params)
+    assert (p["group"], p["word"]) == ("ticket", "status") and "close" in p["names"].split(", ")
 
 
 def test_the_console_record_can_be_listed_from_a_console() -> None:
