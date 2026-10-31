@@ -1,0 +1,104 @@
+/* Comic style (data-comic on <html>, a choice of its own beside the palette and the theme): the
+   neo-brutalist look for any palette. One idea, applied with care: ink outlines and hard offset
+   shadows (no blur) on the things you hold — cards, bubbles, buttons, fields, menus and dialogs —
+   with bold type on headings, buttons and badges, and a tactile press. Dense places (list rows,
+   quiet icon buttons, the deck's inner parts) keep their thin lines. Without data-comic nothing
+   here applies. --ink is the outline in both modes, so dark mode gets light outlines; the hard
+   shadows use each palette's --comic-shadow-color (tokens.css), which reads in light and dark.
+   The shadow tokens are overridden with !important: the palette blocks set them with more
+   specific selectors (as prefers-contrast does for --line in tokens.css). */
+
+:root[data-comic] {
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --comic-edge: 2px solid var(--ink);
+  --comic-lift: 2px; /* a control's shadow, and how far it travels when pressed */
+  --comic-lift-shadow: var(--comic-lift) var(--comic-lift) 0 var(--comic-shadow-color);
+  --shadow: 5px 5px 0 var(--comic-shadow-color) !important;
+  --card-shadow: 3px 3px 0 var(--comic-shadow-color) !important;
+  --panel-shadow: none !important; /* the composer and sheets get an ink edge instead */
+  --control-line: var(--ink) !important;
+}
+/* --- bold type ------------------------------------------------------------------------------ */
+
+:root[data-comic] :is(h1, h2, h3, .wordmark, .bottom-sheet-title, .composer-off-title),
+:root[data-comic] :is(.button, .count, .pill) {
+  font-weight: 700;
+}
+
+/* --- frame: the header, a strong ink rule under it -------------------------------------------- */
+
+:root[data-comic] .header {
+  border-block-end: var(--comic-edge);
+}
+
+/* --- controls ------------------------------------------------------------------------------- */
+
+:root[data-comic] .button:not(.button-quiet) {
+  border: var(--comic-edge);
+  box-shadow: var(--comic-lift-shadow);
+  transition:
+    background var(--fast) var(--ease),
+    translate var(--fast) var(--ease),
+    box-shadow var(--fast) var(--ease);
+}
+
+:root[data-comic] .button-danger:not(.button-quiet) {
+  border-color: var(--error);
+}
+
+:root[data-comic] .button:not(.button-quiet):active:not(:disabled) {
+  translate: var(--comic-lift) var(--comic-lift); /* translate, so a button's own transform stays */
+  box-shadow: none;
+}
+
+:root[data-comic] .button:disabled {
+  border-color: var(--line);
+  box-shadow: none;
+}
+
+:root[data-comic] .button-float {
+  box-shadow: var(--card-shadow);
+}
+
+:root[data-comic] :is(.field input, textarea, .select:not(.select-small)) {
+  border: var(--comic-edge);
+}
+
+:root[data-comic] .segment span {
+  border: var(--comic-edge);
+  font-weight: 700;
+}
+
+:root[data-comic] .segment + .segment span {
+  border-inline-start: 0;
+}
+
+/* --- surfaces: bubbles, cards, menus, dialogs, the composer ---------------------------------- */
+
+:root[data-comic] :is(.message-body, .tile, .deck-roster, .band-item a) {
+  border: var(--comic-edge);
+}
+
+:root[data-comic] :is(.menu-panel, .picker, .sheet, .bottom-sheet) {
+  border: var(--comic-edge);
+}
+
+:root[data-comic] .drawer {
+  border-inline-start: var(--comic-edge);
+}
+
+:root[data-comic] .composer {
+  border-block-start: var(--comic-edge);
+}
+
+:root[data-comic] .composer-box textarea {
+  box-shadow: var(--card-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-comic] .button:not(.button-quiet):active:not(:disabled) {
+    translate: none; /* no movement: the shadow still drops, so a press is still felt */
+  }
+}

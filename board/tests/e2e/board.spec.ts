@@ -452,14 +452,14 @@ test("ready to review clears only for the user who opened it", async ({ page, br
 });
 
 test("no accessibility violations (WCAG 2.1 AA), every palette, light and dark (010 SC-004)", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   // Measure settled colours: with reduced motion the board has no transitions mid-switch.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page);
   for (const path of ["/#/p/harbour", "/#/p/harbour/t/site"]) {
     await page.goto(path);
     await expect(page.locator(".perm").first()).toBeVisible();
-    for (const palette of ["Ember", "Slate", "Tide"]) {
+    for (const palette of ["Ember", "Slate", "Tide", "Candy", "Pop"]) {
       for (const theme of ["Light", "Dark"]) {
         await openAccount(page);
         await page.getByRole("radio", { name: theme }).check();
@@ -470,6 +470,33 @@ test("no accessibility violations (WCAG 2.1 AA), every palette, light and dark (
       }
     }
   }
+});
+
+test("comic style: AA in every palette, light and dark, and it survives a reload", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page, "/#/p/harbour/t/site");
+  await expect(page.locator(".perm").first()).toBeVisible();
+  await openAccount(page);
+  await page.getByRole("checkbox", { name: say("en", "settings.comic_style") }).check();
+  await expect(page.locator("html")).toHaveAttribute("data-comic", "on");
+  await page.keyboard.press("Escape");
+  for (const palette of ["Ember", "Slate", "Tide", "Candy", "Pop"]) {
+    for (const theme of ["Light", "Dark"]) {
+      await openAccount(page);
+      await page.getByRole("radio", { name: theme }).check();
+      await page.getByRole("button", { name: palette, exact: true }).click();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("button", { name: palette, exact: true })).toHaveCount(0);
+      await axeClean(page);
+    }
+  }
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-comic", "on");
+  expect(((await (await page.request.get("/api/v1/me")).json()) as { comic: boolean }).comic).toBe(true);
+  await openAccount(page);
+  await page.getByRole("checkbox", { name: say("en", "settings.comic_style") }).uncheck(); // leave it off for the next test
+  await expect(page.locator("html")).not.toHaveAttribute("data-comic", /.*/);
 });
 
 test("theme choice survives a reload (FR-095)", async ({ page }) => {

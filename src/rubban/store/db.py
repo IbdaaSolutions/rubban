@@ -19,7 +19,7 @@ from pathlib import Path
 
 from rubban import paths
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 25
 
 # launch_conversation.claude_session_id while a launch has not reported its session yet (part of
 # the primary key, so it cannot be NULL). Never a real session id; ingest replaces it on binding.
@@ -964,6 +964,35 @@ _MIGRATIONS: dict[int, str] = {
     DROP TABLE ticket_event;
     ALTER TABLE ticket_event_v22 RENAME TO ticket_event;
     CREATE INDEX ticket_event_by_ticket ON ticket_event (ticket_id, at);
+    """,
+    # 23: the Comic palette. A column's CHECK cannot be altered, so a new column with the wider
+    # CHECK takes every user's palette, the old one is dropped and the new one takes its name;
+    # board_user itself is never rebuilt, so nothing that references it is touched.
+    23: """
+    ALTER TABLE board_user ADD COLUMN palette_v23 TEXT NOT NULL DEFAULT 'ember'
+        CHECK (palette_v23 IN ('ember', 'slate', 'tide', 'comic'));
+    UPDATE board_user SET palette_v23 = palette;
+    ALTER TABLE board_user DROP COLUMN palette;
+    ALTER TABLE board_user RENAME COLUMN palette_v23 TO palette;
+    """,
+    # 24: the Pop palette, the same way.
+    24: """
+    ALTER TABLE board_user ADD COLUMN palette_v24 TEXT NOT NULL DEFAULT 'ember'
+        CHECK (palette_v24 IN ('ember', 'slate', 'tide', 'comic', 'pop'));
+    UPDATE board_user SET palette_v24 = palette;
+    ALTER TABLE board_user DROP COLUMN palette;
+    ALTER TABLE board_user RENAME COLUMN palette_v24 TO palette;
+    """,
+    # 25: the comic look becomes its own choice, on top of any palette (``comic``); the Comic
+    # palette, now only colours, is renamed Candy. A user who had Comic or Pop keeps the look.
+    25: """
+    ALTER TABLE board_user ADD COLUMN comic INTEGER NOT NULL DEFAULT 0 CHECK (comic IN (0, 1));
+    UPDATE board_user SET comic = 1 WHERE palette IN ('comic', 'pop');
+    ALTER TABLE board_user ADD COLUMN palette_v25 TEXT NOT NULL DEFAULT 'ember'
+        CHECK (palette_v25 IN ('ember', 'slate', 'tide', 'candy', 'pop'));
+    UPDATE board_user SET palette_v25 = CASE palette WHEN 'comic' THEN 'candy' ELSE palette END;
+    ALTER TABLE board_user DROP COLUMN palette;
+    ALTER TABLE board_user RENAME COLUMN palette_v25 TO palette;
     """,
 }
 
