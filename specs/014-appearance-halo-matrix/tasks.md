@@ -70,7 +70,12 @@
   - `board/src/app/NeedsYouOverlay.tsx`:
     - the overlay gets `"needs"` only when `view.kind === "item"` and `online` (from `useLive`) is true;
     - each inline card (`InlineRequest`, `InlineCard`) gets `data-halo-tone="needs" data-halo-size="sm"`.
-- [ ] T009 [P] [US1] `board/src/app/TerminalSheet.tsx`: the `form === "window"` aside gets `data-halo-tone="tool"` only while its frame is shown (`notice === null && src !== null`). `found` is not a connection signal, so the halo claims nothing about session health. The drawer, pane and phone sheet get none (FR-001, FR-003).
+- [ ] T009 [P] [US1] `board/src/app/TerminalSheet.tsx`: the `form === "window"` aside gets `data-halo-tone="tool"` and `data-halo-cloud` only while its frame is shown (`notice === null && src !== null`). `found` is not a connection signal, so the halo claims nothing about session health. The drawer, pane and phone sheet get none (FR-001, FR-003).
+- [ ] T009a [US1] Cloud terminal (FR-001a) in `board/src/theme/halo.css`, under the same opt-outs as the halo:
+  - `.terminal-window[data-halo-cloud]` gets no border, a larger radius, and no head divider (`.terminal-head` border off, transparent background over the terminal ground);
+  - its shadow stack starts with a solid `--terminal-bg` spread band (e.g. `0 0 40px 28px color-mix(in oklab, var(--terminal-bg) 92%, transparent)`) so the box edge is invisible, then the tool-tint glow layers beyond it;
+  - text, cursor and the iframe are untouched;
+  - check that the head's buttons keep AA on the terminal ground and the resize corner still works.
 - [ ] T010 [US1] `board/src/theme/needs.css`: give `.needs-inline` enough block and inline padding for the `sm` halo to stay inside its own scroll frame without covering the message box (FR-009). Check that `.terminal-window` keeps `box-shadow` (its `overflow: hidden` does not clip it).
 - [ ] T011 [US1] [V] One test in `board/tests/unit/palettes.test.tsx`, reading `halo.css` as the palette test reads `tokens.css`:
   - it uses no colour literal other than `transparent` and only `var(--…)` tokens from the contract;
@@ -94,7 +99,7 @@
      - `settings.halo_hidden_comic` while comic is on;
      - `settings.halo_hidden_contrast` under `prefers-contrast: more` or `forced-colors: active`;
      - `settings.halo_still_motion` under `prefers-reduced-motion: reduce`.
-  5. **The unsaved note** (`role="status"`): `settings.not_saved_what` with `{{what}}` = `Intl.ListFormat(i18n.language, {type: "conjunction"})` over the group names of the failed fields (locale → `settings.language`, theme → `settings.theme`, palette → `settings.colours`, comic/halo → `settings.effects`), plus a Try again button (`settings.try_again`).
+  5. **The unsaved note** (`role="status"`): `settings.not_saved_what` with `{{what}}` = `Intl.ListFormat(i18n.language, {type: "conjunction"})` over the group names of the failed fields (locale → `settings.language`, theme → `settings.theme`, palette → `settings.colours`, comic/halo → `settings.effects`), plus a Try again button (`wizard.try_again`).
 
   Notes wrap, layout uses logical properties only, and controls are 44 px on phones.
 - [ ] T014 [US2] Rework `board/src/app/Header.tsx`:
@@ -111,7 +116,7 @@
   - **Unsaved note**: the short note (`settings.not_saved`) stays in the menu while anything is unsaved.
   - Remove the inline theme radios, swatches and comic box from the menu.
   - Keep the `rubban:account-menu` event from IconNav and More opening the account menu (desktop menu or phone sheet) as today (FR-017).
-- [ ] T015 [P] [US2] `board/src/app/CommandPalette.tsx`: add a command `{id: "appearance", label: t("settings.appearance"), group: t("palette.settings"), run: () => window.setTimeout(openAppearance, 0)}` after the palette closes (FR-016), using the group key `palette.settings` ("Settings") added in T020.
+- [ ] T015 [P] [US2] `board/src/app/CommandPalette.tsx`: add a command `{id: "appearance", label: t("settings.appearance"), group: t("inav.settings"), run: () => window.setTimeout(openAppearance, 0)}` after the palette closes (FR-016), reusing `inav.settings` ("Settings").
 - [ ] T016 [P] [US2] `board/src/theme/app.css`:
   - `.menu-heading` (caption style, `--ink-soft`);
   - the Appearance dialog layout: groups with `--space-5` between them; preview with room for halos;
@@ -166,9 +171,9 @@
 
 - [ ] T020 [P] [V] Catalogue, composed per language (XI-b) by the i18n-specialist for `ar`, the same keys in `i18n/en/board.json` and `i18n/ar/board.json`:
   - settings: `settings.appearance`, `settings.appearance_summary`, `settings.appearance_summary_effects`, `settings.effects`, `settings.colours_matrix`, `settings.halo`, `settings.halo_note`, `settings.halo_hidden_comic`, `settings.halo_hidden_contrast`, `settings.halo_still_motion`, `settings.theme_system_now_dark`, `settings.theme_system_now_light`;
-  - preview: `settings.preview`, `settings.preview_tool_title`, `settings.preview_tool_body`, `settings.preview_needs_title`, `settings.preview_needs_body`;
-  - saving: `settings.not_saved_what`, `settings.try_again`;
-  - menu and palette: `settings.menu_workspace`, `palette.settings`.
+  - preview: `settings.preview`, `settings.preview_tool_body`, `settings.preview_needs_body` (titles reuse `palette.title` and `nav.needs_you`);
+  - saving: `settings.not_saved_what` (Try again reuses `wizard.try_again`);
+  - menu and palette: `settings.menu_workspace` (the palette group reuses `inav.settings`).
 
   Reuse existing keys where one already says the concept. Record the Arabic as unconfirmed in the catalogue's metadata, as earlier features did. Run `uv run python scripts/check_i18n_parity.py` and the board's `no-ui-literals` test.
 - [ ] T021 [P] `docs/design/README.md`:

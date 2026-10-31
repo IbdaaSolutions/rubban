@@ -71,11 +71,16 @@ own colours, amber-family only for needs you.
    **Then** the halo appears at once: no bloom, no rise.
 5. **Given** the user's system asks for more contrast or uses forced colours, **When** a surface
    opens, **Then** no halo is drawn and the surface keeps a clear solid edge.
-6. **Given** the Overlay terminal is opening, off or failed to connect, **When** it shows its
+6. **Given** the halo is on, **When** the user opens the terminal in Overlay form, **Then** it
+   has no visible border or panel edge: the terminal's dark ground continues past its box as a
+   dark mist that fades into the board, tinted at its rim by the palette, so typed text appears
+   to flow in a cloud. The text area itself stays on the terminal's solid dark ground (unchanged
+   contrast), and its title, move, resize and close controls stay usable.
+7. **Given** the Overlay terminal is opening, off or failed to connect, **When** it shows its
    notice, **Then** it has no halo; the halo appears once the terminal frame is shown. The
    terminal's glow is the tool tint and never claims the session is healthy (its state stays in
    words and glyphs).
-7. **Given** the Needs you overlay shows an item that was answered elsewhere, expired, or a reply
+8. **Given** the Needs you overlay shows an item that was answered elsewhere, expired, or a reply
    already read, or the board is offline, **When** the user looks at it, **Then** it has no
    needs-you glow.
 
@@ -204,6 +209,11 @@ prefer a quieter board.
   command palette, the Needs you overlay, and each Needs you notice that appears in the open
   conversation. Docked terminals, phone full-screen sheets, menus and other dialogs keep their
   plain look.
+- **FR-001a**: With the halo on, the Overlay terminal window MUST become a *cloud terminal*: no
+  border or divider lines; its terminal ground extends beyond the box as a solid band that then
+  fades out (a dark mist), with the tool tint glowing beyond it; the head's controls stay visible
+  and operable. Text and the cursor stay on the unchanged terminal ground. With the halo off,
+  under Comic style, more contrast or forced colours, the window keeps its bordered look.
 - **FR-002**: The halo MUST take every colour from the active palette's existing colour tokens;
   it MUST NOT define colours of its own beyond neutral transparency.
 - **FR-003**: Each halo-bearing surface MUST declare a meaning from observed state, and the
