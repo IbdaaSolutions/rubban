@@ -78,8 +78,9 @@ def status(
     ),
     as_json: bool = JSON_OPTION,
     all_projects: bool = typer.Option(False, "--all", help=msg("cli:help.option_status_all")),
+    show_ended: bool = typer.Option(False, "--ended", help=msg("cli:help.option_status_ended")),
 ) -> None:
-    _session.status(workspace, show_config, as_json, all_projects)
+    _session.status(workspace, show_config, as_json, all_projects, show_ended)
 
 
 @app.command("attach", help=msg("cli:help.attach"))

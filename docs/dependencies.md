@@ -16,6 +16,7 @@ Versions are the pinned ones.
 | Package | Version | Licence |
 |---------|---------|---------|
 | typer | 0.27.3 | MIT |
+| rich | 15.0.0 | MIT (already installed with typer; pinned directly for the CLI's tables, `src/rubban/cli/out.py`; licence read 2026-10-31) |
 | fastapi | 0.148.0 | MIT |
 | uvicorn | 0.54.0 | BSD-3-Clause |
 | pydantic | 2.14.1 | MIT |

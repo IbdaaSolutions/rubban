@@ -14,6 +14,7 @@ from typing import cast
 import typer
 
 from rubban import paths
+from rubban.cli import out as fmt
 from rubban.cli.common import (
     JSON_OPTION,
     WORKSPACE_OPTION,
@@ -82,18 +83,21 @@ def show_projects(as_json: bool, *, with_service: bool) -> None:
         say("cli:project.service", service=msg(f"cli:status.service_{service}"))
     if not rows:
         say("cli:project.none")
+        return
+    table = fmt.table("project", "space", "state", "sessions", "needs_you", "last_activity")
+    tones = {"running": "active", "partly": "yellow", "stopped": "off"}
     for r in rows:
         last = r["last_activity_at"]
-        say(
-            "cli:project.row",
-            name=r["project"],
-            space=r["space"] or msg("cli:project.no_space"),
-            state=msg(f"cli:project.state.{r['state']}"),
-            running=r["running_sessions"],
-            expected=r["expected_sessions"],
-            needs=r["needs_you"],
-            last=last if isinstance(last, str) else msg("cli:project.no_activity"),
+        needs = r["needs_you"]
+        table.add_row(
+            fmt.styled(r["project"], "bold"),
+            fmt.dim(r["space"] or msg("cli:project.no_space")),
+            fmt.styled(msg(f"cli:project.state.{r['state']}"), tones.get(str(r["state"]))),
+            f"{r['running_sessions']}/{r['expected_sessions']}",
+            fmt.styled(needs, "needs" if needs else "off"),
+            fmt.dim(fmt.ago_iso(last) if isinstance(last, str) else msg("cli:project.no_activity")),
         )
+    fmt.show(table)
 
 
 @project_app.command("list", help=msg("cli:help.project_list"))

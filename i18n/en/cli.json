@@ -61,6 +61,7 @@
     "project_list": "List every project: whether it runs, how many sessions are up, how many need you, and its last activity.",
     "option_resume_last": "Resume each member's (and the lead's) most recent resumable conversation instead of starting a new one.",
     "option_status_all": "Show every project: running, partly running or stopped, and how many sessions need you.",
+    "option_status_ended": "Also list sessions that have ended (their process exited); by default they are counted, not listed. Human output only: --json always lists every session.",
     "option_down_all": "Stop every running project, then the board.",
     "option_down_board": "Stop only the board; running agents keep running.",
     "conv_rename": "Give a conversation your own title.",
@@ -344,18 +345,12 @@
     "setup_link": "No account yet. Open this link within 15 minutes to create the owner account (it works once):\n  {{link}}\nOr run: rub user add <name>"
   },
   "status": {
-    "header": "Workspace {{name}} — service {{service}}",
     "service_running": "running",
     "service_stopped": "stopped (state below may be out of date)",
-    "row": "{{name}}  {{lane}}  {{reason}}  [{{source}}, {{age}}]",
-    "age": "{{seconds}} s ago",
     "age_unknown": "no signal yet",
     "argv": "    command: {{argv}}",
     "excluded": "    excludes {{path}}",
     "no_lead": "no lead running",
-    "window_running": "    window {{name}}: running",
-    "window_exited": "    window {{name}}: exited (code {{code}})",
-    "window_unknown": "    window {{name}}: unknown (not observed yet)",
     "included": "    keeps    {{path}}",
     "all_or_workspace": "Use --all or --workspace, not both.",
     "on": "on",
@@ -477,7 +472,6 @@
     "lead": "lead",
     "untitled": "(untitled)",
     "none": "No conversations in {{name}} match.",
-    "row": "{{id}}  {{state}}  {{who}}  {{mode}}  {{resumable}}  {{last}}  {{title}}",
     "state": {
       "running": "running",
       "stopped": "stopped",
@@ -586,7 +580,6 @@
   "project": {
     "service": "Rubban service: {{service}}",
     "none": "No project is defined yet. Run: rub init",
-    "row": "{{name}}  space {{space}}  {{state}}  sessions {{running}}/{{expected}}  needs you {{needs}}  last activity {{last}}",
     "no_activity": "none yet",
     "state": {
       "running": "running",
@@ -668,7 +661,7 @@
     "new_sessions_only": "Running sessions keep what they started with; the change applies from their next start."
   },
   "console": {
-    "welcome": "rub console: type rub commands without \"rub\" (for example: status). help lists them; Tab completes; exit or Ctrl-D leaves.",
+    "welcome": "rub console: type rub commands without \"rub\" (for example: status). help lists them, and help conv (or conv help) explains one; Tab completes; exit or Ctrl-D leaves.",
     "prompt": "rub> ",
     "prompt_project": "rub ({{project}})> ",
     "confirm_down": "This also stops the board and this console. Stop them? [y/N] ",
@@ -682,8 +675,6 @@
     "log_no_project": "(no project)",
     "log_no_status": "no status",
     "log_no_command": "(not a rub command)",
-    "log_ran": "{{at}}  {{user}} from {{address}}  {{project}}  rub {{command}}  → {{status}}",
-    "log_refused": "{{at}}  {{user}} from {{address}}  {{project}}  refused ({{reason}}): {{command}}",
     "refused": {
       "not_rub": "Only rub commands run here (type them without \"rub\"). help lists them.",
       "operator": "Not run: pipes, ;, &, redirection and brackets are shell syntax, and this is not a shell. Put text in quotes.",
@@ -699,14 +690,12 @@
       "serve": "Not run: the service is already running (it runs this console).",
       "nested_console": "You are already in the console.",
       "help_args": "help takes command names only, for example: help conv rename",
-      "group_args": "Not run: give the whole command first, then its options and arguments (for example: conv rename ID TITLE)."
+      "group_args": "Not run: give the whole command first, then its options and arguments (for example: conv rename ID TITLE).",
+      "unknown_command": "Not run: \"{{group}} {{word}}\" is not a command. {{group}} has: {{names}}. Type help {{group}} to see what each does."
     }
   },
   "ticket": {
     "none": "No conversations in {{name}}.",
-    "row": "{{ref}}  {{state}}  {{title}}  [{{agents}}]  {{last}}",
-    "header": "{{ref}}  {{title}}  ({{state}}; title: {{source}})",
-    "agent": "  {{agent}}  {{thread}}  {{state}}  ({{by}}, {{at}})",
     "started": "Started conversation {{ref}} with {{who}}.",
     "joined": "{{who}} joined {{ref}}.",
     "join_failed": "{{who}} could not join {{ref}} ({{code}}).",
@@ -741,7 +730,6 @@
     "switch_or_alongside": "Choose one: --switch or --alongside.",
     "confirm_switch": "{{who}} is working in {{count}} other conversation(s). Stop it there and bring it into {{ref}}?",
     "no_requests": "No requests waiting in {{name}}.",
-    "request_row": "{{id}}  {{ref}}  {{agent}}  {{requested_at}}",
     "approved": "Approved: the member is in the conversation.",
     "declined": "Declined.",
     "request_not_pending": "That request is no longer waiting (decided, expired or unknown).",
@@ -857,5 +845,56 @@
     "reset_blocked": "Nothing was deleted: these sessions did not stop: {{sessions}}. Stop them, then run rub reset again.",
     "reset_unknown": "Nothing was deleted: tmux could not be read, so Rubban cannot tell whether every session stopped. Run rub reset again once tmux answers.",
     "reset_done": "Rubban was reset. Kept: {{kept}}. The board is stopped; rub up starts it at first start, with a link to create the owner account."
+  },
+  "out": {
+    "age": {
+      "just_now": "just now",
+      "minutes_one": "{{count}} minute ago",
+      "minutes_other": "{{count}} minutes ago",
+      "hours_one": "{{count}} hour ago",
+      "hours_other": "{{count}} hours ago",
+      "days_one": "{{count}} day ago",
+      "days_other": "{{count}} days ago",
+      "unknown": "unknown"
+    },
+    "col": {
+      "agent": "Agent",
+      "state": "State",
+      "since": "Last signal",
+      "ref": "Ref",
+      "title": "Title",
+      "agents": "Agents",
+      "last_activity": "Last activity",
+      "thread": "Thread",
+      "added_by": "Added by",
+      "added": "Added",
+      "id": "ID",
+      "mode": "Mode",
+      "resumable": "Resume",
+      "project": "Project",
+      "space": "Space",
+      "sessions": "Sessions",
+      "needs_you": "Needs you",
+      "requested": "Requested",
+      "time": "Time",
+      "user": "User",
+      "from": "From",
+      "command": "Command",
+      "result": "Result"
+    },
+    "window": "window {{name}}",
+    "window_state": {
+      "running": "running",
+      "exited": "exited (code {{code}})",
+      "unknown": "unknown (not observed yet)"
+    },
+    "ticket_meta": "title: {{source}} · last activity {{last}}",
+    "refused": "refused ({{reason}})",
+    "status_title": "{{name}} · service {{service}}",
+    "tickets_title": "{{name}} · conversations",
+    "no_conversation": "Not in a conversation",
+    "no_sessions": "No sessions running.",
+    "ended_hidden_one": "{{count}} ended session not listed — rub status --ended lists it",
+    "ended_hidden_other": "{{count}} ended sessions not listed — rub status --ended lists them"
   }
 }

@@ -32,6 +32,7 @@ import typer.main
 
 from rubban import paths
 from rubban.cli import consoleline as cl
+from rubban.cli import out as fmt
 from rubban.cli.common import JSON_OPTION, Exit, fail, locations, ready_all
 from rubban.config import models as cfg
 from rubban.messages import msg
@@ -175,7 +176,7 @@ class Console:
             repo.record_console_line(self.conn(), user_id=self.user_id, address=self.address,
                                      workspace=self.project, reason=parsed.reason,
                                      command=parsed.command)  # fmt: skip
-            self.warn(msg(f"cli:console.refused.{parsed.reason}"))
+            self.warn(msg(f"cli:console.refused.{parsed.reason}", **dict(parsed.params)))
             return None
         if isinstance(parsed, cl.Builtin):
             return self.builtin(parsed)
@@ -317,15 +318,18 @@ def console_log(
     from rubban.service import auth
 
     names = {u.id: u.username for u in auth.list_users(conn)}
+    table = fmt.table("time", "user", "from", "project", "command", "result", wrap=("command",))
     for x in lines:
         who = msg("cli:console.log_host") if x.user_id is None else names.get(x.user_id, x.user_id)
         where = x.target or x.workspace or msg("cli:console.log_no_project")
-        common = {"at": x.at, "user": who, "address": x.address, "project": where}
         if x.outcome == "ran":
-            status = (msg("cli:console.log_no_status") if x.exit_code is None
-                      else str(x.exit_code))  # fmt: skip
-            typer.echo(msg("cli:console.log_ran", **common,
-                           command=shlex.join(x.argv or ()), status=status))  # fmt: skip
+            command = "rub " + shlex.join(x.argv or ())
+            code = x.exit_code
+            result = (fmt.styled(msg("cli:console.log_no_status"), "unknown") if code is None
+                      else fmt.styled(code, "active" if code == 0 else "bad"))  # fmt: skip
         else:
-            typer.echo(msg("cli:console.log_refused", **common, reason=x.reason,
-                           command=x.command or msg("cli:console.log_no_command")))  # fmt: skip
+            command = x.command or msg("cli:console.log_no_command")
+            result = fmt.styled(msg("cli:out.refused", reason=x.reason), "bad")
+        table.add_row(fmt.dim(fmt.local_time(x.at)), who, fmt.dim(x.address), where,
+                      fmt.styled(command), result)  # fmt: skip
+    fmt.show(table)
