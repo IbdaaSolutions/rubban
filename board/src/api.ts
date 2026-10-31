@@ -561,9 +561,11 @@ export interface Me {
   display_name: string;
   locale: string | null;
   theme: "system" | "light" | "dark";
-  // 010: the colour palette (ember, slate or tide; default ember). Typed loosely: a value saved by
+  // 010: the colour palette (ember, slate, tide, candy or pop; default ember). Typed loosely: a value saved by
   // a newer board is a string this board may not know, and falls back to the default (theme.ts).
   palette?: string;
+  // Comic style (comic.css), independent of the palette; absent from an older service: off.
+  comic?: boolean;
   is_owner: boolean;
   csrf: string;
   // 004 US4 (research P5.2): this browser is on the board's own computer and the owner turned
@@ -1270,7 +1272,7 @@ export const api = {
   // ``v``: the version shown (007), so a file changed since is refused (409 stale_version).
   fileOpen: (conversation: string, rel: string, v: string | null = null) =>
     call<{ outcome: "opened" }>("POST", "/api/v1/files/open", v === null ? { conversation, path: rel } : { conversation, path: rel, v }),
-  updateMe: (patch: { locale?: string; theme?: string; palette?: string }) => call<{ ok: boolean }>("PATCH", "/api/v1/me", patch),
+  updateMe: (patch: { locale?: string; theme?: string; palette?: string; comic?: boolean }) => call<{ ok: boolean }>("PATCH", "/api/v1/me", patch),
   locales: () => call<{ locales: LocaleInfo[]; source: string }>("GET", "/api/v1/locales"),
   workspace: () => call<WorkspaceInfo>("GET", "/api/v1/workspace"),
   cards: (project?: string) =>

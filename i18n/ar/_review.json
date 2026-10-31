@@ -11538,6 +11538,32 @@
         "en": "closed for no activity ({{count}} days)",
         "note": "Changed (013 review): dual in the nominative. Unconfirmed."
       }
+    ],
+    "comic_palette": [
+      {
+        "key": "board:settings.colours_candy",
+        "ar": "حلوى",
+        "en": "Candy",
+        "note": "Name of the bright candy-colour palette (pink, cyan, yellow on a pale canvas), a one-word swatch label beside جمر، أردواز، مد."
+      },
+      {
+        "key": "board:settings.colours_pop",
+        "ar": "بوب",
+        "en": "Pop",
+        "note": "Name of a bright palette like حلوى but with no pink. A one-word loanword swatch label."
+      },
+      {
+        "key": "board:settings.comic_style",
+        "ar": "أسلوب القصص المصوّرة",
+        "en": "Comic style",
+        "note": "Label of a tick box under the palette swatches: bold ink outlines and hard shadows on top of any palette. القصص المصوّرة chosen over the loanword كوميكس for a label that reads as a setting."
+      },
+      {
+        "key": "board:settings.comic_style_note",
+        "ar": "خطوط عريضة وظلال حادّة، بأيّ ألوان تختارها.",
+        "en": "Bold outlines and hard shadows, with any colours.",
+        "note": "One-line hint under the Comic style tick box; addresses the user, as the account menu does."
+      }
     ]
   },
   "carried_from_001": {

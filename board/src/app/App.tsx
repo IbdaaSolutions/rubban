@@ -41,7 +41,7 @@ import { setContextHidden, useContextHidden } from "./contextHidden";
 import { Thread } from "./Thread";
 import { ThreadList } from "./ThreadList";
 import { useLayout } from "./layout";
-import { applyPalette, applyTheme } from "./theme";
+import { applyComic, applyPalette, applyTheme } from "./theme";
 import { Usage } from "./Usage";
 import { Users } from "./Users";
 import { WhyNote } from "../components/WhyNote";
@@ -66,6 +66,7 @@ export function App() {
         setCsrf(m.csrf);
         applyTheme(m.theme);
         applyPalette(m.palette);
+        applyComic(m.comic);
         await setLanguage(pickLocale(m.locale));
         setMe(m);
       },

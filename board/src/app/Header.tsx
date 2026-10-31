@@ -17,7 +17,7 @@ import { ProjectSwitcher } from "./ProjectSwitcher";
 import { prefWriter } from "./prefs";
 import { go, itemHref, projectHref } from "./router";
 import { railHidden } from "./viewPrefs";
-import { applyPalette, applyTheme, knownPalette, PALETTES, type Palette, type Theme } from "./theme";
+import { applyComic, applyPalette, applyTheme, knownPalette, PALETTES, type Palette, type Theme } from "./theme";
 
 const ACCOUNT_EVENT = "rubban:account-menu"; // IconNav's and More's Settings (005)
 
@@ -54,6 +54,21 @@ export function PaletteSwatches({ value, onChange }: { value: Palette; onChange:
   );
 }
 
+/** Comic style (comic.css), under the swatches: one tick box, any palette. Its state is the
+ *  checkbox's own, written beside it, never a colour. */
+export function ComicStyle({ value, onChange }: { value: boolean; onChange: (on: boolean) => void }) {
+  const { t } = useTranslation();
+  return (
+    <label className="choice comic-style">
+      <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        <strong>{t("settings.comic_style")}</strong>
+        <span className="choice-hint">{t("settings.comic_style_note")}</span>
+      </span>
+    </label>
+  );
+}
+
 // One compact row (FR-095, SC-011): the name (Home), the project switcher, how many sessions
 // need you across every project (010 FR-014: the Needs you tab's count), the connection, and
 // an account menu holding every setting. On a phone the account menu opens as a bottom sheet
@@ -64,6 +79,7 @@ export function Header({ me, rail }: { me: Me; /** The conversations pane: shown
   const phone = useLayout() === "phone";
   const [theme, setTheme] = useState<Theme>(me.theme);
   const [palette, setPalette] = useState<Palette>(() => knownPalette(me.palette));
+  const [comic, setComic] = useState(() => me.comic === true);
   const [sheet, setSheet] = useState(false);
   const avatar = useRef<HTMLButtonElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null); // the desktop menu's, for focus to return to
@@ -71,7 +87,7 @@ export function Header({ me, rail }: { me: Me; /** The conversations pane: shown
   const [unsaved, setUnsaved] = useState(false);
   // One write at a time, the newest choice last (010 review): see prefs.ts.
   const [writer] = useState(() => prefWriter((change) => api.updateMe(change), (saved) => setUnsaved(!saved)));
-  const save = (change: { theme?: Theme; locale?: string; palette?: Palette }) => writer.write(change);
+  const save = (change: { theme?: Theme; locale?: string; palette?: Palette; comic?: boolean }) => writer.write(change);
   // One count for the pill and the tab title, every project's, as the phone's Needs you tab
   // counts (010 FR-014); offline nothing is counted (akhiq T090 cycles 5-6).
   const count = useNeedsYouCount();
@@ -92,6 +108,10 @@ export function Header({ me, rail }: { me: Me; /** The conversations pane: shown
   const changePalette = (next: Palette) => {
     setPalette(applyPalette(next));
     save({ palette: next });
+  };
+  const changeComic = (on: boolean) => {
+    setComic(applyComic(on));
+    save({ comic: on });
   };
 
   // On a phone, Settings elsewhere (IconNav, More) opens the sheet; the desktop Menu listens itself.
@@ -162,6 +182,7 @@ export function Header({ me, rail }: { me: Me; /** The conversations pane: shown
         ))}
       </fieldset>
       <PaletteSwatches value={palette} onChange={changePalette} />
+      <ComicStyle value={comic} onChange={changeComic} />
       {unsaved && (
         <p className="menu-note" role="status">
           {t("settings.not_saved")}

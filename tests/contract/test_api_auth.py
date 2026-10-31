@@ -352,7 +352,7 @@ def test_palette_is_read_and_saved_through_me(env: Env) -> None:
     csrf = env.login("owner")
     me = env.client.get("/api/v1/me").json()
     assert me["palette"] == "ember" and me["theme"] == "system"
-    for palette in ("slate", "tide", "ember", "tide"):
+    for palette in ("slate", "candy", "pop", "ember", "tide"):
         r = env.client.patch("/api/v1/me", json={"palette": palette},
                              headers={"x-rubban-csrf": csrf})  # fmt: skip
         assert r.status_code == 200 and r.json() == {"ok": True}
@@ -360,7 +360,14 @@ def test_palette_is_read_and_saved_through_me(env: Env) -> None:
     r = env.client.patch("/api/v1/me", json={"theme": "dark"}, headers={"x-rubban-csrf": csrf})
     assert r.status_code == 200
     me = env.client.get("/api/v1/me").json()
-    assert (me["palette"], me["theme"]) == ("tide", "dark")
+    assert (me["palette"], me["theme"], me["comic"]) == ("tide", "dark", False)
+    # The comic look is its own choice, on top of the palette; only a boolean is taken.
+    for comic in (True, False):
+        r = env.client.patch("/api/v1/me", json={"comic": comic}, headers={"x-rubban-csrf": csrf})
+        assert r.status_code == 200
+        assert env.client.get("/api/v1/me").json()["comic"] is comic
+    r = env.client.patch("/api/v1/me", json={"comic": 1}, headers={"x-rubban-csrf": csrf})
+    assert r.status_code == 400
 
 
 @pytest.mark.parametrize("palette", ["neon", "Ember", "", " slate"])

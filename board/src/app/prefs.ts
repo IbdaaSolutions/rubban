@@ -1,4 +1,4 @@
-// 010 review (Codex P2): preference writes (theme, language, palette) go one at a time, in the
+// 010 review (Codex P2): preference writes (theme, language, palette, comic style) go one at a time, in the
 // order they were made, and only the newest of each waits. Pressing Slate then Tide quickly sends
 // Slate, then Tide once Slate has answered: the saved choice is always the last one pressed, never
 // whichever request the network happened to finish last.
@@ -8,7 +8,7 @@
 // palette write leaves the palette unsaved (010 review, Codex P2), so "unsaved" is never dropped
 // for a choice the service never stored (Constitution V).
 
-export type PrefChange = { theme?: string; locale?: string; palette?: string };
+export type PrefChange = { theme?: string; locale?: string; palette?: string; comic?: boolean };
 type Field = keyof PrefChange;
 
 /** A writer over ``send``. ``write`` merges a change into the next request; ``onSettled`` hears

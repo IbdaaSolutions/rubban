@@ -1,6 +1,6 @@
-/* Rubban design tokens (010): three palettes, each light and dark, on one token contract.
+/* Rubban design tokens (010): five palettes, each light and dark, on one token contract.
 
-   - data-palette on <html> picks the palette (ember, slate, tide); data-theme picks light or
+   - data-palette on <html> picks the palette (ember, slate, tide, candy, pop); data-theme picks light or
      dark, and without it the system decides. Ember also sits on bare :root, so a board with no
      palette attribute is Ember.
    - Planes form one ladder, from the frame in: chrome (header, icon navigation, footer, tabs)
@@ -16,6 +16,12 @@
    - Slate: cool blue-grey planes and a blue accent. Orange is what needs you here; working is
      violet, so it never collides with the accent.
    - Tide: the 006 sea-teal palette, kept for continuity.
+   - Candy: flat bright fills on a crisp pale canvas, a yellow primary; links in blue, needs-you
+     in orange, working in violet, pink and cyan bubbles.
+   - Pop: Candy without pink (a mint Lead bubble, a blue focus ring, no pink identity).
+   - Comic style is not a palette: data-comic on <html> gives any palette ink outlines, hard
+     shadows and bold type (comic.css). Its hard shadows use --comic-shadow-color, set in every
+     block: the ink in light, a visible mid tone in dark.
    Logical properties only (app.css). */
 
 :root {
@@ -78,6 +84,12 @@
   --swatch-tide-1: #20354a;
   --swatch-tide-2: #5cc3be;
   --swatch-tide-3: #f2b257;
+  --swatch-candy-1: #0b0b0f;
+  --swatch-candy-2: #ffd60a;
+  --swatch-candy-3: #ff4fa3;
+  --swatch-pop-1: #0b0b0f;
+  --swatch-pop-2: #ffd60a;
+  --swatch-pop-3: #38c8ff;
 
   /* Ember, light (the default palette) */
   --chrome: #d8d4ce;
@@ -125,6 +137,7 @@
   --shadow: 0 12px 32px rgb(28 24 18 / 0.18), 0 2px 6px rgb(28 24 18 / 0.1);
   --panel-shadow: 0 -6px 18px rgb(28 24 18 / 0.1);
   --card-shadow: 0 1px 2px rgb(28 24 18 / 0.12), 0 3px 10px rgb(28 24 18 / 0.07);
+  --comic-shadow-color: var(--ink);
 }
 
 /* Ember, dark: the system's dark, unless light was chosen, and the dark choice */
@@ -175,6 +188,7 @@
     --shadow: 0 14px 36px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.45);
     --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
     --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
+    --comic-shadow-color: #787f89;
   }
 }
 
@@ -224,6 +238,7 @@
   --shadow: 0 14px 36px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.45);
   --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
+  --comic-shadow-color: #787f89;
 }
 
 /* Slate, light */
@@ -273,6 +288,7 @@
   --shadow: 0 12px 32px rgb(28 24 18 / 0.18), 0 2px 6px rgb(28 24 18 / 0.1);
   --panel-shadow: 0 -6px 18px rgb(28 24 18 / 0.1);
   --card-shadow: 0 1px 2px rgb(28 24 18 / 0.12), 0 3px 10px rgb(28 24 18 / 0.07);
+  --comic-shadow-color: var(--ink);
 }
 
 /* Slate, dark: the system's dark, unless light was chosen, and the dark choice */
@@ -323,6 +339,7 @@
     --shadow: 0 14px 36px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.45);
     --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
     --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
+    --comic-shadow-color: #6b819f;
   }
 }
 
@@ -372,6 +389,7 @@
   --shadow: 0 14px 36px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.45);
   --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
+  --comic-shadow-color: #6b819f;
 }
 
 /* Tide, light */
@@ -421,6 +439,7 @@
   --shadow: 0 10px 30px rgb(19 41 61 / 0.14), 0 2px 6px rgb(19 41 61 / 0.08);
   --panel-shadow: 0 -4px 14px rgb(19 41 61 / 0.08);
   --card-shadow: none;
+  --comic-shadow-color: var(--ink);
 }
 
 /* Tide, dark: the system's dark, unless light was chosen, and the dark choice */
@@ -471,6 +490,7 @@
     --shadow: 0 12px 34px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
     --panel-shadow: 0 -6px 18px rgb(0 0 0 / 0.38);
     --card-shadow: none;
+    --comic-shadow-color: #5d7889;
   }
 }
 
@@ -520,6 +540,311 @@
   --shadow: 0 12px 34px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
   --panel-shadow: 0 -6px 18px rgb(0 0 0 / 0.38);
   --card-shadow: none;
+  --comic-shadow-color: #5d7889;
+}
+
+/* Candy, light: a crisp pale canvas, flat saturated fills: sunny yellow for the primary action
+   and the selected item, pink, cyan and lime only for identities and bubbles. */
+:root[data-palette="candy"] {
+  --chrome: #ffffff;
+  --bg: #eef1f6;
+  --rail: #dbe1ea;
+  --surface: #ffffff;
+  --raised: #e4e9f0;
+  --sunk: #e7ebf1;
+  --strip: #e3e8ef;
+  --panel: #ffffff;
+  --hover: #f5f7fa;
+  --line: #8a94a3;
+  --line-strong: #5f6b7a;
+  --control-line: #55606f;
+  --ink: #0b0b0f;
+  --ink-soft: #3b4250;
+  --accent: #1d3fcf;
+  --accent-fill: #ffd60a;
+  --accent-ink: #0b0b0f;
+  --accent-soft: #fff1a6;
+  --focus: #d6006f;
+  --brand: #0b0b0f;
+  --selected-rule: #0b0b0f;
+  --attention: #8f3a00;
+  --attention-bg: #ffd9b5;
+  --error: #c0102c;
+  --error-bg: #ffe0e6;
+  --msg-agent: var(--surface);
+  --msg-lead: #ffd8ea;
+  --msg-mine: #bde9ff;
+  --msg-mine-line: #6f9fbd;
+  --lane-working: #5b1fc0;
+  --lane-waiting: #8f3a00;
+  --lane-ready: #075a26;
+  --lane-idle: #475263;
+  --lane-offline: #525252;
+  --lane-unknown: #525252;
+  --id-lead: #0b0b0f;
+  --id-1: #2447f0;
+  --id-2: #8228e8;
+  --id-3: #d6006f;
+  --id-4: #3f7a00;
+  --id-5: #007ea8;
+  --id-6: #d14600;
+  --shadow: 0 12px 32px rgb(11 11 15 / 0.16), 0 2px 6px rgb(11 11 15 / 0.1);
+  --panel-shadow: 0 -6px 18px rgb(11 11 15 / 0.1);
+  --card-shadow: 0 1px 2px rgb(11 11 15 / 0.12), 0 3px 10px rgb(11 11 15 / 0.07);
+  --comic-shadow-color: var(--ink);
+}
+
+/* Candy, dark: the system's dark, unless light was chosen, and the dark choice */
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="candy"]:not([data-theme="light"]) {
+    --chrome: #000000;
+    --bg: #0f1226;
+    --rail: #191d38;
+    --surface: #23284a;
+    --raised: #2e345c;
+    --sunk: #0a0c1c;
+    --strip: #0a0c1c;
+    --panel: #1c2142;
+    --hover: #232846;
+    --line: #4f5788;
+    --line-strong: #6d76a8;
+    --control-line: #9aa2c4;
+    --ink: #f4f5fb;
+    --ink-soft: #c2c7de;
+    --accent: #7cc6ff;
+    --accent-fill: #ffd60a;
+    --accent-ink: #0b0b0f;
+    --accent-soft: #3d3712;
+    --focus: #ff6ec7;
+    --brand: #ffd60a;
+    --selected-rule: #ffd60a;
+    --attention: #ffa24d;
+    --attention-bg: #45290f;
+    --error: #ff7d9c;
+    --error-bg: #4a1628;
+    --msg-agent: var(--surface);
+    --msg-lead: #43204a;
+    --msg-mine: #0f3a52;
+    --msg-mine-line: #4f7fa0;
+    --lane-working: #c6aaff;
+    --lane-waiting: #ffa24d;
+    --lane-ready: #8ef070;
+    --lane-idle: #c8cde0;
+    --lane-offline: #aab0c6;
+    --lane-unknown: #aab0c6;
+    --id-lead: #e9ebf5;
+    --id-1: #8fa8ff;
+    --id-2: #c6a0ff;
+    --id-3: #ff7cc4;
+    --id-4: #b8f05a;
+    --id-5: #5fd8ff;
+    --id-6: #ffa66b;
+    --shadow: 0 14px 36px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.45);
+    --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
+    --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
+    --comic-shadow-color: #6d76a8;
+  }
+}
+
+:root[data-palette="candy"][data-theme="dark"] {
+  --chrome: #000000;
+  --bg: #0f1226;
+  --rail: #191d38;
+  --surface: #23284a;
+  --raised: #2e345c;
+  --sunk: #0a0c1c;
+  --strip: #0a0c1c;
+  --panel: #1c2142;
+  --hover: #232846;
+  --line: #4f5788;
+  --line-strong: #6d76a8;
+  --control-line: #9aa2c4;
+  --ink: #f4f5fb;
+  --ink-soft: #c2c7de;
+  --accent: #7cc6ff;
+  --accent-fill: #ffd60a;
+  --accent-ink: #0b0b0f;
+  --accent-soft: #3d3712;
+  --focus: #ff6ec7;
+  --brand: #ffd60a;
+  --selected-rule: #ffd60a;
+  --attention: #ffa24d;
+  --attention-bg: #45290f;
+  --error: #ff7d9c;
+  --error-bg: #4a1628;
+  --msg-agent: var(--surface);
+  --msg-lead: #43204a;
+  --msg-mine: #0f3a52;
+  --msg-mine-line: #4f7fa0;
+  --lane-working: #c6aaff;
+  --lane-waiting: #ffa24d;
+  --lane-ready: #8ef070;
+  --lane-idle: #c8cde0;
+  --lane-offline: #aab0c6;
+  --lane-unknown: #aab0c6;
+  --id-lead: #e9ebf5;
+  --id-1: #8fa8ff;
+  --id-2: #c6a0ff;
+  --id-3: #ff7cc4;
+  --id-4: #b8f05a;
+  --id-5: #5fd8ff;
+  --id-6: #ffa66b;
+  --shadow: 0 14px 36px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.45);
+  --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
+  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
+  --comic-shadow-color: #6d76a8;
+}
+
+/* Pop, light: Candy's fills with no pink: the Lead's bubble is mint, the focus ring a strong
+   blue, identities and errors without a pink tone. */
+:root[data-palette="pop"] {
+  --chrome: #ffffff;
+  --bg: #eef1f6;
+  --rail: #dbe1ea;
+  --surface: #ffffff;
+  --raised: #e4e9f0;
+  --sunk: #e7ebf1;
+  --strip: #e3e8ef;
+  --panel: #ffffff;
+  --hover: #f5f7fa;
+  --line: #8a94a3;
+  --line-strong: #5f6b7a;
+  --control-line: #55606f;
+  --ink: #0b0b0f;
+  --ink-soft: #3b4250;
+  --accent: #1d3fcf;
+  --accent-fill: #ffd60a;
+  --accent-ink: #0b0b0f;
+  --accent-soft: #fff1a6;
+  --focus: #1f4fff;
+  --brand: #0b0b0f;
+  --selected-rule: #0b0b0f;
+  --attention: #8f3a00;
+  --attention-bg: #ffd9b5;
+  --error: #c0102c;
+  --error-bg: #fbe7df;
+  --msg-agent: var(--surface);
+  --msg-lead: #bdedca;
+  --msg-mine: #bde9ff;
+  --msg-mine-line: #6f9fbd;
+  --lane-working: #5b1fc0;
+  --lane-waiting: #8f3a00;
+  --lane-ready: #075a26;
+  --lane-idle: #475263;
+  --lane-offline: #525252;
+  --lane-unknown: #525252;
+  --id-lead: #0b0b0f;
+  --id-1: #2447f0;
+  --id-2: #8228e8;
+  --id-3: #00806b;
+  --id-4: #3f7a00;
+  --id-5: #007ea8;
+  --id-6: #d14600;
+  --shadow: 0 12px 32px rgb(11 11 15 / 0.16), 0 2px 6px rgb(11 11 15 / 0.1);
+  --panel-shadow: 0 -6px 18px rgb(11 11 15 / 0.1);
+  --card-shadow: 0 1px 2px rgb(11 11 15 / 0.12), 0 3px 10px rgb(11 11 15 / 0.07);
+  --comic-shadow-color: var(--ink);
+}
+
+/* Pop, dark: the system's dark, unless light was chosen, and the dark choice */
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="pop"]:not([data-theme="light"]) {
+    --chrome: #000000;
+    --bg: #0f1226;
+    --rail: #191d38;
+    --surface: #23284a;
+    --raised: #2e345c;
+    --sunk: #0a0c1c;
+    --strip: #0a0c1c;
+    --panel: #1c2142;
+    --hover: #232846;
+    --line: #4f5788;
+    --line-strong: #6d76a8;
+    --control-line: #9aa2c4;
+    --ink: #f4f5fb;
+    --ink-soft: #c2c7de;
+    --accent: #7cc6ff;
+    --accent-fill: #ffd60a;
+    --accent-ink: #0b0b0f;
+    --accent-soft: #3d3712;
+    --focus: #6ea8ff;
+    --brand: #ffd60a;
+    --selected-rule: #ffd60a;
+    --attention: #ffa24d;
+    --attention-bg: #45290f;
+    --error: #ff7a7a;
+    --error-bg: #4a1a14;
+    --msg-agent: var(--surface);
+    --msg-lead: #163f2c;
+    --msg-mine: #0f3a52;
+    --msg-mine-line: #4f7fa0;
+    --lane-working: #c6aaff;
+    --lane-waiting: #ffa24d;
+    --lane-ready: #8ef070;
+    --lane-idle: #c8cde0;
+    --lane-offline: #aab0c6;
+    --lane-unknown: #aab0c6;
+    --id-lead: #e9ebf5;
+    --id-1: #8fa8ff;
+    --id-2: #c6a0ff;
+    --id-3: #5ee8c4;
+    --id-4: #b8f05a;
+    --id-5: #5fd8ff;
+    --id-6: #ffa66b;
+    --shadow: 0 14px 36px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.45);
+    --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
+    --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
+    --comic-shadow-color: #6d76a8;
+  }
+}
+
+:root[data-palette="pop"][data-theme="dark"] {
+  --chrome: #000000;
+  --bg: #0f1226;
+  --rail: #191d38;
+  --surface: #23284a;
+  --raised: #2e345c;
+  --sunk: #0a0c1c;
+  --strip: #0a0c1c;
+  --panel: #1c2142;
+  --hover: #232846;
+  --line: #4f5788;
+  --line-strong: #6d76a8;
+  --control-line: #9aa2c4;
+  --ink: #f4f5fb;
+  --ink-soft: #c2c7de;
+  --accent: #7cc6ff;
+  --accent-fill: #ffd60a;
+  --accent-ink: #0b0b0f;
+  --accent-soft: #3d3712;
+  --focus: #6ea8ff;
+  --brand: #ffd60a;
+  --selected-rule: #ffd60a;
+  --attention: #ffa24d;
+  --attention-bg: #45290f;
+  --error: #ff7a7a;
+  --error-bg: #4a1a14;
+  --msg-agent: var(--surface);
+  --msg-lead: #163f2c;
+  --msg-mine: #0f3a52;
+  --msg-mine-line: #4f7fa0;
+  --lane-working: #c6aaff;
+  --lane-waiting: #ffa24d;
+  --lane-ready: #8ef070;
+  --lane-idle: #c8cde0;
+  --lane-offline: #aab0c6;
+  --lane-unknown: #aab0c6;
+  --id-lead: #e9ebf5;
+  --id-1: #8fa8ff;
+  --id-2: #c6a0ff;
+  --id-3: #5ee8c4;
+  --id-4: #b8f05a;
+  --id-5: #5fd8ff;
+  --id-6: #ffa66b;
+  --shadow: 0 14px 36px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.45);
+  --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
+  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
+  --comic-shadow-color: #6d76a8;
 }
 
 /* A system asking for more contrast gets the stronger line in every palette (010 edge cases). */

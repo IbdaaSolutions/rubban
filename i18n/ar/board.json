@@ -79,6 +79,10 @@
     "colours_ember": "جمر",
     "colours_slate": "أردواز",
     "colours_tide": "مدّ",
+    "colours_candy": "حلوى",
+    "colours_pop": "بوب",
+    "comic_style": "أسلوب القصص المصوّرة",
+    "comic_style_note": "خطوط عريضة وظلال حادّة، بأيّ ألوان تختارها.",
     "not_saved": "لم يُحفظ: يسري هذا الاختيار الآن، لكنه قد يضيع عند عودتك."
   },
   "users": {

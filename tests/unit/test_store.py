@@ -721,9 +721,47 @@ V21_TABLES = ("scan_folder", "setup_token", "agent_alias", "removed_agent", "rem
               "folder_observation")  # fmt: skip
 
 
+def undo_v25(conn: sqlite3.Connection) -> None:
+    """Back to a v24 database: no comic column; Candy is called Comic again."""
+    conn.executescript(
+        "ALTER TABLE board_user DROP COLUMN comic;"
+        " ALTER TABLE board_user ADD COLUMN palette_old TEXT NOT NULL DEFAULT 'ember'"
+        " CHECK (palette_old IN ('ember', 'slate', 'tide', 'comic', 'pop'));"
+        " UPDATE board_user SET palette_old ="
+        " CASE palette WHEN 'candy' THEN 'comic' ELSE palette END;"
+        " ALTER TABLE board_user DROP COLUMN palette;"
+        " ALTER TABLE board_user RENAME COLUMN palette_old TO palette;"
+    )
+
+
+def undo_v24(conn: sqlite3.Connection) -> None:
+    """Back to a v23 database: the palette column with its v23 CHECK (no Pop)."""
+    undo_v25(conn)
+    conn.executescript(
+        "ALTER TABLE board_user ADD COLUMN palette_old TEXT NOT NULL DEFAULT 'ember'"
+        " CHECK (palette_old IN ('ember', 'slate', 'tide', 'comic'));"
+        " UPDATE board_user SET palette_old = palette WHERE palette != 'pop';"
+        " ALTER TABLE board_user DROP COLUMN palette;"
+        " ALTER TABLE board_user RENAME COLUMN palette_old TO palette;"
+    )
+
+
+def undo_v23(conn: sqlite3.Connection) -> None:
+    """Back to a v22 database: the palette column with its v16 CHECK (no Comic)."""
+    undo_v24(conn)
+    conn.executescript(
+        "ALTER TABLE board_user ADD COLUMN palette_old TEXT NOT NULL DEFAULT 'ember'"
+        " CHECK (palette_old IN ('ember', 'slate', 'tide'));"
+        " UPDATE board_user SET palette_old = palette WHERE palette != 'comic';"
+        " ALTER TABLE board_user DROP COLUMN palette;"
+        " ALTER TABLE board_user RENAME COLUMN palette_old TO palette;"
+    )
+
+
 def undo_v22(conn: sqlite3.Connection) -> None:
     """Back to a v21 database: ticket without its 013 columns (two carry a foreign key, so it is
     rebuilt, keys off, as undo_v19 does) and ticket_event with its v21 CHECKs."""
+    undo_v23(conn)
     sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'ticket'").fetchone()[0]
     cut = re.sub(r", outcome TEXT.*suggested_at TEXT", "", sql, flags=re.S)
     assert cut != sql
@@ -2130,7 +2168,7 @@ def test_v16_migrates_a_v15_database_keeping_every_user(tmp_path: Path) -> None:
     assert {r["palette"] for r in after.values()} == {"ember"}
     col = next(r for r in conn.execute("PRAGMA table_info(board_user)") if r["name"] == "palette")
     assert col["notnull"] == 1 and col["dflt_value"] == "'ember'"
-    for ok in ("ember", "slate", "tide"):
+    for ok in ("ember", "slate", "candy", "pop", "tide"):
         conn.execute("UPDATE board_user SET palette = ? WHERE id = 'ana'", (ok,))
     for bad in ("Ember", "", "neon", None):
         with pytest.raises(sqlite3.IntegrityError):
@@ -2173,7 +2211,7 @@ def test_v17_keeps_every_launch_and_adds_the_mode_event(tmp_path: Path) -> None:
     conn.execute("PRAGMA user_version=16")
     before = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 25
     after = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
     assert after.pop("permission_mode_event") is None and after.pop("session_name") is None
     assert after.pop("roster_hash") is None
@@ -2197,7 +2235,7 @@ def test_v18_adds_the_console_record_and_keeps_every_launch(tmp_path: Path) -> N
     undo_v18(conn)
     conn.execute("PRAGMA user_version=17")
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 25
     after = conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone()
     assert dict(after) == before
     assert repo.console_lines(conn) == []
@@ -2371,7 +2409,7 @@ def test_v21_migrates_a_v20_database_with_its_data(tmp_path: Path) -> None:
     )
     roster_before = [dict(r) for r in conn.execute("SELECT * FROM ticket_agent")]
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 25
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert set(V21_TABLES) <= tables
     for table in V21_TABLES:
@@ -2400,7 +2438,7 @@ def test_v22_keeps_closed_tickets_as_not_recorded(tmp_path: Path) -> None:
     conn.execute("PRAGMA user_version=21")
     events = [tuple(r) for r in conn.execute("SELECT id, kind FROM ticket_event ORDER BY rowid")]
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 25
     got = [repo.require_ticket(conn, t) for t in ids]
     assert [t.outcome for t in got] == [None, "not_recorded", "not_recorded"]
     assert [t.outcome_source for t in got] == [None, "migrated", "migrated"]

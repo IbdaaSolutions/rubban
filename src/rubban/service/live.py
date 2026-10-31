@@ -766,6 +766,13 @@ def write_state(board: Board, conversation_id: str, now: datetime) -> tuple[str,
     return "may_change", None
 
 
+def _unused_bootstrap_thread(board: Board, conversation_id: str) -> bool:
+    c = repo.get_conversation(board.conn, conversation_id)
+    if c is None or c.ticket_id is None:
+        return False
+    return repo.unused_bootstrap(board.conn, c.ticket_id)
+
+
 def shared_folder(
     board: Board, conversation_id: str, ws: cfg.Workspace
 ) -> dict[str, object] | None:
@@ -780,7 +787,11 @@ def shared_folder(
     # project's files there, so there is nothing to be careful about (maintainer, 2026-10-22).
     if row["folder"] == repo.canonical_folder(str(board.locs.lead_dir(ws.name))):
         return None
-    holders = repo.folder_holders(board.conn, row["folder"])
+    # A lead thread ``rub up`` started that nobody has used is not listed, and was never asked
+    # anything, so it changes no files: it is not counted (a hidden thread warned about can't be
+    # found or closed).
+    holders = [cid for cid in repo.folder_holders(board.conn, row["folder"])
+               if cid == conversation_id or not _unused_bootstrap_thread(board, cid)]  # fmt: skip
     if len(holders) < 2:
         return None
     now = datetime.now(UTC)

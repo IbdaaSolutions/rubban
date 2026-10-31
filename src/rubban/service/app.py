@@ -619,7 +619,7 @@ def create_app(board: Board) -> FastAPI:
         return JSONResponse({
             "id": u.id,  # 011: the board keys per-user device memory by it
             "username": u.username, "display_name": u.display_name, "locale": u.locale,
-            "theme": u.theme, "palette": u.palette, "is_owner": u.is_owner,
+            "theme": u.theme, "palette": u.palette, "comic": u.comic, "is_owner": u.is_owner,
             "csrf": s.csrf_token,
             # 004 US4: whether this viewer may "Open on this computer" (the open route's own
             # check: the owner's setting, and a raw loopback peer that is no trusted proxy).
@@ -656,23 +656,26 @@ def create_app(board: Board) -> FastAPI:
         if body is None:
             return error(400, "bad_request")
         locale, theme, palette = body.get("locale"), body.get("theme"), body.get("palette")
+        comic = body.get("comic")
         if not (
             isinstance(locale, str | None)
             and isinstance(theme, str | None)
             and isinstance(palette, str | None)
+            and isinstance(comic, bool | None)
         ):
             return error(400, "bad_request")
         if locale is not None and locale not in {loc["code"] for loc in active_locales()}:
             return error(400, "unknown_locale")
         if theme is not None and theme not in ("system", "light", "dark"):
             return error(400, "unknown_theme")
-        if palette is not None and palette not in ("ember", "slate", "tide"):
+        if palette is not None and palette not in ("ember", "slate", "tide", "candy", "pop"):
             return error(400, "unknown_palette")
         auth.update_preferences(
             board.conn, s.user.id,
             locale=locale,
             theme=theme,
             palette=palette,
+            comic=comic,
         )  # fmt: skip
         return JSONResponse({"ok": True})
 

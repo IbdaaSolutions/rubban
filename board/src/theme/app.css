@@ -1,4 +1,5 @@
 @import "./tokens.css";
+@import "./comic.css";
 
 /* --- base --------------------------------------------------------------------------------- */
 
@@ -488,6 +489,17 @@ html[dir="rtl"] .ext {
   box-shadow: var(--shadow);
 }
 
+/* The account menu (five palettes, Comic style, the owner's entries) can be taller than a short
+   laptop screen: it scrolls inside itself instead of running off the bottom. */
+.header .menu-panel {
+  max-block-size: calc(100dvh - var(--header-h) - var(--space-3));
+  overflow-y: auto;
+}
+
+.header .menu-panel > * {
+  flex-shrink: 0; /* scroll, never squash an entry */
+}
+
 .menu-end {
   inset-inline-end: 0;
 }
@@ -663,6 +675,18 @@ html[dir="rtl"] .ext {
   --sw-1: var(--swatch-tide-1);
   --sw-2: var(--swatch-tide-2);
   --sw-3: var(--swatch-tide-3);
+}
+
+.swatch[data-swatch="candy"] {
+  --sw-1: var(--swatch-candy-1);
+  --sw-2: var(--swatch-candy-2);
+  --sw-3: var(--swatch-candy-3);
+}
+
+.swatch[data-swatch="pop"] {
+  --sw-1: var(--swatch-pop-1);
+  --sw-2: var(--swatch-pop-2);
+  --sw-3: var(--swatch-pop-3);
 }
 
 .swatch-chip {

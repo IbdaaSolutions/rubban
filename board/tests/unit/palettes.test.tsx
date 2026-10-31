@@ -7,8 +7,9 @@ import { useState } from "react";
 import { initReactI18next } from "react-i18next";
 import { afterEach, beforeAll, expect, test } from "vitest";
 
-import { PaletteSwatches } from "../../src/app/Header";
-import { applyPalette, knownPalette, type Palette } from "../../src/app/theme";
+import { ComicStyle, PaletteSwatches } from "../../src/app/Header";
+import { prefWriter } from "../../src/app/prefs";
+import { applyComic, applyPalette, knownPalette, type Palette } from "../../src/app/theme";
 import { INTERPOLATION } from "../../src/i18n";
 
 const tokensCss = readFileSync(join(process.cwd(), "src", "theme", "tokens.css"), "utf-8");
@@ -25,6 +26,7 @@ beforeAll(async () => {
 afterEach(() => {
   cleanup();
   delete document.documentElement.dataset.palette;
+  delete document.documentElement.dataset.comic;
 });
 
 // 010 FR-001..FR-003, XII: every palette, light and dark, read straight from tokens.css. The check
@@ -33,7 +35,7 @@ afterEach(() => {
 // block on :root[data-palette="p"][data-theme="dark"]. The system-dark media copies must equal
 // the data-theme="dark" blocks, so "system" can never drift from "dark".
 
-const PALETTES = ["ember", "slate", "tide"] as const;
+const PALETTES = ["ember", "slate", "tide", "candy", "pop"] as const;
 type Mode = "light" | "dark";
 type Tokens = Record<string, string>;
 
@@ -47,7 +49,7 @@ const CONTRACT = [
   "msg-agent", "msg-lead", "msg-mine", "msg-mine-line",
   "lane-working", "lane-waiting", "lane-ready", "lane-idle", "lane-offline", "lane-unknown",
   "id-lead", "id-1", "id-2", "id-3", "id-4", "id-5", "id-6",
-  "shadow", "panel-shadow", "card-shadow",
+  "shadow", "panel-shadow", "card-shadow", "comic-shadow-color",
   "brand", "selected-rule",
 ];
 
@@ -304,7 +306,7 @@ test("applyPalette leaves the light/dark choice alone", () => {
   delete document.documentElement.dataset.theme;
 });
 
-test("the swatches: three named buttons, the chosen one pressed and checked, a press switches", () => {
+test("the swatches: five named buttons, the chosen one pressed and checked, a press switches", () => {
   function Harness() {
     const [value, setValue] = useState<Palette>("ember");
     return <PaletteSwatches value={value} onChange={(p) => setValue(applyPalette(p))} />;
@@ -313,7 +315,9 @@ test("the swatches: three named buttons, the chosen one pressed and checked, a p
   expect(screen.getByRole("group", { name: "Colours" })).toBeTruthy();
   const ember = screen.getByRole("button", { name: "Ember" });
   const slate = screen.getByRole("button", { name: "Slate" });
-  expect(screen.getAllByRole("button")).toHaveLength(3);
+  expect(screen.getAllByRole("button")).toHaveLength(5);
+  expect(screen.getByRole("button", { name: "Candy" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Pop" })).toBeTruthy();
   expect(ember.getAttribute("aria-pressed")).toBe("true");
   expect(slate.getAttribute("aria-pressed")).toBe("false");
   // the chosen one carries a check, not only a colour (its visibility follows aria-pressed in CSS)
@@ -322,4 +326,40 @@ test("the swatches: three named buttons, the chosen one pressed and checked, a p
   expect(slate.getAttribute("aria-pressed")).toBe("true");
   expect(ember.getAttribute("aria-pressed")).toBe("false");
   expect(document.documentElement.dataset.palette).toBe("slate");
+});
+
+// Comic style: a tick box of its own, any palette. Ticking it sets data-comic at once and saves
+// {comic: true} through the same one-at-a-time writer as the palette (Header.tsx).
+test("ticking Comic style sets data-comic and saves comic: true", async () => {
+  const sent: unknown[] = [];
+  const writer = prefWriter(
+    (change) => {
+      sent.push(change);
+      return Promise.resolve();
+    },
+    () => {},
+  );
+  function Harness() {
+    const [on, setOn] = useState(false);
+    return (
+      <ComicStyle
+        value={on}
+        onChange={(next) => {
+          setOn(applyComic(next));
+          writer.write({ comic: next });
+        }}
+      />
+    );
+  }
+  applyPalette("slate");
+  render(<Harness />);
+  const box = screen.getByRole("checkbox", { name: /Comic style/ });
+  expect(document.documentElement.dataset.comic).toBeUndefined();
+  fireEvent.click(box);
+  expect((box as HTMLInputElement).checked).toBe(true);
+  expect(document.documentElement.dataset.comic).toBe("on");
+  expect(document.documentElement.dataset.palette).toBe("slate"); // the palette stays
+  expect(sent).toEqual([{ comic: true }]);
+  expect(applyComic("true")).toBe(false); // only an exact true
+  expect(document.documentElement.dataset.comic).toBeUndefined();
 });

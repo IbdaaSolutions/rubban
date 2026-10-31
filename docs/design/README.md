@@ -68,7 +68,7 @@ Rubban's board is a pilot's instrument panel for a small team of Claude Code ses
 
 ### Palettes (010)
 
-Three palettes, each in light and dark, on one token contract in `board/src/theme/tokens.css`
+Five palettes, each in light and dark, on one token contract in `board/src/theme/tokens.css`
 (the source of truth for every value). `data-palette` on `<html>` picks the palette and
 `data-theme` picks light or dark; they are independent. Each user chooses a palette from the
 account menu (and Settings); it is stored with the user and returned by `/api/v1/me` as `palette`.
@@ -79,6 +79,15 @@ account menu (and Settings); it is stored with the user and returned by `/api/v1
 - **Slate**: blue-grey planes and a blue accent. **Orange is needs you**, and violet is working, so
   working never collides with the accent.
 - **Tide**: the 006 teal palette, adjusted so working is blue and the planes separate.
+- **Candy**: a crisp pale canvas with flat bright fills: a sunny yellow primary action with ink
+  text, and pink, cyan and lime only for identities and message bubbles.
+- **Pop**: Candy without pink: mint for the Lead's messages and a blue focus ring.
+
+**Comic style** is a separate choice on top of any palette and theme: `data-comic` on `<html>`,
+stored with the user and returned by `/api/v1/me` as `comic`. `board/src/theme/comic.css` adds
+ink outlines, hard offset shadows (in each palette's `comic-shadow-color`, a visible mid tone in
+dark), bold headings and buttons that press in (no movement under reduced motion). Without it,
+every palette has its usual soft shadows and thin lines.
 
 Planes form one ladder, from the frame in: `chrome` (header, icon navigation, footer, tabs) <
 `bg` (reading canvas) < `rail` (rail and side pane) < `surface` (cards) < `raised` (raised

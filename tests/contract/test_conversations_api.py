@@ -1731,16 +1731,17 @@ def test_the_shared_folder_warning_says_who_may_change_files(
     ws = live.project_config(e.board, "demo")
     assert ws is not None
 
-    def thread(n: int, mode: str = "normal") -> tuple[str, str]:
+    def thread(n: int, mode: str = "normal", *, bootstrap: bool = False) -> tuple[str, str]:
         with repo.transaction(conn):
-            t = repo.create_ticket(conn, workspace="demo", prefix="DE", started_agent="api")
+            t = repo.create_ticket(conn, workspace="demo", prefix="DE", started_agent="api",
+                                   bootstrap=bootstrap)  # fmt: skip
             cid = repo.create_conversation(conn, workspace="demo", member="api", folder="/w/api",
                                            start_mode=mode, ticket_id=t.id)  # fmt: skip
             lid = repo.record_launch(conn, workspace="demo", member="api", kind="member_session",
                                      tmux_session="rub_demo_api", tmux_window=f"DE-{n}", argv=[],
                                      settings_path=None, session_name=f"DE-{n}")  # fmt: skip
             repo.link_launch(conn, lid, cid, f"s{n}")
-            repo.claim_folder(conn, folder="/w/api", conversation_id=cid, launch_id=lid, limit=3)
+            repo.claim_folder(conn, folder="/w/api", conversation_id=cid, launch_id=lid, limit=4)
         repo.add_observation(conn, launch_id=lid, source="hook:SessionStart",
                              kind="session_started")  # fmt: skip
         return cid, lid
@@ -1764,6 +1765,9 @@ def test_the_shared_folder_warning_says_who_may_change_files(
     assert seen_by_writer is not None
     assert {o["ref"]: o["write_state"] for o in seen_by_writer["others"]}["DE-1"] in (
         "may_change", "unknown")  # fmt: skip
+    thread(4, bootstrap=True)  # rub up's lead thread nobody used: hidden, never asked
+    warn = live.shared_folder(e.board, one, ws)
+    assert warn is not None and {o["ref"] for o in warn["others"]} == {"DE-2", "DE-3"}
     del planner, l1
 
 

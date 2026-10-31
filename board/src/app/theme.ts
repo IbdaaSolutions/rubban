@@ -6,9 +6,9 @@ export function applyTheme(theme: Theme): void {
   else document.documentElement.dataset.theme = theme;
 }
 
-// 010 FR-001: three palettes, each light and dark (tokens.css). A second choice, independent of
-// the theme: the palette sets the colours, the theme picks light or dark.
-export const PALETTES = ["ember", "slate", "tide"] as const;
+// 010 FR-001: the palettes, each light and dark (tokens.css). A second choice, independent of
+// the theme: the palette sets the colours, the theme picks light or dark. Palettes are colours only.
+export const PALETTES = ["ember", "slate", "tide", "candy", "pop"] as const;
 export type Palette = (typeof PALETTES)[number];
 export const DEFAULT_PALETTE: Palette = "ember";
 
@@ -22,4 +22,13 @@ export function applyPalette(value: unknown): Palette {
   const palette = knownPalette(value);
   document.documentElement.dataset.palette = palette;
   return palette;
+}
+
+/** Comic style, a third choice beside the palette and the theme: data-comic on <html> gives any
+ *  palette ink outlines, hard shadows and bold type (comic.css). Only an exact true turns it on. */
+export function applyComic(value: unknown): boolean {
+  const on = value === true;
+  if (on) document.documentElement.dataset.comic = "on";
+  else delete document.documentElement.dataset.comic;
+  return on;
 }

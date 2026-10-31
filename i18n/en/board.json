@@ -79,6 +79,10 @@
     "colours_ember": "Ember",
     "colours_slate": "Slate",
     "colours_tide": "Tide",
+    "colours_candy": "Candy",
+    "colours_pop": "Pop",
+    "comic_style": "Comic style",
+    "comic_style_note": "Bold outlines and hard shadows, with any colours.",
     "not_saved": "Not saved: this choice applies now but may be lost when you return."
   },
   "users": {

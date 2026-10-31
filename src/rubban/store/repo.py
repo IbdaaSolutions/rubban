@@ -3427,6 +3427,12 @@ _UNUSED = (
 _UNUSED_BOOTSTRAP = f"t.bootstrap = 1 AND {_UNUSED}"
 
 
+def unused_bootstrap(conn: sqlite3.Connection, ticket_id: str) -> bool:
+    """The ticket ``rub up`` started for the lead, never used: not listed (``list_tickets``)."""
+    q = f"SELECT 1 FROM ticket t WHERE t.id = ? AND {_UNUSED_BOOTSTRAP}"  # noqa: S608 - fixed
+    return conn.execute(q, (ticket_id,)).fetchone() is not None
+
+
 def list_tickets(
     conn: sqlite3.Connection,
     workspace: str,
