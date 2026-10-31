@@ -11918,6 +11918,14 @@
         "en": "Also list sessions that have ended (their process exited); by default they are counted, not listed. Human output only: --json always lists every session.",
         "note": "Help for rub status --ended."
       }
+    ],
+    "terminal_window": [
+      {
+        "key": "board:terminal.window_move",
+        "ar": "حرّك النافذة أو غيّر حجمها: مفاتيح الأسهم تحرّكها، وShift مع الأسهم يغيّر حجمها",
+        "en": "Move or resize the window: arrow keys move it, Shift with arrow keys resizes it",
+        "note": "Accessible name of the floating terminal window's grip button, read by screen readers; says how to move and resize it from the keyboard. Shift is left in Latin as on the keyboard."
+      }
     ]
   },
   "carried_from_001": {

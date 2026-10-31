@@ -10,7 +10,6 @@ export {
   applyFontSize,
   FONT_MAX,
   FONT_MIN,
-  frameSeeThrough,
   leaveWithCtrlBracket,
   sendTerminalKey,
   storedFontSize,
@@ -23,12 +22,20 @@ export {
 // The real session's terminal, only on request (FR-092), on the shared terminal sheet
 // (TerminalSheet: a drawer, an overlay, or a full sheet on phones). The board stays live
 // underneath. The terminal's content is always left-to-right and never translated (XI).
-export function TerminalHost({ thread, cardId = null }: { thread: string; cardId?: string | null }) {
+export function TerminalHost({
+  thread,
+  cardId = null,
+}: {
+  thread: string;
+  cardId?: string | null;
+}) {
   const { t } = useTranslation();
   const { cards, project } = useLive();
   // A launch named by the address (005 research R2) is that launch or none: never another one
   // of the same name.
-  const card = cardId ? (cards?.find((c) => c.id === cardId) ?? null) : cardFor(cards, thread);
+  const card = cardId
+    ? (cards?.find((c) => c.id === cardId) ?? null)
+    : cardFor(cards, thread);
   const name = thread === ROOM ? t("room.lead") : thread;
   const close = () => closeTerminal(project, thread);
   const src = card ? `/term/${encodeURIComponent(card.id)}/` : null;
@@ -55,7 +62,9 @@ export function TerminalHost({ thread, cardId = null }: { thread: string; cardId
       ? t("terminal.opening")
       : !card
         ? t("session.not_running")
-        : t(`terminal.${card.terminal_state ?? "off"}`, { defaultValue: t("terminal.off") })
+        : t(`terminal.${card.terminal_state ?? "off"}`, {
+            defaultValue: t("terminal.off"),
+          })
     : state === "failed"
       ? t("terminal.unavailable")
       : state === "checking"

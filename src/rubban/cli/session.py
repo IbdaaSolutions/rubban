@@ -400,6 +400,11 @@ def _status_view(
     order = sorted(groups, key=lambda k: (k is None or found[k] is None,
                                           -(t.number if k and (t := found[k]) else 0)))  # fmt: skip
     widths = [max((len(r[i]) for g in groups.values() for r in g), default=0) for i in range(3)]
+    # Groups line up when the rows fit the terminal; on a narrow one (a phone's console) only the
+    # agent column is held, so the state wraps instead of being squeezed out (Principle V).
+    # Overhead: two column gaps (4), the indent (2), the panel's border and padding (4).
+    if sum(widths) + 10 > fmt.console().width:
+        widths = [widths[0], 12, 0]
     body: list[RenderableType] = []
     for k in order:
         t = found.get(k) if k else None
@@ -408,7 +413,7 @@ def _status_view(
         else:
             head = fmt.heading(tickets.format_ref(ws.ticket_prefix, t.number), " · ",
                                t.title or msg("cli:conv.untitled"))  # fmt: skip
-        table = fmt.table("agent", "state", "since", wrap=("state",), header=False)
+        table = fmt.table("agent", "state", "since", wrap=("state", "since"), header=False)
         for col, w in zip(table.columns, widths, strict=True):
             col.min_width = w
         for r in groups[k]:

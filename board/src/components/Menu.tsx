@@ -1,4 +1,12 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 // A small disclosure menu: a button that opens a panel of controls. Escape and a click outside
 // close it, and focus returns to the button. Used for the account menu and thread actions.
@@ -25,7 +33,29 @@ export function Menu({
   const own = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? own;
   const wasOpen = useRef(false);
+  const panel = useRef<HTMLDivElement>(null);
   const close = () => setOpen(false);
+
+  // The panel never runs past the bottom of the visible screen (a foldable, a short laptop, a
+  // phone's keyboard): it gets the room below its top and scrolls inside itself (app.css).
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (!open || !el) return;
+    const fit = () => {
+      const vv = window.visualViewport; // the visible part, in the same coordinates as the rect
+      const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+      el.style.maxBlockSize = `${Math.max(160, bottom - el.getBoundingClientRect().top - 8)}px`;
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    window.visualViewport?.addEventListener("resize", fit);
+    window.visualViewport?.addEventListener("scroll", fit);
+    return () => {
+      window.removeEventListener("resize", fit);
+      window.visualViewport?.removeEventListener("resize", fit);
+      window.visualViewport?.removeEventListener("scroll", fit);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!openOn) return;
@@ -46,7 +76,8 @@ export function Menu({
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
-      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+      if (root.current && !root.current.contains(e.target as Node))
+        setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -76,7 +107,13 @@ export function Menu({
         {button}
       </button>
       {open && (
-        <div id={id} className={`menu-panel menu-${align}`} role="group" aria-label={label}>
+        <div
+          ref={panel}
+          id={id}
+          className={`menu-panel menu-${align}`}
+          role="group"
+          aria-label={label}
+        >
           {children(close)}
         </div>
       )}

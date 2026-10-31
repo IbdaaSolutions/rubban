@@ -99,6 +99,7 @@
     "owner_badge": "Owner"
   },
   "terminal": {
+    "window_move": "Move or resize the window: arrow keys move it, Shift with arrow keys resizes it",
     "back": "Back to the board",
     "frame_title": "Terminal of {{name}}",
     "off": "The web terminal is off. Use the Claude app link, or turn it on in Rubban's settings.",

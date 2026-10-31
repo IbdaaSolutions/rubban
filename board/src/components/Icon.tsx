@@ -50,6 +50,7 @@ const PATHS = {
   text_up: "M3 19 L8 6 L13 19 M4.8 14.5 H11.2 M15.5 12.5 H21 M18.25 9.75 V15.25",
   info: "M12 3.5 A8.5 8.5 0 1 1 11.99 3.5 Z M12 11 V16.5 M12 7.5 H12.01",
   check: "M5 12.5 L10 17.5 L19 7.5", // 010: the chosen palette swatch
+  move: "M12 3 V21 M3 12 H21 M9 6 L12 3 L15 6 M9 18 L12 21 L15 18 M6 9 L3 12 L6 15 M18 9 L21 12 L18 15", // the floating terminal's grip
   expand: "M6 9 L12 15 L18 9", // 011: an open fold (a folded one shows "forward", mirrored)
 } as const;
 
