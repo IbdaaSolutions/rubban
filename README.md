@@ -8,6 +8,32 @@ can open the board from a desk, a laptop or a phone.
 Rubban is a personal, local-first tool. It does not replace Claude Code. It starts the official
 `claude` CLI you are already signed in to, and stays out of its way.
 
+## Screenshots
+
+These are taken from the demo service (`tests/fixtures/board_demo.py`), whose sessions are
+stand-ins that give canned replies.
+
+![A conversation on the board](docs/screenshots/conversation.png)
+
+A conversation (HA-3): the lead's thread, the agents taking part, and what needs you.
+
+![The open conversations, dark theme](docs/screenshots/conversations-dark.png)
+
+The open conversations beside the lead's thread, in the dark theme with the Pop palette and
+Comic style.
+
+![The rub console docked in the board](docs/screenshots/console-browser.png)
+
+The rub console docked in the board, after `status` and `ticket list`.
+
+![rub in a terminal](docs/screenshots/cli.png)
+
+`rub status`, `rub ticket list` and `rub ticket show` in a terminal.
+
+<img src="docs/screenshots/phone.png" alt="A conversation on a phone" width="300">
+
+The same conversation on a phone.
+
 ## What it does
 
 - **`rub init`** scans a workspace root for candidate folders: git repositories, `CLAUDE.md`,
