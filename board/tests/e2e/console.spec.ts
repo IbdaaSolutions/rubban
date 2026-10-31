@@ -4,8 +4,8 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { axeClean, HAS_TTYD, layoutOf, noOverflow, prefer, say, signIn } from "./demo";
 
-/** Open the console from the place this layout offers it: the footer (wide), More (phone), the
- *  account menu (split, which has neither). */
+/** Open the console from a place this layout offers it: the footer (wide), More (phone), the
+ *  account menu (split; its footer has the entry too, pressed by the wide runs). */
 async function openFromLayout(page: Page): Promise<void> {
   const layout = layoutOf(page);
   if (layout === "wide") {
@@ -16,7 +16,7 @@ async function openFromLayout(page: Page): Promise<void> {
     await page.getByRole("button", { name: say("en", "console.title") }).click();
   } else {
     await page.getByRole("button", { name: say("en", "account.menu") }).click();
-    await page.getByRole("button", { name: say("en", "console.title") }).click();
+    await page.locator(".menu-item", { hasText: say("en", "console.title") }).click();
   }
 }
 
@@ -40,7 +40,7 @@ test("the owner opens the rub console, runs a command, and is refused anything e
   await expect.poll(() => screen(page)).toContain("Only rub commands run here");
   await page.keyboard.type("status");
   await page.keyboard.press("Enter");
-  await expect.poll(() => screen(page)).toContain("Workspace harbour");
+  await expect.poll(() => screen(page)).toContain("harbour · service");
   await noOverflow(page);
   // The head keeps Close and End on screen at every width (review W6).
   const width = page.viewportSize()?.width ?? 0;
@@ -54,7 +54,7 @@ test("the owner opens the rub console, runs a command, and is refused anything e
   await expect(page.locator("iframe.terminal-frame")).toHaveCount(0);
   const reopened = Date.now();
   await openFromLayout(page);
-  await expect.poll(() => screen(page)).toContain("Workspace harbour");
+  await expect.poll(() => screen(page)).toContain("harbour · service");
   expect(Date.now() - reopened).toBeLessThan(2_000); // US1 scenario 1, the terminal server warm
   // End it: the sheet says so and offers to open a new one (Principle V).
   await page.getByRole("button", { name: say("en", "console.end") }).click();
@@ -103,8 +103,11 @@ test("Arabic: the console's controls are Arabic and right-to-left; its terminal 
     await signIn(page, "/#/p/harbour");
     if (layoutOf(page) === "phone") await page.goto("/#/more");
     else if (layoutOf(page) === "split") await page.getByRole("button", { name: say("ar", "account.menu") }).click();
-    const scope = layoutOf(page) === "wide" ? page.locator("footer.app-footer") : page;
-    await scope.getByRole("button", { name: say("ar", "console.title") }).click();
+    if (layoutOf(page) === "split") await page.locator(".menu-item", { hasText: say("ar", "console.title") }).click();
+    else {
+      const scope = layoutOf(page) === "wide" ? page.locator("footer.app-footer") : page;
+      await scope.getByRole("button", { name: say("ar", "console.title") }).click();
+    }
     await expect(page.getByRole("button", { name: say("ar", "console.end") })).toBeVisible();
     await expect(page.locator("iframe.terminal-frame")).toHaveCSS("direction", "ltr");
     await axeClean(page, "iframe.terminal-frame");
@@ -113,23 +116,26 @@ test("Arabic: the console's controls are Arabic and right-to-left; its terminal 
   }
 });
 
-test("Overlay works on a view with no rail: Home's console covers the whole workspace (010 FR-019)", async ({ page }) => {
+test("on a view with no rail: Overlay floats over Home; split's Docked covers the whole workspace (010 FR-019)", async ({ page }) => {
   test.skip(!HAS_TTYD, "the console's terminal needs ttyd");
   test.skip(layoutOf(page) === "phone", "a phone has no Overlay");
   await signIn(page, "/#/");
   await page.evaluate(() => localStorage.setItem("rubban.terminal.place", "overlay"));
   await openFromLayout(page);
-  const over = page.locator("aside.terminal-overlay");
-  await expect(over).toBeVisible();
+  await expect(page.locator("aside.terminal-window")).toBeVisible();
+  await expect(page.locator("iframe.terminal-frame")).toBeVisible();
+  await page.getByRole("button", { name: say("en", "terminal.close") }).click();
+  await page.evaluate(() => localStorage.removeItem("rubban.terminal.place")); // Docked, the default
+  if (layoutOf(page) !== "split") return; // the wide drawer: the next test
+  await openFromLayout(page);
+  await expect(page.locator("aside.terminal-pane")).toBeVisible();
   // It covers Home's one column, not a sliver past the edge (from column 2 it would be 1px wide).
   const covers = await page.evaluate(() => {
-    const o = document.querySelector(".terminal-overlay")?.getBoundingClientRect();
+    const o = document.querySelector("aside.terminal-pane")?.getBoundingClientRect();
     const m = document.querySelector(".workspace > .main")?.getBoundingClientRect();
     return !!o && !!m && Math.abs(o.left - m.left) <= 1 && Math.abs(o.right - m.right) <= 1;
   });
   expect(covers).toBe(true);
-  await expect(page.locator("iframe.terminal-frame")).toBeVisible();
-  await page.evaluate(() => localStorage.removeItem("rubban.terminal.place"));
 });
 
 test("Docked on a view with no rail: the drawer sits beside Home, not in a strip below it (review 3)", async ({ page }) => {

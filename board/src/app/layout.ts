@@ -35,7 +35,8 @@ export function useLayout(): Layout {
 // bar and box. The same conditions are phone.css's media queries.
 export const COMPACT_QUERY = "(pointer: coarse), (max-height: 50rem)";
 // The thread head folds further (its subtitle and ⋯ into a sheet, the toolbar into ⋯) on a phone
-// and on a very short screen (a phone in landscape, 844 × 390, is "split" by width).
+// and on a very short screen (a phone in landscape, 844 × 390, is "split" by width). The footer
+// steps aside there too (app.css, the same query).
 export const FOLDED_HEAD_QUERY = "(max-height: 30rem)";
 
 function matches(query: string): boolean {

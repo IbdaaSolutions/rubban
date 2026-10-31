@@ -374,7 +374,7 @@ test("the room: @ picker, chips, everyone, and the lead's reply (FR-094)", async
   await expect(log.locator(".message-lead").last()).toContainText("would ask site", { timeout: 10_000 });
 });
 
-test("the terminal opens only on request, over the board, and closes back to the thread (FR-092)", async ({ page }) => {
+test("the terminal opens only on request, in its place, and closes back to the thread (FR-092)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/studio");
   const open = page.locator("#open-terminal"); // the thread header's Terminal, at every width
   test.skip(!HAS_TTYD, "ttyd is not installed here");
@@ -383,10 +383,12 @@ test("the terminal opens only on request, over the board, and closes back to the
   await expect(page).toHaveURL(/\/harbour\/agents\/studio\/terminal(\?card=[^/]+)?$/);
   const frame = page.locator("iframe.terminal-frame");
   await expect(frame).toBeVisible();
-  const wide = (page.viewportSize()?.width ?? 0) >= 1280; // the wide layout (layout.ts)
-  if (wide) {
+  const layout = layoutOf(page);
+  if (layout === "wide") {
     await expect(page.locator("aside.terminal-drawer")).toBeVisible();
     await expect(page.getByRole("log", { name: `Conversation with ${iso("studio")}` }).or(page.getByText("No messages yet."))).toBeVisible(); // still beside it
+  } else if (layout === "split") {
+    await expect(page.locator("aside.terminal-pane")).toBeVisible(); // Docked: the thread's column
   } else {
     await expect(page.locator("dialog.terminal-sheet[open]")).toBeVisible();
   }
@@ -404,8 +406,8 @@ test("the terminal opens only on request, over the board, and closes back to the
   await page.goBack();
   await expect(page.locator("iframe.terminal-frame")).toHaveCount(0);
   await expect(open).toBeFocused();
-  if (wide) {
-    // On the drawer, Esc on the page closes it (inside the terminal Esc stays the terminal's).
+  if (layout !== "phone") {
+    // Docked, Esc on the page closes it (inside the terminal Esc stays the terminal's).
     await open.click();
     await page.getByRole("button", { name: "Close terminal" }).focus();
     await page.keyboard.press("Escape");
@@ -1768,78 +1770,120 @@ test("phone terminal: the key bar sends exactly one key per press into that sess
   await noOverflow(page);
 });
 
-// 010 FR-019: Docked or Overlay on split and wide; Overlay floats over the thread and its pane.
-test("wide: the terminal floats over the thread as an Overlay, its background see-through and its text opaque, remembered (010 FR-019)", async ({ page }, info) => {
+// 010 FR-019: Docked or Overlay on split and wide. Docked is the layout's own place: the drawer
+// beside the thread from 1280, the thread's column between 768 and 1279. Overlay is a floating
+// window, not modal: the board around it stays usable.
+test("split and wide: Docked is the drawer or the thread's column; Overlay floats, not modal, remembered (010 FR-019)", async ({ page }, info) => {
   test.skip(!HAS_TTYD, "ttyd is not installed here");
-  test.skip(info.project.name !== "wide", "measured at 2000 wide");
+  test.skip(info.project.name !== "wide" && info.project.name !== "tablet", "measured at 2000 and 1024 wide");
   await signIn(page, "/#/p/harbour/t/app");
   await page.evaluate(() => localStorage.removeItem("rubban.terminal.place"));
   await page.locator("#open-terminal").click();
   const place = page.getByRole("group", { name: say("en", "terminal.place") });
   const docked = place.getByRole("button", { name: say("en", "terminal.place_docked") });
   const overlay = place.getByRole("button", { name: say("en", "terminal.place_overlay") });
+  const inLayout = page.locator(layoutOf(page) === "wide" ? "aside.terminal-drawer" : "aside.terminal-pane");
+  const floating = page.locator("aside.terminal-window");
   await expect(docked).toHaveAttribute("aria-pressed", "true"); // the default
-  await expect(page.locator("aside.terminal-drawer")).toBeVisible();
-  await overlay.click();
-  const over = page.locator("aside.terminal-overlay");
-  await expect(over).toBeVisible();
-  await expect(page.locator("aside.terminal-drawer")).toHaveCount(0);
-  await expect(overlay).toHaveAttribute("aria-pressed", "true");
-  // It covers the thread, which stays on the page beneath it.
-  const covers = await page.evaluate(() => {
-    const o = document.querySelector(".terminal-overlay")?.getBoundingClientRect();
-    return [".main"].every((s) => {
-      const r = document.querySelector(s)?.getBoundingClientRect();
-      return !!o && !!r && r.left >= o.left - 1 && r.right <= o.right + 1 && r.top >= o.top - 1 && r.bottom <= o.bottom + 1;
+  await expect(inLayout).toBeVisible();
+  if (layoutOf(page) === "split") {
+    // The thread's column, covered whole; the rail stays beside it.
+    const covers = await inLayout.evaluate((el) => {
+      const o = el.getBoundingClientRect();
+      const m = document.querySelector(".workspace > .main")?.getBoundingClientRect();
+      return !!m && o.left <= m.left + 1 && o.right >= m.right - 1 && o.top <= m.top + 1 && o.bottom >= m.bottom - 1;
     });
-  });
-  expect(covers).toBe(true);
-  // The background alone is see-through, about 92%; nothing above the text fades it.
-  const alpha = await over.evaluate((el) => {
-    const bg = getComputedStyle(el).backgroundColor;
-    const m = /\/\s*([\d.]+)\)$/.exec(bg) ?? /rgba\([^)]*,\s*([\d.]+)\)$/.exec(bg);
-    return m ? Number(m[1]) : 1;
-  });
-  expect(alpha).toBeGreaterThanOrEqual(0.88);
-  expect(alpha).toBeLessThanOrEqual(0.95);
-  const faded = await page.locator(".terminal-overlay .terminal-frame").evaluate((el) => {
-    for (let e: Element | null = el; e; e = e.parentElement) if (Number(getComputedStyle(e).opacity) < 1) return true;
-    return false;
-  });
-  expect(faded).toBe(false);
-  const term = () => page.frames().find((f) => f.url().includes("/term/"));
-  await expect.poll(() => term()?.evaluate(() => !!document.querySelector(".xterm-rows")) ?? false, { timeout: 15_000 }).toBe(true);
-  const inside = await term()?.evaluate(() => ({
-    backdrop: getComputedStyle(document.querySelector(".xterm-viewport") as Element).backgroundColor,
-    text: getComputedStyle(document.querySelector(".xterm-rows") as Element).color,
-  }));
-  expect(inside?.backdrop).toBe("rgba(0, 0, 0, 0)"); // the overlay's own background shows through
-  expect(inside?.text).toMatch(/^rgb\(/); // fully opaque text
-  // axe cannot see through a frame's transparent page (it takes white behind the text), so the
-  // terminal's contrast is computed here: its text over the overlay's background over the worst
-  // board behind it (white), AA at least; the board around it is axe's.
-  const ratio = await over.evaluate((el, text) => {
-    const nums = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
-    const raw = nums(getComputedStyle(el).backgroundColor); // color(srgb r g b / a), 0..1
-    const a = raw[3] ?? 1;
-    const bg = raw.slice(0, 3).map((v) => (v * a + (1 - a)) * 255);
-    const fg = nums(text).slice(0, 3);
-    const lum = (rgb: number[]) =>
-      rgb.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((n, v, i) => n + v * ([0.2126, 0.7152, 0.0722][i] ?? 0), 0);
-    const hi = Math.max(lum(fg), lum(bg));
-    const lo = Math.min(lum(fg), lum(bg));
-    return (hi + 0.05) / (lo + 0.05);
-  }, inside?.text ?? "");
-  expect(ratio).toBeGreaterThanOrEqual(4.5);
+    expect(covers).toBe(true);
+  }
+  await overlay.click();
+  await expect(floating).toBeVisible();
+  await expect(page.locator("aside.terminal-drawer, aside.terminal-pane")).toHaveCount(0);
+  await expect(overlay).toHaveAttribute("aria-pressed", "true");
+  // A box that floats over the board, not the whole screen.
+  const box = await floating.boundingBox();
+  const width = page.viewportSize()?.width ?? 0;
+  expect(box && box.x > 0 && box.x + box.width < width).toBe(true);
+  await expect(page.locator("iframe.terminal-frame")).toBeVisible();
   await axeClean(page, "iframe.terminal-frame");
-  // Remembered on this device: it opens as an Overlay next time; Docked brings the drawer back.
+  // Not modal: the board beside it still takes a press (its menus open over the window), and it stays.
+  await page.getByRole("button", { name: say("en", "account.menu") }).click();
+  await expect(page.locator(".menu-item", { hasText: say("en", "console.title") })).toBeVisible();
+  await page.keyboard.press("Escape"); // the menu's, first
+  await expect(floating).toBeVisible();
+  // Remembered on this device: it opens as an Overlay next time; Docked brings its place back.
   await page.reload(); // the address still opens the terminal
-  await expect(page.locator("aside.terminal-overlay")).toBeVisible();
+  await expect(floating).toBeVisible();
   await page.getByRole("button", { name: say("en", "terminal.place_docked") }).click();
-  await expect(page.locator("aside.terminal-drawer")).toBeVisible();
-  await expect(page.locator("aside.terminal-overlay")).toHaveCount(0);
+  await expect(inLayout).toBeVisible();
+  await expect(floating).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("rubban.terminal.place"))).toBe("docked");
   await page.getByRole("button", { name: "Close terminal" }).click();
+});
+
+test("the floating terminal moves by its head, resizes from its corner, by keyboard too; remembered and kept on screen (010 FR-019)", async ({ page }, info) => {
+  test.skip(!HAS_TTYD, "ttyd is not installed here");
+  test.skip(info.project.name !== "wide", "measured at 2000 wide");
+  await signIn(page, "/#/p/harbour/t/app");
+  await page.evaluate(() => {
+    localStorage.setItem("rubban.terminal.place", "overlay");
+    localStorage.removeItem("rubban.terminal.window");
+  });
+  await page.locator("#open-terminal").click();
+  const win = page.locator("aside.terminal-window");
+  await expect(win).toBeVisible();
+  const at = async () => {
+    const b = await win.boundingBox();
+    expect(b).not.toBeNull();
+    return b ?? { x: 0, y: 0, width: 0, height: 0 };
+  };
+  const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(2);
+  const first = await at();
+  near(first.x, (2000 - first.width) / 2); // centred the first time
+  // Dragged by its head (its title, not a control).
+  const title = await win.locator(".terminal-title").boundingBox();
+  if (!title) throw new Error("no title");
+  await page.mouse.move(title.x + 5, title.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(title.x + 5 - 200, title.y + 5 - 100, { steps: 5 });
+  await page.mouse.up();
+  const moved = await at();
+  near(moved.x, first.x - 200);
+  near(moved.y, first.y - 100);
+  // Resized from its end corner.
+  const corner = await win.locator(".terminal-resize").boundingBox();
+  if (!corner) throw new Error("no corner");
+  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(corner.x + corner.width / 2 - 150, corner.y + corner.height / 2 - 80, { steps: 5 });
+  await page.mouse.up();
+  const sized = await at();
+  near(sized.width, moved.width - 150);
+  near(sized.height, moved.height - 80);
+  near(sized.x, moved.x);
+  // The keyboard: arrows on its grip move it, Shift+arrows resize it.
+  const grip = win.getByRole("button", { name: say("en", "terminal.window_move") });
+  await grip.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Shift+ArrowDown");
+  const keyed = await at();
+  near(keyed.x, sized.x + 16);
+  near(keyed.height, sized.height + 16);
+  // Remembered on this device; kept fully on a smaller screen.
+  await page.reload();
+  await expect(win).toBeVisible();
+  const again = await at();
+  near(again.x, keyed.x);
+  near(again.width, keyed.width);
+  await page.setViewportSize({ width: 900, height: 600 });
+  await expect.poll(async () => {
+    const b = await at();
+    return b.x >= 0 && b.y >= 0 && b.x + b.width <= 901 && b.y + b.height <= 601;
+  }).toBe(true);
+  await page.setViewportSize({ width: 2000, height: 1140 });
+  await page.evaluate(() => {
+    localStorage.removeItem("rubban.terminal.place");
+    localStorage.removeItem("rubban.terminal.window");
+  });
 });
 
 // 010 FR-020: tmux's mouse is on for Rubban's own sessions, so a wheel scrolls back.

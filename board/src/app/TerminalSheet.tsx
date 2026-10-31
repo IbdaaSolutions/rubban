@@ -6,6 +6,7 @@ import { Modal } from "../components/Modal";
 import { formatCount } from "../components/numbers";
 import { useLayout } from "./layout";
 import { gateOf, installScrollGate } from "./scrollKeys";
+import { useTerminalWindow } from "./terminalWindow";
 
 // The real session's terminal, only on request (FR-092): a drawer beside the thread when the
 // screen is wide enough to keep both usable, otherwise a modal dialog (a full-screen sheet on
@@ -32,14 +33,21 @@ export const TERMINAL_KEYS: readonly (readonly [string, string])[] = [
 const ARROWS = new Set(["left", "up", "down", "right"]);
 
 /** ttyd's xterm in the frame's window, when it exposes one. */
-type Term = { input?: (data: string, user?: boolean) => void; focus?: () => void; options?: { fontSize?: number } };
+type Term = {
+  input?: (data: string, user?: boolean) => void;
+  focus?: () => void;
+  options?: { fontSize?: number };
+};
 export function termOf(win: Window | null | undefined): Term | null {
   const term = (win as (Window & { term?: Term }) | null | undefined)?.term;
   return term && typeof term.input === "function" ? term : null;
 }
 
 /** One press, one sequence, into this terminal (and focus back there for the next key). */
-export function sendTerminalKey(win: Window | null | undefined, data: string): boolean {
+export function sendTerminalKey(
+  win: Window | null | undefined,
+  data: string,
+): boolean {
   const term = termOf(win);
   if (!term?.input) return false;
   term.input(data, true);
@@ -68,7 +76,10 @@ function storeFontSize(n: number): void {
 }
 
 /** Set xterm's text size and let ttyd refit the terminal to the frame (its resize handler). */
-export function applyFontSize(win: Window | null | undefined, n: number): boolean {
+export function applyFontSize(
+  win: Window | null | undefined,
+  n: number,
+): boolean {
   const term = termOf(win);
   if (!term?.options || !win) return false;
   term.options.fontSize = n;
@@ -76,17 +87,18 @@ export function applyFontSize(win: Window | null | undefined, n: number): boolea
   return true;
 }
 
-// 010 FR-019: on split and wide layouts the terminal is Docked (the drawer beside the thread, or
-// the box over the board between 768 and 1279) or Overlay: it floats over the thread and its
-// context pane, not modal, on a background about 92% opaque so the board shows faintly through
-// it. Only the background is see-through: the frame's own backdrop is cleared (frameSeeThrough)
-// and the overlay paints the translucent one, so the terminal's text and its cell colours stay
-// fully opaque. The choice is this device's (storage, in try/catch). A phone is unchanged.
+// 010 FR-019: on split and wide layouts the terminal is Docked or Overlay. Docked is part of the
+// layout: the drawer beside the thread from 1280, the thread's own column between 768 and 1279 (a
+// tablet, an unfolded foldable). Overlay is the box floating over the board, at any width
+// (maintainer, 2026-10-31: "by overlay I meant floating"). The choice is this device's (storage,
+// in try/catch). A phone is unchanged: a full sheet.
 export type TerminalPlace = "docked" | "overlay";
 const PLACE_KEY = "rubban.terminal.place";
 export function storedPlace(): TerminalPlace {
   try {
-    return window.localStorage.getItem(PLACE_KEY) === "overlay" ? "overlay" : "docked";
+    return window.localStorage.getItem(PLACE_KEY) === "overlay"
+      ? "overlay"
+      : "docked";
   } catch {
     return "docked"; // storage may be off: the default
   }
@@ -99,31 +111,15 @@ function storePlace(place: TerminalPlace): void {
   }
 }
 
-/** Clear (or restore) the backdrop ttyd's xterm paints behind its text (the DOM renderer paints
- *  it on ``.xterm-viewport``, MEASURED 2026-10-21, ttyd 1.7). Cell colours are left alone. */
-const SEE_THROUGH = "rubban-see-through";
-export function frameSeeThrough(frame: HTMLIFrameElement | null, on: boolean): void {
-  const doc = frame?.contentDocument;
-  if (!doc?.head) return;
-  const style = doc.getElementById(SEE_THROUGH);
-  if (!on) {
-    style?.remove();
-    return;
-  }
-  if (style) return;
-  const added = doc.createElement("style");
-  added.id = SEE_THROUGH;
-  added.textContent =
-    ":root { color-scheme: dark; } html, body, .xterm, .xterm-viewport, .xterm-screen { background-color: transparent !important; }";
-  doc.head.appendChild(added);
-}
-
 /** The terminal takes every key, Esc and Tab included (Claude needs them). Ctrl+] is the way out
  *  for the keyboard: it moves focus to the given place (the frame is same-origin). Shared by the
  *  full terminal and the one in the live-session pane (005). */
 const hooked = new WeakSet<Document>(); // each terminal document gets the key once, however often it loads
 
-export function leaveWithCtrlBracket(frame: HTMLIFrameElement | null, leave: () => void): void {
+export function leaveWithCtrlBracket(
+  frame: HTMLIFrameElement | null,
+  leave: () => void,
+): void {
   const doc = frame?.contentDocument;
   if (!doc || hooked.has(doc)) return;
   hooked.add(doc);
@@ -142,7 +138,7 @@ export function leaveWithCtrlBracket(frame: HTMLIFrameElement | null, leave: () 
 }
 
 // 009: the sheet a terminal opens in, shared by a session's terminal (TerminalHost) and the rub
-// console (ConsoleHost): the drawer or overlay on wider screens, a full sheet on a phone, with
+// console (ConsoleHost): the drawer, the pane or the floating box on wider screens, a full sheet on a phone, with
 // the 010 text size, key bar and scroll gate. ``notice`` is shown instead of the frame (opening,
 // off, failed); ``actions`` sit in the head before Close.
 export function TerminalSheet({
@@ -173,7 +169,20 @@ export function TerminalSheet({
   const layout = useLayout();
   const wide = layout === "wide";
   const [place, setPlace] = useState<TerminalPlace>(storedPlace);
-  const overlay = layout !== "phone" && place === "overlay";
+  // How it shows: the drawer (wide, Docked), the thread's column (split, Docked), the floating
+  // window (Overlay, at split and wide: not modal, the board stays usable around it) or a phone's
+  // full sheet (modal).
+  const form =
+    layout === "phone"
+      ? "sheet"
+      : place === "overlay"
+        ? "window"
+        : wide
+          ? "drawer"
+          : "pane";
+  const inPage = form !== "sheet";
+  const windowEl = useRef<HTMLElement>(null);
+  const floating = useTerminalWindow(form === "window", windowEl);
   const placeButton = useRef<HTMLButtonElement>(null);
   const placeMoved = useRef(false);
   const choosePlace = (next: TerminalPlace) => {
@@ -198,11 +207,6 @@ export function TerminalSheet({
   const [found, setFound] = useState(false); // ttyd's xterm is there: the key bar
   const [font, setFont] = useState<number | null>(null); // its text size; null: no size control
   const lookFor = useRef<number | undefined>(undefined);
-  const overlayNow = useRef(overlay);
-  useEffect(() => {
-    overlayNow.current = overlay;
-    frameSeeThrough(frame.current, overlay);
-  }, [overlay]);
   useEffect(() => () => window.clearTimeout(lookFor.current), []);
   const stopGateLook = useRef<() => void>(() => undefined);
   useEffect(() => () => stopGateLook.current(), []);
@@ -210,8 +214,8 @@ export function TerminalSheet({
     leaveWithCtrlBracket(frame.current, () => closeButton.current?.focus());
     // 010 FR-020: the first key after a scroll leaves tmux copy mode first (scrollKeys.ts).
     stopGateLook.current();
-    if (leaveScroll) stopGateLook.current = installScrollGate(frame.current, leaveScroll);
-    frameSeeThrough(frame.current, overlayNow.current);
+    if (leaveScroll)
+      stopGateLook.current = installScrollGate(frame.current, leaveScroll);
     window.clearTimeout(lookFor.current); // one look per load: a reload ends the last one
     setFound(false);
     setFont(null);
@@ -235,7 +239,8 @@ export function TerminalSheet({
   const resize = (step: number) => {
     if (font === null) return;
     const next = Math.min(FONT_MAX, Math.max(FONT_MIN, font + step));
-    if (next === font || !applyFontSize(frame.current?.contentWindow, next)) return;
+    if (next === font || !applyFontSize(frame.current?.contentWindow, next))
+      return;
     setFont(next);
     storeFontSize(next);
   };
@@ -243,7 +248,7 @@ export function TerminalSheet({
   // the key bar sits right above it.
   useEffect(() => {
     const vv = window.visualViewport;
-    if (wide || overlay || !vv) return;
+    if (inPage || !vv) return;
     const root = document.documentElement;
     const fit = () => {
       root.style.setProperty("--term-h", `${Math.round(vv.height)}px`);
@@ -258,7 +263,7 @@ export function TerminalSheet({
       root.style.removeProperty("--term-h");
       root.style.removeProperty("--term-top");
     };
-  }, [wide, overlay]);
+  }, [inPage]);
 
   const onCloseNow = useRef(onClose);
   useEffect(() => {
@@ -271,7 +276,13 @@ export function TerminalSheet({
     () => () =>
       void window.setTimeout(() => {
         // Never over another terminal sheet that took this one's place (one drawer at a time).
-        if (!returnFocus || document.querySelector("aside.terminal-drawer, aside.terminal-overlay, .terminal-sheet")) return;
+        if (
+          !returnFocus ||
+          document.querySelector(
+            "aside.terminal-drawer, aside.terminal-pane, aside.terminal-window, .terminal-sheet",
+          )
+        )
+          return;
         const back =
           opener instanceof HTMLElement && opener.isConnected
             ? opener
@@ -281,10 +292,10 @@ export function TerminalSheet({
     [opener, returnFocus],
   );
 
-  // The drawer and the overlay are not modal: Esc on the page closes them. Esc inside the terminal stays the
+  // The drawer, the pane and the window are not modal: Esc on the page closes them. Esc inside the terminal stays the
   // terminal's own key (Claude uses it), so it is left alone there.
   useEffect(() => {
-    if (!wide && !overlay) return;
+    if (!inPage) return;
     const onKey = (e: KeyboardEvent) => {
       // Only an Escape nothing else handled (a menu or the @ picker close first).
       if (
@@ -296,17 +307,34 @@ export function TerminalSheet({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [wide, overlay]);
+  }, [inPage]);
 
   const body = (
     <>
-      <div className="terminal-head">
-        <h2 className="terminal-title">
-          {title}
-        </h2>
+      <div
+        className="terminal-head"
+        {...(form === "window" ? floating.head : {})}
+      >
+        {form === "window" && (
+          // The window's handle for the keyboard too: arrows move it, Shift+arrows resize it.
+          <button
+            type="button"
+            className="button button-quiet icon-button touch-target terminal-grip"
+            aria-label={t("terminal.window_move")}
+            aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown"
+            onKeyDown={floating.onGripKey}
+          >
+            <Icon name="move" size={18} />
+          </button>
+        )}
+        <h2 className="terminal-title">{title}</h2>
         <span className="terminal-hint">{t("terminal.leave_hint")}</span>
         {font !== null && framed && (
-          <span className="terminal-size" role="group" aria-label={t("terminal.size")}>
+          <span
+            className="terminal-size"
+            role="group"
+            aria-label={t("terminal.size")}
+          >
             <button
               type="button"
               className="button button-quiet icon-button touch-target"
@@ -331,7 +359,11 @@ export function TerminalSheet({
           </span>
         )}
         {layout !== "phone" && (
-          <span className="terminal-place" role="group" aria-label={t("terminal.place")}>
+          <span
+            className="terminal-place"
+            role="group"
+            aria-label={t("terminal.place")}
+          >
             {(["docked", "overlay"] as const).map((p) => (
               <button
                 key={p}
@@ -370,55 +402,86 @@ export function TerminalSheet({
         </div>
       ) : (
         <>
-        <iframe
-          ref={frame}
-          className="terminal-frame"
-          src={src}
-          title={title}
-          onLoad={hookFrame}
-        />
-        {found && (
-          <div className="terminal-keys" role="toolbar" aria-label={t("terminal.keys")}>
-            {[TERMINAL_KEYS.slice(0, 2), TERMINAL_KEYS.slice(2, 6), TERMINAL_KEYS.slice(6)].map((group, g) => (
-              <span key={g} className="terminal-keys-group" dir={g === 1 ? "ltr" : undefined}>
-                {group.map(([label, data]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    className="button button-quiet terminal-key touch-target"
-                    aria-label={ARROWS.has(label) ? t(`terminal.key_name.${label}`) : undefined}
-                    // The key never takes focus from the terminal (the phone keyboard stays up).
-                    onPointerDown={(e) => e.preventDefault()}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      // Through the scroll gate when there is one, as a typed key (FR-020).
-                      const gate = gateOf(frame.current);
-                      if (gate) {
-                        gate.send(data);
-                        termOf(frame.current?.contentWindow)?.focus?.();
-                      } else sendTerminalKey(frame.current?.contentWindow, data);
-                    }}
-                  >
-                    {t(`terminal.key.${label}`)}
-                  </button>
-                ))}
-              </span>
-            ))}
-          </div>
-        )}
+          <iframe
+            ref={frame}
+            className="terminal-frame"
+            src={src}
+            title={title}
+            onLoad={hookFrame}
+          />
+          {found && (
+            <div
+              className="terminal-keys"
+              role="toolbar"
+              aria-label={t("terminal.keys")}
+            >
+              {[
+                TERMINAL_KEYS.slice(0, 2),
+                TERMINAL_KEYS.slice(2, 6),
+                TERMINAL_KEYS.slice(6),
+              ].map((group, g) => (
+                <span
+                  key={g}
+                  className="terminal-keys-group"
+                  dir={g === 1 ? "ltr" : undefined}
+                >
+                  {group.map(([label, data]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      className="button button-quiet terminal-key touch-target"
+                      aria-label={
+                        ARROWS.has(label)
+                          ? t(`terminal.key_name.${label}`)
+                          : undefined
+                      }
+                      // The key never takes focus from the terminal (the phone keyboard stays up).
+                      onPointerDown={(e) => e.preventDefault()}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        // Through the scroll gate when there is one, as a typed key (FR-020).
+                        const gate = gateOf(frame.current);
+                        if (gate) {
+                          gate.send(data);
+                          termOf(frame.current?.contentWindow)?.focus?.();
+                        } else
+                          sendTerminalKey(frame.current?.contentWindow, data);
+                      }}
+                    >
+                      {t(`terminal.key.${label}`)}
+                    </button>
+                  ))}
+                </span>
+              ))}
+            </div>
+          )}
         </>
       )}
     </>
   );
 
-  if (overlay) {
+  if (form === "pane") {
     return (
-      <aside className="terminal-overlay" aria-label={label}>
+      <aside className="terminal-pane" aria-label={label}>
         {body}
       </aside>
     );
   }
-  if (wide) {
+  if (form === "window") {
+    return (
+      <aside
+        ref={windowEl}
+        className={`terminal-window${floating.moving ? " is-moving" : ""}`}
+        aria-label={label}
+        style={floating.style}
+      >
+        {body}
+        {/* The end corner resizes it (the keyboard does it from the grip). */}
+        <span className="terminal-resize" aria-hidden="true" {...floating.corner} />
+      </aside>
+    );
+  }
+  if (form === "drawer") {
     return (
       <aside className="terminal-drawer" aria-label={label}>
         {body}
@@ -427,7 +490,12 @@ export function TerminalSheet({
   }
   // Focus goes back to the Terminal button through the effect above, in either form.
   return (
-    <Modal className="terminal-sheet" label={label} onClose={onClose} returnFocus={false}>
+    <Modal
+      className="terminal-sheet"
+      label={label}
+      onClose={onClose}
+      returnFocus={false}
+    >
       {body}
     </Modal>
   );

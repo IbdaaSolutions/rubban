@@ -489,14 +489,16 @@ html[dir="rtl"] .ext {
   box-shadow: var(--shadow);
 }
 
-/* The account menu (five palettes, Comic style, the owner's entries) can be taller than a short
-   laptop screen: it scrolls inside itself instead of running off the bottom. */
-.header .menu-panel {
+/* A menu can be taller than the screen below it (the account menu on a short laptop, a
+   conversation's ⋯ on an unfolded foldable): it scrolls inside itself instead of running off the
+   bottom. Menu.tsx sets its max-block-size to the room below its top. */
+.menu-panel {
   max-block-size: calc(100dvh - var(--header-h) - var(--space-3));
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-.header .menu-panel > * {
+.menu-panel > * {
   flex-shrink: 0; /* scroll, never squash an entry */
 }
 
@@ -1837,14 +1839,13 @@ html[dir="rtl"] .button-float {
   }
 }
 
-/* Overlay (010 FR-019): over the thread and its context pane (every column after the rail),
-   not modal. The background alone is about 92% opaque, so the board shows faintly through it;
-   the frame's own backdrop is cleared (TerminalHost frameSeeThrough), its text stays opaque. */
-.workspace:has(> .terminal-overlay) {
+/* Docked between 768 and 1279 (010 FR-019; a tablet, an unfolded foldable): the thread's
+   column, opaque, as the drawer is from 1280. Overlay is the floating .terminal-sheet. */
+.workspace:has(> .terminal-pane) {
   position: relative;
 }
 
-.terminal-overlay {
+.terminal-pane {
   position: absolute;
   grid-column: 2 / -1;
   inset: 0;
@@ -1853,20 +1854,86 @@ html[dir="rtl"] .button-float {
   flex-direction: column;
   min-block-size: 0;
   border-inline-start: 1px solid var(--line);
-  background: color-mix(in srgb, var(--terminal-bg) 92%, transparent);
-  backdrop-filter: blur(3px);
-  box-shadow: var(--shadow);
+  background: var(--terminal-bg);
 }
 
 /* 009: the console opens on any view; one with no rail (Home, the deck) has a single column, so
-   the overlay covers all of it (from column 2 it would be a sliver past the edge). */
-.workspace > .main:first-child ~ .terminal-overlay {
+   the pane covers all of it (from column 2 it would be a sliver past the edge). */
+.workspace > .main:first-child ~ .terminal-pane {
   grid-column: 1 / -1;
 }
 
-.terminal-overlay .terminal-frame {
-  background: transparent;
-  color-scheme: dark; /* the same as the terminal page's (frameSeeThrough): a mismatch paints an opaque backdrop */
+/* Overlay at split and wide (010 FR-019): a floating window, not modal, over the board's content
+   and under its menus (.menu-panel, 20). Its box is set inline, in logical offsets
+   (terminalWindow.ts); moved by its head, resized from its end corner. */
+.terminal-window {
+  position: fixed;
+  z-index: 18;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--terminal-bg);
+  box-shadow: var(--shadow);
+}
+
+.terminal-window > .terminal-head {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+.terminal-window > .terminal-head :is(button, output) {
+  cursor: pointer;
+}
+
+.terminal-grip {
+  cursor: move;
+}
+
+/* Mid-drag the pointer is the window's, never the terminal frame's. */
+.terminal-window.is-moving .terminal-frame {
+  pointer-events: none;
+}
+
+.terminal-resize {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+/* Touch: a full touch target, and the key bar leaves the corner to it. */
+@media (pointer: coarse) {
+  .terminal-resize {
+    inline-size: var(--touch);
+    block-size: var(--touch);
+  }
+
+  .terminal-window .terminal-keys {
+    padding-inline-end: var(--touch);
+  }
+}
+
+.terminal-resize:dir(rtl) {
+  cursor: nesw-resize;
+}
+
+.terminal-resize::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: var(--space-1);
+  inset-block-end: var(--space-1);
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  border-inline-end: 2px solid var(--ink-soft);
+  border-block-end: 2px solid var(--ink-soft);
+  border-end-end-radius: var(--radius-sm);
 }
 
 .terminal-place {
@@ -4128,6 +4195,14 @@ html[dir="rtl"] .icon.mirror {
   background: var(--chrome);
   color: var(--ink-soft);
   font-size: var(--text-xs);
+}
+
+/* A very short screen (a phone in landscape, 844 × 390; layout.ts FOLDED_HEAD_QUERY) keeps its
+   height for the messages: no footer. The console stays in the account menu. */
+@media (max-height: 30rem) {
+  .shell > .app-footer {
+    display: none;
+  }
 }
 
 /* 009: an entry that cannot open here says so in words, beside its name (FR-012). */

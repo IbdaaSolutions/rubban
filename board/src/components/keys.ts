@@ -6,7 +6,7 @@ const DIGIT = /^Digit([0-9])$/;
 
 export function typing(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
-  if (target.closest(".terminal, .terminal-drawer, .context-terminal, iframe")) return true;
+  if (target.closest(".terminal, .terminal-drawer, .terminal-pane, .terminal-window, .context-terminal, iframe")) return true;
   if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
   if (target instanceof HTMLInputElement) return true;
   return target instanceof HTMLElement && (target.isContentEditable || target.contentEditable === "true");

@@ -251,8 +251,10 @@ export function navigate(target: string, replace = false, state: unknown = null)
   window.dispatchEvent(new Event(NAVIGATE));
 }
 
+/** A replacement keeps the entry's own marks (the console's, a terminal's, an item's): the entry
+ *  is the same one, only its address is said more exactly. */
 export function go(route: Route, replace = false): void {
-  navigate(href(route), replace);
+  navigate(href(route), replace, replace ? window.history.state : null);
 }
 
 /** Open a thread's terminal as its own history entry, so Back (or Close) returns to the thread.

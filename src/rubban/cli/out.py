@@ -75,7 +75,9 @@ def table(*headers: str, wrap: Sequence[str] = (), header: bool = True) -> Table
     t = Table(box=None, show_edge=False, pad_edge=False, header_style="bold", padding=(0, 2, 0, 0),
               show_header=header)  # fmt: skip
     for h in headers:
-        t.add_column(msg(f"cli:out.col.{h}"), no_wrap=h not in wrap, overflow="fold")
+        # A state is never squeezed out on a narrow terminal (a phone's console): Principle V.
+        t.add_column(msg(f"cli:out.col.{h}"), no_wrap=h not in wrap, overflow="fold",
+                     min_width=12 if h == "state" else None)  # fmt: skip
     return t
 
 

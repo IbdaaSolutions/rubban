@@ -2324,7 +2324,8 @@ test("Modal: portalled to the body, labelled and modal, focus in, Tab trapped, E
 });
 
 // 010: the phone board (spec US3 to US5). ``phone()`` makes every media query false: a phone.
-import { applyFontSize, FONT_MAX, frameSeeThrough, sendTerminalKey, storedFontSize, storedPlace, TERMINAL_KEYS, termOf } from "../../src/app/TerminalHost";
+import { clampBox, storedBox } from "../../src/app/terminalWindow";
+import { applyFontSize, FONT_MAX, sendTerminalKey, storedFontSize, storedPlace, TERMINAL_KEYS, termOf } from "../../src/app/TerminalHost";
 import { keyboardOpen, useKeyboardAside } from "../../src/app/keyboard";
 import { needsYouCount } from "../../src/app/needsCount";
 import { BottomTabs } from "../../src/app/BottomTabs";
@@ -2457,8 +2458,19 @@ test("terminal keys: each press sends exactly its one sequence into this termina
   vi.restoreAllMocks();
 });
 
-// 010 FR-019: Docked or Overlay, this device's choice; Overlay clears only the frame's backdrop.
-test("terminal place: Docked by default, Overlay remembered, storage that throws is Docked; see-through only the backdrop", () => {
+// The floating window's box: a bad stored value is none; any box is kept fully on screen.
+test("terminal window: a bad stored box is the default; a box larger than the screen is clamped onto it", () => {
+  for (const bad of ['{"x":"1","y":0,"w":400,"h":300}', '{"x":NaN}', "not json", "[]"]) {
+    localStorage.setItem("rubban.terminal.window", bad);
+    expect(storedBox()).toBeNull();
+  }
+  localStorage.removeItem("rubban.terminal.window");
+  expect(clampBox({ x: -50, y: 900, w: 5000, h: 5000 }, 1000, 700)).toEqual({ x: 0, y: 0, w: 1000, h: 700 });
+  expect(clampBox({ x: 900, y: 600, w: 400, h: 300 }, 1000, 700)).toEqual({ x: 600, y: 400, w: 400, h: 300 });
+});
+
+// 010 FR-019: Docked or Overlay, this device's choice.
+test("terminal place: Docked by default, Overlay remembered, storage that throws is Docked", () => {
   localStorage.removeItem("rubban.terminal.place");
   expect(storedPlace()).toBe("docked");
   localStorage.setItem("rubban.terminal.place", "overlay");
@@ -2469,21 +2481,6 @@ test("terminal place: Docked by default, Overlay remembered, storage that throws
   expect(storedPlace()).toBe("docked");
   vi.restoreAllMocks();
   localStorage.removeItem("rubban.terminal.place");
-  const frame = document.createElement("iframe");
-  document.body.appendChild(frame);
-  try {
-    const doc = frame.contentDocument as Document;
-    frameSeeThrough(frame, true);
-    frameSeeThrough(frame, true); // once, however often
-    const styles = doc.head.querySelectorAll("style");
-    expect(styles).toHaveLength(1);
-    expect(styles[0]?.textContent).toContain(".xterm-viewport");
-    expect(styles[0]?.textContent).not.toMatch(/(^|[\s;{])color\s*:|opacity/); // the text keeps its colours
-    frameSeeThrough(frame, false);
-    expect(doc.head.querySelectorAll("style")).toHaveLength(0);
-  } finally {
-    frame.remove();
-  }
 });
 
 function KeyboardProbe() {
