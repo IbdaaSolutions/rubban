@@ -52,6 +52,26 @@ async function openAccount(page: Page) {
   await page.getByRole("button", { name: "Account and settings" }).click();
 }
 
+/** 014: the Appearance dialog, from the account menu (its entry carries the summary too). */
+async function openAppearance(page: Page): Promise<Locator> {
+  await openAccount(page);
+  await page.getByRole("button", { name: new RegExp(`^${say("en", "settings.appearance")}`) }).click();
+  const dialog = page.getByRole("dialog", { name: say("en", "settings.appearance") });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+const PALETTE_NAMES = ["Ember", "Slate", "Tide", "Candy", "Pop", "Matrix"];
+
+/** One palette and mode from Appearance, closed again before the page is checked. */
+async function choose(page: Page, palette: string, theme: string) {
+  const dialog = await openAppearance(page);
+  await dialog.getByRole("radio", { name: theme, exact: true }).check();
+  await dialog.getByRole("button", { name: palette, exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+}
+
 const isPhone = (page: Page) => layoutOf(page) === "phone";
 
 
@@ -461,13 +481,9 @@ test("no accessibility violations (WCAG 2.1 AA), every palette, light and dark (
   for (const path of ["/#/p/harbour", "/#/p/harbour/t/site"]) {
     await page.goto(path);
     await expect(page.locator(".perm").first()).toBeVisible();
-    for (const palette of ["Ember", "Slate", "Tide", "Candy", "Pop"]) {
+    for (const palette of PALETTE_NAMES) {
       for (const theme of ["Light", "Dark"]) {
-        await openAccount(page);
-        await page.getByRole("radio", { name: theme }).check();
-        await page.getByRole("button", { name: palette, exact: true }).click();
-        await page.keyboard.press("Escape");
-        await expect(page.getByRole("button", { name: palette, exact: true })).toHaveCount(0);
+        await choose(page, palette, theme);
         await axeClean(page);
       }
     }
@@ -479,32 +495,29 @@ test("comic style: AA in every palette, light and dark, and it survives a reload
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page, "/#/p/harbour/t/site");
   await expect(page.locator(".perm").first()).toBeVisible();
-  await openAccount(page);
-  await page.getByRole("checkbox", { name: say("en", "settings.comic_style") }).check();
+  // 014: Comic style is the board's Style, a radio in Appearance
+  let dialog = await openAppearance(page);
+  await dialog.getByRole("radio", { name: new RegExp(`^${say("en", "settings.comic_style")}`) }).check();
   await expect(page.locator("html")).toHaveAttribute("data-comic", "on");
   await page.keyboard.press("Escape");
-  for (const palette of ["Ember", "Slate", "Tide", "Candy", "Pop"]) {
+  for (const palette of PALETTE_NAMES) {
     for (const theme of ["Light", "Dark"]) {
-      await openAccount(page);
-      await page.getByRole("radio", { name: theme }).check();
-      await page.getByRole("button", { name: palette, exact: true }).click();
-      await page.keyboard.press("Escape");
-      await expect(page.getByRole("button", { name: palette, exact: true })).toHaveCount(0);
+      await choose(page, palette, theme);
       await axeClean(page);
     }
   }
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-comic", "on");
   expect(((await (await page.request.get("/api/v1/me")).json()) as { comic: boolean }).comic).toBe(true);
-  await openAccount(page);
-  await page.getByRole("checkbox", { name: say("en", "settings.comic_style") }).uncheck(); // leave it off for the next test
+  dialog = await openAppearance(page);
+  await dialog.getByRole("radio", { name: new RegExp(`^${say("en", "settings.style_plain")}`) }).check(); // leave it off for the next test
   await expect(page.locator("html")).not.toHaveAttribute("data-comic", /.*/);
 });
 
 test("theme choice survives a reload (FR-095)", async ({ page }) => {
   await signIn(page);
-  await openAccount(page);
-  await page.getByRole("radio", { name: "Dark" }).check();
+  const dialog = await openAppearance(page);
+  await dialog.getByRole("radio", { name: "Dark", exact: true }).check();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });
@@ -512,18 +525,20 @@ test("theme choice survives a reload (FR-095)", async ({ page }) => {
 test("a palette applies at once, survives a reload and leaves light/dark alone (010 US2)", async ({ page }) => {
   await signIn(page);
   await expect(page.locator("html")).toHaveAttribute("data-palette", "ember"); // the default
+  // a phone's account menu is a bottom sheet (FR-015); a desktop's a menu
   await openAccount(page);
-  await page.getByRole("radio", { name: "Dark" }).check();
-  const slate = page.getByRole("button", { name: "Slate", exact: true });
-  await expect(page.getByRole("button", { name: "Ember", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".account-sheet")).toHaveCount(isPhone(page) ? 1 : 0);
+  await page.keyboard.press("Escape");
+  const dialog = await openAppearance(page);
+  await dialog.getByRole("radio", { name: "Dark", exact: true }).check();
+  const slate = dialog.getByRole("button", { name: "Slate", exact: true });
+  await expect(dialog.getByRole("button", { name: "Ember", exact: true })).toHaveAttribute("aria-pressed", "true");
   await slate.click();
   // no reload: the board recolours now, and the swatch says it is chosen (not by colour alone)
   await expect(page.locator("html")).toHaveAttribute("data-palette", "slate");
   await expect(slate).toHaveAttribute("aria-pressed", "true");
   await expect(slate.locator(".swatch-check")).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  // a phone's account menu is a bottom sheet (FR-015); a desktop's a menu
-  await expect(page.locator(".account-sheet")).toHaveCount(isPhone(page) ? 1 : 0);
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-palette", "slate");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -776,9 +791,14 @@ test("a clear or a setting that fails says so (akhiq T090 cycle 4)", async ({ pa
   await page.getByRole("button", { name: "Clear this conversation" }).click(); // confirm
   await expect(page.getByRole("alert").filter({ hasText: "The conversation was not cleared. Try again." })).toBeVisible();
   await page.route("**/api/v1/me", (r) => (r.request().method() === "PATCH" ? r.fulfill({ status: 500, body: "{}" }) : r.fallback()));
+  // 014: the panel names what was not saved and offers Try again; the menu keeps the short note
+  const dialog = await openAppearance(page);
+  await dialog.getByRole("radio", { name: "Dark", exact: true }).check();
+  await expect(dialog.getByRole("status").filter({ hasText: "Not saved" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: say("en", "wizard.try_again") })).toBeVisible();
+  await page.keyboard.press("Escape");
   await openAccount(page);
-  await page.getByRole("radio", { name: "Dark" }).check();
-  await expect(page.getByRole("status").filter({ hasText: "Not saved" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: say("en", "settings.not_saved") })).toBeVisible();
 });
 
 test("offline, the header shows only Reconnecting, never last-known counts (akhiq T090 cycle 5)", async ({ page }) => {
@@ -1745,7 +1765,7 @@ test("phone terminal: the key bar sends exactly one key per press into that sess
   const keys = page.getByRole("toolbar", { name: say("en", "terminal.keys") });
   await expect(keys).toBeVisible({ timeout: 15_000 });
   await expect(page.locator(".terminal-hint")).toBeHidden(); // no Ctrl+] on a touch screen
-  await expect(keys.getByRole("button")).toHaveCount(8);
+  await expect(keys.getByRole("button")).toHaveCount(9); // with ⇧Tab (D-36)
   // Every key's label whole, at 360 too (none clipped: Ctrl+C is the longest).
   for (const key of await keys.getByRole("button").all()) {
     expect(await key.evaluate((b) => b.scrollWidth <= b.clientWidth), await key.textContent() ?? "").toBe(true);

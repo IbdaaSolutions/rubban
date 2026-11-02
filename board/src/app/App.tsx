@@ -46,7 +46,7 @@ import { setContextHidden, useContextHidden } from "./contextHidden";
 import { Thread } from "./Thread";
 import { ThreadList } from "./ThreadList";
 import { useLayout } from "./layout";
-import { applyComic, applyPalette, applyTheme } from "./theme";
+import { applyComic, applyHalo, applyPalette, applyTheme } from "./theme";
 import { Usage } from "./Usage";
 import { Users } from "./Users";
 import { WhyNote } from "../components/WhyNote";
@@ -72,6 +72,7 @@ export function App() {
         applyTheme(m.theme);
         applyPalette(m.palette);
         applyComic(m.comic);
+        applyHalo(m.halo); // 014: independent of Comic style (the board's style vs what floats)
         await setLanguage(pickLocale(m.locale));
         setMe(m);
       },

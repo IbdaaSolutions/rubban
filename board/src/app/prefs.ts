@@ -7,13 +7,17 @@
 // a later request that carries that same field and succeeds clears it. A theme saved after a failed
 // palette write leaves the palette unsaved (010 review, Codex P2), so "unsaved" is never dropped
 // for a choice the service never stored (Constitution V).
+//
+// 014 FR-013: the settle callback hears which fields are unsaved (empty: all saved), so the board
+// can say what was not saved and send exactly those again.
 
-export type PrefChange = { theme?: string; locale?: string; palette?: string; comic?: boolean };
-type Field = keyof PrefChange;
+export type PrefChange = { theme?: string; locale?: string; palette?: string; comic?: boolean; halo?: boolean };
+export type Field = keyof PrefChange;
 
 /** A writer over ``send``. ``write`` merges a change into the next request; ``onSettled`` hears
- *  whether every choice made so far was saved, once nothing is waiting. */
-export function prefWriter(send: (change: PrefChange) => Promise<unknown>, onSettled: (saved: boolean) => void) {
+ *  the fields not saved so far, once nothing is waiting: a fresh set each time, so React state
+ *  holding it always sees a change. */
+export function prefWriter(send: (change: PrefChange) => Promise<unknown>, onSettled: (failed: ReadonlySet<Field>) => void) {
   let pending: PrefChange | null = null;
   let busy = false;
   const failed = new Set<Field>();
@@ -21,7 +25,7 @@ export function prefWriter(send: (change: PrefChange) => Promise<unknown>, onSet
   const flush = (): void => {
     if (pending === null) {
       busy = false;
-      onSettled(failed.size === 0);
+      onSettled(new Set(failed));
       return;
     }
     busy = true;

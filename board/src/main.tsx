@@ -14,10 +14,13 @@ import { createRoot } from "react-dom/client";
 
 import { App } from "./app/App";
 import { takeSetupSecret } from "./app/setupSecret";
+import { applyTerminalOpacity } from "./app/terminalOpacity";
 import { initI18n } from "./i18n";
 
 // 012: the setup link's secret leaves the address before anything else runs (setupSecret.ts).
 takeSetupSecret();
+// 014: this device's terminal window opacity, before any window can open.
+applyTerminalOpacity();
 
 const root = document.getElementById("root");
 if (root) {

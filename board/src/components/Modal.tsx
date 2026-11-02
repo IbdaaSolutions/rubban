@@ -48,10 +48,12 @@ export type ModalProps = Name & {
   backdropClose?: boolean;
   /** "sheet": a bottom sheet with its own Close button (default on for ``backdropClose``). */
   variant?: "dialog" | "sheet";
+  /** 014: the cloud halo's meaning for this dialog (halo.css), from observed state; none without. */
+  dataHaloTone?: "tool" | "needs";
   children: ReactNode;
 };
 
-export function Modal({ labelledBy, label, title, className, onClose, initialFocus, returnFocus, backdropClose, variant = "dialog", children }: ModalProps) {
+export function Modal({ labelledBy, label, title, className, onClose, initialFocus, returnFocus, backdropClose, variant = "dialog", dataHaloTone, children }: ModalProps) {
   const { t } = useTranslation();
   const titleId = useId();
   const sheet = variant === "sheet";
@@ -127,6 +129,7 @@ export function Modal({ labelledBy, label, title, className, onClose, initialFoc
       aria-modal="true"
       aria-labelledby={labelledBy ?? (title !== undefined ? titleId : undefined)}
       aria-label={label}
+      data-halo-tone={dataHaloTone}
       tabIndex={-1}
       onCancel={(e) => {
         e.preventDefault(); // closed through onClose, so focus goes back the same way

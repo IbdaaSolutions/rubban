@@ -92,7 +92,8 @@ A user wants to change the colours. They open their account menu and see one "Ap
 that already says what is chosen (for example "Pop · Light · Comic style"). It opens a panel
 grouped into **Theme** (System, Light, Dark — System says which it is now, e.g. "System · now
 Dark"), **Colours** (the palettes, each with its fixed three-colour chip and name) and **Effects**
-(Comic style, Cloud halo — tick boxes with a short note each). A small live **preview** at the
+and two more groups: **Style** (Plain or Comic style) and **Effects** (a
+"Glow around pop-ups" tick box, the Cloud halo), plus **Terminal window** (opacity). A small live **preview** at the
 top shows a sample tool card and a sample needs-you notice in the current choices, so the user
 can judge a palette and the halo without leaving the panel. Every choice applies at once and is
 saved. The account menu itself becomes short and grouped:
@@ -157,7 +158,7 @@ rules every other palette meets; the swatch previews it; it is saved and restore
 
 ### User Story 4 - Turning the halo on or off (Priority: P2)
 
-A user who finds motion or glow distracting unticks **Cloud halo** in Appearance › Effects.
+A user who finds motion or glow distracting unticks **Glow around pop-ups** in Appearance › Effects.
 Floating surfaces return to the plain shadow. The choice is saved like Comic style.
 
 **Why this priority**: The maintainer asked for it to be a tick box; it also respects users who
@@ -169,9 +170,8 @@ prefer a quieter board.
 
 1. **Given** Cloud halo is unticked, **When** any floating surface opens, **Then** it shows the
    plain shadow it has today.
-2. **Given** Comic style is ticked, **When** a floating surface opens, **Then** Comic style's hard
-   shadow is shown instead of the halo; the Cloud halo tick box stays editable and its note says
-   "Hidden while Comic style is on"; the user's halo choice is kept for when Comic style is off.
+2. **Given** Comic style and the halo are both on, **When** a floating surface opens, **Then** the
+   board is drawn in Comic style and that surface shows the halo instead of Comic's hard shadow.
 3. **Given** the system asks for less motion or more contrast, **When** the user opens
    Appearance, **Then** the Cloud halo note says the halo is drawn still, or hidden, because of
    the system setting.
@@ -209,11 +209,22 @@ prefer a quieter board.
   command palette, the Needs you overlay, and each Needs you notice that appears in the open
   conversation. Docked terminals, phone full-screen sheets, menus and other dialogs keep their
   plain look.
-- **FR-001a**: With the halo on, the Overlay terminal window MUST become a *cloud terminal*: no
+- **FR-001a**: The terminal MUST offer a third position, **Floating**, beside Docked and Overlay
+  (split and wide layouts; per device like the others). Floating is a *cloud terminal*, whatever the
+  effect chosen: no
   border or divider lines; its terminal ground extends beyond the box as a solid band that then
   fades out (a dark mist), with the tool tint glowing beyond it; the head's controls stay visible
-  and operable. Text and the cursor stay on the unchanged terminal ground. With the halo off,
-  under Comic style, more contrast or forced colours, the window keeps its bordered look.
+  and operable. Text and the cursor stay on the terminal ground, which the maintainer asked to be
+  very slightly see-through (FR-001b's opacity; text stays AA) — the one exception to
+  FR-007's opaque rule. Under more contrast or forced colours it
+  falls back to the bordered window. Overlay keeps its bordered window (with the ordinary halo
+  glow when the halo is chosen).
+- **FR-001c**: In Floating the terminal's own ground MUST take a per-palette very dark tint (one
+  token per palette, terminal text and dim text AA on it), the cloud MUST carry the palette's colours
+  (pale on a light board), and the cloud MUST NOT flicker while the window moves or resizes.
+- **FR-001b**: The Overlay and Floating terminal's opacity MUST be its own setting (Appearance ›
+  Terminal window, 80–100 %, default 98 %, saved on the device), applied to both positions; Docked
+  and the phone sheet stay solid, and more contrast or forced colours force it solid.
 - **FR-002**: The halo MUST take every colour from the active palette's existing colour tokens;
   it MUST NOT define colours of its own beyond neutral transparency.
 - **FR-003**: Each halo-bearing surface MUST declare a meaning from observed state, and the
@@ -229,7 +240,7 @@ prefer a quieter board.
   slowly (cycles of 10 s or more); a still halo is valid. Under reduced motion it MUST be still
   and appear without bloom.
 - **FR-006**: The halo MUST NOT be drawn when the system asks for more contrast or uses forced
-  colours, nor while Comic style is on (Comic style's own shadow shows instead).
+  colours. Under Comic style the halo replaces Comic's hard shadow on the surfaces of FR-001.
 - **FR-007**: The halo MUST NOT change any text, glyph, control, focus ring or terminal colour,
   MUST NOT carry information that is not also in words, and MUST NOT make any reading or control
   surface translucent: what the user reads sits on an opaque palette surface.
@@ -243,17 +254,20 @@ prefer a quieter board.
 
 - **FR-010**: The account menu MUST replace its inline theme, palette and Comic style controls
   with one Appearance entry showing a short summary of the current theme, palette and effects.
-- **FR-011**: The Appearance panel MUST group its choices under three labelled groups: Theme,
-  Colours, Effects. Effects MUST hold Comic style and Cloud halo as tick boxes, each with a short
-  note that wraps. Theme's System option MUST say which mode is in effect now, and update when the
+- **FR-011**: The Appearance panel MUST group its choices under labelled groups: Theme,
+  Colours, Style, Effects and Terminal window (not on a phone, where the terminal is always a
+  solid sheet). Style MUST be a choice of Plain or Comic style (the whole board), and Effects a
+  Cloud halo tick box (floating surfaces), each with a short note that wraps; both may be on, and
+  then floating surfaces show the halo instead of Comic style's hard shadow (maintainer,
+  2026-10-31, after trying them as one choice). Theme's System option MUST say which mode is in effect now, and update when the
   system changes.
 - **FR-012**: Each palette option MUST show its fixed three-colour chip and its name; the chosen
   one MUST be marked by a check and its pressed state, never by colour alone.
 - **FR-012a**: The panel MUST show a live preview (a sample tool card and a sample needs-you
   notice) drawn in the current mode, palette and effects, updating as choices change.
-- **FR-012b**: The Cloud halo note MUST state when the halo is not shown as chosen and why: hidden
-  while Comic style is on; drawn still because the system asks for less motion; hidden because
-  the system asks for more contrast. The tick box stays editable in every case.
+- **FR-012b**: The Cloud halo option's note MUST state when the halo is not shown as chosen and
+  why: drawn without its bloom because the system asks for less motion; hidden because the system
+  asks for more contrast.
 - **FR-013**: Every choice in the panel MUST apply at once without reload and be saved to the
   user, keeping today's one-write-at-a-time ordering. A failed save (including offline) MUST be
   reported per kind of choice, offer Try again (resending the current choices), persist across
@@ -297,7 +311,7 @@ prefer a quieter board.
 ### Key Entities
 
 - **User appearance preferences**: mode (system, light, dark), palette (one of six), Comic style
-  (on/off), Cloud halo (on/off). Saved per board user.
+  (on/off), Cloud halo (on/off). Saved per board user. Terminal window opacity (80–100 %, default 98 %) is saved per device.
 - **Halo meaning**: the reason a floating surface glows — *live* or *needs you* — which picks the
   tint from the active palette.
 
@@ -330,7 +344,8 @@ prefer a quieter board.
 - "Matrix-like" means a **colour palette** (near-black and phosphor green, or pale terminal paper
   and deep green), like the other palettes. Fonts, falling-glyph animation and sounds are not part
   of a palette and are out of scope here.
-- Comic style and the halo do not combine; Comic style wins while ticked.
+- Comic style (the whole board) and the halo (floating surfaces) are independent; with both on,
+  floating surfaces glow instead of taking Comic's hard shadow.
 - External review (Codex, 2026-10-31) shaped FR-003, FR-007–FR-009, FR-012a/b, FR-013, FR-014,
   FR-021, SC-005 and SC-008; its suggestion to drop a glow limit on simultaneous surfaces and to
   allow a still halo was taken.

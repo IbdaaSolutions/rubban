@@ -35,8 +35,9 @@ class User:
     locale: str | None
     theme: str
     is_owner: bool
-    palette: str  # 010: 'ember', 'slate', 'tide', 'candy' or 'pop'
+    palette: str  # 010: 'ember', 'slate', 'tide', 'candy', 'pop' or 'matrix' (014)
     comic: bool = False  # the comic look (outlines, hard shadows) on top of the palette
+    halo: bool = True  # 014: the Cloud halo around floating surfaces
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,7 @@ def _user(r: sqlite3.Row) -> User:
         is_owner=bool(r["is_owner"]),
         palette=r["palette"],
         comic=bool(r["comic"]),
+        halo=bool(r["halo"]),
     )
 
 
@@ -200,6 +202,7 @@ def update_preferences(
     theme: str | None = None,
     palette: str | None = None,
     comic: bool | None = None,
+    halo: bool | None = None,
 ) -> None:
     if locale is not None:
         conn.execute("UPDATE board_user SET locale = ? WHERE id = ?", (locale, user_id))
@@ -209,6 +212,8 @@ def update_preferences(
         conn.execute("UPDATE board_user SET palette = ? WHERE id = ?", (palette, user_id))
     if comic is not None:
         conn.execute("UPDATE board_user SET comic = ? WHERE id = ?", (int(comic), user_id))
+    if halo is not None:
+        conn.execute("UPDATE board_user SET halo = ? WHERE id = ?", (int(halo), user_id))
 
 
 # --- sessions ----------------------------------------------------------------------------------

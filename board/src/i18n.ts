@@ -57,7 +57,13 @@ export function pickLocale(preferred: string | null): string {
 async function loadBundles(code: string): Promise<void> {
   for (const ns of NAMESPACES) {
     if (i18next.hasResourceBundle(code, ns)) continue;
-    const res = await fetch(`/i18n/${encodeURIComponent(code)}/${ns}.json`, { credentials: "same-origin" });
+    // Always checked with the service: a copy the browser kept from before an upgrade would
+    // show new keys as their names (014; the service also sends no-cache, but a copy cached
+    // before that is still used until it expires).
+    const res = await fetch(`/i18n/${encodeURIComponent(code)}/${ns}.json`, {
+      credentials: "same-origin",
+      cache: "no-cache",
+    });
     if (res.ok) i18next.addResourceBundle(code, ns, await res.json(), true, true);
   }
 }

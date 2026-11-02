@@ -32,5 +32,5 @@
 ## Notes
 
 - Defaults decided without asking (maintainer asked for the whole run in one go): halo on by
-  default; Matrix is colours only; Comic style wins over the halo. Recorded under Assumptions.
+  default; Matrix is colours only; Comic style and the halo are independent (maintainer, after trying them as one choice). Recorded under Assumptions.
 - "Token", "contrast checks" and "service" name existing product concepts (010), not a stack.

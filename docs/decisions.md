@@ -3,6 +3,18 @@
 Decisions made with the maintainer that the plan must honour. Specs stay
 technology-neutral, so the plan and tasks read this file. Newest first.
 
+## 2026-11-01
+
+| # | Decision | Why / notes |
+|---|----------|-------------|
+| D-36 | **The phone key bar has a Shift+Tab key (⇧Tab).** It sends Shift+Tab into the terminal through ttyd's xterm, as typed, so the user can switch Claude Code's permission mode from a phone as they can at a keyboard. It is the user's own key press: Rubban still never sends a mode switch itself (R5, `key_sends`), and a mode beyond the default shows on the board at the next hook, as for a switch typed at a keyboard. *Amends FR-012's key list (010).* | Maintainer, 2026-11-01: "How do I send shift+tab? To switch the claude mode", then "Yes pls". |
+
+## 2026-10-31
+
+| # | Decision | Why / notes |
+|---|----------|-------------|
+| D-35 | **A board message may go to a Working session.** The composer (and a workbench notes Send, which goes through it) types into a session that is Working as into an idle one: one bracketed paste, seen in the input box with no dialog on screen, then one Enter. Claude Code takes text submitted mid-turn as a queued message and holds it in the session itself, so the board queues nothing (Principle V). Still refused while a request is pending or a dialog shows (Principle IV). Retry, Compact and Remote Control still wait for idle. Residual risk, accepted: a permission dialog drawn in the milliseconds between the last screen read and the Enter is answered "Yes" by it (MEASURED 2026-11-02, Claude Code 2.1.316: the dialog is on screen about 17 ms before its PermissionRequest hook starts, so Rubban cannot learn of it sooner); about 25 ms per message, so roughly one message in 2,000 at one prompt a minute. Constitution IV v1.8.0, the queued-message exception. *Narrows FR-052's idle-only rule.* | Maintainer, 2026-10-31: "Yes, allow it", after the board refused a mid-conversation message with "The session is busy"; 2026-11-02, after the review measured the risk: "Keep, record risk". |
+
 ## 2026-10-23
 
 | # | Decision | Why / notes |

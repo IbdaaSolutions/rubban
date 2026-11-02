@@ -1,4 +1,15 @@
 <!--
+## Sync Impact Report (v1.8.0, approved by the maintainer 2026-11-02)
+
+**Version Change:** 1.7.0 → 1.8.0 (MINOR: Principle IV gains the queued-message exception)
+**Modified principles:** IV — a board message MAY be typed into a session that is working (Claude
+Code queues it), with its residual risk stated: a permission dialog drawn in the milliseconds
+between the last screen read and the Enter is answered "Yes" by that Enter. Found by the
+014-appearance-halo-matrix review (MEASURED 2026-11-02: Claude Code draws the dialog before its
+PermissionRequest hook starts, so the screen read is the earliest sign); approved by the
+maintainer ("Keep, record risk"). Decision D-35.
+**Templates:** none edited.
+
 ## Sync Impact Report (v1.7.0, approved by the maintainer 2026-10-23)
 
 **Version Change:** 1.6.0 → 1.7.0 (MINOR: the Development Workflow test rules are narrowed)
@@ -190,6 +201,18 @@ each member's own rules, and is outside this principle.
   other session asked. Residual risk, accepted by the owner when enabling it:
   a person pressing keys in the same terminal in the few milliseconds between
   the last read and the key.
+- **The queued-message exception.** A signed-in user's board message (and a
+  file-workbench note sent through it) MAY be typed into a session that is
+  working, for Claude Code to queue. Rubban MUST type it exactly as for an
+  idle session: refused while a request is pending, before the paste and
+  again after it; then one bracketed paste, and one Enter only when the
+  bottom of the screen, read just before the key, shows the pasted text in
+  the input box and no dialog. Retry, Compact, Remote
+  Control and every other action still wait for an idle session. Residual
+  risk, accepted by the maintainer: a permission dialog Claude Code draws in
+  the few milliseconds between that last read and the Enter is answered
+  "Yes" by it (the dialog is drawn before its hook runs, so it cannot be
+  seen sooner).
 - Rubban MUST NOT weaken a member's own permission rules or a
   `crossSessionInbound` choice set by the member or the user.
 
@@ -450,4 +473,4 @@ and Arabic (`ar`), but nothing in code may assume that set or its size.
 - Every plan and review MUST check compliance. Unjustified violations block
   completion.
 
-**Version**: 1.7.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-10-23
+**Version**: 1.8.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-11-02

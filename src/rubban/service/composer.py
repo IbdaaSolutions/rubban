@@ -2,7 +2,8 @@
 
 Measured (E16): a bracketed paste never answers a permission dialog; a bare Enter approves it.
 So delivery is: the session must be idle (Ready to review / Idle — an idle session starts no
-tool calls of its own) -> per-session lock -> one bracketed paste -> look at the screen: the
+tool calls of its own), or for a board message Working (014: Claude Code queues it) with no
+request pending -> per-session lock -> one bracketed paste -> look at the screen: the
 pasted text newly appears in the input box at the bottom of the visible screen (positive
 evidence, research R7: scrollback never counts) and no
 permission/trust dialog is showing -> re-check the state -> exactly one Enter. An unreadable or
@@ -79,6 +80,13 @@ _DIALOG = re.compile(
     r"Do you want to proceed\?|Esc to cancel|Yes, I trust this folder|Do you want to make this edit"
 )
 SENDABLE = {Lane.READY_TO_REVIEW, Lane.IDLE}
+# 014: a board message may also go to a Working session. Claude Code takes text submitted
+# mid-turn as a queued message, held in the session itself (never by the board), and reads it at
+# the next point it can. Retry and Compact still wait for idle. Residual risk, accepted
+# (Constitution IV v1.8.0, D-35): a working session starts tool calls, and a permission dialog
+# drawn between the last screen read and the Enter is answered "Yes" by it. MEASURED 2026-11-02:
+# the dialog is drawn before its PermissionRequest hook starts, so the screen read is the
+# earliest sign there is.
 # C0 controls except tab and newline, DEL, and C1 controls (e.g. ESC, which ends a paste).
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 _PASTE_PLACEHOLDER = "[Pasted text"  # how Claude Code shows a long paste in its input box
@@ -263,7 +271,8 @@ def interrupt_settled(before: str, after: str) -> bool:
 
 
 class _StateChangedError(Exception):
-    """The session left idle between the paste and its Enter: nothing was submitted."""
+    """The session left a sendable state between the paste and its Enter: nothing was
+    submitted."""
 
 
 class _GuardError(Exception):
@@ -589,8 +598,8 @@ class Composer:
         )
 
     @staticmethod
-    def _blocked(lane: Lane) -> Result | None:
-        if lane in SENDABLE:
+    def _blocked(lane: Lane, *, message: bool = False) -> Result | None:
+        if lane in SENDABLE or (message and lane is Lane.WORKING):
             return None
         if lane is Lane.WAITING_ON_ME:
             return Result(Outcome.REFUSED_WAITING, "waiting_on_me")
@@ -616,7 +625,7 @@ class Composer:
         async with self.launch_locks[launch.id], self.locks[key]:
             if (locked := self._lock_block(launch, key)) is not None:
                 return locked
-            return await self._deliver(user_id, launch, text)
+            return await self._deliver(user_id, launch, text, message=True)
 
     async def retry(self, user_id: str, launch: repo.Launch) -> Result:
         """006 R4: type RETRY_TEXT, exactly, into a session Rate-limited now, as a board message
@@ -640,9 +649,14 @@ class Composer:
                 return Result(Outcome.REFUSED_WAITING, "waiting_on_me")
             return await self._deliver(user_id, launch, RETRY_TEXT)
 
-    async def _deliver(self, user_id: str, launch: repo.Launch, text: str) -> Result:
-        """``deliver`` under the session's lock, already held."""
-        blocked = self._blocked(self.lane_of(launch))
+    async def _deliver(
+        self, user_id: str, launch: repo.Launch, text: str, *, message: bool = False
+    ) -> Result:
+        """``deliver`` under the session's lock, already held. A board ``message`` may go to a
+        Working session too, never while a request is pending (Constitution IV)."""
+        blocked = self._blocked(self.lane_of(launch), message=message)
+        if blocked is None and message and repo.pending_request(self.conn, launch.id) is not None:
+            blocked = Result(Outcome.REFUSED_WAITING, "waiting_on_me")
         if blocked is not None:
             self._record(user_id, launch.id, blocked.outcome, text)
             return blocked
@@ -653,7 +667,7 @@ class Composer:
             if before is None:  # the session's screen cannot be read: nothing is pasted
                 self._record(user_id, launch.id, Outcome.FAILED, text)
                 return Result(Outcome.FAILED, "tmux_failed")
-            if not await self._type_and_enter(launch, before, text, command=False):
+            if not await self._type_and_enter(launch, before, text, command=False, message=message):
                 # The text sits in the input box unsent; the user can review it in the session.
                 self._record(user_id, launch.id, Outcome.FAILED, text)
                 return Result(Outcome.FAILED, "not_submitted_dialog")
@@ -959,6 +973,7 @@ class Composer:
         *,
         command: bool = True,
         exact: bool = False,
+        message: bool = False,
     ) -> bool:
         """Text typed like a board message: one bracketed paste, seen in the input box with no
         dialog showing, the session still idle, then one Enter. A ``command`` must start the
@@ -974,7 +989,7 @@ class Composer:
 
         await asyncio.to_thread(guarded_paste)
         await self.sleep(SETTLE_SECONDS)
-        if self._blocked(self.lane_of(launch)) is not None:
+        if self._blocked(self.lane_of(launch), message=message) is not None:
             raise _StateChangedError
         draft: list[bool] = []
 
@@ -1122,7 +1137,7 @@ def block_reason(enabled: bool, lane: Lane, *, locked: bool = False) -> str | No
         return "locked"
     if not enabled:
         return "composer_disabled"
-    blocked = Composer._blocked(lane)  # pyright: ignore[reportPrivateUsage]  # same module
+    blocked = Composer._blocked(lane, message=True)  # pyright: ignore[reportPrivateUsage]
     return blocked.code if blocked else None
 
 

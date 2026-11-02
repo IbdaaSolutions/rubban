@@ -34,7 +34,7 @@ Expected: everything passes. The palettes test now covers 6 palettes × 2 modes,
 3. Open Appearance:
    - The preview shows a tool card and a needs-you notice with halos.
    - Pick Matrix, then Dark, then Light: the board and preview re-colour at once.
-4. Untick Cloud halo: the preview halos go. Tick Comic style: the halo note says "Hidden while Comic style is on".
+4. Untick Glow around pop-ups: the preview halos go. Choose Comic style with the glow on: the board turns comic and the floating surfaces still glow.
 5. Close the dialog: focus returns to the account button. Reload: the choices persist.
 6. Open a terminal in Overlay form:
    - While it connects there is no halo.

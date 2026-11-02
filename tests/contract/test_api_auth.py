@@ -113,7 +113,9 @@ def test_public_routes_work_without_a_session(env: Env) -> None:
         loc["code"]: loc["dir"] for loc in env.client.get("/api/v1/locales").json()["locales"]
     }
     assert locales["ar"] == "rtl" and locales["en"] == "ltr"
-    assert env.client.get("/i18n/ar/cli.json").status_code == 200
+    served = env.client.get("/i18n/ar/cli.json")
+    assert served.status_code == 200
+    assert served.headers["cache-control"] == "no-cache"  # an upgrade's new keys reach the board
     assert env.client.get("/i18n/ar/_review.json").status_code == 404  # metadata is not served
     assert env.client.get("/i18n/zz/cli.json").status_code == 404
 
@@ -368,6 +370,15 @@ def test_palette_is_read_and_saved_through_me(env: Env) -> None:
         assert env.client.get("/api/v1/me").json()["comic"] is comic
     r = env.client.patch("/api/v1/me", json={"comic": 1}, headers={"x-rubban-csrf": csrf})
     assert r.status_code == 400
+    # 014: the Cloud halo, on until turned off, a boolean only; Matrix is a palette.
+    assert env.client.get("/api/v1/me").json()["halo"] is True
+    for body in ({"halo": False}, {"palette": "matrix"}):
+        r = env.client.patch("/api/v1/me", json=body, headers={"x-rubban-csrf": csrf})
+        assert r.status_code == 200
+    me = env.client.get("/api/v1/me").json()
+    assert (me["halo"], me["palette"]) == (False, "matrix")
+    r = env.client.patch("/api/v1/me", json={"halo": "false"}, headers={"x-rubban-csrf": csrf})
+    assert r.status_code == 400 and env.client.get("/api/v1/me").json()["halo"] is False
 
 
 @pytest.mark.parametrize("palette", ["neon", "Ember", "", " slate"])

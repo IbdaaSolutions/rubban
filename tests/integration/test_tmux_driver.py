@@ -158,7 +158,9 @@ def test_sessions_never_inherit_a_remote_control_id(
 ) -> None:
     """Measured (002 research F-rc): a hook saw the launching shell's own Remote Control id,
     inherited through the environment. Rubban's Claude windows start without it, whatever the
-    tmux server or the launching process carries."""
+    tmux server or the launching process carries. Nor with TMUX_PANE: a user's terminal-status
+    hook that sees it waits for a terminal on the pane, and none is attached (measured
+    2026-10-31). TMUX stays: Claude Code registers for messages between sessions only with it."""
     monkeypatch.setenv("CLAUDE_CODE_BRIDGE_SESSION_ID", "session_01LaunchingShellsOwn")
     tmux.create_session(
         name="rub_demo_api", workspace="demo", member="api", cwd=tmp_path,
@@ -170,7 +172,10 @@ def test_sessions_never_inherit_a_remote_control_id(
         check=True,
     )  # fmt: skip
     seen = {name: tmp_path / f"{name}.txt" for name in ("first", "c2")}
-    probe = 'printf %s "${CLAUDE_CODE_BRIDGE_SESSION_ID-unset}" > "$0"; sleep 30'
+    probe = (
+        'printf %s "${CLAUDE_CODE_BRIDGE_SESSION_ID-unset}${TMUX_PANE-}${TMUX:++tmux}" > "$0";'
+        " sleep 30"
+    )
     tmux.create_session(
         name="rub_demo_web", workspace="demo", member="web", cwd=tmp_path,
         window="claude", argv=["sh", "-c", probe, str(seen["first"])],
@@ -181,7 +186,7 @@ def test_sessions_never_inherit_a_remote_control_id(
     )  # fmt: skip
     for out in seen.values():
         assert _wait(lambda out=out: out.exists() and out.read_text() != "")
-        assert out.read_text() == "unset"
+        assert out.read_text() == "unset+tmux"
 
 
 def test_partner_shells_live_on_their_own_tmux_server(  # 007 review P1

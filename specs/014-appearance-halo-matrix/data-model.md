@@ -31,7 +31,7 @@ Applied on `<html>`:
 | Surface | Tone | When |
 |---------|------|------|
 | Command palette dialog | `tool` | always while open |
-| Terminal, Overlay window form | `tool` | while its frame is shown; none while a notice shows (opening, off, failed); claims nothing about session health |
+| Terminal, Overlay and Floating window | `tool` | while its frame is shown; none while a notice shows (opening, off, failed); claims nothing about session health |
 | Needs you overlay | `needs` | `view.kind === "item"` and the board is online; none for loading, held (read reply), gone (answered or expired) or offline |
 | Needs you inline card | `needs` | rendered from the live queue: present only while waiting |
 | Appearance preview samples | `tool` / `needs` | always (they are labelled samples) |
@@ -39,3 +39,16 @@ Applied on `<html>`:
 ## Save state (Header, not stored)
 
 `failed: Set<"theme"|"locale"|"palette"|"comic"|"halo">`. Each field enters the set when a write carrying it fails and leaves it when a later write carrying it succeeds. The note shows while the set is not empty.
+
+## Per device (browser storage, not sent anywhere)
+
+| Key | Values | Default |
+|-----|--------|---------|
+| `rubban.terminal.place` (010) | docked, overlay, floating (014) | docked |
+| `rubban.terminal.opacity.v2` | whole percent, 80–100 | 98 |
+
+## Palette token added
+
+`--terminal-ground` in every palette block: the Floating terminal's own very dark ground (also set as
+the xterm's background through the same-origin bridge). Terminal ink and dim text are AA on it, also when
+composited at the minimum opacity over a white board.

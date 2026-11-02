@@ -1,6 +1,6 @@
-/* Rubban design tokens (010): five palettes, each light and dark, on one token contract.
+/* Rubban design tokens (010): six palettes, each light and dark, on one token contract.
 
-   - data-palette on <html> picks the palette (ember, slate, tide, candy, pop); data-theme picks light or
+   - data-palette on <html> picks the palette (ember, slate, tide, candy, pop, matrix); data-theme picks light or
      dark, and without it the system decides. Ember also sits on bare :root, so a board with no
      palette attribute is Ember.
    - Planes form one ladder, from the frame in: chrome (header, icon navigation, footer, tabs)
@@ -19,6 +19,9 @@
    - Candy: flat bright fills on a crisp pale canvas, a yellow primary; links in blue, needs-you
      in orange, working in violet, pink and cyan bubbles.
    - Pop: Candy without pink (a mint Lead bubble, a blue focus ring, no pink identity).
+   - Matrix (014): a terminal's green. Dark is near-black green-tinted planes and a phosphor-green
+     accent; light is pale terminal paper and a deep-green accent. Needs you is amber, working
+     cyan, ready chartreuse and error pink-red, each clear of the green.
    - Comic style is not a palette: data-comic on <html> gives any palette ink outlines, hard
      shadows and bold type (comic.css). Its hard shadows use --comic-shadow-color, set in every
      block: the ink in light, a visible mid tone in dark.
@@ -62,6 +65,9 @@
   --terminal-cursor: #5cc3be; /* ttyd draws these three itself: service/terminal.py, tested */
   --backdrop: rgb(5 7 10 / 0.6);
   --terminal-dim: #8fa3ae; /* secondary text on terminal-bg: the folder under a command (7:1) */
+  /* --terminal-ground (014, in every palette block): the Floating terminal's own ground, a very
+     dark tint of the palette (xterm is given it too, so frame and cloud match); --terminal-ink
+     and --terminal-dim stay AA on it (palettes.test.tsx). */
 
   /* pane widths (005): extra screen goes to panes, never to message text */
   --measure: 70ch;
@@ -90,6 +96,9 @@
   --swatch-pop-1: #0b0b0f;
   --swatch-pop-2: #ffd60a;
   --swatch-pop-3: #38c8ff;
+  --swatch-matrix-1: #0d1c12;
+  --swatch-matrix-2: #4dff7c;
+  --swatch-matrix-3: #ffb43d;
 
   /* Ember, light (the default palette) */
   --chrome: #d8d4ce;
@@ -138,6 +147,7 @@
   --panel-shadow: 0 -6px 18px rgb(28 24 18 / 0.1);
   --card-shadow: 0 1px 2px rgb(28 24 18 / 0.12), 0 3px 10px rgb(28 24 18 / 0.07);
   --comic-shadow-color: var(--ink);
+  --terminal-ground: #15110e;
 }
 
 /* Ember, dark: the system's dark, unless light was chosen, and the dark choice */
@@ -189,6 +199,7 @@
     --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
     --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
     --comic-shadow-color: #787f89;
+    --terminal-ground: #15110e;
   }
 }
 
@@ -239,6 +250,7 @@
   --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
   --comic-shadow-color: #787f89;
+  --terminal-ground: #15110e;
 }
 
 /* Slate, light */
@@ -289,6 +301,7 @@
   --panel-shadow: 0 -6px 18px rgb(28 24 18 / 0.1);
   --card-shadow: 0 1px 2px rgb(28 24 18 / 0.12), 0 3px 10px rgb(28 24 18 / 0.07);
   --comic-shadow-color: var(--ink);
+  --terminal-ground: #0c1424;
 }
 
 /* Slate, dark: the system's dark, unless light was chosen, and the dark choice */
@@ -340,6 +353,7 @@
     --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
     --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
     --comic-shadow-color: #6b819f;
+    --terminal-ground: #0c1424;
   }
 }
 
@@ -390,6 +404,7 @@
   --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
   --comic-shadow-color: #6b819f;
+  --terminal-ground: #0c1424;
 }
 
 /* Tide, light */
@@ -440,6 +455,7 @@
   --panel-shadow: 0 -4px 14px rgb(19 41 61 / 0.08);
   --card-shadow: none;
   --comic-shadow-color: var(--ink);
+  --terminal-ground: #071a1d;
 }
 
 /* Tide, dark: the system's dark, unless light was chosen, and the dark choice */
@@ -491,6 +507,7 @@
     --panel-shadow: 0 -6px 18px rgb(0 0 0 / 0.38);
     --card-shadow: none;
     --comic-shadow-color: #5d7889;
+    --terminal-ground: #071a1d;
   }
 }
 
@@ -541,6 +558,7 @@
   --panel-shadow: 0 -6px 18px rgb(0 0 0 / 0.38);
   --card-shadow: none;
   --comic-shadow-color: #5d7889;
+  --terminal-ground: #071a1d;
 }
 
 /* Candy, light: a crisp pale canvas, flat saturated fills: sunny yellow for the primary action
@@ -592,6 +610,7 @@
   --panel-shadow: 0 -6px 18px rgb(11 11 15 / 0.1);
   --card-shadow: 0 1px 2px rgb(11 11 15 / 0.12), 0 3px 10px rgb(11 11 15 / 0.07);
   --comic-shadow-color: var(--ink);
+  --terminal-ground: #110d2a;
 }
 
 /* Candy, dark: the system's dark, unless light was chosen, and the dark choice */
@@ -643,6 +662,7 @@
     --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
     --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
     --comic-shadow-color: #6d76a8;
+    --terminal-ground: #110d2a;
   }
 }
 
@@ -693,6 +713,7 @@
   --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
   --comic-shadow-color: #6d76a8;
+  --terminal-ground: #110d2a;
 }
 
 /* Pop, light: Candy's fills with no pink: the Lead's bubble is mint, the focus ring a strong
@@ -744,6 +765,7 @@
   --panel-shadow: 0 -6px 18px rgb(11 11 15 / 0.1);
   --card-shadow: 0 1px 2px rgb(11 11 15 / 0.12), 0 3px 10px rgb(11 11 15 / 0.07);
   --comic-shadow-color: var(--ink);
+  --terminal-ground: #0d1030;
 }
 
 /* Pop, dark: the system's dark, unless light was chosen, and the dark choice */
@@ -795,6 +817,7 @@
     --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
     --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
     --comic-shadow-color: #6d76a8;
+    --terminal-ground: #0d1030;
   }
 }
 
@@ -845,6 +868,163 @@
   --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
   --comic-shadow-color: #6d76a8;
+  --terminal-ground: #0d1030;
+}
+
+/* Matrix, light (014): pale terminal paper, a deep-green accent; amber, cyan, chartreuse and
+   pink-red for state, each clear of the green. */
+:root[data-palette="matrix"] {
+  --chrome: #ffffff;
+  --bg: #dfeee3;
+  --rail: #c9dccf;
+  --surface: #ffffff;
+  --raised: #e3eee6;
+  --sunk: #e1ebe4;
+  --strip: #d5e5da;
+  --panel: #ffffff;
+  --hover: #eef6f0;
+  --line: #7f9a87;
+  --line-strong: #557060;
+  --control-line: #4a6652;
+  --ink: #0b1f12;
+  --ink-soft: #2f4a38;
+  --accent: #08602a;
+  --accent-fill: #0f7a37;
+  --accent-ink: #ffffff;
+  --accent-soft: #c8ecd2;
+  --focus: #157a3a;
+  --brand: #08602a;
+  --selected-rule: #0b1f12;
+  --attention: #8a4b00;
+  --attention-bg: #f8d394;
+  --error: #a80f3a;
+  --error-bg: #fbe1e6;
+  --msg-agent: var(--surface);
+  --msg-lead: #b5e3c3;
+  --msg-mine: #b3dcea;
+  --msg-mine-line: #4f8aa0;
+  --lane-working: #005c6e;
+  --lane-waiting: #8a4b00;
+  --lane-ready: #466000;
+  --lane-idle: #4a5a4f;
+  --lane-offline: #575757;
+  --lane-unknown: #575757;
+  --id-lead: #0b1f12;
+  --id-1: #0a7a3a;
+  --id-2: #6b2fc0;
+  --id-3: #00727f;
+  --id-4: #8a5a00;
+  --id-5: #1f5fd0;
+  --id-6: #b0204f;
+  --shadow: 0 12px 32px rgb(11 31 18 / 0.16), 0 2px 6px rgb(11 31 18 / 0.1);
+  --panel-shadow: 0 -6px 18px rgb(11 31 18 / 0.1);
+  --card-shadow: 0 1px 2px rgb(11 31 18 / 0.12), 0 3px 10px rgb(11 31 18 / 0.07);
+  --comic-shadow-color: var(--ink);
+  --terminal-ground: #06140c;
+}
+
+/* Matrix, dark: the system's dark, unless light was chosen, and the dark choice. Near-black green
+   planes and a phosphor-green accent. */
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="matrix"]:not([data-theme="light"]) {
+    --chrome: #040806;
+    --bg: #0d1c12;
+    --rail: #142a1c;
+    --surface: #1b3726;
+    --raised: #244633;
+    --sunk: #07100a;
+    --strip: #07100a;
+    --panel: #163020;
+    --hover: #1a3524;
+    --line: #3f6b4f;
+    --line-strong: #5f8f70;
+    --control-line: #7fb390;
+    --ink: #d4f5dc;
+    --ink-soft: #a3cfae;
+    --accent: #4dff7c;
+    --accent-fill: #3ddc6a;
+    --accent-ink: #03140a;
+    --accent-soft: #123d22;
+    --focus: #5cff8a;
+    --brand: #4dff7c;
+    --selected-rule: #4dff7c;
+    --attention: #ffb43d;
+    --attention-bg: #3a2a08;
+    --error: #ff6b8a;
+    --error-bg: #3d1420;
+    --msg-agent: var(--surface);
+    --msg-lead: #173a2a;
+    --msg-mine: #0f3540;
+    --msg-mine-line: #4f8f8a;
+    --lane-working: #4fd8ff;
+    --lane-waiting: #ffb43d;
+    --lane-ready: #c6f53d;
+    --lane-idle: #c4d8ca;
+    --lane-offline: #a3b5a8;
+    --lane-unknown: #a3b5a8;
+    --id-lead: #e3f7e8;
+    --id-1: #5cff8a;
+    --id-2: #c6a0ff;
+    --id-3: #4fd8ff;
+    --id-4: #ffb43d;
+    --id-5: #ff8fb1;
+    --id-6: #e6ff5c;
+    --shadow: 0 14px 36px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.45);
+    --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
+    --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
+    --comic-shadow-color: #5f8f70;
+    --terminal-ground: #06140c;
+  }
+}
+
+:root[data-palette="matrix"][data-theme="dark"] {
+  --chrome: #040806;
+  --bg: #0d1c12;
+  --rail: #142a1c;
+  --surface: #1b3726;
+  --raised: #244633;
+  --sunk: #07100a;
+  --strip: #07100a;
+  --panel: #163020;
+  --hover: #1a3524;
+  --line: #3f6b4f;
+  --line-strong: #5f8f70;
+  --control-line: #7fb390;
+  --ink: #d4f5dc;
+  --ink-soft: #a3cfae;
+  --accent: #4dff7c;
+  --accent-fill: #3ddc6a;
+  --accent-ink: #03140a;
+  --accent-soft: #123d22;
+  --focus: #5cff8a;
+  --brand: #4dff7c;
+  --selected-rule: #4dff7c;
+  --attention: #ffb43d;
+  --attention-bg: #3a2a08;
+  --error: #ff6b8a;
+  --error-bg: #3d1420;
+  --msg-agent: var(--surface);
+  --msg-lead: #173a2a;
+  --msg-mine: #0f3540;
+  --msg-mine-line: #4f8f8a;
+  --lane-working: #4fd8ff;
+  --lane-waiting: #ffb43d;
+  --lane-ready: #c6f53d;
+  --lane-idle: #c4d8ca;
+  --lane-offline: #a3b5a8;
+  --lane-unknown: #a3b5a8;
+  --id-lead: #e3f7e8;
+  --id-1: #5cff8a;
+  --id-2: #c6a0ff;
+  --id-3: #4fd8ff;
+  --id-4: #ffb43d;
+  --id-5: #ff8fb1;
+  --id-6: #e6ff5c;
+  --shadow: 0 14px 36px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.45);
+  --panel-shadow: 0 -8px 22px rgb(0 0 0 / 0.45);
+  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.28);
+  --comic-shadow-color: #5f8f70;
+  --terminal-ground: #06140c;
 }
 
 /* A system asking for more contrast gets the stronger line in every palette (010 edge cases). */
