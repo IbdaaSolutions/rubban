@@ -3,6 +3,7 @@ window, and two viewers of one member never switch each other or the session its
 
 from __future__ import annotations
 
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -19,10 +20,13 @@ def _windows(socket: str) -> dict[str, str]:
 
 
 def _viewer(argv: list[str]) -> subprocess.Popen[bytes]:
-    # `script` gives tmux the terminal a real viewer (ttyd, a shell) would.
+    # `script` gives tmux the terminal a real viewer (ttyd, a shell) would, and TERM is set as
+    # ttyd sets it: without one (CI, an agent's shell) tmux refuses to attach ("open terminal
+    # failed: terminal does not support clear") and no viewer session ever appears.
     return subprocess.Popen(
         ["script", "-q", "/dev/null", *argv],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env={**os.environ, "TERM": "xterm-256color"},
     )  # fmt: skip
 
 
