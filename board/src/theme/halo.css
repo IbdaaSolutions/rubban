@@ -1,0 +1,348 @@
+/* Cloud halo (014): a palette-driven glow around what floats, so it seems to rise out of a cloud
+   of the board's own colours. One idea, kept cheap and truthful:
+   - A surface opts in with data-halo-tone, set from observed state (data-model.md): "tool" (the
+     command palette, the Overlay terminal while its frame shows) takes the palette's main action
+     colour; "needs" (the Needs you overlay and notices, only while an item waits) takes its
+     needs-you colour. data-halo-size="sm" is the tighter halo for surfaces in a scrolling frame.
+   - Layered box-shadows on the surface itself (research R1): no extra elements, no blur filter,
+     no translucency. The surface keeps its own opaque background (FR-007); the first layer is its
+     existing shadow, then a rim, two offset tints and a wide mist below.
+   - Colours are only color-mix() of palette tokens and transparent (FR-002). Dark mode uses
+     higher alphas, so the tint reads as light on a dark plane; light mode lower ones, so it reads
+     as a tinted cloud, never a grey shadow (FR-004). The mode follows tokens.css's selectors.
+   - It blooms once (--halo-k from 0 to 1 over 1.1s) and is then still (FR-005, FR-008); under
+     reduced motion it simply appears.
+   - Off when the user turned it off (data-halo="off"), when the system asks for more contrast and
+     under forced colours (FR-006). Independent of Comic style: with both, the board is comic and
+     what floats shows the halo instead of comic's hard shadow. A browser without color-mix()
+     keeps the plain shadow.
+   - The cloud terminal (FR-001a) is the Floating terminal's own look, not this effect: see the
+     end of this file. The Overlay window gets the ordinary "tool" halo.
+   Offsets mirror in right-to-left (--halo-dx), so the cloud has no side of its own. */
+
+@property --halo-k {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+@keyframes halo-bloom {
+  from {
+    --halo-k: 0;
+  }
+
+  to {
+    --halo-k: 1;
+  }
+}
+
+@supports (color: color-mix(in oklab, red, blue)) {
+  /* --- meanings and levels -------------------------------------------------------------------- */
+
+  [data-halo-tone="tool"] {
+    --halo-tone: var(--accent-fill);
+    --halo-partner: var(--accent);
+  }
+
+  [data-halo-tone="needs"] {
+    --halo-tone: var(--attention);
+    --halo-partner: color-mix(in oklch, var(--attention), var(--ink) 30%);
+  }
+
+  /* light: a soft tinted cloud on the page */
+  [data-halo-tone] {
+    --halo-base: var(--shadow); /* the surface's own shadow, under the halo */
+    --halo-dx: 1;
+    --halo-rim: 34%;
+    --halo-a: 24%;
+    --halo-b: 18%;
+    --halo-mist: 16%;
+  }
+
+  [data-halo-tone]:dir(rtl) {
+    --halo-dx: -1;
+  }
+
+  /* With Comic style the board is comic, but what floats shows the halo instead of comic's hard
+     offset shadow (comic.css forces --shadow); its ink outline stays. */
+  :root[data-comic] [data-halo-tone] {
+    --halo-base: 0 0 transparent;
+  }
+
+  /* dark: the system's dark, unless light was chosen, and the dark choice */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) [data-halo-tone] {
+      --halo-rim: 46%;
+      --halo-a: 36%;
+      --halo-b: 28%;
+      --halo-mist: 22%;
+    }
+  }
+
+  :root[data-theme="dark"] [data-halo-tone] {
+    --halo-rim: 46%;
+    --halo-a: 36%;
+    --halo-b: 28%;
+    --halo-mist: 22%;
+  }
+
+  /* --- the halo, where it may be drawn -------------------------------------------------------- */
+
+  @media not ((prefers-contrast: more) or (forced-colors: active)) {
+    :root:not([data-halo="off"]) [data-halo-tone] {
+      box-shadow:
+        var(--halo-base),
+        0 0 0 1px color-mix(in oklab, var(--halo-tone) calc(var(--halo-rim) * var(--halo-k)), transparent),
+        calc(-16px * var(--halo-dx)) -8px 40px -6px color-mix(in oklab, var(--halo-tone) calc(var(--halo-a) * var(--halo-k)), transparent),
+        calc(20px * var(--halo-dx)) 12px 52px -4px color-mix(in oklab, var(--halo-partner) calc(var(--halo-b) * var(--halo-k)), transparent),
+        0 30px 96px 4px color-mix(in oklab, var(--halo-tone) calc(var(--halo-mist) * var(--halo-k)), transparent);
+    }
+
+    /* Inside a scrolling frame (the Needs you notices, the Appearance preview): the same layers,
+       close in, so the frame's padding holds them (FR-009). */
+    :root:not([data-halo="off"]) [data-halo-tone][data-halo-size="sm"] {
+      box-shadow:
+        0 0 0 1px color-mix(in oklab, var(--halo-tone) calc(var(--halo-rim) * var(--halo-k)), transparent),
+        calc(-5px * var(--halo-dx)) -2px 12px -3px color-mix(in oklab, var(--halo-tone) calc(var(--halo-a) * var(--halo-k)), transparent),
+        calc(6px * var(--halo-dx)) 4px 14px -3px color-mix(in oklab, var(--halo-partner) calc(var(--halo-b) * var(--halo-k)), transparent),
+        0 6px 14px -6px color-mix(in oklab, var(--halo-tone) calc(var(--halo-mist) * var(--halo-k)), transparent);
+    }
+
+    /* --- the bloom, once ------------------------------------------------------------------------ */
+
+    @media (prefers-reduced-motion: no-preference) {
+      :root:not([data-halo="off"]) [data-halo-tone] {
+        animation: halo-bloom 1.1s var(--ease) both;
+      }
+    }
+  }
+}
+
+/* --- the cloud terminal: the Floating place (014 FR-001a) --------------------------------------
+
+   The look of that place, whatever the effect chosen; only more contrast and forced colours turn
+   it back into the plain bordered window (app.css). The window has no box of its own:
+   - Its ground is the palette's very dark tint (--terminal-ground, tokens.css) once xterm has been
+     given it too (data-ground="palette", TerminalSheet.tsx), else --terminal-bg: the frame and
+     the cloud are always the same colour, so the frame's rectangle is never seen.
+   - The window's background is that ground under the whole box (the text keeps a dark ground
+     under every glyph; the padding keeps it well inside the cloud). ::before is the cloud: a
+     rounded solid core (box + 72px, 96px corners, so the corners are covered too) and nine blobs
+     of the ground around it, some pushing 40px out, some 180px, blurred together into a lumpy
+     cumulus outline with no straight run along the window's edges. Their sizes and places are
+     drawn at random once per opening (--cloud-s*, --cloud-p*, TerminalSheet.tsx), only ever
+     adding to the core, so each opening looks a little different and none is thinner.
+   - ::after, behind, is the palette's colour: lobes of --accent-fill and --accent in the gaps
+     between the bulges, kept apart so they never mix to grey; on a light board also a pale wash
+     of the palette, so the dark hands over to a coloured mist on paper, not a smudge. Only while
+     the frame shows (data-halo-cloud="lit": a notice claims nothing).
+   - While it is moved or resized, or the screen is, the blurred layers fade out to a stand-in of
+     the same shape's core (a rounded spread shadow), so nothing re-rasters per frame and the
+     swap is quiet (a foldable flickered).
+   Text, cursor and frame colours are untouched; the window's opacity is the user's
+   (--terminal-window-opacity, app.css), as for Overlay. */
+
+@media not ((prefers-contrast: more) or (forced-colors: active)) {
+  .terminal-window[data-halo-cloud] {
+    /* light: the dark cloud hands over to a pale palette mist */
+    --cloud-ground: var(--terminal-bg);
+    --cloud-blur: 40px;
+    --cloud-a: 46%;
+    --cloud-b: 30%;
+    --cloud-wash: 62%;
+    /* this opening's draw (TerminalSheet.tsx sets them; 0..1), the middle until it does */
+    --cloud-s1: 0.5;
+    --cloud-s2: 0.5;
+    --cloud-s3: 0.5;
+    --cloud-s4: 0.5;
+    --cloud-s5: 0.5;
+    --cloud-s6: 0.5;
+    --cloud-s7: 0.5;
+    --cloud-s8: 0.5;
+    --cloud-s9: 0.5;
+    --cloud-p1: 0.5;
+    --cloud-p2: 0.5;
+    --cloud-p3: 0.5;
+    --cloud-p4: 0.5;
+    --cloud-p5: 0.5;
+    isolation: isolate;
+    overflow: visible;
+    border-color: transparent;
+    border-radius: 0;
+    box-shadow: none;
+    /* The text sits well inside the cloud, never at its edge: a margin of solid ground all round,
+       so the mist starts far from the last column and the first line. */
+    padding-block: var(--space-3) var(--space-6);
+    padding-inline: var(--space-6);
+    background: var(--cloud-ground);
+    transition: box-shadow 140ms var(--ease);
+  }
+
+  .terminal-window[data-halo-cloud][data-ground="palette"] {
+    --cloud-ground: var(--terminal-ground);
+  }
+
+  .terminal-window[data-halo-cloud] > .terminal-frame {
+    background: var(--cloud-ground);
+  }
+
+  /* dark: dark into the palette's glow; no pale wash */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .terminal-window[data-halo-cloud] {
+      --cloud-blur: 36px;
+      --cloud-a: 42%;
+      --cloud-b: 34%;
+      --cloud-wash: 0%;
+    }
+  }
+
+  :root[data-theme="dark"] .terminal-window[data-halo-cloud] {
+    --cloud-blur: 36px;
+    --cloud-a: 42%;
+    --cloud-b: 34%;
+    --cloud-wash: 0%;
+  }
+
+  .terminal-window[data-halo-cloud]::before,
+  .terminal-window[data-halo-cloud][data-halo-cloud="lit"]::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    will-change: opacity; /* its own layer: moved, not repainted, as the window moves */
+    transition: opacity 140ms var(--ease);
+  }
+
+  /* The cloud past the box (::before is inset 260px, so the box sits 260px in from each side): the
+     rounded core keeps the box and its corners on whole ground (it runs 72px past the edges and
+     some 60px past each corner, over 2 blurs), and the blobs pile on top of it into a cumulus
+     outline. A filter, not shadows: Chrome draws large shadow blurs in patches with straight
+     edges. */
+  .terminal-window[data-halo-cloud]::before {
+    inset: -260px;
+    z-index: -1;
+    background:
+      /* the core: box + 104px, 128px corners (two bars and four circles), whatever the draw: the
+         box edge sits 2.5 blurs inside it, so no opening ever shows it */
+      linear-gradient(var(--cloud-ground), var(--cloud-ground)) center / calc(100% - 312px - 256px) calc(100% - 312px) no-repeat,
+      linear-gradient(var(--cloud-ground), var(--cloud-ground)) center / calc(100% - 312px) calc(100% - 312px - 256px) no-repeat,
+      radial-gradient(circle 128px at 284px 284px, var(--cloud-ground) 98%, transparent),
+      radial-gradient(circle 128px at calc(100% - 284px) 284px, var(--cloud-ground) 98%, transparent),
+      radial-gradient(circle 128px at 284px calc(100% - 284px), var(--cloud-ground) 98%, transparent),
+      radial-gradient(circle 128px at calc(100% - 284px) calc(100% - 284px), var(--cloud-ground) 98%, transparent),
+      /* the corners, each its own size */
+      radial-gradient(calc(110px + var(--cloud-s1) * 90px) calc(100px + var(--cloud-s1) * 80px) at calc(250px - var(--cloud-s2) * 30px) 260px, var(--cloud-ground) 55%, transparent),
+      radial-gradient(calc(100px + var(--cloud-s2) * 90px) calc(120px + var(--cloud-s3) * 70px) at calc(100% - 260px) calc(250px - var(--cloud-s4) * 30px), var(--cloud-ground) 55%, transparent),
+      radial-gradient(calc(120px + var(--cloud-s3) * 80px) calc(100px + var(--cloud-s5) * 80px) at 260px calc(100% - 250px + var(--cloud-s6) * 20px), var(--cloud-ground) 55%, transparent),
+      radial-gradient(calc(100px + var(--cloud-s4) * 100px) calc(110px + var(--cloud-s1) * 70px) at calc(100% - 250px + var(--cloud-s7) * 20px) calc(100% - 260px), var(--cloud-ground) 55%, transparent),
+      /* along the edges, at this opening's places */
+      radial-gradient(calc(140px + var(--cloud-s5) * 120px) calc(80px + var(--cloud-s5) * 70px) at calc(260px + (0.18 + 0.24 * var(--cloud-p1)) * (100% - 520px)) calc(250px - var(--cloud-s8) * 20px), var(--cloud-ground) 55%, transparent),
+      radial-gradient(calc(160px + var(--cloud-s7) * 120px) calc(70px + var(--cloud-s7) * 80px) at calc(260px + (0.3 + 0.4 * var(--cloud-p3)) * (100% - 520px)) calc(100% - 255px), var(--cloud-ground) 55%, transparent),
+      radial-gradient(calc(70px + var(--cloud-s8) * 90px) calc(110px + var(--cloud-s8) * 70px) at calc(250px - var(--cloud-s9) * 20px) calc(260px + (0.18 + 0.22 * var(--cloud-p4)) * (100% - 520px)), var(--cloud-ground) 55%, transparent),
+      radial-gradient(calc(50px + var(--cloud-s6) * 70px) calc(90px + var(--cloud-s2) * 80px) at 255px calc(260px + (0.62 + 0.22 * var(--cloud-p5)) * (100% - 520px)), var(--cloud-ground) 55%, transparent),
+      radial-gradient(calc(60px + var(--cloud-s9) * 100px) calc(130px + var(--cloud-s9) * 110px) at calc(100% - 255px) calc(260px + (0.25 + 0.5 * var(--cloud-p5)) * (100% - 520px)), var(--cloud-ground) 55%, transparent);
+    filter: blur(var(--cloud-blur));
+  }
+
+  /* The head and the key bar sit on the ground, with no divider: the window's own controls in the
+     terminal's colours (AA on every ground, palettes.test.tsx), every one still a control. */
+  .terminal-window[data-halo-cloud] > :is(.terminal-head, .terminal-keys) {
+    border-block: 0;
+    background: transparent;
+    color: var(--terminal-ink);
+  }
+
+  .terminal-window[data-halo-cloud] :is(.terminal-title, .terminal-size-now, .terminal-unavailable) {
+    color: var(--terminal-ink);
+  }
+
+  .terminal-window[data-halo-cloud] .terminal-hint {
+    color: var(--terminal-dim);
+  }
+
+  /* Secondary controls are quiet (dim, no edge); Close keeps an edge; the place chosen is clear:
+     its check and weight (never colour alone); nothing is drawn behind them, so they sit plainly
+     in the cloud. */
+  .terminal-window[data-halo-cloud] > :is(.terminal-head, .terminal-keys) .button {
+    border-color: transparent;
+    background: transparent;
+    color: var(--terminal-dim);
+  }
+
+  .terminal-window[data-halo-cloud] > .terminal-head .terminal-close {
+    border-color: var(--terminal-dim);
+    color: var(--terminal-ink);
+  }
+
+  .terminal-window[data-halo-cloud] > .terminal-head .terminal-place-option[aria-pressed="true"] {
+    color: var(--terminal-ink);
+  }
+
+  .terminal-window[data-halo-cloud] :focus-visible {
+    outline-color: var(--terminal-cursor);
+  }
+
+  .terminal-window[data-halo-cloud] .terminal-resize::after {
+    border-color: var(--terminal-dim);
+  }
+
+  @supports (color: color-mix(in oklab, red, blue)) {
+    .terminal-window[data-halo-cloud] > :is(.terminal-head, .terminal-keys) .button:hover:not(:disabled) {
+      background: color-mix(in oklab, var(--terminal-ink) 12%, transparent);
+      color: var(--terminal-ink);
+    }
+
+    .terminal-window[data-halo-cloud] > .terminal-head .button:disabled {
+      color: color-mix(in oklab, var(--terminal-dim) 55%, transparent);
+    }
+
+    /* The palette's colour, in the gaps between the bulges: --accent-fill above, --accent below
+       and at the end, kept apart; on a light board over a pale wash of the palette. */
+    .terminal-window[data-halo-cloud][data-halo-cloud="lit"]::after {
+      inset: -260px;
+      z-index: -2;
+      background:
+        radial-gradient(240px 150px at calc(260px + (0.4 * var(--cloud-p2) + 0.05) * (100% - 520px)) 120px, color-mix(in oklab, var(--accent-fill) var(--cloud-a), transparent), transparent),
+        radial-gradient(260px 160px at calc(260px + (0.45 + 0.45 * var(--cloud-p1)) * (100% - 520px)) calc(100% - 110px), color-mix(in oklab, var(--accent) var(--cloud-b), transparent), transparent),
+        radial-gradient(150px 240px at calc(100% - 110px) calc(260px + (0.1 + 0.3 * var(--cloud-p4)) * (100% - 520px)), color-mix(in oklab, var(--accent) var(--cloud-b), transparent), transparent),
+        radial-gradient(closest-side, color-mix(in oklab, var(--accent-soft) var(--cloud-wash), transparent) 60%, transparent);
+      filter: blur(44px);
+    }
+  }
+
+  /* Moving or resizing (the window's, or the screen's): the blurred layers fade out and the
+     stand-in below shows, so nothing re-rasters per frame; they return after. */
+  .terminal-window[data-halo-cloud]:is(.is-moving, [data-settling])::before,
+  .terminal-window[data-halo-cloud]:is(.is-moving, [data-settling])::after {
+    opacity: 0;
+  }
+
+  /* The stand-in: the core and four lumps at this opening's sizes, from shadows (cheap to redraw;
+     each blur 64px at most, below where Chrome's patches show), so the swap is quiet. */
+  .terminal-window[data-halo-cloud]:is(.is-moving, [data-settling]) {
+    box-shadow:
+      0 0 40px 104px var(--cloud-ground),
+      calc(-24px - var(--cloud-s1) * 40px) calc(-20px - var(--cloud-s2) * 30px) 64px 60px var(--cloud-ground),
+      calc(24px + var(--cloud-s3) * 40px) calc(-12px - var(--cloud-s4) * 30px) 64px 52px var(--cloud-ground),
+      calc(-20px - var(--cloud-s8) * 30px) calc(24px + var(--cloud-s7) * 40px) 64px 52px var(--cloud-ground),
+      calc(20px + var(--cloud-s9) * 40px) calc(20px + var(--cloud-s5) * 40px) 64px 60px var(--cloud-ground);
+  }
+
+  /* It rises once as it opens; under reduced motion it is simply there. No fill, so the
+     moving state above can still fade it. */
+  @media (prefers-reduced-motion: no-preference) {
+    .terminal-window[data-halo-cloud]::before,
+    .terminal-window[data-halo-cloud][data-halo-cloud="lit"]::after {
+      animation: cloud-rise 1.1s var(--ease);
+    }
+  }
+}
+
+@keyframes cloud-rise {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}

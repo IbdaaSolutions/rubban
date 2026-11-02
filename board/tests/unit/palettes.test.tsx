@@ -1,18 +1,20 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import i18next from "i18next";
 import { useState } from "react";
 import { initReactI18next } from "react-i18next";
-import { afterEach, beforeAll, expect, test } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
-import { ComicStyle, PaletteSwatches } from "../../src/app/Header";
+import { Appearance, PaletteSwatches, StyleChoice } from "../../src/app/Appearance";
 import { prefWriter } from "../../src/app/prefs";
-import { applyComic, applyPalette, knownPalette, type Palette } from "../../src/app/theme";
+import { OPACITY_MIN } from "../../src/app/terminalOpacity";
+import { applyComic, applyHalo, applyPalette, knownPalette, type Palette } from "../../src/app/theme";
 import { INTERPOLATION } from "../../src/i18n";
 
 const tokensCss = readFileSync(join(process.cwd(), "src", "theme", "tokens.css"), "utf-8");
+const haloCss = readFileSync(join(process.cwd(), "src", "theme", "halo.css"), "utf-8");
 const en = JSON.parse(readFileSync(join(process.cwd(), "..", "i18n", "en", "board.json"), "utf-8")) as object;
 
 beforeAll(async () => {
@@ -27,6 +29,7 @@ afterEach(() => {
   cleanup();
   delete document.documentElement.dataset.palette;
   delete document.documentElement.dataset.comic;
+  delete document.documentElement.dataset.halo;
 });
 
 // 010 FR-001..FR-003, XII: every palette, light and dark, read straight from tokens.css. The check
@@ -35,7 +38,7 @@ afterEach(() => {
 // block on :root[data-palette="p"][data-theme="dark"]. The system-dark media copies must equal
 // the data-theme="dark" blocks, so "system" can never drift from "dark".
 
-const PALETTES = ["ember", "slate", "tide", "candy", "pop"] as const;
+const PALETTES = ["ember", "slate", "tide", "candy", "pop", "matrix"] as const;
 type Mode = "light" | "dark";
 type Tokens = Record<string, string>;
 
@@ -51,6 +54,7 @@ const CONTRACT = [
   "id-lead", "id-1", "id-2", "id-3", "id-4", "id-5", "id-6",
   "shadow", "panel-shadow", "card-shadow", "comic-shadow-color",
   "brand", "selected-rule",
+  "terminal-ground", // 014: the Floating terminal's ground
 ];
 
 interface Block {
@@ -182,6 +186,8 @@ function rules(): Rule[] {
   for (const plane of ["chrome", "bg", "rail", "surface", "raised", "sunk", "strip", "panel", "accent-soft"])
     r.push(["text", "accent", plane, 4.5]); // links, active navigation, selected labels
   r.push(["text", "accent-ink", "accent-fill", 4.5]); // the primary action, the selected segment
+  // 014: the Floating terminal's palette ground keeps the terminal's text and its dim text AA
+  r.push(["text", "terminal-ink", "terminal-ground", 4.5], ["text", "terminal-dim", "terminal-ground", 4.5]);
   for (const plane of ["attention-bg", "bg", "rail", "surface"]) r.push(["text", "attention", plane, 4.5]);
   r.push(["text", "surface", "attention", 4.5]); // the needs-you count badge
   for (const plane of ["error-bg", "bg", "rail", "surface"]) r.push(["text", "error", plane, 4.5]);
@@ -269,6 +275,21 @@ test.each(PALETTES.flatMap((p) => (["light", "dark"] as const).map((m) => [p, m]
   },
 );
 
+// 014: the terminal window's opacity fades its text with its ground. At the lowest opacity offered,
+// over the worst board behind it (white), the terminal's text and dim text stay AA on every ground.
+test("terminal ink and dim stay AA on every ground at the lowest window opacity, over white", () => {
+  const a = OPACITY_MIN / 100;
+  const over = (hex: string) =>
+    "#" + rgb(hex).map((c) => Math.round(a * c + (1 - a) * 255).toString(16).padStart(2, "0")).join("");
+  for (const p of PALETTES)
+    for (const mode of ["light", "dark"] as const) {
+      const t = palette(tokensCss, p, mode);
+      const ground = over(t["terminal-ground"] ?? "");
+      for (const fg of ["terminal-ink", "terminal-dim"])
+        expect(contrast(over(t[fg] ?? ""), ground), `${p} ${mode} ${fg}`).toBeGreaterThanOrEqual(4.5);
+    }
+});
+
 test("the contrast check fails on a planted low-contrast pair", () => {
   const ok = palette(tokensCss, "ember", "dark");
   expect(violations(ok)).toEqual([]);
@@ -306,7 +327,7 @@ test("applyPalette leaves the light/dark choice alone", () => {
   delete document.documentElement.dataset.theme;
 });
 
-test("the swatches: five named buttons, the chosen one pressed and checked, a press switches", () => {
+test("the swatches: six named buttons, the chosen one pressed and checked, a press switches", () => {
   function Harness() {
     const [value, setValue] = useState<Palette>("ember");
     return <PaletteSwatches value={value} onChange={(p) => setValue(applyPalette(p))} />;
@@ -315,9 +336,10 @@ test("the swatches: five named buttons, the chosen one pressed and checked, a pr
   expect(screen.getByRole("group", { name: "Colours" })).toBeTruthy();
   const ember = screen.getByRole("button", { name: "Ember" });
   const slate = screen.getByRole("button", { name: "Slate" });
-  expect(screen.getAllByRole("button")).toHaveLength(5);
+  expect(screen.getAllByRole("button")).toHaveLength(6);
   expect(screen.getByRole("button", { name: "Candy" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Pop" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Matrix" })).toBeTruthy();
   expect(ember.getAttribute("aria-pressed")).toBe("true");
   expect(slate.getAttribute("aria-pressed")).toBe("false");
   // the chosen one carries a check, not only a colour (its visibility follows aria-pressed in CSS)
@@ -328,9 +350,9 @@ test("the swatches: five named buttons, the chosen one pressed and checked, a pr
   expect(document.documentElement.dataset.palette).toBe("slate");
 });
 
-// Comic style: a tick box of its own, any palette. Ticking it sets data-comic at once and saves
-// {comic: true} through the same one-at-a-time writer as the palette (Header.tsx).
-test("ticking Comic style sets data-comic and saves comic: true", async () => {
+// 014: Comic style is the board's style, a radio of its own; choosing it sets data-comic at once
+// and saves {comic: true} alone through the one-at-a-time writer, leaving the halo as it was.
+test("choosing Comic style sets data-comic and saves comic alone", async () => {
   const sent: unknown[] = [];
   const writer = prefWriter(
     (change) => {
@@ -342,8 +364,8 @@ test("ticking Comic style sets data-comic and saves comic: true", async () => {
   function Harness() {
     const [on, setOn] = useState(false);
     return (
-      <ComicStyle
-        value={on}
+      <StyleChoice
+        comic={on}
         onChange={(next) => {
           setOn(applyComic(next));
           writer.write({ comic: next });
@@ -352,14 +374,99 @@ test("ticking Comic style sets data-comic and saves comic: true", async () => {
     );
   }
   applyPalette("slate");
+  applyHalo(undefined);
   render(<Harness />);
-  const box = screen.getByRole("checkbox", { name: /Comic style/ });
-  expect(document.documentElement.dataset.comic).toBeUndefined();
-  fireEvent.click(box);
-  expect((box as HTMLInputElement).checked).toBe(true);
+  expect((screen.getByRole("radio", { name: /Plain/ }) as HTMLInputElement).checked).toBe(true);
+  const comic = screen.getByRole("radio", { name: /Comic style/ });
+  fireEvent.click(comic);
+  expect((comic as HTMLInputElement).checked).toBe(true);
   expect(document.documentElement.dataset.comic).toBe("on");
-  expect(document.documentElement.dataset.palette).toBe("slate"); // the palette stays
+  expect(document.documentElement.dataset.halo).toBeUndefined(); // the halo is its own choice
+  expect(document.documentElement.dataset.palette).toBe("slate");
   expect(sent).toEqual([{ comic: true }]);
   expect(applyComic("true")).toBe(false); // only an exact true
-  expect(document.documentElement.dataset.comic).toBeUndefined();
+});
+
+// --- the cloud halo (014 US1, US4) -----------------------------------------------------------------
+
+// FR-002, FR-006: halo.css takes every colour from the palette's tokens (no colour of its own but
+// transparent), and is drawn only where the user and the system allow it.
+test("the halo uses palette tokens only, and is off when turned off, more contrast or forced colours", () => {
+  const src = haloCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  expect(src).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|oklch|oklab|lab|lch)\(/i);
+  const words = src.match(/\bcolor-mix\(in (?:oklab|oklch), ([^,]+),/g) ?? [];
+  expect(words.length).toBeGreaterThan(0);
+  const tokens = [...src.matchAll(/var\(--([\w-]+)\)/g)].map((m) => m[1] ?? "");
+  const own = new Set(["halo-base", "halo-tone", "halo-partner", "halo-dx", "halo-rim", "halo-a", "halo-b", "halo-mist", "halo-k", "cloud-a", "cloud-b", "cloud-ground", "cloud-blur", "cloud-wash"]);
+  const allowed = new Set([...CONTRACT, "shadow", "terminal-bg", "terminal-ink", "terminal-dim", "terminal-cursor", "radius-lg", "radius-md", "ease"]);
+  // the Floating cloud's per-opening draw (TerminalSheet.tsx cloudDraw): numbers, not colours
+  expect(tokens.filter((t) => !own.has(t) && !allowed.has(t) && !/^cloud-[sp]\d$/.test(t) && !/^space-\d$/.test(t))).toEqual([]);
+  // every drawn halo sits under the opt-out scope and the system's media (the Floating terminal's
+  // cloud, after it, is that place's own look: only the system's media turn it off)
+  const at = src.lastIndexOf("@media not ((prefers-contrast: more)");
+  const [effect, cloud] = [src.slice(0, at), src.slice(at)];
+  expect(cloud).toMatch(/^@media[^{]*\{\s*\.terminal-window\[data-halo-cloud\] \{/);
+  for (const part of [effect, cloud]) expect(part).toMatch(/@media not \(\(prefers-contrast: more\) or \(forced-colors: active\)\)/);
+  const drawn = [...effect.matchAll(/([^{}]+)\{[^{}]*\b(box-shadow|animation):/g)].map((m) => (m[1] ?? "").trim());
+  expect(drawn.length).toBeGreaterThan(0);
+  for (const sel of drawn) expect(sel).toMatch(/^:root:not\(\[data-halo="off"\]\) /);
+  expect(src).toMatch(/@media \(prefers-reduced-motion: no-preference\)/);
+  // only an exact false turns it off (an older service sends nothing: on)
+  expect(applyHalo(false)).toBe(false);
+  expect(document.documentElement.dataset.halo).toBe("off");
+  expect(applyHalo(undefined)).toBe(true);
+  expect(document.documentElement.dataset.halo).toBeUndefined();
+  applyHalo(false);
+  expect(applyHalo("false")).toBe(true);
+  expect(document.documentElement.dataset.halo).toBeUndefined();
+});
+
+// --- the Appearance dialog (014 US2) ---------------------------------------------------------------
+
+test("Appearance: Theme, Colours, Style, Effects and the terminal window; what was not saved", () => {
+  const onHalo = vi.fn();
+  const onRetry = vi.fn();
+  const props = {
+    theme: "system" as const,
+    palette: "tide" as const,
+    comic: true,
+    halo: true,
+    onTheme: () => {},
+    onPalette: () => {},
+    onComic: () => {},
+    onHalo,
+    onRetry,
+    onClose: () => {},
+  };
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+  const { rerender } = render(<Appearance {...props} failed={new Set()} />);
+  const dialog = screen.getByRole("dialog", { name: "Appearance" });
+  expect(within(dialog).getByRole("group", { name: "Theme" })).toBeTruthy();
+  const colours = within(dialog).getByRole("group", { name: "Colours" });
+  expect(within(colours).getAllByRole("button")).toHaveLength(6);
+  expect(within(colours).getByRole("button", { name: "Tide" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(colours).getByRole("button", { name: "Matrix" }).getAttribute("aria-pressed")).toBe("false");
+  // Comic style and the halo at once: each in its own group
+  const style = within(dialog).getByRole("group", { name: "Style" });
+  expect((within(style).getByRole("radio", { name: /Comic style/ }) as HTMLInputElement).checked).toBe(true);
+  const halo = within(within(dialog).getByRole("group", { name: "Effects" })).getByRole("checkbox", { name: /Glow around pop-ups/ });
+  expect((halo as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(halo);
+  expect(onHalo).toHaveBeenCalledWith(false);
+  // the terminal window's opacity, this device's: 98% at first, applied on <html> as it moves
+  const terminal = within(dialog).getByRole("group", { name: "Terminal window" });
+  const slider = within(terminal).getByRole("slider", { name: "Opacity" });
+  expect((slider as HTMLInputElement).value).toBe("98");
+  fireEvent.change(slider, { target: { value: "80" } });
+  expect(document.documentElement.style.getPropertyValue("--terminal-window-opacity")).toBe("0.8");
+  expect(within(dialog).queryByRole("button", { name: "Try again" })).toBeNull();
+  // a palette not saved: the note names its group, and Try again asks for it again
+  rerender(<Appearance {...props} failed={new Set(["palette"])} />);
+  expect(within(dialog).getByRole("status").textContent?.replace(/[\u2066-\u2069]/g, "")).toContain("Not saved: Colours.");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+  expect(onRetry).toHaveBeenCalledTimes(1);
+  // Comic style is the board's Style: a failed comic save names that group
+  rerender(<Appearance {...props} failed={new Set(["comic"])} />);
+  expect(within(dialog).getByRole("status").textContent?.replace(/[\u2066-\u2069]/g, "")).toContain("Not saved: Style.");
+  localStorage.clear();
 });

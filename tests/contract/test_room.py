@@ -82,8 +82,10 @@ def test_a_message_that_was_not_delivered_is_not_kept(locs, tmp_path, monkeypatc
     e, _fake, csrf, lead_id = room_env(locs, tmp_path, monkeypatch)
     repo.add_observation(e.board.conn, launch_id=lead_id, source="hook:x", kind="prompt_submitted")
     repo.add_observation(e.board.conn, launch_id=lead_id, source="hook:x", kind="tool_started")
+    repo.add_observation(e.board.conn, launch_id=lead_id, source="hook:x",
+                         kind="permission_requested")  # fmt: skip
     r = send(e, csrf, {"mentions": [], "text": "hi"})
-    assert r.status_code == 409 and r.json()["error"]["code"] == "working"
+    assert r.status_code == 409 and r.json()["error"]["code"] == "waiting_on_me"
     assert e.client.get("/api/v1/room").json()["messages"] == []
 
 

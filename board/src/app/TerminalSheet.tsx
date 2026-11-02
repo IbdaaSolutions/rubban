@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "../components/Icon";
@@ -23,6 +23,7 @@ import { useTerminalWindow } from "./terminalWindow";
 export const TERMINAL_KEYS: readonly (readonly [string, string])[] = [
   ["esc", "\x1b"],
   ["tab", "\t"],
+  ["shift_tab", "\x1b[Z"], // Claude Code's mode switch
   ["left", "\x1b[D"],
   ["up", "\x1b[A"],
   ["down", "\x1b[B"],
@@ -31,27 +32,30 @@ export const TERMINAL_KEYS: readonly (readonly [string, string])[] = [
   ["enter", "\r"],
 ];
 const ARROWS = new Set(["left", "up", "down", "right"]);
+const NAMED = new Set([...ARROWS, "shift_tab"]); // keys whose glyph needs a spoken name
 
 /** ttyd's xterm in the frame's window, when it exposes one. */
 type Term = {
   input?: (data: string, user?: boolean) => void;
   focus?: () => void;
-  options?: { fontSize?: number };
+  options?: { fontSize?: number; theme?: Record<string, string> };
 };
 export function termOf(win: Window | null | undefined): Term | null {
   const term = (win as (Window & { term?: Term }) | null | undefined)?.term;
   return term && typeof term.input === "function" ? term : null;
 }
 
-/** One press, one sequence, into this terminal (and focus back there for the next key). */
+/** One press, one sequence, into this terminal; ``focus`` gives the terminal focus back (only
+ *  when it had it, so a key pressed with the phone keyboard down does not bring it up). */
 export function sendTerminalKey(
   win: Window | null | undefined,
   data: string,
+  focus = true,
 ): boolean {
   const term = termOf(win);
   if (!term?.input) return false;
   term.input(data, true);
-  term.focus?.();
+  if (focus) term.focus?.();
   return true;
 }
 
@@ -92,13 +96,15 @@ export function applyFontSize(
 // tablet, an unfolded foldable). Overlay is the box floating over the board, at any width
 // (maintainer, 2026-10-31: "by overlay I meant floating"). The choice is this device's (storage,
 // in try/catch). A phone is unchanged: a full sheet.
-export type TerminalPlace = "docked" | "overlay";
+// 014 FR-001a: Floating is the same window as Overlay with the cloud look (halo.css): no box, the
+// terminal ground fading out into the board. Overlay keeps its bordered box.
+export const TERMINAL_PLACES = ["docked", "overlay", "floating"] as const;
+export type TerminalPlace = (typeof TERMINAL_PLACES)[number];
 const PLACE_KEY = "rubban.terminal.place";
 export function storedPlace(): TerminalPlace {
   try {
-    return window.localStorage.getItem(PLACE_KEY) === "overlay"
-      ? "overlay"
-      : "docked";
+    const saved = window.localStorage.getItem(PLACE_KEY);
+    return TERMINAL_PLACES.find((p) => p === saved) ?? "docked"; // unknown: the default
   } catch {
     return "docked"; // storage may be off: the default
   }
@@ -137,6 +143,17 @@ export function leaveWithCtrlBracket(
   );
 }
 
+/** 014: this opening's cloud (halo.css): nine sizes and five places, each 0..1, drawn once when the
+ *  terminal opens and kept while it stays open, so each Floating cloud is shaped a little
+ *  differently. The CSS only ever adds them to its solid core: none makes the cloud thinner. */
+function cloudDraw(random: () => number = Math.random): CSSProperties {
+  const n = (v: number) => String(Math.round(Math.min(1, Math.max(0, v)) * 100) / 100);
+  const out: Record<string, string> = {};
+  for (let i = 1; i <= 9; i++) out[`--cloud-s${i}`] = n(random());
+  for (let i = 1; i <= 5; i++) out[`--cloud-p${i}`] = n(random());
+  return out as CSSProperties;
+}
+
 // 009: the sheet a terminal opens in, shared by a session's terminal (TerminalHost) and the rub
 // console (ConsoleHost): the drawer, the pane or the floating box on wider screens, a full sheet on a phone, with
 // the 010 text size, key bar and scroll gate. ``notice`` is shown instead of the frame (opening,
@@ -170,12 +187,12 @@ export function TerminalSheet({
   const wide = layout === "wide";
   const [place, setPlace] = useState<TerminalPlace>(storedPlace);
   // How it shows: the drawer (wide, Docked), the thread's column (split, Docked), the floating
-  // window (Overlay, at split and wide: not modal, the board stays usable around it) or a phone's
-  // full sheet (modal).
+  // window (Overlay or Floating, at split and wide: not modal, the board stays usable around it)
+  // or a phone's full sheet (modal).
   const form =
     layout === "phone"
       ? "sheet"
-      : place === "overlay"
+      : place !== "docked"
         ? "window"
         : wide
           ? "drawer"
@@ -205,6 +222,7 @@ export function TerminalSheet({
   // Whether this frame's ttyd exposes its xterm (``term``): it appears once ttyd has connected,
   // so it is looked for after each load, for a few seconds.
   const [found, setFound] = useState(false); // ttyd's xterm is there: the key bar
+  const typing = useRef(false); // the terminal had focus when a key was pressed
   const [font, setFont] = useState<number | null>(null); // its text size; null: no size control
   const lookFor = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(lookFor.current), []);
@@ -224,6 +242,21 @@ export function TerminalSheet({
       const win = frame.current?.contentWindow;
       const term = termOf(win);
       if (term) {
+        // 014: ttyd's page asks for no colour scheme, so its scrollbar came out light (a white
+        // strip down the terminal's end side); dark, like the terminal, in every form.
+        try {
+          if (win?.document) {
+            win.document.documentElement.style.colorScheme = "dark";
+            const viewport = win.document.querySelector<HTMLElement>(".xterm-viewport");
+            const dim = getComputedStyle(document.documentElement).getPropertyValue("--terminal-dim").trim();
+            if (viewport && dim) {
+              viewport.style.scrollbarWidth = "thin";
+              viewport.style.scrollbarColor = `color-mix(in oklab, ${dim} 40%, transparent) transparent`;
+            }
+          }
+        } catch {
+          // not ours to style (another origin): left as it is
+        }
         const want = storedFontSize();
         if (want !== null) applyFontSize(win, want);
         setFound(true);
@@ -244,6 +277,54 @@ export function TerminalSheet({
     setFont(next);
     storeFontSize(next);
   };
+  // 014 round 4: Floating's ground is the palette's own very dark tint (--terminal-ground), and
+  // xterm must be exactly that colour or the frame shows. Once ttyd's xterm is found it is given
+  // the palette ground (again when the palette or mode changes), and data-ground="palette" tells
+  // halo.css to use it for the window and its mist. Leaving Floating gives xterm back the
+  // background it launched with (service/terminal.py). Without an xterm to set, nothing changes:
+  // frame and cloud both stay --terminal-bg, so they always match.
+  const cloud = form === "window" && place === "floating";
+  const [draw] = useState(() => cloudDraw()); // once per opening
+  useEffect(() => {
+    const el = windowEl.current;
+    const term = termOf(frame.current?.contentWindow);
+    if (!cloud || !found || !el || !term?.options) return;
+    const options = term.options;
+    const launch = options.theme?.background;
+    const paint = () => {
+      const ground = getComputedStyle(document.documentElement).getPropertyValue("--terminal-ground").trim();
+      if (!ground) return;
+      options.theme = { ...options.theme, background: ground };
+      el.dataset.ground = "palette";
+    };
+    paint();
+    const watch = new MutationObserver(paint);
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-palette", "data-theme"] });
+    return () => {
+      watch.disconnect();
+      delete el.dataset.ground;
+      const back = launch ?? getComputedStyle(document.documentElement).getPropertyValue("--terminal-bg").trim();
+      if (back) options.theme = { ...options.theme, background: back };
+    };
+  }, [cloud, found]);
+  // A viewport resize (a foldable folding, a window dragged wider) re-rasters the cloud's blurred
+  // mist every frame: while it lasts, the window settles to its plain ground (halo.css).
+  useEffect(() => {
+    const el = windowEl.current;
+    if (!cloud || !el) return;
+    let timer: number | undefined;
+    const settle = () => {
+      el.dataset.settling = "";
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => delete el.dataset.settling, 200);
+    };
+    window.addEventListener("resize", settle);
+    return () => {
+      window.removeEventListener("resize", settle);
+      window.clearTimeout(timer);
+      delete el.dataset.settling;
+    };
+  }, [cloud]);
   // The phone's sheet fits what is visible above the on-screen keyboard (the visual viewport), so
   // the key bar sits right above it.
   useEffect(() => {
@@ -364,7 +445,7 @@ export function TerminalSheet({
             role="group"
             aria-label={t("terminal.place")}
           >
-            {(["docked", "overlay"] as const).map((p) => (
+            {TERMINAL_PLACES.map((p) => (
               <button
                 key={p}
                 ref={place === p ? placeButton : undefined}
@@ -416,9 +497,9 @@ export function TerminalSheet({
               aria-label={t("terminal.keys")}
             >
               {[
-                TERMINAL_KEYS.slice(0, 2),
-                TERMINAL_KEYS.slice(2, 6),
-                TERMINAL_KEYS.slice(6),
+                TERMINAL_KEYS.slice(0, 3),
+                TERMINAL_KEYS.slice(3, 7),
+                TERMINAL_KEYS.slice(7),
               ].map((group, g) => (
                 <span
                   key={g}
@@ -431,21 +512,33 @@ export function TerminalSheet({
                       type="button"
                       className="button button-quiet terminal-key touch-target"
                       aria-label={
-                        ARROWS.has(label)
+                        NAMED.has(label)
                           ? t(`terminal.key_name.${label}`)
                           : undefined
                       }
-                      // The key never takes focus from the terminal (the phone keyboard stays up).
-                      onPointerDown={(e) => e.preventDefault()}
+                      // The key never takes focus from the terminal, and gives it back only if
+                      // the terminal had it: the phone keyboard stays as it was, up or down.
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        typing.current = document.activeElement === frame.current;
+                      }}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
+                        // A press without a pointer (keyboard) has no pointerdown: read once.
+                        const refocus = typing.current;
+                        typing.current = false;
                         // Through the scroll gate when there is one, as a typed key (FR-020).
                         const gate = gateOf(frame.current);
                         if (gate) {
                           gate.send(data);
-                          termOf(frame.current?.contentWindow)?.focus?.();
+                          if (refocus)
+                            termOf(frame.current?.contentWindow)?.focus?.();
                         } else
-                          sendTerminalKey(frame.current?.contentWindow, data);
+                          sendTerminalKey(
+                            frame.current?.contentWindow,
+                            data,
+                            refocus,
+                          );
                       }}
                     >
                       {t(`terminal.key.${label}`)}
@@ -473,7 +566,12 @@ export function TerminalSheet({
         ref={windowEl}
         className={`terminal-window${floating.moving ? " is-moving" : ""}`}
         aria-label={label}
-        style={floating.style}
+        style={cloud ? { ...floating.style, ...draw } : floating.style}
+        // 014: Overlay gets the tool halo (the effect, when on) while its frame shows; Floating is
+        // the cloud terminal (FR-001a), its tint lit only while the frame shows. Neither says
+        // anything about the session's health; the drawer, pane and sheet get neither.
+        data-halo-tone={framed && place === "overlay" ? "tool" : undefined}
+        data-halo-cloud={place === "floating" ? (framed ? "lit" : "") : undefined}
       >
         {body}
         {/* The end corner resizes it (the keyboard does it from the grip). */}

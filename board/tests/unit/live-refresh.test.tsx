@@ -2436,9 +2436,9 @@ test("phone: an unavailable Terminal says why on a press, not only in a title (F
 });
 
 test("terminal keys: each press sends exactly its one sequence into this terminal, and nothing without xterm", () => {
-  // The plan's key map (T020): Esc, Tab, arrows, Ctrl-C and Enter, in that order.
+  // The plan's key map (T020): Esc, Tab, Shift+Tab (014), arrows, Ctrl-C and Enter, in that order.
   expect(TERMINAL_KEYS.map(([k, d]) => [k, d])).toEqual([
-    ["esc", "\x1b"], ["tab", "\t"], ["left", "\x1b[D"], ["up", "\x1b[A"], ["down", "\x1b[B"], ["right", "\x1b[C"], ["ctrl_c", "\x03"], ["enter", "\r"],
+    ["esc", "\x1b"], ["tab", "\t"], ["shift_tab", "\x1b[Z"], ["left", "\x1b[D"], ["up", "\x1b[A"], ["down", "\x1b[B"], ["right", "\x1b[C"], ["ctrl_c", "\x03"], ["enter", "\r"],
   ]);
   const input = vi.fn();
   const win = { term: { input, focus: vi.fn(), options: { fontSize: 14 } }, dispatchEvent: vi.fn() } as unknown as Window;
@@ -2470,12 +2470,14 @@ test("terminal window: a bad stored box is the default; a box larger than the sc
 });
 
 // 010 FR-019: Docked or Overlay, this device's choice.
-test("terminal place: Docked by default, Overlay remembered, storage that throws is Docked", () => {
+test("terminal place: Docked by default, Overlay and Floating remembered, storage that throws is Docked", () => {
   localStorage.removeItem("rubban.terminal.place");
   expect(storedPlace()).toBe("docked");
   localStorage.setItem("rubban.terminal.place", "overlay");
   expect(storedPlace()).toBe("overlay");
-  localStorage.setItem("rubban.terminal.place", "floating"); // unknown: the default
+  localStorage.setItem("rubban.terminal.place", "floating"); // 014
+  expect(storedPlace()).toBe("floating");
+  localStorage.setItem("rubban.terminal.place", "cloud"); // unknown: the default
   expect(storedPlace()).toBe("docked");
   vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied"); });
   expect(storedPlace()).toBe("docked");
@@ -2650,7 +2652,7 @@ test("palette writes: Slate then Tide quickly saves Tide, whichever answer comes
   answers[1]?.();
   await Promise.resolve();
   await Promise.resolve();
-  expect(settled).toHaveBeenCalledWith(true);
+  expect(settled).toHaveBeenCalledWith(new Set());
   expect(sent).toHaveLength(2);
 });
 
@@ -2670,11 +2672,11 @@ test("palette writes: a later theme save never clears an earlier palette failure
   await tick();
   answers[1]?.ok();
   await tick();
-  expect(settled).toHaveBeenLastCalledWith(false); // the palette was never saved
+  expect(settled).toHaveBeenLastCalledWith(new Set(["palette"])); // the palette was never saved
   w.write({ palette: "slate" }); // pressed again, and this time saved
   answers[2]?.ok();
   await tick();
-  expect(settled).toHaveBeenLastCalledWith(true);
+  expect(settled).toHaveBeenLastCalledWith(new Set());
 });
 
 // 010 FR-018 (T062): the deck tile is one link, says its age once, leaves the readings line out
@@ -2855,7 +2857,7 @@ test("010 permission mode: on the thread head and the queue row too", () => {
 
 // 010 FR-020: the first key after a scroll waits for the pane to leave tmux copy mode, then the
 // very same key (and only it) is typed; keys without a scroll go straight through.
-import { keyData, LEAVE_KEYS, scrollGate } from "../../src/app/scrollKeys";
+import { installScrollGate, keyData, LEAVE_KEYS, scrollGate } from "../../src/app/scrollKeys";
 
 const keyEv = (key: string, over: Partial<KeyboardEventInit> & { keyCode?: number } = {}) => {
   const { keyCode, ...init } = over;
@@ -2960,6 +2962,35 @@ test("010 scroll gate: when the pane did leave copy mode, Enter, Escape, q and C
       expect(bar).toEqual(left ? [] : [data]);
     }
   }
+});
+
+// 014: xterm drops touch while tmux has the mouse, so a swipe is sent as wheel steps (one per
+// five rows of travel, finger down = back), and only while the mouse is reported.
+test("010 scroll: a swipe is wheel steps while tmux has the mouse, and nothing otherwise", () => {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const doc = frame.contentDocument;
+  if (!doc) throw new Error("no frame document");
+  doc.body.innerHTML = '<div class="xterm-screen"></div>';
+  const term = { modes: { mouseTrackingMode: "any" } };
+  (frame.contentWindow as unknown as { term: unknown }).term = term;
+  const wheels: number[] = [];
+  doc.querySelector(".xterm-screen")?.addEventListener("wheel", (e) => wheels.push((e as WheelEvent).deltaY));
+  installScrollGate(frame, () => Promise.resolve());
+  const touch = (type: string, y: number) =>
+    doc.dispatchEvent(
+      Object.assign(new Event(type, { cancelable: true }), { touches: [{ clientX: 10, clientY: y }] }),
+    );
+  touch("touchstart", 0);
+  touch("touchmove", 17 * 5 * 2 + 3); // two steps' worth, down: back through output
+  expect(wheels).toEqual([-1, -1]);
+  touch("touchmove", 0); // all the way up again: two steps forward
+  expect(wheels).toEqual([-1, -1, 1, 1]);
+  term.modes.mouseTrackingMode = "none"; // xterm scrolls touch itself then
+  touch("touchstart", 0);
+  touch("touchmove", 400);
+  expect(wheels).toHaveLength(4);
+  frame.remove();
 });
 
 // 011 review: a conversation's main pane for an agent not in it. The Lead (thread "room") is

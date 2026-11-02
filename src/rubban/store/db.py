@@ -19,7 +19,7 @@ from pathlib import Path
 
 from rubban import paths
 
-SCHEMA_VERSION = 25
+SCHEMA_VERSION = 26
 
 # launch_conversation.claude_session_id while a launch has not reported its session yet (part of
 # the primary key, so it cannot be NULL). Never a real session id; ingest replaces it on binding.
@@ -993,6 +993,16 @@ _MIGRATIONS: dict[int, str] = {
     UPDATE board_user SET palette_v25 = CASE palette WHEN 'comic' THEN 'candy' ELSE palette END;
     ALTER TABLE board_user DROP COLUMN palette;
     ALTER TABLE board_user RENAME COLUMN palette_v25 TO palette;
+    """,
+    # 26 (014): the Matrix palette, the same way, and the Cloud halo as its own choice beside the
+    # comic look (on unless the user turns it off).
+    26: """
+    ALTER TABLE board_user ADD COLUMN halo INTEGER NOT NULL DEFAULT 1 CHECK (halo IN (0, 1));
+    ALTER TABLE board_user ADD COLUMN palette_v26 TEXT NOT NULL DEFAULT 'ember'
+        CHECK (palette_v26 IN ('ember', 'slate', 'tide', 'candy', 'pop', 'matrix'));
+    UPDATE board_user SET palette_v26 = palette;
+    ALTER TABLE board_user DROP COLUMN palette;
+    ALTER TABLE board_user RENAME COLUMN palette_v26 TO palette;
     """,
 }
 

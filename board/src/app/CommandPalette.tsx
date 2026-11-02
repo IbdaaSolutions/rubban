@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Modal } from "../components/Modal";
+import { openAppearance } from "./appearanceStore";
 import { openConsole, useConsoleOffered } from "./consoleStore";
 import { ROOM, useLive } from "./live";
 import { NewConversationDialog } from "./NewConversation";
@@ -83,6 +84,8 @@ export function CommandPalette() {
     // 009: the owner's rub console (opened after the palette has closed and given focus back).
     if (consoleOffered)
       out.push({ id: "console", label: t("console.open"), group: t("palette.go"), run: () => window.setTimeout(() => openConsole(), 0) });
+    // 014 FR-016: how the board looks (opened, as the console is, once the palette has closed).
+    out.push({ id: "appearance", label: t("settings.appearance"), group: t("inav.settings"), run: () => window.setTimeout(openAppearance, 0) });
     for (const p of projects ?? [])
       out.push({
         id: `p-${p.project}`,
@@ -133,7 +136,7 @@ export function CommandPalette() {
   return (
     <>
       {open && (
-        <Modal className="sheet palette" labelledBy={titleId} onClose={close}>
+        <Modal className="sheet palette" labelledBy={titleId} onClose={close} dataHaloTone="tool">
           <div className="sheet-body">
             <h2 id={titleId} className="visually-hidden">
               {t("palette.title")}

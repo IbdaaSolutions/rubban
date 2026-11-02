@@ -67,7 +67,7 @@ export function NeedsYouOverlay() {
 function Overlay({ id }: { id: string }) {
   const { t, i18n } = useTranslation();
   const layout = useLayout();
-  const { projects } = useLive();
+  const { projects, online } = useLive();
   const titleId = useId();
   const entries = useMemo(
     () => (projects === null ? null : queueOf(projects)),
@@ -126,6 +126,9 @@ function Overlay({ id }: { id: string }) {
       labelledBy={titleId}
       onClose={closeItem}
       backdropClose
+      // 014 FR-003: the needs-you halo only while the item still waits and the board is online;
+      // none while loading, held, gone or offline.
+      dataHaloTone={view.kind === "item" && online ? "needs" : undefined}
     >
       <div className="needs-overlay-head">
         {position && <span className="queue-position">{position}</span>}
@@ -314,6 +317,8 @@ function InlineRequest({ request }: { request: AgentRequestItem }) {
       className="action-card action-waiting needs-inline-card"
       role="group"
       aria-labelledby={id}
+      data-halo-tone="needs"
+      data-halo-size="sm"
     >
       <p id={id} className="action-title">
         {t("queue.title.agent_request", { agent: request.agent })}
@@ -346,6 +351,8 @@ function InlineCard({
       className="action-card action-waiting needs-inline-card"
       role="group"
       aria-labelledby={id}
+      data-halo-tone="needs"
+      data-halo-size="sm"
     >
       <p id={id} className="action-title">
         {title}

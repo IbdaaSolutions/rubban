@@ -12,67 +12,22 @@ import { useLive } from "./live";
 import { entryId, queueOf } from "./Queue";
 import { useNeedsYouCount } from "./needsCount";
 import { PaletteButton } from "./CommandPalette";
+import { Appearance } from "./Appearance";
+import { APPEARANCE_EVENT, openAppearance } from "./appearanceStore";
 import { openConsole, useConsoleOffered, useConsoleUnavailable } from "./consoleStore";
 import { ProjectSwitcher } from "./ProjectSwitcher";
-import { prefWriter } from "./prefs";
+import { prefWriter, type Field } from "./prefs";
 import { go, itemHref, projectHref } from "./router";
 import { railHidden } from "./viewPrefs";
-import { applyComic, applyPalette, applyTheme, knownPalette, PALETTES, type Palette, type Theme } from "./theme";
+import { applyComic, applyHalo, applyPalette, applyTheme, knownPalette, type Palette, type Theme } from "./theme";
 
 const ACCOUNT_EVENT = "rubban:account-menu"; // IconNav's and More's Settings (005)
-
-/** 010 FR-005: the palettes as swatch buttons. The chosen one is pressed (aria-pressed) and
- *  carries a check, so it never reads by colour alone; the name is always written. */
-export function PaletteSwatches({ value, onChange }: { value: Palette; onChange: (p: Palette) => void }) {
-  const { t } = useTranslation();
-  return (
-    <fieldset className="swatches">
-      <legend>{t("settings.colours")}</legend>
-      <div className="swatch-row">
-        {PALETTES.map((p) => (
-          <button
-            key={p}
-            type="button"
-            className="swatch"
-            data-swatch={p}
-            aria-pressed={value === p}
-            onClick={() => onChange(p)}
-          >
-            <span className="swatch-chip" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </span>
-            <span className="swatch-name">{t(`settings.colours_${p}`)}</span>
-            <span className="swatch-check">
-              <Icon name="check" size={16} />
-            </span>
-          </button>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
-
-/** Comic style (comic.css), under the swatches: one tick box, any palette. Its state is the
- *  checkbox's own, written beside it, never a colour. */
-export function ComicStyle({ value, onChange }: { value: boolean; onChange: (on: boolean) => void }) {
-  const { t } = useTranslation();
-  return (
-    <label className="choice comic-style">
-      <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
-      <span>
-        <strong>{t("settings.comic_style")}</strong>
-        <span className="choice-hint">{t("settings.comic_style_note")}</span>
-      </span>
-    </label>
-  );
-}
 
 // One compact row (FR-095, SC-011): the name (Home), the project switcher, how many sessions
 // need you across every project (010 FR-014: the Needs you tab's count), the connection, and
 // an account menu holding every setting. On a phone the account menu opens as a bottom sheet
-// (010 FR-015).
+// (010 FR-015). 014: the menu is grouped and short (FR-015); how the board looks is chosen in the
+// Appearance dialog, which Header holds with the choices and their saving (FR-013).
 export function Header({ me, rail }: { me: Me; /** The conversations pane: shown, hidden, or not offered here. */ rail?: boolean }) {
   const { t, i18n } = useTranslation();
   const { online, projects } = useLive();
@@ -80,14 +35,22 @@ export function Header({ me, rail }: { me: Me; /** The conversations pane: shown
   const [theme, setTheme] = useState<Theme>(me.theme);
   const [palette, setPalette] = useState<Palette>(() => knownPalette(me.palette));
   const [comic, setComic] = useState(() => me.comic === true);
+  const [halo, setHalo] = useState(() => me.halo !== false);
   const [sheet, setSheet] = useState(false);
+  const [appearance, setAppearance] = useState(false);
   const avatar = useRef<HTMLButtonElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null); // the desktop menu's, for focus to return to
+  const appearanceFrom = useRef<HTMLElement | null>(null); // what opened Appearance
+  const appearanceBack = useRef<HTMLElement | null>(null); // where its focus goes when it closes
   // A choice that was not saved says so: it applies now, but would be lost on the next visit.
-  const [unsaved, setUnsaved] = useState(false);
+  // ``failed`` is the writer's (the fields the service has not stored); ``langTried`` a language
+  // that could not even load, so it neither applies nor is saved.
+  const [failed, setFailed] = useState<ReadonlySet<Field>>(() => new Set());
+  const [langTried, setLangTried] = useState<string | null>(null);
+  const unsaved: ReadonlySet<Field> = langTried === null ? failed : new Set([...failed, "locale"]);
   // One write at a time, the newest choice last (010 review): see prefs.ts.
-  const [writer] = useState(() => prefWriter((change) => api.updateMe(change), (saved) => setUnsaved(!saved)));
-  const save = (change: { theme?: Theme; locale?: string; palette?: Palette; comic?: boolean }) => writer.write(change);
+  const [writer] = useState(() => prefWriter((change) => api.updateMe(change), setFailed));
+  const save = (change: { theme?: Theme; locale?: string; palette?: Palette; comic?: boolean; halo?: boolean }) => writer.write(change);
   // One count for the pill and the tab title, every project's, as the phone's Needs you tab
   // counts (010 FR-014); offline nothing is counted (akhiq T090 cycles 5-6).
   const count = useNeedsYouCount();
@@ -109,9 +72,15 @@ export function Header({ me, rail }: { me: Me; /** The conversations pane: shown
     setPalette(applyPalette(next));
     save({ palette: next });
   };
+  // 014: two independent choices: Comic style is the whole board's style, the cloud halo what
+  // floats (with both, floating surfaces show the halo instead of comic's hard shadow, halo.css).
   const changeComic = (on: boolean) => {
     setComic(applyComic(on));
     save({ comic: on });
+  };
+  const changeHalo = (on: boolean) => {
+    setHalo(applyHalo(on));
+    save({ halo: on });
   };
 
   // On a phone, Settings elsewhere (IconNav, More) opens the sheet; the desktop Menu listens itself.
@@ -125,11 +94,44 @@ export function Header({ me, rail }: { me: Me; /** The conversations pane: shown
     try {
       await setLanguage(code);
     } catch {
-      setUnsaved(true); // the language could not load: it neither applies nor is saved
+      setLangTried(code); // the language could not load: it neither applies nor is saved
       return;
     }
+    setLangTried(null);
     save({ locale: code });
   };
+  // Try again (FR-013): the current value of each choice not saved, sent again; nothing is queued.
+  const retry = () => {
+    if (langTried !== null) void changeLanguage(langTried);
+    const current = { locale: i18n.language, theme, palette, comic, halo };
+    const again: Partial<typeof current> = {};
+    for (const f of failed) Object.assign(again, { [f]: current[f] });
+    if (Object.keys(again).length > 0) save(again);
+  };
+
+  // 014: Appearance opens from the menu and the palette (appearanceStore.ts), at every width.
+  useEffect(() => {
+    const open = () => {
+      appearanceFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setAppearance(true);
+    };
+    window.addEventListener(APPEARANCE_EVENT, open);
+    return () => window.removeEventListener(APPEARANCE_EVENT, open);
+  }, []);
+  const closeAppearance = () => {
+    // Back to what opened it, or to the account button if that has gone (FR-014).
+    const from = appearanceFrom.current;
+    appearanceBack.current = from && from !== document.body && from.isConnected ? from : phone ? avatar.current : menuButton.current;
+    setAppearance(false);
+  };
+  // The summary under the menu's Appearance entry: palette · mode (· what is on).
+  const effects = [comic && t("settings.comic_style"), halo && t("settings.halo")].filter((e): e is string => !!e);
+  const summaryOptions = {
+    palette: t(`settings.colours_${palette}`),
+    theme: t(`settings.theme_${theme}`),
+    effects: new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(effects),
+  };
+  const summary = effects.length > 0 ? t("settings.appearance_summary_effects", summaryOptions) : t("settings.appearance_summary", summaryOptions);
   // 012 US9: the count opens the first item waiting (Home's queue order) over the page.
   const first = online && projects ? queueOf(projects)[0] : undefined;
   const initial = (
@@ -166,27 +168,28 @@ export function Header({ me, rail }: { me: Me; /** The conversations pane: shown
           ))}
         </select>
       </label>
-      <fieldset className="segmented">
-        <legend>{t("settings.theme")}</legend>
-        {(["system", "light", "dark"] as const).map((v) => (
-          <label key={v} className="segment">
-            <input
-              type="radio"
-              name="theme"
-              value={v}
-              checked={theme === v}
-              onChange={() => changeTheme(v)}
-            />
-            <span>{t(`settings.theme_${v}`)}</span>
-          </label>
-        ))}
-      </fieldset>
-      <PaletteSwatches value={palette} onChange={changePalette} />
-      <ComicStyle value={comic} onChange={changeComic} />
-      {unsaved && (
+      <button
+        type="button"
+        className="menu-item menu-entry"
+        onClick={() => {
+          close();
+          // After the menu has given focus back to its button, so Appearance returns it there.
+          window.setTimeout(openAppearance, 0);
+        }}
+      >
+        {t("settings.appearance")}
+        <span className="entry-note">{summary}</span>
+      </button>
+      {unsaved.size > 0 && (
         <p className="menu-note" role="status">
           {t("settings.not_saved")}
         </p>
+      )}
+      {me.is_owner && (
+        <>
+          <hr className="menu-rule" />
+          <p className="menu-heading">{t("settings.menu_workspace")}</p>
+        </>
       )}
       {me.is_owner && (
         <button
@@ -236,6 +239,7 @@ export function Header({ me, rail }: { me: Me; /** The conversations pane: shown
           {t("danger.title")}
         </button>
       )}
+      {consoleOffered && <hr className="menu-rule" />}
       {consoleOffered && (
         <button
           type="button"
@@ -251,6 +255,7 @@ export function Header({ me, rail }: { me: Me; /** The conversations pane: shown
           {consoleMissing && <span className="entry-note">{t("console.unavailable_short")}</span>}
         </button>
       )}
+      <hr className="menu-rule" />
       <button
         type="button"
         className="menu-item"
@@ -336,6 +341,22 @@ export function Header({ me, rail }: { me: Me; /** The conversations pane: shown
             {accountBody(() => setSheet(false))}
           </div>
         </Modal>
+      )}
+      {appearance && (
+        <Appearance
+          theme={theme}
+          palette={palette}
+          comic={comic}
+          halo={halo}
+          onTheme={changeTheme}
+          onPalette={changePalette}
+          onComic={changeComic}
+          onHalo={changeHalo}
+          failed={unsaved}
+          onRetry={retry}
+          onClose={closeAppearance}
+          returnFocus={appearanceBack}
+        />
       )}
     </header>
   );

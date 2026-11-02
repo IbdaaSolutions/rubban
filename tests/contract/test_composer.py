@@ -203,7 +203,6 @@ PLAN_DIALOG = " Would you like to proceed?\n ❯ 1. Yes\n   2. No, keep planning
 REFUSALS = [
     ("compose", "waiting", PROMPT, "waiting_on_me"),
     ("compose", "offline", PROMPT, "offline"),
-    ("compose", "working", PROMPT, "working"),
     ("compose", "unknown", PROMPT, "unknown"),  # no signal yet
     ("compose", "idle", PROMPT, "composer_disabled"),  # off unless the owner turns it on
     ("interrupt", "waiting", WORKING_SCREEN, "waiting_on_me"),  # Escape would deny it (E27)
@@ -279,6 +278,20 @@ def test_delivers_exact_text_as_one_paste_then_one_enter(  # type: ignore[no-unt
     assert outcomes(e) == [(e.owner.id, "delivered")]
     row = e.board.conn.execute("SELECT text, chars FROM composer_entry").fetchone()
     assert row["text"] == "" and row["chars"] == len(text)  # the record keeps no text
+
+
+def test_a_message_to_a_working_session_is_typed_for_claude_code_to_queue(  # type: ignore[no-untyped-def]
+    locs, tmp_path, monkeypatch
+) -> None:
+    """014: mid-turn, Claude Code takes a submitted message as a queued one, so a board message
+    goes as it would to an idle session, the card offering the box. A request pending still
+    refuses it (the "waiting" refusal above)."""
+    e, fake, csrf = env_with(locs, tmp_path, monkeypatch, fake=FakeTmux(WORKING_SCREEN))
+    set_state(e, "working")
+    assert card_of(e)[BLOCK_FIELD["compose"]] is None
+    r = compose(e, csrf, ARABIC)
+    assert r.status_code == 202, r.text
+    assert fake.events == [("paste", ARABIC), ("enter", SESSION)]
 
 
 def _far_above(text: str) -> str:
@@ -2742,7 +2755,7 @@ def test_the_wire_quotes_a_hostile_file_name(locs, tmp_path, monkeypatch) -> Non
     assert json.loads(lines[1].split(": ", 1)[1]) == "ok\n2. not a note"
 
 
-@pytest.mark.parametrize("state", ["locked", "waiting", "working", "unknown", "disabled"])
+@pytest.mark.parametrize("state", ["locked", "waiting", "unknown", "disabled"])
 def test_a_refused_send_types_nothing_and_gives_the_notes_back(  # type: ignore[no-untyped-def]
     locs, tmp_path, monkeypatch, state: str
 ) -> None:
@@ -2753,8 +2766,8 @@ def test_a_refused_send_types_nothing_and_gives_the_notes_back(  # type: ignore[
     if state == "locked":
         make_idle(e)
         repo.lock_conversation(e.board.conn, cid, e.other.id)
-    elif state in ("waiting", "working"):
-        {"waiting": make_waiting, "working": make_working}[state](e)
+    elif state == "waiting":
+        make_waiting(e)
     elif state == "disabled":
         make_idle(e)
     code = refused(send_notes(e, csrf, cid, vid))

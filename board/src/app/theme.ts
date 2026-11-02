@@ -8,7 +8,7 @@ export function applyTheme(theme: Theme): void {
 
 // 010 FR-001: the palettes, each light and dark (tokens.css). A second choice, independent of
 // the theme: the palette sets the colours, the theme picks light or dark. Palettes are colours only.
-export const PALETTES = ["ember", "slate", "tide", "candy", "pop"] as const;
+export const PALETTES = ["ember", "slate", "tide", "candy", "pop", "matrix"] as const;
 export type Palette = (typeof PALETTES)[number];
 export const DEFAULT_PALETTE: Palette = "ember";
 
@@ -32,3 +32,13 @@ export function applyComic(value: unknown): boolean {
   else delete document.documentElement.dataset.comic;
   return on;
 }
+
+/** 014: the cloud halo (halo.css), on unless the user turned it off. data-halo="off" on <html>
+ *  only for an exact false: absent (an older service) or anything else leaves it on (FR-030). */
+export function applyHalo(value: unknown): boolean {
+  const on = value !== false;
+  if (on) delete document.documentElement.dataset.halo;
+  else document.documentElement.dataset.halo = "off";
+  return on;
+}
+

@@ -72,7 +72,7 @@ test("touch screens get the key bar on the console too (010 FR-012, 009 FR-011)"
   // Tab from the key bar completes a command from rub's own definitions (FR-008).
   await page.frameLocator("iframe.terminal-frame").locator(".xterm-helper-textarea").focus();
   await page.keyboard.type("me");
-  await page.getByRole("button", { name: say("en", "terminal.key.tab") }).click();
+  await page.getByRole("button", { name: say("en", "terminal.key.tab"), exact: true }).click();
   await expect.poll(() => screen(page)).toContain("rub (harbour)> member");
 });
 

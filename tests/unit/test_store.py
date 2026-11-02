@@ -721,8 +721,21 @@ V21_TABLES = ("scan_folder", "setup_token", "agent_alias", "removed_agent", "rem
               "folder_observation")  # fmt: skip
 
 
+def undo_v26(conn: sqlite3.Connection) -> None:
+    """Back to a v25 database: no halo column, no Matrix (a Matrix user reads Ember)."""
+    conn.executescript(
+        "ALTER TABLE board_user DROP COLUMN halo;"
+        " ALTER TABLE board_user ADD COLUMN palette_old TEXT NOT NULL DEFAULT 'ember'"
+        " CHECK (palette_old IN ('ember', 'slate', 'tide', 'candy', 'pop'));"
+        " UPDATE board_user SET palette_old = palette WHERE palette != 'matrix';"
+        " ALTER TABLE board_user DROP COLUMN palette;"
+        " ALTER TABLE board_user RENAME COLUMN palette_old TO palette;"
+    )
+
+
 def undo_v25(conn: sqlite3.Connection) -> None:
     """Back to a v24 database: no comic column; Candy is called Comic again."""
+    undo_v26(conn)
     conn.executescript(
         "ALTER TABLE board_user DROP COLUMN comic;"
         " ALTER TABLE board_user ADD COLUMN palette_old TEXT NOT NULL DEFAULT 'ember'"
@@ -2168,7 +2181,7 @@ def test_v16_migrates_a_v15_database_keeping_every_user(tmp_path: Path) -> None:
     assert {r["palette"] for r in after.values()} == {"ember"}
     col = next(r for r in conn.execute("PRAGMA table_info(board_user)") if r["name"] == "palette")
     assert col["notnull"] == 1 and col["dflt_value"] == "'ember'"
-    for ok in ("ember", "slate", "candy", "pop", "tide"):
+    for ok in ("ember", "slate", "candy", "pop", "matrix", "tide"):
         conn.execute("UPDATE board_user SET palette = ? WHERE id = 'ana'", (ok,))
     for bad in ("Ember", "", "neon", None):
         with pytest.raises(sqlite3.IntegrityError):
@@ -2196,6 +2209,26 @@ def test_a_broken_v16_rolls_back_and_keeps_every_user(
     assert [dict(r) for r in conn.execute("SELECT * FROM board_user")] == before
 
 
+def test_v26_keeps_every_choice_and_turns_the_halo_on(tmp_path: Path) -> None:
+    """014 FR-031: palette, theme and comic survive; every user gets the halo on; Matrix fits."""
+    conn = db.connect(tmp_path / "rubban.sqlite")
+    _user(conn, "ana")
+    conn.execute("UPDATE board_user SET palette = 'candy', comic = 1, theme = 'dark'"
+                 " WHERE id = 'ana'")  # fmt: skip
+    _user(conn, "bo")
+    undo_v26(conn)
+    conn.execute("PRAGMA user_version=25")
+    before = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM board_user")}
+    db.migrate(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 26
+    after = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM board_user")}
+    assert {k: v.pop("halo") for k, v in after.items()} == {"ana": 1, "bo": 1}
+    assert after == before
+    conn.execute("UPDATE board_user SET palette = 'matrix', halo = 0 WHERE id = 'bo'")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE board_user SET halo = 2 WHERE id = 'bo'")
+
+
 def test_v17_keeps_every_launch_and_adds_the_mode_event(tmp_path: Path) -> None:
     """010 review: the hook event that reported a permission mode is kept; a v16 launch keeps
     its mode and reads no event (its badge then says "hook", as before)."""
@@ -2211,7 +2244,7 @@ def test_v17_keeps_every_launch_and_adds_the_mode_event(tmp_path: Path) -> None:
     conn.execute("PRAGMA user_version=16")
     before = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 25
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 26
     after = dict(conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone())
     assert after.pop("permission_mode_event") is None and after.pop("session_name") is None
     assert after.pop("roster_hash") is None
@@ -2235,7 +2268,7 @@ def test_v18_adds_the_console_record_and_keeps_every_launch(tmp_path: Path) -> N
     undo_v18(conn)
     conn.execute("PRAGMA user_version=17")
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 25
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 26
     after = conn.execute("SELECT * FROM launch_record WHERE id = ?", (lid,)).fetchone()
     assert dict(after) == before
     assert repo.console_lines(conn) == []
@@ -2409,7 +2442,7 @@ def test_v21_migrates_a_v20_database_with_its_data(tmp_path: Path) -> None:
     )
     roster_before = [dict(r) for r in conn.execute("SELECT * FROM ticket_agent")]
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 25
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 26
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert set(V21_TABLES) <= tables
     for table in V21_TABLES:
@@ -2438,7 +2471,7 @@ def test_v22_keeps_closed_tickets_as_not_recorded(tmp_path: Path) -> None:
     conn.execute("PRAGMA user_version=21")
     events = [tuple(r) for r in conn.execute("SELECT id, kind FROM ticket_event ORDER BY rowid")]
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 25
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 26
     got = [repo.require_ticket(conn, t) for t in ids]
     assert [t.outcome for t in got] == [None, "not_recorded", "not_recorded"]
     assert [t.outcome_source for t in got] == [None, "migrated", "migrated"]

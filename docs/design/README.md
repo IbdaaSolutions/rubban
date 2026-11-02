@@ -53,7 +53,7 @@ Rubban's board is a pilot's instrument panel for a small team of Claude Code ses
 
 - Use sentence case and plain verbs. Address the owner as "you". Never use exclamation marks, emoji or chatty filler.
 - Say what happened and where it came from: "Claude Code (PreToolUse) · 4 s ago", "Reply to the lead", "web is working on a request from the lead…".
-- When something is unavailable, give the reason in one sentence: "The session is busy; write when it has finished."
+- When something is unavailable, give the reason in one sentence: "Answer the session's question in the session itself first."
 - Agents are named by their folder (`api`, `web`, `studio`). The Lead is "the lead" in English and «القائدة» in Arabic, matching `i18n/`.
 - Pull strings from `i18n/`. New strings shown here, such as the Arabic labels for Offline and Stale, are proposals and must reach every locale in the same change.
 
@@ -66,12 +66,12 @@ Rubban's board is a pilot's instrument panel for a small team of Claude Code ses
 - State colours are `lane-working`, `lane-waiting`, `lane-ready`, `lane-idle`, `lane-offline` and `lane-unknown`. Always place them beside their glyph and word.
 - Terminals, command blocks and the video stage use `terminal-bg` / `terminal-ink` in both themes. `terminal-dim`, `terminal-warn` and `terminal-track` are additions this system proposes.
 
-### Palettes (010)
+### Palettes (010, 014)
 
-Five palettes, each in light and dark, on one token contract in `board/src/theme/tokens.css`
+Six palettes, each in light and dark, on one token contract in `board/src/theme/tokens.css`
 (the source of truth for every value). `data-palette` on `<html>` picks the palette and
-`data-theme` picks light or dark; they are independent. Each user chooses a palette from the
-account menu (and Settings); it is stored with the user and returned by `/api/v1/me` as `palette`.
+`data-theme` picks light or dark; they are independent. Each user chooses a palette in the
+Appearance panel (account menu › Appearance, or the command palette, 014); it is stored with the user and returned by `/api/v1/me` as `palette`.
 
 - **Ember** (default): neutral graphite and paper planes with no hue, so colour that appears
   means something. Orange `accent` marks the brand, the primary action, the active and selected
@@ -82,12 +82,34 @@ account menu (and Settings); it is stored with the user and returned by `/api/v1
 - **Candy**: a crisp pale canvas with flat bright fills: a sunny yellow primary action with ink
   text, and pink, cyan and lime only for identities and message bubbles.
 - **Pop**: Candy without pink: mint for the Lead's messages and a blue focus ring.
+- **Matrix** (014): near-black, green-tinted planes and a phosphor-green accent in dark; pale
+  "terminal paper" and deep green in light. **Amber is needs you**, working is cyan and ready is
+  chartreuse, so no state reads as the green accent.
 
 **Comic style** is a separate choice on top of any palette and theme: `data-comic` on `<html>`,
 stored with the user and returned by `/api/v1/me` as `comic`. `board/src/theme/comic.css` adds
 ink outlines, hard offset shadows (in each palette's `comic-shadow-color`, a visible mid tone in
 dark), bold headings and buttons that press in (no movement under reduced motion). Without it,
 every palette has its usual soft shadows and thin lines.
+
+**Cloud halo** (014; labelled "Glow around pop-ups") is a separate effect for floating surfaces, on by default (Appearance ›
+Effects), independent of Comic style (Appearance › Style); with both on, floating surfaces glow
+instead of taking Comic's hard shadow: `data-halo="off"` on `<html>` turns it
+off, stored with the user and returned by `/api/v1/me` as `halo`. A floating surface opts in with
+`data-halo-tone`, set from observed state: `tool` (the command palette; the Overlay terminal
+while its frame shows) glows in the palette's `accent-fill` and `accent`; `needs` (the Needs you
+overlay and inline notices, only while an item waits and the board is online) glows in
+`attention`. `board/src/theme/halo.css` draws it as layered shadows mixed from those tokens,
+so every palette and mode gets its own halo with no new colours; reading surfaces stay opaque.
+The terminal's third position, **Floating** (`data-halo-cloud`), loses its border: its dark ground
+fades into a mist with the palette's glow and the text seems to float in the cloud. In Floating the terminal
+itself takes the palette's `--terminal-ground` (a curated very dark tint: indigo for Pop and Candy,
+petrol for Tide, green-black for Matrix), set on the xterm through the board's same-origin bridge;
+the cloud carries two lobes of `accent-fill` and `accent`, pale on a light board. While the window
+moves or resizes the blurred layers step aside for a plain ground, so it never flickers. Overlay and
+Floating share one opacity setting (Appearance › Terminal window, per device, default 98 %). The halo blooms once (none under
+reduced motion) and is not drawn under `prefers-contrast: more` or forced colours.
+The halo never carries meaning alone: the flag and the words still say what needs you.
 
 Planes form one ladder, from the frame in: `chrome` (header, icon navigation, footer, tabs) <
 `bg` (reading canvas) < `rail` (rail and side pane) < `surface` (cards) < `raised` (raised

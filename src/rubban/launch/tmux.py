@@ -185,15 +185,24 @@ def owned_sessions(workspace: str) -> list[Session]:
 # through BRIDGE_ENV, and a session started from inside another Claude Code session (or from a
 # tmux server started there) inherits that session's value. Every Claude window Rubban starts
 # runs without it, so only its own connection ever sets it.
+#
+# Measured (2026-10-31, iTerm2 3.7.5's Claude Code status hook): a user's own hook that sees
+# TMUX_PANE asks the terminal showing that pane to show a status, and with no terminal attached
+# (Rubban's sessions run detached) it can wait until Claude Code's hook timeout, on every tool
+# call. Without TMUX_PANE it returns at once. TMUX itself stays: without it Claude Code 2.1.316
+# never registers the session for messages between sessions (~/.claude/sessions/<pid>.json),
+# so the lead could not reach its members.
+NOT_INHERITED = (BRIDGE_ENV, "TMUX_PANE")
 
 
 def _fresh(argv: list[str], env: Mapping[str, str] | None = None) -> str:
-    """``argv`` as a tmux command that starts without an inherited Remote Control id, with
-    ``env`` set for it (011: the launch's own id and secret, so a ``rub`` it runs can prove which
-    session it is, research R6). ``env`` replaces itself with the program, so the pane's process
-    id stays the program's own."""
+    """``argv`` as a tmux command that starts without NOT_INHERITED, with ``env`` set for it
+    (011: the launch's own id and secret, so a ``rub`` it runs can prove which session it is,
+    research R6). ``env`` replaces itself with the program, so the pane's process id stays the
+    program's own."""
+    unset = [a for name in NOT_INHERITED for a in ("-u", name)]
     assigns = [f"{k}={v}" for k, v in (env or {}).items()]
-    return shlex.join(["env", "-u", BRIDGE_ENV, *assigns, *argv])
+    return shlex.join(["env", *unset, *assigns, *argv])
 
 
 def create_session(
