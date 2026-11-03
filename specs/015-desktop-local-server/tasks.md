@@ -144,8 +144,8 @@ Format: `[ID] [P?] [Story] Description`. `[P]`: parallel with the tasks around i
   instead of fixed colours.
 - [ ] F06 Prove release-please's TOML updater accepts the `uv.lock` filter path (dry-run once), or
   run `uv lock` in the release job instead.
-- [ ] F07 Record in research the date each workflow action version and Node/gitleaks version was
-  checked upstream; verify the gitleaks download by checksum.
+- [ ] F07 Verify the gitleaks download by checksum. (The versions were checked upstream on
+  2026-11-03 and recorded in research D15; setup-uv is pinned to v10.3.3.)
 - [ ] F08 Log a canonical or truncated address for untrust/unblock (not the raw request string).
 - [ ] F09 Cache the Server settings page's interface listing (~60 s); word "interfaces changed"
   apart from "restart needed" for `listen.host = "private"`.

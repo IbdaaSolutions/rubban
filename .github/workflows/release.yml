@@ -61,7 +61,7 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.tag }}
 
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.3.3  # no moving v10 tag upstream (majors stop at v7): pinned
 
       - uses: actions/setup-node@v7
         with:

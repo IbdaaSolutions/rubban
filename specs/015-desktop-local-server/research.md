@@ -231,3 +231,10 @@ GitHub-hosted runner images include `ubuntu-26.04` and `macos-15` (arm64) (runne
   a trusted proxy never reaches the check, and the proxy sets `Host` itself.
 - Lock-out checks run against the validated result inside the settings file's lock
   (`service_file.update(accept=…)`), so two changes cannot each pass alone.
+- Workflow versions, MEASURED against GitHub on 2026-11-03 (`gh api …/releases/latest` and the
+  repositories' tags): actions/checkout v7 (v7.0.1), actions/setup-node v7 (v7.1.0),
+  actions/upload-artifact v7 (v7.0.2), actions/download-artifact v8 (v8.0.2),
+  googleapis/release-please-action v5 (v5.0.0), gitleaks 8.30.1, Node 26 (LTS 26.13.0).
+  astral-sh/setup-uv's latest is v10.3.3 but it publishes no moving major tag past v7, so the
+  workflows pin `@v10.3.3` (the first CI run failed on `@v10`).
+
