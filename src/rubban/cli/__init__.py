@@ -16,6 +16,7 @@ from rubban.cli.conversation import conv_app
 from rubban.cli.folders import folders_app
 from rubban.cli.member import config_app, member_app, workspace_app
 from rubban.cli.project import project_app
+from rubban.cli.server import autostart_app, server_app
 from rubban.cli.space import space_app
 from rubban.cli.ticket import ticket_app
 from rubban.messages import msg
@@ -35,6 +36,27 @@ app.add_typer(brief_app, name="brief")
 app.add_typer(space_app, name="space")
 app.add_typer(console_app, name="console")
 app.add_typer(folders_app, name="folders")
+app.add_typer(server_app, name="server")
+app.add_typer(autostart_app, name="autostart")
+
+
+def _version(value: bool) -> None:
+    if value:
+        import rubban
+
+        typer.echo(msg("cli:version", version=rubban.__version__))
+        raise typer.Exit()
+
+
+@app.callback()
+def main(
+    _version_flag: bool = typer.Option(
+        False, "--version", callback=_version, is_eager=True, help=msg("cli:help.option_version")
+    ),
+) -> None:
+    """015: ``rub --version``."""
+
+
 lead_app = typer.Typer(context_settings=HELP, no_args_is_help=True, help=msg("cli:help.lead"))
 app.add_typer(lead_app, name="lead")
 user_app = typer.Typer(context_settings=HELP, no_args_is_help=True, help=msg("cli:help.user"))

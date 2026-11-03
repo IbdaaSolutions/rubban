@@ -39,7 +39,17 @@ from rubban.config import spaces as spaces_mod
 from rubban.launch import agents_probe, conversation, lock, partner, resumable, tmux
 from rubban.launch import argv as argv_mod
 from rubban.launch import project as project_mod
-from rubban.service import attachments, auth, files, manage, plans, proxyheaders, ticket_routes
+from rubban.service import access as access_mod
+from rubban.service import (
+    attachments,
+    auth,
+    files,
+    manage,
+    plans,
+    proxyheaders,
+    server_routes,
+    ticket_routes,
+)
 from rubban.service import memory as memory_mod
 from rubban.service import prompts as prompts_mod
 from rubban.service import prs as prs_mod
@@ -140,6 +150,15 @@ class Board:
     # 012 research R11: a reset found cut short at start ("interrupted": nothing deleted;
     # "finished": completed then), said on the live summary while this service runs.
     reset_note: str | None = None
+
+    # 015: the access gate's state (peer record, open WebSockets), made by create_app.
+    access: access_mod.Access | None = None
+    # 015 research D6: set by "Restart server now"; the serve loop stops and the process
+    # restarts in place.
+    restart: Callable[[], None] | None = None
+    # 015: the settings file as the serve loop last applied it (its mtime); None makes the
+    # loop read and apply the file again at its next tick (a board save sets it, D7).
+    settings_seen: float | None = None
 
     _claude: tuple[float, tuple[int, ...] | None] = (float("-inf"), None)
 
@@ -374,6 +393,9 @@ def create_app(board: Board) -> FastAPI:
         manage.finish_interrupted_renames(board.locs)
     except Exception:
         log.warning("interrupted renames were not finished", exc_info=True)
+
+    if board.access is None:  # one per service, whichever app object serves it
+        board.access = access_mod.Access(board)
 
     @app.middleware("http")
     async def security(
@@ -4019,7 +4041,7 @@ def create_app(board: Board) -> FastAPI:
             headers,
         )
         if not proxyheaders.origin_allowed(
-            ws.headers.get("origin"), origin, board.service.allowed_origins
+            ws.headers.get("origin"), origin, board.service.accepted_origins()
         ):
             await ws.close(code=WS_CLOSE_FORBIDDEN)
             return
@@ -4076,6 +4098,7 @@ def create_app(board: Board) -> FastAPI:
     # --- 011: tickets ------------------------------------------------------------------------
 
     ticket_routes.mount(app, board)
+    server_routes.mount(app, board)  # 015: Server settings
 
     # --- terminal (off unless enabled) --------------------------------------------------------
 
@@ -4105,7 +4128,7 @@ def create_app(board: Board) -> FastAPI:
             scheme = "https" if ws.url.scheme == "wss" else "http"
             origin = _origin(board, peer, scheme, ws.headers.get("host", ""), headers)
             if not proxyheaders.origin_allowed(
-                ws.headers.get("origin"), origin, board.service.allowed_origins
+                ws.headers.get("origin"), origin, board.service.accepted_origins()
             ):
                 await ws.close(code=WS_CLOSE_FORBIDDEN)  # first, as when on
                 return
@@ -4127,4 +4150,6 @@ def create_app(board: Board) -> FastAPI:
             return FileResponse(target)
         return board_index(headers={"Cache-Control": "no-cache"})
 
+    # 015: the access gate, outermost, before any route or sign-in (research D7).
+    app.add_middleware(access_mod.AccessGate, access=board.access)
     return app

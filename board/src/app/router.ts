@@ -26,6 +26,7 @@ import { useEffect, useState } from "react";
 //   /-/search?q=…  /-/usage?…  /-/users  /-/spaces  /-/more
 //   /-/new-project                     add a project (012 US2; owner): the setup wizard
 //   /-/readiness  /-/danger            Settings → Readiness (012 US6) and Danger zone (US8), owner
+//   /-/server                          Server settings (015 US3, US4), owner
 //   /-/setup#<secret>                  the setup link `rub up` prints while there is no owner
 //                                      (012 FR-007, research R12): read before every other
 //                                      place, signed in or not; the secret never stays in the
@@ -53,6 +54,7 @@ export type Route =
   | { name: "new_project" }
   | { name: "readiness" }
   | { name: "danger" }
+  | { name: "server" }
   | { name: "setup" }
   | { name: "usage"; query: string };
 
@@ -103,6 +105,7 @@ export function parse(pathname: string, search = ""): Route {
     if (second === "new-project") return { name: "new_project" };
     if (second === "readiness") return { name: "readiness" };
     if (second === "danger") return { name: "danger" };
+    if (second === "server") return { name: "server" };
     if (second === "more") return { name: "more" };
     if (second === "thread" && third) return thread(null, third, fourth === "terminal", q, pane);
     if (second === "history") return { name: "history", project: null, thread: third ? threadOfSeg(third) : null };
@@ -212,6 +215,8 @@ export function href(route: Route): string {
       return `/${APP}/readiness`;
     case "danger":
       return `/${APP}/danger`;
+    case "server":
+      return `/${APP}/server`;
     case "setup":
       return SETUP_PATH;
     case "usage":

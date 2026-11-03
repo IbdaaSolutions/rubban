@@ -1533,7 +1533,8 @@ def test_prs_run_only_the_canonical_argv_with_a_filtered_environment(  # type: i
                "GH_NO_UPDATE_NOTIFIER"}  # fmt: skip
     for c in calls:
         env = cast_env(c["env"])
-        assert {k for k in env if not k.startswith("__CF")} <= allowed, env
+        # macOS adds __CF*; Python's C-locale coercion (PEP 538) adds LC_CTYPE in the fake gh itself
+        assert {k for k in env if not k.startswith("__CF") and k != "LC_CTYPE"} <= allowed, env
         assert (env["GH_PROMPT_DISABLED"], env["NO_COLOR"], env["GH_NO_UPDATE_NOTIFIER"]) == (
             "1", "1", "1")  # fmt: skip
         assert env["HOME"] == str(tmp_path / "home") and env["LANG"] == "en_US.UTF-8"

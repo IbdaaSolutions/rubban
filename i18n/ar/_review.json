@@ -85,7 +85,22 @@
     "effects (014 Appearance group)": "المؤثرات",
     "command palette (described in prose)": "نافذة البحث والأوامر (its button is البحث والأوامر; never لوحة, which is the board)",
     "preview (014)": "معاينة",
-    "Glow around pop-ups (014 effect, was \"Cloud halo\")": "توهّج حول النوافذ المنبثقة / التوهّج (masculine; was هالة سحابية / الهالة (feminine))"
+    "Glow around pop-ups (014 effect, was \"Cloud halo\")": "توهّج حول النوافذ المنبثقة / التوهّج (masculine; was هالة سحابية / الهالة (feminine))",
+    "server (015: the board's service)": "الخادم (as in خادم التطوير); 001's خدمة ربّان stays for the service in rub up",
+    "listen / listening (015)": "يستمع على / الاستماع (as cli:serve.cannot_listen)",
+    "port / address (015)": "المنفذ / العنوان",
+    "private addresses / network (015)": "عناوين الشبكة الخاصة / الشبكة الخاصة (never العناوين الخاصة alone, which also reads 'own addresses')",
+    "this computer (015)": "الجهاز المضيف on the board; هذا الجهاز in the CLI and the desktop menu, which run on it",
+    "proxy / reverse proxy / trusted proxy (015)": "وسيط (plural وسطاء) / خادم وسيط عكسي / وسيط موثوق (open: never وكيل, which is the catalogue's agent)",
+    "trust / stop trusting (015 proxies)": "ثق به وسيطًا / ألغِ الثقة",
+    "block / blocked / unblock (015)": "احظر / محظور / ألغِ الحظر",
+    "public address (015)": "العنوان العام",
+    "HTTP headers (015)": "ترويسات (open: first use)",
+    "start at sign-in / login (015)": "عند تسجيل الدخول (sign in to this computer: تسجيل الدخول إلى هذا الجهاز)",
+    "start-up file (015, launchd/systemd file)": "ملف بدء التشغيل",
+    "Reset network settings (015)": "أعد تعيين إعدادات الشبكة (menu item; quoted verbatim on the board)",
+    "log / log folder (015)": "سجلّ الخدمة / مجلد السجلات (open, see open_questions 'log vs record')",
+    "Rubban app / menu bar / tray (015)": "تطبيق ربّان / شريط القوائم / علبة النظام"
   },
   "open_questions": [
     {
@@ -115,6 +130,14 @@
     {
       "topic": "appearance vs theme",
       "note": "014 adds Appearance, a panel holding Theme (light/dark), Colours and Effects. settings.theme already uses المظهر, the word Arabic system settings use for Appearance. Appearance is هيئة اللوحة so the panel and its Theme group differ. Alternative: rename settings.theme to الوضع (mode: فاتح / داكن / النظام) and give Appearance المظهر, as Arabic system settings do."
+    },
+    {
+      "topic": "proxy: وسيط or وكيل",
+      "note": "015 renders proxy as وسيط (خادم وسيط عكسي for reverse proxy) because وكيل is the catalogue's word for an agent. Common Arabic technical writing says وكيل عكسي; a reader may expect it. Keep وسيط unless the maintainer prefers otherwise."
+    },
+    {
+      "topic": "log vs record",
+      "note": "015 uses سجلّ الخدمة (service log) and مجلد السجلات (log folder). سجلّ already means Rubban's record (see 'record vs history'). Options: keep; or سجلّ التشغيل / مجلد سجلات التشغيل for logs."
     }
   ],
   "fixes_t092": [
@@ -12080,6 +12103,1298 @@
         "ar": "عادي",
         "en": "Plain",
         "note": "Option of that group: the board's usual look, without Comic style's outlines and hard shadows. عادي (ordinary), masculine with الأسلوب. New (014). Unconfirmed."
+      }
+    ],
+    "desktop_local_server_015": [
+      {
+        "key": "board:server.title",
+        "ar": "إعدادات الخادم",
+        "en": "Server settings",
+        "note": "Page title; also the desktop menu item desktop.server_settings and the CLI help's '(the board's Server settings)'. الخادم = the board's server (as in خادم التطوير). New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.note",
+        "ar": "أين يستمع خادم ربّان، وأيّ الاتصالات يستجيب لها. لا يرى هذه الصفحة إلا المالك.",
+        "en": "Where Rubban's server listens and which connections it answers. Only the owner sees this page.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.read_at",
+        "ar": "قُرئت من الخادم {{age}}",
+        "en": "From the server, read {{age}}",
+        "note": "{{age}} is a relative age such as قبل دقيقتين. New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.password_note",
+        "ar": "كل تغيير في هذه الصفحة يتطلّب كلمة مرورك، ولا تحتفظ بها اللوحة إلا ما دامت هذه الصفحة مفتوحة.",
+        "en": "Every change on this page needs your password. The board keeps it only while this page is open.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.errors.bad_password",
+        "ar": "كلمة المرور غير صحيحة، فلم يتغيّر شيء. اكتبها مرة أخرى.",
+        "en": "That password isn't right, so nothing was changed. Type it again.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.errors.public_url_invalid",
+        "ar": "استخدم عنوانًا يبدأ بـ {{prefix}} ولا يحوي إلا اسم المضيف (والمنفذ إن وُجد)، دون أي شيء بعده.",
+        "en": "Use an address that starts with {{prefix}} and has only a host name (and a port, if any), with nothing after it.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.errors.listen_host_not_private",
+        "ar": "لا يمكن أن تختار إلا عناوين الجهاز المضيف نفسه في الشبكة الخاصة. لم يُحفظ شيء.",
+        "en": "Only this computer's own private addresses can be chosen. Nothing was saved.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.errors.listen_host_must_be_ip",
+        "ar": "اختر عناوين، لا أسماء. لم يُحفظ شيء.",
+        "en": "Choose addresses, not names. Nothing was saved.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.errors.bad_port",
+        "ar": "استخدم رقم منفذ من {{min}} إلى {{max}}.",
+        "en": "Use a port number from {{min}} to {{max}}.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.title",
+        "ar": "الاستماع",
+        "en": "Listening",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.note",
+        "ar": "حيث يقبل الخادم الاتصالات. يُحفظ التغيير الآن، ويسري عند إعادة تشغيل الخادم.",
+        "en": "Where the server accepts connections. A change is saved now and applies when the server restarts.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.now",
+        "ar": "الآن",
+        "en": "Now",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.after",
+        "ar": "بعد إعادة التشغيل",
+        "en": "After restart",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.none",
+        "ar": "لم يذكر الخادم أي عنوان",
+        "en": "No address reported",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.all_private",
+        "ar": "كل عناوين الجهاز المضيف في الشبكة الخاصة عند إعادة التشغيل، على المنفذ {{port}}",
+        "en": "Every private address of this computer at the restart, port {{port}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.missing",
+        "ar": "في آخر تشغيل للخادم، تعذّر عليه الاستماع على هذه العناوين:",
+        "en": "At its last start, the server couldn't listen on these addresses:",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.restart_needed",
+        "ar": "الإعداد المحفوظ يختلف عمّا يستمع عليه الخادم الآن، ويسري بعد إعادة التشغيل.",
+        "en": "The saved setting differs from what the server listens on now. It applies after a restart.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.legend",
+        "ar": "الاستماع على",
+        "en": "Listen on",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.choice.local",
+        "ar": "الجهاز المضيف وحده",
+        "en": "This computer only",
+        "note": "this computer on the board = الجهاز المضيف (catalogue term); the CLI and the desktop menu, which run on that computer, say هذا الجهاز. New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.choice.local_hint",
+        "ar": "لا تصل إلى اللوحة إلا المتصفحات على الجهاز المضيف.",
+        "en": "Only browsers on this computer can reach the board.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.choice.private",
+        "ar": "كل عناوين الشبكة الخاصة",
+        "en": "All private addresses",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.choice.private_hint",
+        "ar": "تستطيع الأجهزة على الشبكات الخاصة للجهاز المضيف الوصول إلى اللوحة، ويبقى عليها أن تسجّل الدخول.",
+        "en": "Devices on this computer's private networks can reach the board, and still have to sign in.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.choice.chosen",
+        "ar": "عناوين تختارها",
+        "en": "Chosen addresses",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.choice.chosen_hint",
+        "ar": "العناوين التي تختارها أدناه فقط.",
+        "en": "Only the addresses you tick below.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.addresses",
+        "ar": "العناوين",
+        "en": "Addresses",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.no_candidates",
+        "ar": "لم يجد ربّان الآن أي عنوان للجهاز المضيف في الشبكة الخاصة.",
+        "en": "Rubban found no private address on this computer right now.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.not_here",
+        "ar": "غير موجود على الجهاز المضيف الآن",
+        "en": "Not on this computer now",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.port",
+        "ar": "المنفذ",
+        "en": "Port",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.save",
+        "ar": "احفظ ليسري بعد إعادة التشغيل",
+        "en": "Save for restart",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.saved",
+        "ar": "حُفظ. يسري عند إعادة تشغيل الخادم.",
+        "en": "Saved. It applies when the server restarts.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.would_lock_out",
+        "ar": "بهذا الإعداد لن يستجيب الخادم بعد الآن للاتصال الذي تستخدمه الآن، فقد لا تصل هذه الصفحة إليه بعد إعادة التشغيل. وللتراجع عنه، اختر «أعد تعيين إعدادات الشبكة» من تطبيق ربّان، أو شغّل {{command}} على الجهاز المضيف.",
+        "en": "With this setting, the server would no longer answer the connection you're using now, so after the restart this page may not reach it. To undo it, choose Reset network settings in the Rubban app, or run {{command}} on this computer.",
+        "note": "Names the desktop menu item by its exact Arabic wording «أعد تعيين إعدادات الشبكة» (= cli:desktop.reset_network). Keep the two identical. New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.listen.save_anyway",
+        "ar": "احفظ على أي حال",
+        "en": "Save anyway",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.restart.go",
+        "ar": "أعد تشغيل الخادم الآن",
+        "en": "Restart server now",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.restart.note",
+        "ar": "يواصل الوكلاء عملهم، وتعيد هذه الصفحة الاتصال حين يعود الخادم.",
+        "en": "Agents keep running. This page reconnects when the server is back.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.restart.working",
+        "ar": "جارٍ إعادة تشغيل الخادم…",
+        "en": "Restarting the server…",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.restart.done",
+        "ar": "أُعيد تشغيل الخادم، وما تراه هنا هو ما يعمل به الآن.",
+        "en": "The server restarted. What's shown is what it answers now.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.restart.slow",
+        "ar": "لم يستجب الخادم بعد. إن تغيّر عنوانه أو منفذه، فافتح اللوحة على العنوان الجديد:",
+        "en": "The server hasn't answered yet. If its address or port changed, open the board at the new one:",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.access.title",
+        "ar": "الوصول",
+        "en": "Access",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.access.note",
+        "ar": "أيّ الاتصالات يستجيب لها الخادم. يسري التغيير فورًا، ويبقى على كل اتصال أن يسجّل الدخول.",
+        "en": "Which connections the server answers. A change applies at once. Every connection still has to sign in.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.access.legend",
+        "ar": "الاتصالات التي يستجيب لها",
+        "en": "Answer",
+        "note": "Legend of the radio group (any / proxy-only). Worded as a phrase, not the bare verb Answer. New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.access.mode.any",
+        "ar": "المباشرة وعبر وسيط",
+        "en": "Direct and proxied",
+        "note": "Radio option; agrees with the legend's الاتصالات. New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.access.mode.any_hint",
+        "ar": "الأجهزة التي تصل إلى الخادم تتصل به مباشرةً أو عبر وسيط موثوق.",
+        "en": "Devices that can reach the server connect directly or through a trusted proxy.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.access.mode.proxy_only",
+        "ar": "عبر وسيط فقط (والجهاز المضيف)",
+        "en": "Proxied only (and this computer)",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.access.mode.proxy_only_hint",
+        "ar": "لا تصل الأجهزة الأخرى إلى اللوحة إلا عبر وسيط موثوق.",
+        "en": "Other devices reach the board only through a trusted proxy.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.access.public_url",
+        "ar": "العنوان العام",
+        "en": "Public address",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.access.public_url_hint",
+        "ar": "عنوان {{prefix}} الذي يقدّم عليه الوسيط اللوحة. ويُرفض كل طلب يمرّ عبر وسيط ويدّعي مضيفًا آخر. اتركه فارغًا إن لم يكن هناك عنوان عام.",
+        "en": "The {{prefix}} address your proxy serves the board at. A request through a proxy that claims another host is refused. Leave it empty for none.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.access.require_https",
+        "ar": "اشترط HTTPS من الوسطاء",
+        "en": "Require HTTPS from proxies",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.access.require_https_hint",
+        "ar": "يُرفض كل طلب يمرّ عبر وسيط موثوق لا يذكر أنه وصل عبر HTTPS.",
+        "en": "Refuse a request through a trusted proxy that doesn't say it arrived over HTTPS.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.access.save",
+        "ar": "احفظ إعدادات الوصول",
+        "en": "Save access",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.title",
+        "ar": "الاتصالات",
+        "en": "Connections",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.note",
+        "ar": "كل عنوان اتصل بالخادم منذ آخر تشغيل له، حتى 100 عنوان. لا يُحفظ ذلك إلا في الذاكرة.",
+        "en": "Every address that has connected since the server last started, up to 100. Kept in memory only.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.empty",
+        "ar": "لا اتصالات منذ آخر تشغيل للخادم.",
+        "en": "No connections since the server last started.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.outcome",
+        "ar": "آخر طلب",
+        "en": "Last request",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.result.served",
+        "ar": "مقبول",
+        "en": "Served",
+        "note": "Last-request outcome; masculine agreeing with طلب, like the مرفوض: … outcomes. New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.result.blocked",
+        "ar": "مرفوض: العنوان محظور",
+        "en": "Refused: the address is blocked",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.result.direct_refused",
+        "ar": "مرفوض: لا يُستجاب إلا للاتصالات عبر وسيط",
+        "en": "Refused: only proxied connections are answered",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.result.not_https",
+        "ar": "مرفوض: لم يذكر وسيطه أنه وصل عبر HTTPS",
+        "en": "Refused: its proxy didn't report HTTPS",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.result.wrong_host",
+        "ar": "مرفوض: المضيف الذي ادّعاه ليس العنوان العام",
+        "en": "Refused: the host it claimed isn't the public address",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.requests",
+        "ar": "الطلبات",
+        "en": "Requests",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.refused",
+        "ar": "المرفوضة",
+        "en": "Refused",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.last_seen",
+        "ar": "آخر ظهور",
+        "en": "Last seen",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.first_seen",
+        "ar": "أول ظهور",
+        "en": "First seen",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.flag.you",
+        "ar": "اتصالك",
+        "en": "Your connection",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.flag.local",
+        "ar": "الجهاز المضيف",
+        "en": "This computer",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.flag.trusted",
+        "ar": "وسيط موثوق",
+        "en": "Trusted proxy",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.flag.blocked",
+        "ar": "محظور",
+        "en": "Blocked",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.flag.untrusted_forwarded",
+        "ar": "يرسل ترويسات وسيط لكنه غير موثوق، فيتجاهلها ربّان",
+        "en": "Sends proxy headers but isn't trusted: Rubban ignores them",
+        "note": "headers = ترويسات (HTTP headers), first use in the catalogue. New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.no_headers",
+        "ar": "لم يرسل ترويسات وسيط",
+        "en": "Sent no proxy headers",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.claims",
+        "ar": "ما تدّعيه ترويسات الوسيط",
+        "en": "What its proxy headers claim",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.claimed_host",
+        "ar": "المضيف",
+        "en": "Host",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.claimed_proto",
+        "ar": "البروتوكول",
+        "en": "Scheme",
+        "note": "URL scheme (http/https) claimed in X-Forwarded-Proto. البروتوكول rather than a calque of scheme. New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.claimed_for",
+        "ar": "عنوان العميل",
+        "en": "Client address",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.not_sent",
+        "ar": "لم يُرسَل",
+        "en": "Not sent",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.trust",
+        "ar": "ثق به وسيطًا",
+        "en": "Trust as proxy",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.untrust",
+        "ar": "ألغِ الثقة",
+        "en": "Stop trusting",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.block",
+        "ar": "احظر",
+        "en": "Block",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.unblock",
+        "ar": "ألغِ الحظر",
+        "en": "Unblock",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.block_proxy_warning",
+        "ar": "هذا العنوان وسيط موثوق، وحظره يحظر كل من يصل إلى اللوحة عبره.",
+        "en": "This address is a trusted proxy. Blocking it blocks everyone who reaches the board through it.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.block_self_warning",
+        "ar": "هذا هو الاتصال الذي تستخدمه الآن، وحظره يقطع هذه الصفحة عن الخادم.",
+        "en": "This is the connection you're using now. Blocking it cuts this page off from the server.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.block_anyway",
+        "ar": "احظر على أي حال",
+        "en": "Block anyway",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.you.title",
+        "ar": "اتصالك",
+        "en": "Your connection",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.you.via_proxy",
+        "ar": "عبر وسيط موثوق عنوانه {{peer}}",
+        "en": "Through a trusted proxy at {{peer}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.you.direct",
+        "ar": "اتصال مباشر من {{peer}}",
+        "en": "Direct, from {{peer}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.you.local",
+        "ar": "من الجهاز المضيف",
+        "en": "From this computer",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.trusted.title",
+        "ar": "الوسطاء الموثوقون",
+        "en": "Trusted proxies",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.trusted.empty",
+        "ar": "لا وسطاء موثوقين.",
+        "en": "No trusted proxies.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.trusted.add",
+        "ar": "عنوان تثق به وسيطًا",
+        "en": "Address to trust as a proxy",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.trusted.add_hint",
+        "ar": "عنوان IP، كعنوان الوسيط في شبكتك، ولو قبل أن يتصل. لا تثق إلا بوسيط تديره بنفسك.",
+        "en": "An IP address, such as your proxy's on your network, even before it has connected. Trust only a proxy you run.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.trusted.add_go",
+        "ar": "ثق به",
+        "en": "Trust",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.blocked.title",
+        "ar": "العناوين المحظورة",
+        "en": "Blocked addresses",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "board:server.blocked.empty",
+        "ar": "لا عناوين محظورة.",
+        "en": "No blocked addresses.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_version",
+        "ar": "اعرض إصدار ربّان ثم اخرج.",
+        "en": "Show Rubban's version and exit.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.server",
+        "ar": "أين يستمع خادم اللوحة، وأيّ الاتصالات يستجيب لها (إعدادات الخادم في اللوحة).",
+        "en": "Where the board's server listens and which connections it answers (the board's Server settings).",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.server_show",
+        "ar": "اعرض الإعدادات المحفوظة للاستماع والوصول والوسطاء، وأين يستمع الخادم الآن.",
+        "en": "Show the saved listening, access and proxy settings, and where the server listens now.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.server_listen",
+        "ar": "اختر أين يستمع الخادم؛ ويسري ذلك عند إعادة تشغيله.",
+        "en": "Choose where the server listens; applies when it restarts.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_server_local",
+        "ar": "هذا الجهاز وحده (127.0.0.1).",
+        "en": "This computer only (127.0.0.1).",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_server_private",
+        "ar": "كل عناوين هذا الجهاز في الشبكة الخاصة، كما يجدها الخادم عند تشغيله.",
+        "en": "Every private address of this computer, found when the server starts.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_server_address",
+        "ar": "عنوان لهذا الجهاز في الشبكة الخاصة يستمع عليه الخادم (كرّر الخيار لإضافة غيره).",
+        "en": "A private address of this computer to listen on (repeat for more).",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_server_port",
+        "ar": "المنفذ الذي يستمع عليه الخادم.",
+        "en": "The port to listen on.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.server_trust",
+        "ar": "ثق بـ ADDRESS (عنوان IP أو شبكة) خادمًا وسيطًا عكسيًا، فتُعتمد ترويسات التمرير التي يرسلها.",
+        "en": "Trust ADDRESS (an IP address or network) as a reverse proxy: its forwarded headers are honoured.",
+        "note": "reverse proxy = خادم وسيط عكسي; forwarded headers = ترويسات التمرير. See terms 'reverse proxy'. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.server_untrust",
+        "ar": "ألغِ الثقة بـ ADDRESS خادمًا وسيطًا عكسيًا.",
+        "en": "Stop trusting ADDRESS as a reverse proxy.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.server_block",
+        "ar": "احظر ADDRESS، فيُرفض كل اتصال منه.",
+        "en": "Refuse every connection from ADDRESS.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.server_unblock",
+        "ar": "ألغِ حظر ADDRESS، فتُقبل اتصالاته من جديد.",
+        "en": "Stop refusing connections from ADDRESS.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.arg_server_address",
+        "ar": "عنوان IP (أو شبكة عند الثقة).",
+        "en": "An IP address (a network for trust).",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.server_public_url",
+        "ar": "حدّد عنوان https الذي يقدّم عليه الخادم الوسيط العكسي اللوحة، أو امسحه.",
+        "en": "Set the https address your reverse proxy serves the board at, or clear it.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.arg_server_url",
+        "ar": "العنوان بصيغة https://‎، دون مسار.",
+        "en": "The https:// address, with no path.",
+        "note": "A LEFT-TO-RIGHT MARK (U+200E) follows https:// so the slashes stay with the Latin text before the Arabic comma. Same in cli:server.url_or_clear. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_server_clear",
+        "ar": "أزل العنوان العام.",
+        "en": "Remove the public address.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.server_require_https",
+        "ar": "ارفض طلب الوسيط الموثوق إن لم يصل عبر HTTPS (on أو off).",
+        "en": "Refuse a trusted proxy's request that did not arrive over HTTPS (on or off).",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.server_access",
+        "ar": "استجب للاتصالات المباشرة وعبر الوسيط (any)، أو للاتصالات عبر الوسيط ولهذا الجهاز فقط (proxy-only).",
+        "en": "Answer direct and proxied connections (any), or only proxied ones and this computer (proxy-only).",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.server_restart",
+        "ar": "أعد تشغيل الخادم (اللوحة وحدها)؛ ويواصل الوكلاء عملهم.",
+        "en": "Restart the server (the board alone); agents keep running.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.server_reset_network",
+        "ar": "أعد تعيين إعدادات الشبكة: الاستماع على هذا الجهاز وحده، والاستجابة لكل اتصال، وإلغاء كل حظر؛ ثم أعد تشغيل الخادم إن كان يعمل.",
+        "en": "Listen on this computer only again, answer every connection and unblock all; then restart a running server.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.autostart",
+        "ar": "شغّل الخادم عند تسجيل دخولك إلى هذا الجهاز.",
+        "en": "Start the server when you sign in to this computer.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.autostart_status",
+        "ar": "اعرض هل يبدأ الخادم عند تسجيل الدخول، وهل هو يعمل الآن.",
+        "en": "Show whether the server starts at sign-in, and whether it is running.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.autostart_on",
+        "ar": "شغّل الخادم عند تسجيل الدخول من الآن فصاعدًا، وشغّله الآن عبر مهمة التشغيل نفسها.",
+        "en": "Start the server at sign-in from now on, and start it now under that job.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_autostart_yes",
+        "ar": "لا تسأل قبل كتابة ملف بدء التشغيل.",
+        "en": "Do not ask before writing the start-up file.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.autostart_off",
+        "ar": "لا تشغّل الخادم عند تسجيل الدخول بعد الآن (والخادم العامل يبقى عاملًا).",
+        "en": "Stop starting the server at sign-in (a running server keeps running).",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.autostart_app",
+        "ar": "افتح تطبيق ربّان عند تسجيل دخولك إلى هذا الجهاز.",
+        "en": "Open the Rubban app when you sign in to this computer.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.autostart_app_on",
+        "ar": "افتح تطبيق ربّان عند تسجيل الدخول (من تطبيق مثبّت فقط).",
+        "en": "Open the Rubban app at sign-in (only from an installed app).",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:help.autostart_app_off",
+        "ar": "لا تفتح تطبيق ربّان عند تسجيل الدخول بعد الآن.",
+        "en": "Stop opening the Rubban app at sign-in.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:version",
+        "ar": "rub {{version}}",
+        "en": "rub {{version}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.saved",
+        "ar": "حُفظ في {{config}}.",
+        "en": "Saved in {{config}}.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.invalid",
+        "ar": "لم يُحفظ: فالنتيجة ستكون غير صالحة ({{code}}). لم يتغيّر شيء في {{config}}.",
+        "en": "Not saved: the result would be invalid ({{code}}). Nothing in {{config}} changed.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.not_an_address",
+        "ar": "{{address}} ليس عنوان IP.",
+        "en": "{{address}} is not an IP address.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.listen_one_choice",
+        "ar": "اختر واحدًا من --local أو --private أو --address.",
+        "en": "Choose one of --local, --private or --address.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.applies_at_restart",
+        "ar": "يسري هذا عند إعادة تشغيل الخادم: rub server restart",
+        "en": "This applies when the server restarts: rub server restart",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.url_or_clear",
+        "ar": "اكتب العنوان بصيغة https://‎، أو استخدم --clear لإزالته.",
+        "en": "Give the https:// address, or --clear to remove it.",
+        "note": "A LEFT-TO-RIGHT MARK (U+200E) follows https:// (see cli:help.arg_server_url). New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.on_or_off",
+        "ar": "اكتب on أو off.",
+        "en": "Say on or off.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.any_or_proxy_only",
+        "ar": "اكتب any أو proxy-only.",
+        "en": "Say any or proxy-only.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.not_started",
+        "ar": "لم يبدأ الخادم. التفاصيل في: {{log}}",
+        "en": "The server did not start. See {{log}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.restarted",
+        "ar": "أُعيد تشغيل الخادم: {{url}}",
+        "en": "The server restarted: {{url}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.show_listen",
+        "ar": "الاستماع (المحفوظ): {{hosts}}، المنفذ {{port}}",
+        "en": "Listening (saved): {{hosts}}, port {{port}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.show_running",
+        "ar": "يعمل الآن على {{url}}",
+        "en": "Running now at {{url}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.show_stopped",
+        "ar": "لا يعمل الآن.",
+        "en": "Not running now.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.show_trusted",
+        "ar": "الوسطاء الموثوقون: {{items}}",
+        "en": "Trusted proxies: {{items}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.show_blocked",
+        "ar": "العناوين المحظورة: {{items}}",
+        "en": "Blocked: {{items}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.show_access",
+        "ar": "الوصول: {{mode}}؛ العنوان العام: {{public_url}}؛ اشتراط HTTPS من الوسطاء: {{https}}",
+        "en": "Access: {{mode}}; public address: {{public_url}}; HTTPS from proxies required: {{https}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.none",
+        "ar": "لا يوجد",
+        "en": "none",
+        "note": "Shown in place of an empty list or an unset public address. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.on",
+        "ar": "مفعّل",
+        "en": "on",
+        "note": "Value in show_access's 'HTTPS from proxies required: {{https}}'; مفعّل/معطّل agree with the masculine اشتراط. The arguments the user types stay on/off. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.off",
+        "ar": "معطّل",
+        "en": "off",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:server.list_separator",
+        "ar": "، ",
+        "en": ", ",
+        "note": "Separator between addresses in rub server show's lists: the Arabic comma (U+060C) and a space; the addresses themselves stay as typed. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.will_write",
+        "ar": "يكتب هذا ملفًا واحدًا: {{file}}",
+        "en": "This writes one file: {{file}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.will_run",
+        "ar": "ويشغّل بعد تسجيل دخولك: {{command}}",
+        "en": "It runs, after you sign in: {{command}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.confirm",
+        "ar": "أتريد تشغيل الخادم عند تسجيل الدخول؟",
+        "en": "Start the server at sign-in?",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.not_confirmed",
+        "ar": "لم يُكتب شيء. شغّل الأمر مجددًا مع --yes لتتخطّى السؤال.",
+        "en": "Nothing written. Run again with --yes to skip the question.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.not_ours",
+        "ar": "لم يكتب ربّان الملف {{file}}، فتُرك كما هو.",
+        "en": "{{file}} was not written by Rubban, so it is left as it is.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.turned_on",
+        "ar": "صار الخادم يبدأ عند تسجيل دخولك، وهو يعمل الآن: {{url}}",
+        "en": "The server now starts when you sign in, and is running: {{url}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.turned_off",
+        "ar": "لم يعد الخادم يبدأ عند تسجيل الدخول، ويبقى عاملًا حتى تُوقفه (rub down --board).",
+        "en": "The server no longer starts at sign-in. It keeps running until stopped (rub down --board).",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.server_on",
+        "ar": "يبدأ الخادم عند تسجيل الدخول ({{file}}).",
+        "en": "The server starts at sign-in ({{file}}).",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.server_off",
+        "ar": "لا يبدأ الخادم عند تسجيل الدخول.",
+        "en": "The server does not start at sign-in.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.server_stale",
+        "ar": "ملف بدء التشغيل {{file}} يشغّل أمرًا لم يعد يخصّ نسخة ربّان هذه (نُقل التطبيق أو حُدّث). شغّل rub autostart on لتحديثه.",
+        "en": "The start-up file {{file}} runs a command that is no longer this Rubban (the app moved or was updated). Run rub autostart on to update it.",
+        "note": "'no longer this Rubban' rendered as نسخة ربّان هذه (this copy of Rubban). Open: نسخة is the catalogue's worktree term; an alternative is لم يعد يطابق ربّان المثبّت الآن. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.failed_too_often",
+        "ar": "توقّف الخادم عن إعادة تشغيل نفسه بعد أن تعطّل مرات كثيرة. شغّله من جديد بالأمر rub server restart، وراجع سجلّ الخدمة.",
+        "en": "It stopped restarting after crashing too often. Start it again with rub server restart, and see the service log.",
+        "note": "service log = سجلّ الخدمة; open, see open_questions 'log vs record'. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.running",
+        "ar": "يعمل الآن.",
+        "en": "Running now.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.not_running",
+        "ar": "لا يعمل الآن.",
+        "en": "Not running now.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.no_app",
+        "ar": "ربّان لا يعمل من تطبيق مثبّت، فلا تطبيق يُفتح عند تسجيل الدخول.",
+        "en": "Not running from an installed Rubban app, so there is no app to open at sign-in.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.app_on",
+        "ar": "صار تطبيق ربّان يُفتح عند تسجيل دخولك.",
+        "en": "The Rubban app now opens when you sign in.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.app_off",
+        "ar": "لم يعد تطبيق ربّان يُفتح عند تسجيل الدخول.",
+        "en": "The Rubban app no longer opens at sign-in.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.name",
+        "ar": "ربّان",
+        "en": "Rubban",
+        "note": "Product name in its Arabic form ربّان, as everywhere in the catalogue. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.status_running",
+        "ar": "الخادم يعمل على {{url}}",
+        "en": "Server running at {{url}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.status_stopped",
+        "ar": "الخادم متوقف",
+        "en": "Server stopped",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.status_working",
+        "ar": "جارٍ التنفيذ…",
+        "en": "Working…",
+        "note": "Disabled status line while a menu action runs. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.status_unknown",
+        "ar": "الخادم يعمل، وعنوانه غير معروف",
+        "en": "Server running, address unknown",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.status_failed",
+        "ar": "الخادم متوقف: تعطّل مرات كثيرة",
+        "en": "Server stopped: it crashed too often",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.start",
+        "ar": "شغّل الخادم",
+        "en": "Start server",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.stop",
+        "ar": "أوقف الخادم",
+        "en": "Stop server",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.restart",
+        "ar": "أعد تشغيل الخادم",
+        "en": "Restart server",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.open_board",
+        "ar": "افتح اللوحة",
+        "en": "Open board",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.server_settings",
+        "ar": "إعدادات الخادم…",
+        "en": "Server settings…",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.login_server",
+        "ar": "تشغيل الخادم عند تسجيل الدخول",
+        "en": "Start server at login",
+        "note": "Check item in the tray menu (has a tick). A verbal noun (تشغيل …), as macOS's own فتح عند تسجيل الدخول, because an imperative reads oddly next to a tick; the other menu items are imperatives. Same for desktop.login_app. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.login_app",
+        "ar": "فتح التطبيق عند تسجيل الدخول",
+        "en": "Open app at login",
+        "note": "Check item; verbal noun, see desktop.login_server. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.login_server_confirm",
+        "ar": "سيكتب ربّان الملف {{file}}، ويشغّل عند كل تسجيل دخول: {{command}}",
+        "en": "Rubban will write {{file}} and, each time you sign in, run: {{command}}",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.reset_network",
+        "ar": "أعد تعيين إعدادات الشبكة",
+        "en": "Reset network settings",
+        "note": "Menu item, named by board:server.listen.would_lock_out and echoed at the start of cli:help.server_reset_network. Reset = أعد تعيين, as إعادة تعيين ربّان. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.reset_network_confirm",
+        "ar": "أتريد الاستماع على هذا الجهاز وحده، والاستجابة لكل اتصال، وإلغاء كل حظر، ثم إعادة تشغيل الخادم؟ يبقى الوسطاء الموثوقون والعنوان العام كما هم، ويواصل الوكلاء عملهم.",
+        "en": "Listen on this computer only, answer every connection and unblock all, then restart the server? Trusted proxies and the public address are kept. Agents keep running.",
+        "note": "New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.open_logs",
+        "ar": "افتح مجلد السجلات",
+        "en": "Open log folder",
+        "note": "مجلد السجلات; open, see open_questions 'log vs record'. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.quit",
+        "ar": "أنهِ ربّان (يبقى الخادم عاملًا)",
+        "en": "Quit Rubban (the server keeps running)",
+        "note": "Quit = أنهِ (imperative like the other menu items; macOS uses إنهاء). New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.no_tray",
+        "ar": "لا يمكن عرض أيقونة في شريط القوائم أو في علبة النظام هنا، فتُفتح اللوحة بدلًا منها. واستخدم rub server و rub autostart لما سوى ذلك.",
+        "en": "No menu-bar or tray icon can be shown here, so the board opens instead. Use rub server and rub autostart for the rest.",
+        "note": "tray = علبة النظام; menu bar = شريط القوائم. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.start_failed",
+        "ar": "لم يبدأ الخادم. افتح مجلد السجلات من أيقونة شريط القوائم لتعرف السبب.",
+        "en": "The server did not start. Open the log folder from the menu-bar icon to see why.",
+        "note": "Shown in the app window when the server does not come up. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.menu_server",
+        "ar": "الخادم",
+        "en": "Server",
+        "note": "Title of the app's Server menu (macOS menu bar). Same word as server elsewhere. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.status_foreign",
+        "ar": "الخادم عامل من تثبيت آخر لربّان أو من إصدار آخر ({{version}})",
+        "en": "Server running from another Rubban install or version ({{version}})",
+        "note": "Menu status when the running server belongs to another install (tathbit = install). New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.foreign_confirm",
+        "ar": "يعمل خادم ربّان من تثبيت آخر أو من إصدار آخر (الإصدار {{version}}). أتعيد تشغيله بإصدار هذا التطبيق ({{app}})؟ تعود اللوحات المفتوحة إلى الاتصال، ويواصل الوكلاء عملهم.",
+        "en": "A Rubban server from another install or version ({{version}}) is running. Restart it with this app's version ({{app}})? Open boards reconnect; agents keep running.",
+        "note": "Asked before replacing another install's server; agents phrase as in reset_network_confirm. New (015). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.ok",
+        "ar": "حسنًا",
+        "en": "OK",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.cancel",
+        "ar": "إلغاء",
+        "en": "Cancel",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.quit",
+        "ar": "إنهاء",
+        "en": "Quit",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.quit_confirmation",
+        "ar": "أتريد الإنهاء حقًا؟",
+        "en": "Do you really want to quit?",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.save_file",
+        "ar": "احفظ الملف",
+        "en": "Save file",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.about",
+        "ar": "حول",
+        "en": "About",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.services",
+        "ar": "الخدمات",
+        "en": "Services",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.view",
+        "ar": "عرض",
+        "en": "View",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.edit",
+        "ar": "تحرير",
+        "en": "Edit",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.hide",
+        "ar": "إخفاء",
+        "en": "Hide",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.hide_others",
+        "ar": "إخفاء الآخرين",
+        "en": "Hide Others",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.show_all",
+        "ar": "إظهار الكل",
+        "en": "Show All",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.menu_quit",
+        "ar": "إنهاء",
+        "en": "Quit",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.fullscreen",
+        "ar": "الدخول إلى ملء الشاشة",
+        "en": "Enter Full Screen",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.cut",
+        "ar": "قص",
+        "en": "Cut",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.copy",
+        "ar": "نسخ",
+        "en": "Copy",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.paste",
+        "ar": "لصق",
+        "en": "Paste",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.webview.select_all",
+        "ar": "تحديد الكل",
+        "en": "Select All",
+        "note": "The macOS app menus and dialog buttons pywebview draws; macOS's own Arabic menu terms (Quit = إنهاء, as the system writes it). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.start_failed_here",
+        "ar": "لم يبدأ الخادم. شغّل rub server show لترى إعداداته، وراجع سجل الخدمة: {{log}}",
+        "en": "The server did not start. Run rub server show for its settings, and see the service log: {{log}}",
+        "note": "When no menu-bar or tray icon could be shown; {{log}} is a path (LTR). New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.other_login_confirm",
+        "ar": "«تشغيل الخادم عند تسجيل الدخول» يشغّل خادم تثبيت آخر لربّان. أتجعله يشغّل خادم هذا التطبيق بدلًا منه؟ يُعاد تشغيل الخادم إن كان عاملًا، ويواصل الوكلاء عملهم.",
+        "en": "Start server at sign-in runs another Rubban install's server. Run this app's server at sign-in instead? A running server restarts; agents keep running.",
+        "note": "New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.server_elsewhere",
+        "ar": "يبدأ الخادم عند تسجيل الدخول ({{file}})، لكن من تثبيت آخر لربّان. شغّل rub autostart on من هذا التثبيت ليُستخدم بدلًا منه.",
+        "en": "The server starts at sign-in ({{file}}), but from another Rubban install. Run rub autostart on from this one to use it instead.",
+        "note": "New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:server.not_stopped",
+        "ar": "لم يتوقف الخادم خلال 10 ثوانٍ، فلم يُعَد تشغيله. راجع سجل الخدمة، أو أوقفه بالأمر rub down --board ثم شغّله من جديد.",
+        "en": "The server did not stop within 10 seconds, so it was not restarted. See the service log, or stop it with rub down --board and start it again.",
+        "note": "10 is a literal duration (the stop timeout); commands are LTR islands. New (015 review). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.trust_would_lock_out",
+        "ar": "إن وثقت بهذا العنوان فسيفحص الخادم طلبات هذه الصفحة نفسها كما يفحص طلبات الوسيط، ومع إعدادات الوصول الحالية سيتوقف فورًا عن الاستجابة لهذه الصفحة. وللتراجع عنه، اختر «أعد تعيين إعدادات الشبكة» من تطبيق ربّان، أو شغّل {{command}} على الجهاز المضيف.",
+        "en": "Trusting this address makes the server check this page's own requests as a proxy's, and with the current access settings it would stop answering this page at once. To undo it, choose Reset network settings in the Rubban app, or run {{command}} on this computer.",
+        "note": "Follows server.peers.untrust_would_lock_out; proxy = وسيط. New (015 review). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.trust_anyway",
+        "ar": "ثق به على أي حال",
+        "en": "Trust anyway",
+        "note": "As server.peers.trust (ثق به) plus 'anyway' as in save_anyway. New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.stale_login_confirm",
+        "ar": "ما زال «تشغيل الخادم عند تسجيل الدخول» يشير إلى نسخة من ربّان نُقلت أو لم تعد موجودة، فلن يبدأ الخادم عند تسجيل دخولك القادم. أتجعله يشير إلى هذا التطبيق؟ يُعاد تشغيل الخادم إن كان عاملًا، ويواصل الوكلاء عملهم.",
+        "en": "Start server at sign-in still points to a Rubban that has moved or is no longer here, so the server would not start when you next sign in. Point it at this app? A running server restarts; agents keep running.",
+        "note": "Quotes the menu item desktop.login_server; check it matches that key exactly. New (015 review). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.untrust_would_lock_out",
+        "ar": "تصل هذه الصفحة إلى الخادم عبر هذا الوسيط، فإن ألغيت الثقة به سيتوقف الخادم فورًا عن الاستجابة لهذه الصفحة. وللتراجع عنه، اختر «أعد تعيين إعدادات الشبكة» من تطبيق ربّان، أو شغّل {{command}} على الجهاز المضيف.",
+        "en": "This page reaches the server through this proxy, so if you stop trusting it the server would stop answering this page at once. To undo it, choose Reset network settings in the Rubban app, or run {{command}} on this computer.",
+        "note": "Follows server.access.would_lock_out; untrust = ألغِ الثقة as in server.peers.untrust. {{command}} is an LTR island. New (015 review). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.untrust_anyway",
+        "ar": "ألغِ الثقة على أي حال",
+        "en": "Stop trusting anyway",
+        "note": "untrust + 'anyway' as in server.listen.save_anyway. New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.foreign_confirm_login",
+        "ar": "يعمل خادم ربّان من تثبيت آخر أو من إصدار آخر (الإصدار {{version}})، وهو يبدأ عند تسجيل الدخول. أتعيد تشغيله بإصدار هذا التطبيق ({{app}})، وتجعل خادم هذا التطبيق هو الذي يبدأ عند تسجيل الدخول من الآن؟ تعود اللوحات المفتوحة إلى الاتصال، ويواصل الوكلاء عملهم.",
+        "en": "A Rubban server from another install or version ({{version}}) is running, and it starts at sign-in. Restart it with this app's version ({{app}}), and start this app's server at sign-in from now on? Open boards reconnect; agents keep running.",
+        "note": "As foreign_confirm, plus the sign-in job moving to this app. New (015 review). Unconfirmed."
+      },
+      {
+        "key": "cli:autostart.still_running",
+        "ar": "لم يتوقف الخادم العامل الآن، فلم يُنقل إلى مهمة التشغيل عند تسجيل الدخول. أوقفه بالأمر rub down --board، ثم شغّل rub autostart on من جديد.",
+        "en": "The server running now did not stop, so it was not moved under the start-at-sign-in job. Stop it with rub down --board, then run rub autostart on again.",
+        "note": "Commands are untranslated LTR islands. New (015 review). Unconfirmed."
+      },
+      {
+        "key": "board:server.errors.unknown_peer",
+        "ar": "لم يرَ ربّان اتصالًا من هذا العنوان منذ بدء تشغيل الخادم، فلم يتغيّر شيء. ولكي تثق بوسيط لم يتصل بعد، اكتب عنوانه في الحقل أسفل القوائم.",
+        "en": "Rubban hasn't seen a connection from that address since the server started, so nothing was changed. To trust a proxy that hasn't connected yet, type its address in the field below the lists.",
+        "note": "proxy = وسيط. New (015 review). Unconfirmed."
+      },
+      {
+        "key": "board:server.errors.cannot_restart",
+        "ar": "لم يُشغَّل هذا الخادم بوصفه خدمة ربّان، فلا يستطيع أن يعيد تشغيل نفسه. أوقفه ثم شغّله من جديد ليسري الإعداد المحفوظ.",
+        "en": "This server wasn't started as Rubban's service, so it can't restart itself. Stop it and start it again to apply the saved setting.",
+        "note": "'Rubban's service' = خدمة ربّان. New (015 review). Unconfirmed."
+      },
+      {
+        "key": "board:server.errors.cannot_block_self",
+        "ar": "هذا عنوان الاتصال الذي تستخدمه الآن، فلن يحظره الخادم. لم يتغيّر شيء.",
+        "en": "That's the address of the connection you're using now, so the server won't block it. Nothing was changed.",
+        "note": "Matches peers.block_self_warning. New (015 review). Unconfirmed."
+      },
+      {
+        "key": "board:server.errors.config_invalid",
+        "ar": "في ملف إعدادات ربّان خطأ، فلا تستطيع هذه الصفحة قراءة إعدادات الخادم ولا تغييرها. شغّل {{command}} على الجهاز المضيف لترى موضع الخطأ، ثم أصلح الملف.",
+        "en": "Rubban's settings file has an error, so this page can't read or change the server settings. Run {{command}} on this computer to see what is wrong, then fix the file.",
+        "note": "{{command}} is an LTR island. New (015 review). Unconfirmed."
+      },
+      {
+        "key": "board:server.errors.would_lock_out",
+        "ar": "كان هذا التغيير سيوقف استجابة الخادم للاتصال الذي تستخدمه الآن، فلم يتغيّر شيء.",
+        "en": "This change would stop the server answering the connection you're using now. Nothing was changed.",
+        "note": "New (015 review). Unconfirmed."
+      },
+      {
+        "key": "board:server.access.would_lock_out",
+        "ar": "بهذه الإعدادات سيتوقف الخادم فورًا عن الاستجابة لهذه الصفحة، إذ لن يجتاز اتصالك فحوصه («عبر وسيط فقط (والجهاز المضيف)» أو «اشترط HTTPS من الوسطاء» أو «العنوان العام»). ويمكنك مع ذلك أن تفتح اللوحة مباشرةً على الجهاز المضيف وتعيد الإعداد من هناك، ومع «عبر وسيط فقط (والجهاز المضيف)» يتراجع عنه أيضًا {{command}} على الجهاز المضيف.",
+        "en": "With these settings the server would stop answering this page at once: your connection would no longer pass its checks (Proxied only, Require HTTPS from proxies, or Public address). You can still open the board directly on this computer and change it back there; for Proxied only, {{command}} on this computer undoes it too.",
+        "note": "Follows server.listen.would_lock_out. New (015 review). Unconfirmed."
+      },
+      {
+        "key": "board:server.peers.note",
+        "ar": "كل عنوان اتصل بالخادم منذ آخر تشغيل له، بحدٍّ أقصى {{max}}. لا يُحفظ ذلك إلا في الذاكرة.",
+        "en": "Every address that has connected since the server last started, up to {{max}}. Kept in memory only.",
+        "note": "Changed: {{max}} replaces the hard-coded 100; no counted noun after the number. New (015 review). Unconfirmed."
       }
     ]
   },

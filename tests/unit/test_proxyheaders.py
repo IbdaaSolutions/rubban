@@ -102,3 +102,13 @@ def test_a_clients_forwarded_header_never_beats_the_proxys_x_forwarded() -> None
         trusted=TRUSTED,
     )  # fmt: skip
     assert o == ph.Origin("https", "board.example.com", CLIENT)
+
+
+def test_an_ipv4_mapped_trusted_proxy_matches_its_ipv4_peer() -> None:
+    """015 review F21: peers are compared as IPv4, so saved mapped entries are too."""
+    mapped = "::" + "ffff:" + ip(192, 0, 2, 2)
+    nets = ph.networks([mapped, "::" + "ffff:" + ip(198, 51, 100, 0) + "/120"])
+    assert ph.trusted_peer(ip(192, 0, 2, 2), nets)
+    assert ph.trusted_peer(mapped, nets)
+    assert ph.trusted_peer(ip(198, 51, 100, 9), nets)
+    assert not ph.trusted_peer(ip(192, 0, 2, 3), nets)

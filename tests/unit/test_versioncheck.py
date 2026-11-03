@@ -183,7 +183,7 @@ def test_readiness_tools_found_too_old_and_missing(locs: paths.Locations, bindir
         "checked_at": "2026-10-23T09:30:00+00:00",
     }
     assert agents["tmux"]["result"] == "too_old"
-    assert agents["tmux"]["found"] == "3.5" and agents["tmux"]["needed"] == "3.7"
+    assert agents["tmux"]["found"] == "3.5" and agents["tmux"]["needed"] == "3.6"
     (bindir / "tmux").unlink()
     gone = _checks(rd.readiness(locs, _service(), clock=_fixed), "agents")["tmux"]
     assert gone["result"] == "missing" and "found" not in gone

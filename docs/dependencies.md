@@ -25,6 +25,33 @@ Versions are the pinned ones.
 | platformdirs | 4.13.5 | MIT |
 | httpx | 0.28.1 | BSD-3-Clause |
 | websockets | 17.2 | BSD-3-Clause |
+| tomlkit | 0.15.2 | MIT (edits `rubban.toml` keeping comments and order; licence read 2026-11-03) |
+
+## Python: desktop app (the `desktop` extra)
+
+Used by the tray / menu-bar app (`python -m rubban.desktop`, 015) and bundled into the desktop
+apps. Versions are pinned in `pyproject.toml`. Licences read 2026-11-03 from the installed
+metadata (`python-xlib`, Linux only, read from the Ubuntu 26.04 build).
+
+| Package | Version | Licence |
+|---------|---------|---------|
+| pystray | 0.19.5 | LGPL-3.0 (metadata: "LGPLv3") |
+| pillow | 13.0.0 | MIT-CMU |
+| pyobjc-framework-Quartz (macOS) | 13.0 | MIT |
+| pyobjc-core (macOS, brought by the above) | 13.0 | MIT |
+| pyobjc-framework-Cocoa (macOS, brought by the above) | 13.0 | MIT |
+| pywebview (macOS: the app window) | 6.2.1 | BSD-3-Clause |
+| pyobjc-framework-WebKit, -Security, -UniformTypeIdentifiers (macOS, brought by pywebview) | 13.0 | MIT |
+| proxy-tools, bottle (brought by pywebview) | 0.1.0, 0.13.4 | MIT |
+| python-xlib (Linux) | 0.33 | LGPL-2.0-or-later |
+| six (needed by pystray) | 1.17.0 | MIT |
+
+**The bundled Python.** The apps ship a standalone CPython from python-build-standalone: the PSF
+licence, plus the licences of the libraries bundled in that build (see the licence files in its
+distribution).
+
+**LGPL packages.** `pystray` and `python-xlib` are shipped unmodified, as ordinary, replaceable
+Python files in the app's `site-packages`; you can substitute your own version of either.
 
 ## Python: development only
 

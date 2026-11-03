@@ -896,6 +896,68 @@ export interface PurgeCounts {
   attachments: number;
 }
 
+// 015 US3/US4 (contracts/api.md): Server settings, owner only. Addresses, ports and URLs are data.
+
+/** Where the server listens: this computer only, every private address, or chosen addresses. */
+// "127.0.0.1", "private", one other private address (written by hand or `rub server listen`), or a list.
+export type ListenHost = string | string[];
+
+/** A private address of this computer now, with its interface's name (offered for listening). */
+export interface ListenCandidate {
+  interface: string;
+  address: string;
+}
+
+export interface ServerListen {
+  now: string[]; // "address:port" the server is bound to
+  saved: { host: ListenHost; port: number };
+  missing: string[]; // saved addresses the server could not listen on at its last start
+  restart_needed: boolean;
+  candidates: ListenCandidate[];
+}
+
+export type AccessMode = "any" | "proxy_only";
+
+export interface ServerAccess {
+  mode: AccessMode;
+  public_url: string;
+  require_https: boolean;
+}
+
+/** The last request's outcome: served, or the access gate's refusal reason (research D7). */
+export type PeerOutcome = "served" | "blocked" | "direct_refused" | "not_https" | "wrong_host";
+
+/** One TCP peer the server has seen since it started (data-model "Peer record"; in memory only). */
+export interface ServerPeer {
+  peer: string;
+  requests: number;
+  refused: number;
+  first_seen: number; // epoch seconds, the service's clock
+  last_seen: number;
+  forwarded: boolean;
+  claimed_host: string | null;
+  claimed_proto: string | null;
+  claimed_for: string | null;
+  trusted: boolean;
+  blocked: boolean;
+  local: boolean;
+  outcome: PeerOutcome | string;
+}
+
+export interface ServerView {
+  version: string;
+  started_at: number; // when this server process started (seconds since the epoch): changes on every restart
+  peer_limit: number; // how many recent peers the server keeps
+  listen: ServerListen;
+  access: ServerAccess;
+  trusted_proxies: string[];
+  blocked: string[];
+  you: { peer: string; via_proxy: boolean; local: boolean };
+  peers: ServerPeer[];
+}
+
+export type PeerAction = "trust" | "untrust" | "block" | "unblock";
+
 /** An overlap of a new project's folder with another participant's (FR-037, FR-038). */
 export interface OverlapItem {
   subject: string;
@@ -1587,6 +1649,24 @@ export const api = {
     call<{ deleted: Partial<PurgeCounts> }>("POST", "/api/v1/danger/purge-removed", { password, confirm, locale }),
   resetRubban: (password: string, confirm: string, locale: string) =>
     call<{ phase?: string; kept?: string[] }>("POST", "/api/v1/danger/reset", { password, confirm, locale }),
+  // 015 US3/US4, Server settings (owner): every change carries the owner's password (403
+  // bad_password). Access and peer changes apply at once and answer with the GET body; a
+  // listening change is saved for the next restart (409 would_lock_out unless confirmed).
+  server: () => call<ServerView>("GET", "/api/v1/server"),
+  setServerAccess: (password: string, change: Partial<ServerAccess>, confirm = false) =>
+    call<ServerView>("PUT", "/api/v1/server/access", { password, ...change, ...(confirm ? { confirm: true } : {}) }),
+  // untrust: 409 would_lock_out when this page comes through that proxy, unless confirmed.
+  serverPeer: (password: string, peer: string, action: PeerAction, typed = false, confirm = false) =>
+    call<ServerView>("POST", "/api/v1/server/peers", {
+      password,
+      peer,
+      action,
+      ...(typed ? { typed: true } : {}),
+      ...(confirm ? { confirm: true } : {}),
+    }),
+  setServerListen: (password: string, host: ListenHost, port: number, confirm = false) =>
+    call<ServerView>("PUT", "/api/v1/server/listen", { password, host, port, ...(confirm ? { confirm: true } : {}) }),
+  restartServer: (password: string) => call<{ restarting: boolean }>("POST", "/api/v1/server/restart", { password }),
   createProject: (body: NewProjectBody) =>
     call<{ project: string; revision: string | null; overlaps: OverlapItem[] }>("POST", "/api/v1/projects", body),
   // 012: archived and removed projects, and archiving, restoring and removing one (owner).

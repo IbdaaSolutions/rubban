@@ -829,3 +829,217 @@
   margin: 0;
   padding-inline-start: var(--space-4);
 }
+
+/* Settings → Server settings (015 US3, US4). Mobile first: one column on a phone, "now" and
+   "after restart" side by side when there is room. A flagged peer says so in words and a mark;
+   its border only repeats it (XII). */
+.server-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.server-page > h1,
+.server-page > p,
+.server-live > p {
+  margin: 0;
+}
+
+.server-live:empty {
+  display: none;
+}
+
+.server-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--line);
+}
+
+.server-section > p {
+  margin: 0;
+  padding-inline: 0;
+}
+
+.server-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: var(--space-3);
+}
+
+.server-compare-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.server-compare-side > p {
+  margin: 0;
+}
+
+.server-addresses,
+.server-flags,
+.server-peers,
+.server-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.server-addresses > .path {
+  inline-size: fit-content;
+}
+
+.server-flags {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+.server-flag-warn {
+  gap: var(--space-1);
+  border-color: var(--attention);
+  background: var(--attention-bg);
+  font-weight: 600;
+}
+
+.server-warning,
+.server-notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-inline-start: var(--rule) solid var(--attention);
+  background: var(--attention-bg);
+}
+
+.server-notice {
+  border-inline-start-color: var(--accent);
+  background: var(--surface);
+}
+
+.server-warning > p,
+.server-notice > p {
+  margin: 0;
+  padding-inline: 0;
+}
+
+.server-warning .readiness-mark {
+  display: inline-block;
+  inline-size: auto;
+  margin-inline-end: var(--space-2);
+}
+
+.server-option {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.server-option > .path {
+  inline-size: fit-content;
+}
+
+.server-port input {
+  max-inline-size: 9rem;
+}
+
+.server-peer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  min-inline-size: 0;
+}
+
+.server-peer[data-flagged="true"] {
+  border-inline-start: var(--rule) solid var(--attention);
+}
+
+.server-peer > p {
+  margin: 0;
+  padding-inline: 0;
+}
+
+.server-peer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.server-peer-head > .path {
+  font-size: var(--text-sm);
+}
+
+.server-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.server-facts dt {
+  font-size: var(--text-xs);
+  color: var(--ink-soft);
+}
+
+.server-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.server-claims {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px dashed var(--line);
+}
+
+.server-claims > h4 {
+  margin: 0;
+}
+
+.server-you,
+.server-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.server-you > p,
+.server-group > p {
+  margin: 0;
+  padding-inline: 0;
+}
+
+/* An inline confirm takes the item's full row, under its address. */
+.server-list-item > .server-warning {
+  flex-basis: 100%;
+}
+
+.server-list-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}

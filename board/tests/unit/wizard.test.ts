@@ -12,11 +12,27 @@ import { createElement as h } from "react";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api, ApiError, type Candidate, type ProjectSummary, type ScanResult } from "../../src/api";
+import { api, ApiError, type Candidate, type ProjectSummary, type ScanResult, type ServerView } from "../../src/api";
 import { AgentEditor } from "../../src/app/AgentEditor";
 import { LiveContext, type Live } from "../../src/app/live";
 import { parse, href } from "../../src/app/router";
 import { folderMark, PURGE_KINDS, purgeLines, typedMatches } from "../../src/app/dangerRules";
+import {
+  ACCESS_MODES,
+  ADDRESS_GROUPS,
+  blockWarning,
+  hostFor,
+  hostPort,
+  LISTEN_CHOICES,
+  listenChoice,
+  parsePort,
+  savedAddresses,
+  PEER_FLAGS,
+  PEER_OUTCOMES,
+  peerFlags,
+  restartedSince,
+  SERVER_ERROR_CODES,
+} from "../../src/app/serverRules";
 import { Setup } from "../../src/app/Setup";
 import { setupErrorText } from "../../src/app/setupErrors";
 import { setupSecret, takeSetupSecret, forgetSetupSecret } from "../../src/app/setupSecret";
@@ -755,7 +771,37 @@ describe("012 Settings → Readiness and the danger zone (US6, US8)", () => {
     expect(href({ name: "danger" })).toBe("/-/danger");
   });
 
-  test.each(LOCALES)("%s: every key the two pages build at runtime exists", async (code) => {
+  // 015 US3/US4: Server settings' rules. Ports in any digits; IPv6 in brackets; a peer that sends
+  // proxy headers untrusted is flagged; blocking a trusted proxy or this page's own connection warns.
+  test("server settings: listen choice, port, flags and block warnings", () => {
+    expect(parse("/-/server")).toEqual({ name: "server" });
+    expect(href({ name: "server" })).toBe("/-/server");
+    expect(listenChoice("127.0.0.1")).toBe("local");
+    expect(listenChoice(["192.0.2.5"])).toBe("chosen");
+    // One saved LAN address is a choice, so editing only the port keeps it.
+    expect(listenChoice("192.0.2.5")).toBe("chosen");
+    expect(savedAddresses("192.0.2.5")).toEqual(["192.0.2.5"]);
+    const candidates = [{ interface: "en0", address: "192.0.2.5" }, { interface: "en1", address: "198.51.100.4" }];
+    expect(hostFor("chosen", ["198.51.100.4", "192.0.2.5"], candidates)).toEqual(["192.0.2.5", "198.51.100.4"]);
+    expect(hostFor("private", [], candidates)).toBe("private");
+    expect(parsePort("\u0668\u0664\u0662\u0660")).toBe(8420);
+    expect(parsePort("70000")).toBeNull();
+    expect(parsePort("80a")).toBeNull();
+    expect(hostPort("2001:db8::1", 8420)).toBe("[2001:db8::1]:8420");
+    const peer = { peer: "192.0.2.9", requests: 3, refused: 0, first_seen: 1, last_seen: 2, forwarded: true, claimed_host: null, claimed_proto: null, claimed_for: null, trusted: false, blocked: false, local: false, outcome: "served" };
+    const you = { peer: "192.0.2.2", via_proxy: true, local: false };
+    expect(peerFlags(peer, you)).toEqual(["untrusted_forwarded"]);
+    const view: ServerView = { version: "0.1.0", started_at: 1762171200.5, peer_limit: 100, listen: { now: [], saved: { host: "127.0.0.1", port: 8420 }, missing: [], restart_needed: false, candidates }, access: { mode: "any", public_url: "", require_https: false }, trusted_proxies: ["192.0.2.2"], blocked: [], you, peers: [peer] };
+    expect(blockWarning("192.0.2.2", view)).toBe("proxy");
+    expect(blockWarning("192.0.2.9", view)).toBeNull();
+    expect(blockWarning("192.0.2.2", { ...view, trusted_proxies: [] })).toBeNull();
+    // A restart is known from the server's start time changing, never from how long it has been.
+    expect(restartedSince(view.started_at, view)).toBe(false);
+    expect(restartedSince(view.started_at, { ...view, started_at: view.started_at + 5 })).toBe(true);
+    expect(restartedSince(null, view)).toBe(false);
+  });
+
+  test.each(LOCALES)("%s: every key the pages build at runtime exists", async (code) => {
     const inst = await i18nFor(code, code);
     const missing: string[] = [];
     const has = (key: string, count?: number) => {
@@ -772,6 +818,13 @@ describe("012 Settings → Readiness and the danger zone (US6, US8)", () => {
     has("errors.reset_blocked", 1);
     for (const p of ["stopping", "deleting"]) has(`reset_state.phase.${p}`);
     for (const p of ["interrupted", "finished"]) has(`reset_state.after_start.${p}`);
+    // 015 Server settings.
+    for (const c of LISTEN_CHOICES) for (const k of [c, `${c}_hint`]) has(`server.listen.choice.${k}`);
+    for (const m of ACCESS_MODES) for (const k of [m, `${m}_hint`]) has(`server.access.mode.${k}`);
+    for (const f of PEER_FLAGS) has(`server.peers.flag.${f}`);
+    for (const o of PEER_OUTCOMES) has(`server.peers.result.${o}`);
+    for (const c of SERVER_ERROR_CODES) has(`server.errors.${c}`);
+    for (const g of ADDRESS_GROUPS) for (const k of ["title", "empty"]) has(`server.${g}.${k}`);
     expect(missing).toEqual([]);
   });
 });

@@ -70,8 +70,9 @@ def complete(root: cl.Command, before: list[str], text: str) -> list[str]:
     built-ins; inside a group, its commands; after a command, its option names."""
     path, cmd = cl.resolve(root, before)
     if len(path) < len(before):
-        names: list[str] = []
-    elif not before:
+        return []  # a word that is no command: nothing follows it
+    names: list[str]
+    if not before:
         names = [*cl.subcommands(root), *sorted(cl.BUILTINS)]
     else:
         names = list(cl.subcommands(cmd))

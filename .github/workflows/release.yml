@@ -1,0 +1,114 @@
+# Releases (015 research D11, D14 12).
+#
+# Every push to main: release-please opens or updates one release pull request with the next
+# version (from Conventional Commits since the last release) and its CHANGELOG.md entries.
+# Merging that pull request: release-please tags the version and creates a DRAFT release; the
+# macOS and Linux apps are built from that tag; only when both builds pass are they attached,
+# with SHA256SUMS, and the release published. A failure leaves a draft, never a partial release.
+#
+# One-time repository setting: Settings → Actions → General → Workflow permissions →
+# "Allow GitHub Actions to create and approve pull requests".
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read  # each job below asks for what it needs
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      created: ${{ steps.rp.outputs.release_created }}
+      tag: ${{ steps.rp.outputs.tag_name }}
+      version: ${{ steps.rp.outputs.version }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: rp
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          # A pull request opened with the default token starts no workflows, so a protected
+          # main's required checks never run on it. An optional RELEASE_PLEASE_TOKEN secret
+          # (fine-grained: contents and pull requests, read and write) makes CI run there.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+
+  build:
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - runner: macos-15  # Apple silicon; macOS minutes cost ~10x, so one build per release
+            pattern: Rubban-*-macos-*.zip
+          - runner: ubuntu-26.04  # x86-64
+            pattern: rubban_*_amd64.deb
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+
+      - uses: astral-sh/setup-uv@v10
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: board/package-lock.json
+
+      - name: Build the app
+        run: |
+          uv sync --frozen
+          uv run python scripts/desktop/build.py
+
+      - name: The app's version is the tag's
+        shell: bash
+        run: |
+          ls dist/${{ matrix.pattern }}
+          case "$(ls dist/${{ matrix.pattern }})" in
+            *"${{ needs.release-please.outputs.version }}"*) ;;
+            *) echo "built version differs from ${{ needs.release-please.outputs.version }}"; exit 1 ;;
+          esac
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-${{ matrix.runner }}
+          path: dist/${{ matrix.pattern }}
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    permissions:
+      contents: write  # attach the apps and publish the draft
+    needs: [release-please, build]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Attach the apps, then publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: |
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$TAG" ./* --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"

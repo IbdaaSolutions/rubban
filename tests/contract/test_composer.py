@@ -98,6 +98,9 @@ def env_with(
 ) -> tuple[Env, FakeTmux, str]:
     e = make_env(locs, tmp_path, cfg.Service.model_validate({"composer": {"enabled": enabled}}))
     e.client = TestClient(create_app(e.board), base_url="http://testserver")
+    # A Claude Code measured to send the Remote Control id, whatever this machine has installed
+    # (none on a CI runner); a test about older versions patches it again.
+    monkeypatch.setattr(type(e.board), "claude_version", lambda _self: MEASURED_006)
     fake = fake or FakeTmux()
     patch_tmux(monkeypatch, fake)
     return e, fake, e.login()

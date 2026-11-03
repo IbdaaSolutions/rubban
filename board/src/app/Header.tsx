@@ -233,6 +233,18 @@ export function Header({ me, rail }: { me: Me; /** The conversations pane: shown
           className="menu-item"
           onClick={() => {
             close();
+            go({ name: "server" });
+          }}
+        >
+          {t("server.title")}
+        </button>
+      )}
+      {me.is_owner && (
+        <button
+          type="button"
+          className="menu-item"
+          onClick={() => {
+            close();
             go({ name: "danger" });
           }}
         >

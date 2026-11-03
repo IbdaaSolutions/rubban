@@ -325,7 +325,7 @@ class ConsoleManager:
                 host=ws.headers.get("host", ""), headers=headers, trusted=board.trusted,
             )  # fmt: skip
             if not proxyheaders.origin_allowed(
-                ws.headers.get("origin"), origin, board.service.allowed_origins
+                ws.headers.get("origin"), origin, board.service.accepted_origins()
             ):
                 await ws.close(code=4403)
                 return

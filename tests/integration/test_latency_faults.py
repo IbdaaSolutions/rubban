@@ -227,12 +227,25 @@ def test_sc007_hook_cost_with_service_stopped_or_hung(locs: paths.Locations) -> 
     srv.listen(1)
     try:
         hung = _timed_hook(hung_path, spool, big, "lead")
+        lines = spool.read_text().splitlines()
+        if len(lines) == 1:
+            # Linux: a unix socket buffers far more than the largest line rub-hook sends, so the
+            # event waits in the hung service's socket instead (macOS buffers ~8 KB: spooled).
+            conn, _ = srv.accept()
+            conn.settimeout(2)
+            got = b""
+            while not got.endswith(b"\n"):
+                chunk = conn.recv(65536)
+                if not chunk:
+                    break
+                got += chunk
+            conn.close()
+            lines.append(got.decode())
     finally:
         srv.close()
     print(f"SC-007: stopped={stopped:.3f}s hung={hung:.3f}s")
     assert stopped < 1.0 and hung < 1.0
-    lines = spool.read_text().splitlines()
-    assert len(lines) == 2  # nothing lost: both events wait in the spool for the service
+    assert len(lines) == 2  # nothing lost: both events wait for the service (spool or socket)
 
 
 def test_sc007_hooks_never_block_the_turn(env: paths.Locations, tmp_path: Path) -> None:

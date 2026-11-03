@@ -13,6 +13,7 @@ import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Literal, cast
+from urllib.parse import urlsplit
 
 import tomli_w
 from pydantic import (
@@ -462,6 +463,83 @@ class ServiceBoardCfg(_Strict):
     open_locally: bool = False
 
 
+_MAPPED = ipaddress.IPv6Network((0xFFFF << 32, 96))  # the IPv4-mapped range
+
+
+def canonical_network(value: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
+    """A saved address or range in the form peers are compared in (015 research D14): an
+    IPv4-mapped IPv6 address or range becomes its IPv4 one, as ``canonical_ip`` does for a
+    peer. Raises ValueError for no address."""
+    net = ipaddress.ip_network(value.strip(), strict=False)
+    if isinstance(net, ipaddress.IPv6Network) and net.prefixlen >= 96 and net.subnet_of(_MAPPED):
+        low = int(net.network_address) & 0xFFFFFFFF
+        return ipaddress.IPv4Network((low, net.prefixlen - 96))
+    return net
+
+
+def canonical_ip(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """One form for an address everywhere Rubban compares peers (015 research D14): parsed, an
+    IPv6 scope dropped, an IPv4-mapped IPv6 address turned into its IPv4 address. None when it
+    is no address."""
+    try:
+        ip = ipaddress.ip_address(value.strip().split("%")[0])
+    except ValueError:
+        return None
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped
+    return ip
+
+
+ACCESS_ANY = "any"
+ACCESS_PROXY_ONLY = "proxy_only"
+
+
+class AccessCfg(_Strict):
+    """015 US3: who may connect, checked before any route (``service.access``). None of it
+    removes sign-in (Constitution VIII)."""
+
+    # "any": direct and proxied; "proxy_only": trusted proxies and this computer only.
+    mode: Literal["any", "proxy_only"] = ACCESS_ANY
+    # The https origin the reverse proxy serves ("" = none). Set: a trusted proxy's request
+    # must forward exactly this host, and live connections from this origin are accepted.
+    public_url: str = ""
+    # A trusted proxy's request must say it arrived as https.
+    require_https: bool = False
+    # TCP peer addresses refused outright.
+    blocked: tuple[str, ...] = ()
+
+    @field_validator("public_url")
+    @classmethod
+    def _https_origin(cls, v: str) -> str:
+        if not v:
+            return v
+        parts = urlsplit(v)
+        if (parts.scheme != "https" or not parts.hostname or parts.path not in ("", "/")
+                or parts.query or parts.fragment or parts.username or parts.password):  # fmt: skip
+            raise ValueError("public_url_invalid")
+        try:
+            parts.port  # noqa: B018 — raises on a bad port
+        except ValueError as exc:
+            raise ValueError("public_url_invalid") from exc
+        return f"https://{parts.netloc.lower()}"
+
+    @field_validator("blocked")
+    @classmethod
+    def _addresses(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        out: list[str] = []
+        for item in v:
+            ip = canonical_ip(item)
+            if ip is None:
+                raise ValueError("blocked_peer_invalid")
+            if str(ip) not in out:
+                out.append(str(ip))
+        return tuple(out)
+
+    def public_host(self) -> str | None:
+        """The host[:port] a trusted proxy must forward, or None when no public address is set."""
+        return urlsplit(self.public_url).netloc if self.public_url else None
+
+
 class Service(_Strict):
     schema_: Literal[1] = Field(alias="schema", default=1)
     trusted_proxies: tuple[str, ...] = ()
@@ -473,6 +551,13 @@ class Service(_Strict):
     console: ConsoleCfg = ConsoleCfg()
     composer: ComposerCfg = ComposerCfg()
     board: ServiceBoardCfg = ServiceBoardCfg()
+    access: AccessCfg = AccessCfg()
+
+    def accepted_origins(self) -> tuple[str, ...]:
+        """Extra origins for live connections and terminals: ``allowed_origins`` and the public
+        address (015 FR-023)."""
+        extra = (self.access.public_url,) if self.access.public_url else ()
+        return tuple(dict.fromkeys((*self.allowed_origins, *extra)))
 
     @field_validator("trusted_proxies")
     @classmethod
@@ -523,13 +608,19 @@ def load_workspace(path: Path, locs: paths.Locations | None = None) -> Workspace
     return validate_workspace(_read_toml(path), locs)
 
 
+def validate_service(data: object) -> Service:
+    """Service settings from plain data (a file, or an edit of one, 015): a ConfigError with
+    the first problem's stable code."""
+    try:
+        return Service.model_validate(data)
+    except ValidationError as exc:
+        raise _first_code(exc) from exc
+
+
 def load_service(path: Path) -> Service:
     if not path.exists():
         return Service()
-    try:
-        return Service.model_validate(_read_toml(path))
-    except ValidationError as exc:
-        raise _first_code(exc) from exc
+    return validate_service(_read_toml(path))
 
 
 def dump_workspace(ws: Workspace) -> str:

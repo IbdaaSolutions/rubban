@@ -68,12 +68,38 @@ def value_in(locale: str, key: str) -> str | None:
         return None
 
 
+def direction(locale: str) -> str:
+    """The locale's writing direction from its ``_meta.json`` ("ltr" or "rtl"), never from
+    its code."""
+    found = _namespace(locale, "_meta").get("dir")
+    return found if found in ("ltr", "rtl") else "ltr"
+
+
 def msg(key: str, /, **params: object) -> str:
     """Render ``namespace:dotted.key`` in the CLI locale with named parameters."""
+    return _render(CLI_LOCALE, key, params)
+
+
+def msg_in(locale: str, key: str, /, **params: object) -> str:
+    """Render ``key`` in ``locale`` (015: the desktop app follows the computer's language),
+    falling back to the source catalogue when that locale lacks it. Not for counted keys."""
+    if value_in(locale, key) is None:
+        locale = SOURCE_LOCALE
+    return _render(locale, key, params)
+
+
+def active_locales() -> list[str]:
+    """Every locale with a catalogue folder (Constitution XI: the set is data)."""
+    root = catalogue_root()
+    found = (d.name for d in root.iterdir() if d.is_dir())
+    return sorted(n for n in found if not n.startswith((".", "_")))
+
+
+def _render(locale: str, key: str, params: dict[str, object]) -> str:
     namespace, _, dotted = key.partition(":")
     if not dotted:
         raise MissingMessageError(key)
-    tree = _namespace(CLI_LOCALE, namespace)
+    tree = _namespace(locale, namespace)
     count = params.get("count")
     template: str | None = None
     if isinstance(count, int):
