@@ -152,10 +152,14 @@ def _run(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
 
 
 def _no_server(r: subprocess.CompletedProcess[str]) -> bool:
-    """Only "no server" means "no sessions"; permission or other errors are real failures."""
+    """Only "no server" means "no sessions"; permission or other errors are real failures.
+    "server exited unexpectedly" is a client that connected as the server was exiting after its
+    last session ended (MEASURED, tmux 3.6: about 1 in 900 kill-then-list cycles under load)."""
     err = r.stderr
-    return "no server running" in err or (
-        "error connecting to" in err and "No such file or directory" in err
+    return (
+        "no server running" in err
+        or "server exited unexpectedly" in err
+        or ("error connecting to" in err and "No such file or directory" in err)
     )
 
 

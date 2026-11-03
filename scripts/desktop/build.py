@@ -30,8 +30,11 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 BUILD = ROOT / "build" / "desktop"
 DIST = ROOT / "dist"
-# What must never appear in a published app: this machine's home and the checkout.
-PRIVATE_MARKS = (str(Path.home()).encode(), str(ROOT).encode())
+# What must never appear in a published app: the checkout, and this machine's home. On a CI runner
+# the home is not private and upstream wheels built on such runners already name it
+# (pydantic_core's SBOM, the standalone Python's sysconfig), so only the checkout counts there.
+PRIVATE_MARKS = (str(ROOT).encode(),) if os.environ.get("GITHUB_ACTIONS") else (
+    str(ROOT).encode(), str(Path.home()).encode())  # fmt: skip
 PYTHON = "3.14"
 BUNDLE_ID = "io.github.rubban.desktop"  # autostart.APP_BUNDLE_ID
 # Parts of the standard library a bundled Rubban never uses (size only).

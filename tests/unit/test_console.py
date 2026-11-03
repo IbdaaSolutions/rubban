@@ -197,7 +197,7 @@ import subprocess  # noqa: E402
 import sys  # noqa: E402
 import threading  # noqa: E402
 import time  # noqa: E402
-from collections.abc import Iterator  # noqa: E402
+from collections.abc import Iterator, Sequence  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import Any  # noqa: E402
 
@@ -395,7 +395,11 @@ def test_ctrl_c_interrupts_the_command_and_the_console_stays(state: Any) -> None
 # --- through a real terminal (research C13) ---
 
 
-def run_in_pty(env: dict[str, str], keys: list[bytes], wait: float = 0.6) -> str:
+def run_in_pty(
+    env: dict[str, str], keys: Sequence[bytes | tuple[bytes, bytes]], wait: float = 0.6
+) -> str:
+    """Type ``keys`` into a real ``rub console``. An item ``(expected, typed)`` waits for that
+    output first: what depends on a prompt being up (a hidden password) never hangs on a timer."""
     pid, fd = pty.fork()
     if pid == 0:  # the child: the real ``rub console``
         os.execve(sys.executable, [sys.executable, "-P", "-m", "rubban.cli", "console"], env)
@@ -417,14 +421,30 @@ def run_in_pty(env: dict[str, str], keys: list[bytes], wait: float = 0.6) -> str
     ready_by = time.monotonic() + 30
     while b"rub> " not in out and time.monotonic() < ready_by:
         drain(0.1)
+    mark = out.rfind(b"rub> ")
     for k in keys:
-        os.write(fd, k)
-        drain(wait)
-    os.write(fd, b"\x04")  # Ctrl-D
+        if isinstance(k, tuple):
+            expected, typed = k
+            shown_by = time.monotonic() + 30
+            while expected not in out[mark:] and time.monotonic() < shown_by:
+                drain(0.05)
+            mark = len(out)
+            os.write(fd, typed)
+        else:
+            mark = len(out)
+            os.write(fd, k)
+            drain(wait)
+    # Ctrl-D ends the console only at its prompt: typed while a command still runs (MEASURED on
+    # Linux, 2026-11-03) the terminal drops it, as for a shell. So every command first has to
+    # finish: the output quiet and ending in the prompt. Keep reading, as above.
     done, status = 0, 0
-    exit_by = time.monotonic() + 60
+    exit_by = time.monotonic() + 90
     while not done and time.monotonic() < exit_by:
-        drain(0.1)
+        seen = len(out)
+        drain(0.5)
+        if len(out) == seen and out.rstrip(b" ").endswith(b"rub>"):
+            os.write(fd, b"\x04")
+            drain(0.5)
         done, status = os.waitpid(pid, os.WNOHANG)
     if not done:
         os.kill(pid, signal.SIGKILL)
@@ -500,8 +520,13 @@ def test_hidden_prompts_and_ctrl_c_at_a_prompt(pty_env: tuple[dict[str, str], Pa
     read without echo, and Ctrl-C at a question returns to the console's prompt."""
     env, _marker = pty_env
     secret = b"console-secret-1234"
-    out = run_in_pty(env, [b"user add bob\r", secret + b"\r", secret + b"\r",
-                           b"user add carol\r", b"\x03", b"user list\r"], wait=1.5)  # fmt: skip
+    out = run_in_pty(env, [(b"rub> ", b"user add bob\r"),
+                           # Click prints "Password:", then getpass turns echo off and prints
+                           # the space: only after the space is typing hidden.
+                           (b"Password: ", secret + b"\r"),
+                           (b"Repeat for confirmation: ", secret + b"\r"),
+                           (b"rub> ", b"user add carol\r"), (b"Password: ", b"\x03"),
+                           (b"rub> ", b"user list\r")])  # fmt: skip
     assert secret.decode() not in out
     plain = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out)
     assert "bob" in plain.split("user list", 1)[1] and "carol" not in plain.split("user list", 1)[1]
