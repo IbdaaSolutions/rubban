@@ -4,10 +4,12 @@ window, and two viewers of one member never switch each other or the session its
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 import time
 from pathlib import Path
 
+from rubban import hostos
 from rubban.launch import tmux
 
 
@@ -22,9 +24,14 @@ def _windows(socket: str) -> dict[str, str]:
 def _viewer(argv: list[str]) -> subprocess.Popen[bytes]:
     # `script` gives tmux the terminal a real viewer (ttyd, a shell) would, and TERM is set as
     # ttyd sets it: without one (CI, an agent's shell) tmux refuses to attach ("open terminal
-    # failed: terminal does not support clear") and no viewer session ever appears.
+    # failed: terminal does not support clear") and no viewer session ever appears. BSD's
+    # `script` takes the command as arguments; util-linux's takes it as one `-c` string.
+    in_terminal = (
+        ["script", "-q", "/dev/null", *argv] if hostos.MACOS
+        else ["script", "-q", "-c", shlex.join(argv), "/dev/null"]
+    )  # fmt: skip
     return subprocess.Popen(
-        ["script", "-q", "/dev/null", *argv],
+        in_terminal,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         env={**os.environ, "TERM": "xterm-256color"},
     )  # fmt: skip

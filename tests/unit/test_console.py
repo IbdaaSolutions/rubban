@@ -367,7 +367,8 @@ def test_help_is_the_same_in_the_console_and_from_rub(state: Any) -> None:
         assert direct.exit_code == 0, (path, direct.output)
     out = subprocess.run([*RUB, "--help"], capture_output=True, text=True, check=True,
                          env={**os.environ, "COLUMNS": "100"}).stdout  # fmt: skip
-    assert "Usage: rub " in out  # python -m rubban.cli is rub, by name too
+    # python -m rubban.cli is rub, by name too. Typer forces colour under GITHUB_ACTIONS.
+    assert "Usage: rub " in re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out)
 
 
 def test_ctrl_c_interrupts_the_command_and_the_console_stays(state: Any) -> None:
@@ -411,13 +412,24 @@ def run_in_pty(env: dict[str, str], keys: list[bytes], wait: float = 0.6) -> str
                 except OSError:
                     return
 
-    drain(3.0 if b"rub> " not in out else wait)
+    # A slow machine (CI) may take seconds to start the console and to run a command, so wait for
+    # the prompt, and keep reading to the end: a child writing to a full pty never exits.
+    ready_by = time.monotonic() + 30
+    while b"rub> " not in out and time.monotonic() < ready_by:
+        drain(0.1)
     for k in keys:
         os.write(fd, k)
         drain(wait)
     os.write(fd, b"\x04")  # Ctrl-D
-    drain(1.0)
-    _pid, status = os.waitpid(pid, 0)
+    done, status = 0, 0
+    exit_by = time.monotonic() + 60
+    while not done and time.monotonic() < exit_by:
+        drain(0.1)
+        done, status = os.waitpid(pid, os.WNOHANG)
+    if not done:
+        os.kill(pid, signal.SIGKILL)
+        _pid, status = os.waitpid(pid, 0)
+    drain(0.2)
     os.close(fd)
     assert os.waitstatus_to_exitcode(status) == 0, out.decode(errors="replace")
     return out.decode(errors="replace")
