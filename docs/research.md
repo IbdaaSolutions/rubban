@@ -155,12 +155,17 @@ Source: docs/legal-and-compliance, section "Authentication and credential use"
 | **MulmoTerminal** — github.com/receptron/mulmoterminal | MIT; push 2026-10-19 | Real interactive CLI in a dedicated `tmux -L` server; "We don't use -p/headless mode or the Agent SDK"; hooks **injected per spawn** POST to `/api/hook`; xterm.js grid; Web Push | **Closest match.** Loopback only, no web login, no lead↔member messaging. Before building, check whether "injected per spawn" writes into repos. |
 | **agent-of-empires** — github.com/agent-of-empires/agent-of-empires | MIT; ~3.4 k stars; push 2026-10-19 | One tmux session per agent; TUI + web (`aoe serve`) + HTTP API; "multi-repo workspaces"; phone-friendly web | Most mature overlap. Web auth, claude handling and messaging not documented. Evaluate hands-on. |
 | repomon — github.com/AliHamzaAzam/repomon | Apache-2.0; push 2026-10-04 | Daemon + SQLite, multi-repo fleet, tmux on macOS, user-signed-in CLIs; Tauri + TUI, no web | Borrow fleet model. Not a fit (no web board). |
+| **herdr** — github.com/herdrdev/herdr (+ herdr-app, herdr-core) | Apache-2.0; ~48 k stars; created 2026-03-27, push 2026-11-03; release v0.7.3 2026-07-07; desktop app and core repos created 2026-10-16 (checked 2026-11-03) | Rust terminal multiplexer, "the runtime your coding agents live on"; real terminals for unmodified `claude`, Codex and others; background server keeps them running; working/blocked/idle per pane; agents spawn and prompt each other via CLI and socket API; remote machines over SSH; native desktop app on macOS, Linux, Windows | **Missed by the 2026-10-19 survey** (it describes itself as a runtime, not an orchestrator or board). Large overlap for one user at a desktop. No web board, no multi-user sign-in documented. Evaluate hands-on. |
 | ttyd — github.com/tsl0922/ttyd | MIT; push 2026-08-12; latest release 1.7.7 (2024-03-30) | Read-only unless `-W`; auth via basic `-c`, proxy header `-H`, TLS client cert `-A`; can run `tmux attach -t <name>` | Use for the web terminal, behind an auth proxy or client cert. Slow release cadence. |
 
 INFERRED overall: no surveyed tool combines unmodified `claude` + native
 lead↔member messaging + an authenticated web board over the private network +
 no writes into member repos. MulmoTerminal and agent-of-empires are worth
 about an hour of hands-on evaluation before committing to build.
+
+Update 2026-11-03: herdr (above) was missed in the first survey. It is the most widely used
+tool in this space and covers much of Rubban for a single user at a desktop. The INFERRED
+conclusion still holds: it has no authenticated web board for phones or several users.
 
 ## 11. Environment and naming
 

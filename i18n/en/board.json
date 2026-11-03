@@ -2086,6 +2086,133 @@
       "working": "Resetting…"
     }
   },
+  "server": {
+    "title": "Server settings",
+    "note": "Where Rubban's server listens and which connections it answers. Only the owner sees this page.",
+    "read_at": "From the server, read {{age}}",
+    "password_note": "Every change on this page needs your password. The board keeps it only while this page is open.",
+    "errors": {
+      "bad_password": "That password isn't right, so nothing was changed. Type it again.",
+      "public_url_invalid": "Use an address that starts with {{prefix}} and has only a host name (and a port, if any), with nothing after it.",
+      "listen_host_not_private": "Only this computer's own private addresses can be chosen. Nothing was saved.",
+      "listen_host_must_be_ip": "Choose addresses, not names. Nothing was saved.",
+      "bad_port": "Use a port number from {{min}} to {{max}}.",
+      "unknown_peer": "Rubban hasn't seen a connection from that address since the server started, so nothing was changed. To trust a proxy that hasn't connected yet, type its address in the field below the lists.",
+      "cannot_restart": "This server wasn't started as Rubban's service, so it can't restart itself. Stop it and start it again to apply the saved setting.",
+      "cannot_block_self": "That's the address of the connection you're using now, so the server won't block it. Nothing was changed.",
+      "config_invalid": "Rubban's settings file has an error, so this page can't read or change the server settings. Run {{command}} on this computer to see what is wrong, then fix the file.",
+      "would_lock_out": "This change would stop the server answering the connection you're using now. Nothing was changed."
+    },
+    "listen": {
+      "title": "Listening",
+      "note": "Where the server accepts connections. A change is saved now and applies when the server restarts.",
+      "now": "Now",
+      "after": "After restart",
+      "none": "No address reported",
+      "all_private": "Every private address of this computer at the restart, port {{port}}",
+      "missing": "At its last start, the server couldn't listen on these addresses:",
+      "restart_needed": "The saved setting differs from what the server listens on now. It applies after a restart.",
+      "legend": "Listen on",
+      "choice": {
+        "local": "This computer only",
+        "local_hint": "Only browsers on this computer can reach the board.",
+        "private": "All private addresses",
+        "private_hint": "Devices on this computer's private networks can reach the board, and still have to sign in.",
+        "chosen": "Chosen addresses",
+        "chosen_hint": "Only the addresses you tick below."
+      },
+      "addresses": "Addresses",
+      "no_candidates": "Rubban found no private address on this computer right now.",
+      "not_here": "Not on this computer now",
+      "port": "Port",
+      "save": "Save for restart",
+      "saved": "Saved. It applies when the server restarts.",
+      "would_lock_out": "With this setting, the server would no longer answer the connection you're using now, so after the restart this page may not reach it. To undo it, choose Reset network settings in the Rubban app, or run {{command}} on this computer.",
+      "save_anyway": "Save anyway"
+    },
+    "restart": {
+      "go": "Restart server now",
+      "note": "Agents keep running. This page reconnects when the server is back.",
+      "working": "Restarting the server…",
+      "done": "The server restarted. What's shown is what it answers now.",
+      "slow": "The server hasn't answered yet. If its address or port changed, open the board at the new one:"
+    },
+    "access": {
+      "title": "Access",
+      "note": "Which connections the server answers. A change applies at once. Every connection still has to sign in.",
+      "legend": "Answer",
+      "mode": {
+        "any": "Direct and proxied",
+        "any_hint": "Devices that can reach the server connect directly or through a trusted proxy.",
+        "proxy_only": "Proxied only (and this computer)",
+        "proxy_only_hint": "Other devices reach the board only through a trusted proxy."
+      },
+      "public_url": "Public address",
+      "public_url_hint": "The {{prefix}} address your proxy serves the board at. A request through a proxy that claims another host is refused. Leave it empty for none.",
+      "require_https": "Require HTTPS from proxies",
+      "require_https_hint": "Refuse a request through a trusted proxy that doesn't say it arrived over HTTPS.",
+      "save": "Save access",
+      "would_lock_out": "With these settings the server would stop answering this page at once: your connection would no longer pass its checks (Proxied only, Require HTTPS from proxies, or Public address). You can still open the board directly on this computer and change it back there; for Proxied only, {{command}} on this computer undoes it too."
+    },
+    "peers": {
+      "title": "Connections",
+      "note": "Every address that has connected since the server last started, up to {{max}}. Kept in memory only.",
+      "empty": "No connections since the server last started.",
+      "outcome": "Last request",
+      "result": {
+        "served": "Served",
+        "blocked": "Refused: the address is blocked",
+        "direct_refused": "Refused: only proxied connections are answered",
+        "not_https": "Refused: its proxy didn't report HTTPS",
+        "wrong_host": "Refused: the host it claimed isn't the public address"
+      },
+      "requests": "Requests",
+      "refused": "Refused",
+      "last_seen": "Last seen",
+      "first_seen": "First seen",
+      "flag": {
+        "you": "Your connection",
+        "local": "This computer",
+        "trusted": "Trusted proxy",
+        "blocked": "Blocked",
+        "untrusted_forwarded": "Sends proxy headers but isn't trusted: Rubban ignores them"
+      },
+      "no_headers": "Sent no proxy headers",
+      "claims": "What its proxy headers claim",
+      "claimed_host": "Host",
+      "claimed_proto": "Scheme",
+      "claimed_for": "Client address",
+      "not_sent": "Not sent",
+      "trust": "Trust as proxy",
+      "untrust": "Stop trusting",
+      "block": "Block",
+      "unblock": "Unblock",
+      "block_proxy_warning": "This address is a trusted proxy. Blocking it blocks everyone who reaches the board through it.",
+      "block_self_warning": "This is the connection you're using now. Blocking it cuts this page off from the server.",
+      "block_anyway": "Block anyway",
+      "untrust_would_lock_out": "This page reaches the server through this proxy, so if you stop trusting it the server would stop answering this page at once. To undo it, choose Reset network settings in the Rubban app, or run {{command}} on this computer.",
+      "untrust_anyway": "Stop trusting anyway",
+      "trust_would_lock_out": "Trusting this address makes the server check this page's own requests as a proxy's, and with the current access settings it would stop answering this page at once. To undo it, choose Reset network settings in the Rubban app, or run {{command}} on this computer.",
+      "trust_anyway": "Trust anyway"
+    },
+    "you": {
+      "title": "Your connection",
+      "via_proxy": "Through a trusted proxy at {{peer}}",
+      "direct": "Direct, from {{peer}}",
+      "local": "From this computer"
+    },
+    "trusted": {
+      "title": "Trusted proxies",
+      "empty": "No trusted proxies.",
+      "add": "Address to trust as a proxy",
+      "add_hint": "An IP address, such as your proxy's on your network, even before it has connected. Trust only a proxy you run.",
+      "add_go": "Trust"
+    },
+    "blocked": {
+      "title": "Blocked addresses",
+      "empty": "No blocked addresses."
+    }
+  },
   "reset_state": {
     "title": "Rubban is being reset",
     "body": "Every project is being stopped, then everything Rubban stores is deleted.",

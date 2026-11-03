@@ -1,0 +1,100 @@
+# Releasing
+
+(Added by the 015 branch. Design: [specs/015-desktop-local-server/research.md](../specs/015-desktop-local-server/research.md).)
+
+Releases are automated with [release-please](https://github.com/googleapis/release-please).
+You write [Conventional Commits](https://www.conventionalcommits.org/); the tooling picks the
+version, writes `CHANGELOG.md`, builds both desktop apps and publishes them.
+
+Files: `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `release-please-config.json`,
+`.release-please-manifest.json` (the current version).
+
+## How a release happens
+
+1. **Every merge to `main`** runs CI (`ci.yml`: secret and private-data scans, locale parity,
+   lint, types, board build, tests, on Linux) and `release.yml`. release-please then opens, or
+   updates, **one release pull request** titled like "chore(main): release 0.2.0". It holds the
+   next version, worked out from the commits since the last release, and the `CHANGELOG.md`
+   entries.
+2. **Merging that pull request** is the release. release-please tags `v0.2.0` and creates a
+   **draft** GitHub release. The macOS app (Apple silicon) and the Linux `.deb` are built from
+   that tag. Only when both builds pass are they attached, with `SHA256SUMS`, and the release
+   published. A failure leaves a draft, never a partial release.
+3. Nothing else is needed. The release pull request edits only version numbers
+   (`pyproject.toml` through the Python release type, `board/package.json`,
+   `board/package-lock.json`, `uv.lock`) and the changelog, so it needs no review of code.
+
+It is opened with the repository's default token, so GitHub does **not** run CI on it: it touches
+no code, and it saves minutes. **If `main` requires status checks**, that pull request can then
+only be merged by an admin override. To have CI run on it instead, add a repository secret
+**RELEASE_PLEASE_TOKEN**: a fine-grained personal access token for this repository with Contents
+and Pull requests set to read and write. The workflow uses it when it exists.
+
+## The first release
+
+No version is tagged yet. `.release-please-manifest.json` says 0.1.0 (the version in
+`pyproject.toml`), so without help the first proposal would be 0.1.1. Put this footer in the
+message of the commit that brings this work to `main` (a squash merge's message, for example),
+once:
+
+```text
+Release-As: 0.1.0
+```
+
+release-please then proposes 0.1.0 as the first release, with its `CHANGELOG.md` entry written
+from the commits. The footer belongs to that one commit, so nothing has to be removed afterwards:
+later releases follow the commit types below. (INFERRED from release-please's documentation of
+the `Release-As` footer; not yet run on this repository.)
+
+## Commit types and the version
+
+Pre-1.0 (`bump-minor-pre-major` and `bump-patch-for-minor-pre-major` are both `true` in
+`release-please-config.json`):
+
+| Commit | Bump | Changelog section |
+|--------|------|-------------------|
+| `feat!:` or a `BREAKING CHANGE:` footer | minor (0.2.0 → 0.3.0) | with its type |
+| `feat:` | patch (0.2.0 → 0.2.1) | Features |
+| `fix:` | patch | Bug fixes |
+| `perf:`, `revert:`, `docs:` | patch (only if nothing larger) | Performance, Reverts, Documentation |
+| `refactor:`, `test:`, `build:`, `ci:`, `chore:` | no release on their own | hidden |
+
+After 1.0 the usual rules apply: breaking → major, `feat` → minor, `fix` → patch. Write the
+commit's first line for the changelog reader: it becomes the entry.
+
+## One-time repository setting
+
+On GitHub: Settings → Actions → General → Workflow permissions → tick **Allow GitHub Actions to
+create and approve pull requests**. Without it release-please cannot open the release pull
+request.
+
+Optional: a repository secret **PRIVATE_DENYLIST** (Settings → Secrets and variables → Actions),
+one private name per line, the same list as your local `<config>/private-denylist.txt`. CI's
+private-data scan then flags those names too; without the secret it scans patterns only.
+
+## Cost on a private repository (free plan)
+
+(GUESSED from GitHub's published pricing for private repositories; check your own plan's page
+before relying on it.)
+
+- The free plan includes 2,000 Linux-minute equivalents a month. macOS minutes count about ten
+  times as much.
+- CI costs Linux minutes on each pull request and merge. The release pull request runs none.
+- One macOS build takes about 10 minutes, roughly 100 Linux-minute equivalents, once per release.
+  The Linux build is a few minutes.
+- Build artifacts are kept 1 day (`retention-days: 1`). Release assets do not count toward the
+  500 MB artifact storage.
+
+## Making a release by hand
+
+If the automation is down, build on each platform (`uv run python scripts/desktop/build.py`,
+output in `dist/`), then:
+
+```bash
+cd dist && shasum -a 256 -- Rubban-*.zip rubban_*.deb > SHA256SUMS     # after copying both files here
+gh release create v0.2.0 --draft --title v0.2.0 --notes-file ../notes.md ./*
+gh release edit v0.2.0 --draft=false
+```
+
+The version in the file names must match the tag. Update `.release-please-manifest.json` and
+`CHANGELOG.md` to the same version, or release-please will propose it again.

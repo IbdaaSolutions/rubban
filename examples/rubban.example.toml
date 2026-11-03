@@ -7,6 +7,8 @@ schema = 1
 
 # Reverse proxies whose X-Forwarded-* / Forwarded headers are honoured.
 # Empty = trust none. Example: ["127.0.0.1"] when a local web server fronts Rubban.
+#
+# The board's Server settings page and `rub server trust|untrust` edit this line for you.
 trusted_proxies = []
 
 # Extra origins allowed to open the live feed and terminals, besides the board's own.
@@ -19,6 +21,20 @@ allowed_origins = []
 # (café Wi-Fi, VM bridges): on a roaming laptop, list your VPN address instead.
 host = "127.0.0.1"
 port = 8420
+
+# Who may connect, and how the board is addressed. Also edited from the board's Server settings
+# page and by `rub server …`; a running server picks changes up within 2 seconds.
+# [access]
+# "any" answers direct and proxied connections; "proxy_only" answers only a trusted proxy and
+# this computer (`rub server access proxy-only` writes it).
+# mode = "any"
+# The https address people open (what the proxy serves): a trusted proxy's request must claim
+# this host, and the board accepts it as an origin.
+# public_url = "https://board.example.net"
+# Refuse a proxied request that did not arrive over HTTPS.
+# require_https = false
+# Peers that are always refused (single IP addresses, not networks).
+# blocked = ["198.51.100.7"]
 
 [session]
 lifetime_hours = 720

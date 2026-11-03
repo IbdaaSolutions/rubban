@@ -1,0 +1,81 @@
+# Checks on every pull request and every push to main (015 research D11). Linux only: the cheapest
+# runner on a private repository's free allowance. Apps are built by release.yml, per release.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_VERSION: "8.30.1"
+
+jobs:
+  checks:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.3  # no moving v10 tag upstream (majors stop at v7): pinned
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: board/package-lock.json
+
+      - name: Tools the tests drive
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tmux
+
+      - name: gitleaks
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin gitleaks
+          gitleaks version
+
+      - name: Python environment
+        run: uv sync --frozen --extra desktop  # the desktop modules are type-checked too
+
+      # The private-name denylist is per user and never in the repository. The repository secret
+      # PRIVATE_DENYLIST (one name per line) supplies it; without one, CI says it has none.
+      - name: Private-name denylist
+        env:
+          DENYLIST: ${{ secrets.PRIVATE_DENYLIST }}
+        run: |
+          mkdir -p ~/.config/rubban && chmod 700 ~/.config/rubban
+          if [ -n "$DENYLIST" ]; then printf '%s\n' "$DENYLIST"; else echo '# rubban: no private names'; fi \
+            > ~/.config/rubban/private-denylist.txt
+
+      - name: Secret scan (Constitution X)
+        run: gitleaks dir . --no-banner --redact --config .gitleaks.toml
+
+      - name: Private-data scan (Constitution X)
+        run: uv run python scripts/check_private_data.py
+
+      - name: Locale parity (Constitution XI)
+        run: uv run python scripts/check_i18n_parity.py
+
+      - name: Lint and types
+        run: uv run ruff check . && uv run pyright
+
+      - name: Board
+        working-directory: board
+        run: |
+          npm ci --no-audit --no-fund
+          npx tsc -b
+          npx eslint .
+          npx vitest run
+          npm run build
+
+      - name: Tests
+        run: uv run pytest -q

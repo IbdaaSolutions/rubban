@@ -240,7 +240,11 @@ def test_status_all_project_list_and_down_all(env: paths.Locations, tmp_path: Pa
     assert all(isinstance(p["needs_you"], int) for p in seen.values())
     code, out = invoke("status", "--all", "--json")
     assert json.loads(out)["service"] == "running"
-    assert _ageless(projects("project", "list")) == _ageless(seen)  # one computation for both
+    # One computation for both. A session's SessionStart hook arrives on its own time and may land
+    # between two reads, so the two commands are compared until the state has settled.
+    assert wait(
+        lambda: _ageless(projects("project", "list")) == _ageless(projects("status", "--all"))
+    )
     code, out = invoke("project", "list")
     assert code == 0 and "demo" in out and "other" in out and "3/3" in out and "1/3" in out
     assert invoke("status", "--all", "-w", "demo")[0] == 2

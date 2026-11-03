@@ -48,6 +48,7 @@ export function More({ owner }: { owner: boolean }) {
         {here && row("team", t("agents.title"), href({ name: "manage_agents", project: here }))}
         {owner && row("users", t("inav.users"), "/-/users")}
         {owner && row("check_passing", t("readiness.title"), href({ name: "readiness" }))}
+        {owner && row("settings", t("server.title"), href({ name: "server" }))}
         {owner && row("flag", t("danger.title"), href({ name: "danger" }))}
         {consoleOffered && (
           <li>

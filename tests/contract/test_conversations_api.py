@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from rubban import paths
+from rubban import hostos, paths
 from rubban.config import models as cfg
 from rubban.service import files
 from rubban.service.app import create_app
@@ -904,7 +904,7 @@ def test_open_locally_runs_open_for_a_loopback_viewer(
     assert e.client.get("/api/v1/me").json()["local"] is True
     r = _open(e, cid, "out/promo.png", csrf)
     assert r.status_code == 202 and r.json() == {"outcome": "opened"}
-    assert ran == [["/usr/bin/open", "--", os.path.realpath(member / "out" / "promo.png")]]
+    assert ran == [hostos.open_argv(os.path.realpath(member / "out" / "promo.png"))]
     r = e.client.post("/api/v1/files/open", json={"conversation": cid, "path": "out/promo.png"})
     assert r.status_code == 403 and r.json()["error"]["code"] == "csrf"
     assert _open(e, cid, "../outside.txt", csrf).status_code == 404

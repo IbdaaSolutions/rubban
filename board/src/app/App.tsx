@@ -29,6 +29,7 @@ import { Wizard } from "./Wizard";
 import { ProjectSettings } from "./ProjectSettings";
 import { Readiness } from "./Readiness";
 import { DangerZone } from "./DangerZone";
+import { ServerSettings } from "./ServerSettings";
 import {
   announceReset,
   RESET_UNDER_WAY,
@@ -211,7 +212,8 @@ function Shell({ me }: { me: Me }) {
     route.name === "users" ||
     route.name === "more" ||
     route.name === "readiness" ||
-    route.name === "danger";
+    route.name === "danger" ||
+    route.name === "server";
   useEffect(() => {
     if (wanted) writeLastProject(user, wanted);
   }, [wanted, user]);
@@ -313,7 +315,8 @@ function Shell({ me }: { me: Me }) {
     if (
       (route.name === "new_project" ||
         route.name === "readiness" ||
-        route.name === "danger") &&
+        route.name === "danger" ||
+        route.name === "server") &&
       !me.is_owner
     )
       go({ name: "home" }, true);
@@ -335,6 +338,7 @@ function Shell({ me }: { me: Me }) {
     if (route.name === "users" && me.is_owner) return <Users />;
     if (route.name === "readiness" && me.is_owner) return <Readiness />;
     if (route.name === "danger" && me.is_owner) return <DangerZone />;
+    if (route.name === "server" && me.is_owner) return <ServerSettings />;
     if (route.name === "settings" && me.is_owner && !unknownProject)
       return <ProjectSettings key={route.project} project={route.project} />;
     if (route.name === "manage_agents" && !unknownProject)

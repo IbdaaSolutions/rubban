@@ -12,6 +12,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from rubban.config.models import canonical_ip, canonical_network
+
 Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 
@@ -23,18 +25,23 @@ class Origin:
 
 
 def networks(items: Iterable[str]) -> list[Network]:
-    return [ipaddress.ip_network(i, strict=False) for i in items]
+    """Saved trusted proxies, IPv4-mapped spellings as IPv4 (peers are compared that way)."""
+    return [canonical_network(i) for i in items]
 
 
-def _trusted(addr: str, trusted: list[Network]) -> bool:
-    try:
-        ip = ipaddress.ip_address(addr)
-    except ValueError:
+def trusted_peer(addr: str, trusted: list[Network]) -> bool:
+    """``addr`` (canonical form: an IPv4-mapped IPv6 peer is its IPv4 address, 015 D14) is in a
+    trusted network."""
+    ip = canonical_ip(addr)
+    if ip is None:
         return False
     return any(ip.version == n.version and ip in n for n in trusted)
 
 
-def _forwarded(header: str) -> list[dict[str, str]]:
+_trusted = trusted_peer
+
+
+def forwarded_elements(header: str) -> list[dict[str, str]]:
     """Every element of an RFC 7239 Forwarded header (left to right), lower-cased keys."""
     elements: list[dict[str, str]] = []
     for element in header.split(","):
@@ -72,7 +79,7 @@ def resolve(
     x_forwarded = any(
         k in headers for k in ("x-forwarded-for", "x-forwarded-proto", "x-forwarded-host")
     )
-    elements = [] if x_forwarded else _forwarded(headers.get("forwarded", ""))
+    elements = [] if x_forwarded else forwarded_elements(headers.get("forwarded", ""))
     # proto/host come from the element our nearest proxy added (the right-most one).
     last = elements[-1] if elements else {}
     proto = (last.get("proto") or headers.get("x-forwarded-proto", "").split(",")[-1]).strip()
@@ -98,3 +105,6 @@ def origin_allowed(origin_header: str | None, board: Origin, allowed: Iterable[s
         return True
     parts = urlsplit(origin_header)
     return parts.scheme == board.scheme and parts.netloc == board.host
+
+
+_forwarded = forwarded_elements

@@ -328,9 +328,35 @@ command is the owner's own code and sits outside Rubban's network guarantee.
 `rub status --show-config` shows the outcome and which settings layer decided it, never the
 command text.
 
+## Desktop app
+
+(Added by the 015 branch. Full guide: [docs/desktop.md](docs/desktop.md).)
+
+On macOS, `Rubban.app` (Apple silicon) shows the board in its own window, with a Server menu and
+a menu-bar icon that start, stop and restart the board's server and can start it when you sign
+in. On Ubuntu 26.04 a `.deb` installs a tray icon that shows the server's state; clicking it starts
+the server if needed and opens the board in your browser (no tray menu yet: the rest is
+`rub server` and `rub autostart`). Quitting the app or stopping the server never stops your agents. Its pieces also work
+from the command line:
+
+- **`rub server`** `show | listen | trust | untrust | block | unblock | public-url |
+  require-https | access | restart | reset-network` edits what the board's owner-only **Server settings** page edits
+  (listening address, trusted proxies, access mode). A proxy on another machine:
+  [deploy/README.md](deploy/README.md#a-reverse-proxy-on-another-machine).
+- **`rub autostart`** `status | on | off` registers the server to start at login (a per-user
+  LaunchAgent on macOS, a systemd user unit on Linux), showing the file and command first.
+- **`rub --version`** prints the version.
+
+## Releases
+
+Releases are made by release-please from Conventional Commits and attach both desktop apps with
+checksums: see [docs/releasing.md](docs/releasing.md).
+
 ## Requirements
 
-- macOS (Apple silicon is the tested platform), tmux ≥ 3.7, Python ≥ 3.14, uv
+- macOS on Apple silicon, or Ubuntu 26.04 on x86-64; tmux ≥ 3.6, Python ≥ 3.14, uv (the
+  [desktop app](docs/desktop.md) bundles its own Python). Windows is not supported (no tmux, no
+  Unix sockets); a Windows browser can still open the board.
 - Node.js with npm, to build the board once after cloning (the build output is not in the repo)
 - Claude Code ≥ 2.1.303, signed in by you (needed when you start a project's agents, not to start
   the board)

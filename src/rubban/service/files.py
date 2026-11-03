@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Final, Literal, TypedDict
 from urllib.parse import quote
 
+from rubban import hostos
 from rubban.launch.argv import copy_folder
 from rubban.service import credentials, proxyheaders
 from rubban.store import repo
@@ -37,7 +38,6 @@ PREVIEW_MAX: Final = 1024 * 1024  # the text rule and the text preview read at m
 DETECT_TEXT: Final = 8 * 1024  # a reply's chip kind is a hint; serving applies the full rule
 MAX_WRITTEN: Final = 4096
 OPEN_TIMEOUT: Final = 10.0
-OPEN_COMMAND: Final = "/usr/bin/open"  # macOS; the path is one argument, after "--", no shell
 
 Kind = Literal["video", "audio", "image", "pdf", "text", "other"]
 INLINE: Final = frozenset({"video", "audio", "image", "pdf", "text"})
@@ -517,10 +517,10 @@ def real_path(opened: Opened) -> str | None:
 
 
 def launch(real: str) -> None:
-    """macOS ``open`` on one file: a fixed argv, the path a single argument after ``--``, no
-    shell, a timeout. OSError when it could not open it."""
+    """``open`` (macOS) or ``xdg-open`` (Linux) on one file: a fixed argv, the path a single
+    argument, no shell, a timeout. OSError when it could not open it."""
     done = subprocess.run(  # noqa: S603 — fixed argv, no shell
-        [OPEN_COMMAND, "--", real],
+        hostos.open_argv(real),
         shell=False,
         timeout=OPEN_TIMEOUT,
         check=False,

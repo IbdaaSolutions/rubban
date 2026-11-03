@@ -1,6 +1,6 @@
 [project]
 name = "rubban"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Coordinate several Claude Code sessions, one per repo, from one lead conversation and a live board."
 readme = "README.md"
 requires-python = ">=3.14"
@@ -16,6 +16,17 @@ dependencies = [
     "platformdirs==4.13.5",
     "httpx==0.28.1",
     "websockets==17.2",
+    "tomlkit==0.15.2",
+]
+
+[project.optional-dependencies]
+# 015: the tray / menu-bar app (`python -m rubban.desktop`), bundled into the desktop apps.
+desktop = [
+    "pystray==0.19.5",
+    "pillow==13.0.0",
+    "pyobjc-framework-Quartz==13.0; sys_platform == 'darwin'",
+    "pywebview==6.2.1; sys_platform == 'darwin'",  # the app window (015 FR-001a)
+    "python-xlib==0.33; sys_platform == 'linux'",
 ]
 
 [project.scripts]

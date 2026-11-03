@@ -68,6 +68,24 @@ def test_allowed_origins_accepted(locs: paths.Locations, tmp_path: Path) -> None
         assert ws.receive_json()["type"] == "hello"
 
 
+def test_the_public_address_is_an_accepted_origin(locs: paths.Locations, tmp_path: Path) -> None:
+    """015 FR-023: the board reached through its proxy opens the live feed; another origin not."""
+    svc = cfg.Service.model_validate({"access": {"public_url": "https://board.example.net"}})
+    e = make_env(locs, tmp_path, svc)
+    e.login()
+    with e.client.websocket_connect(
+        "/api/v1/live", headers={"origin": "https://board.example.net"}
+    ) as ws:
+        assert ws.receive_json()["type"] == "hello"
+    with (
+        pytest.raises(WebSocketDisconnect),
+        e.client.websocket_connect(
+            "/api/v1/live", headers={"origin": "https://other.example.net"}
+        ) as ws,
+    ):
+        ws.receive_json()
+
+
 def test_revoke_closes_open_connections(env: Env) -> None:
     """The owner revokes the brother through the real endpoint; his live feed closes (4401)."""
     from fastapi.testclient import TestClient

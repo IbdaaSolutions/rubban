@@ -23,11 +23,12 @@ from pathlib import Path
 
 import uvicorn
 
-from rubban import paths
+import rubban
+from rubban import autostart, hostos, paths
 from rubban.config import models as cfg
 from rubban.launch import conversation
 from rubban.service import console as console_mod
-from rubban.service import prs
+from rubban.service import prs, server_routes
 from rubban.service.app import Board, broadcast, create_app
 from rubban.service.ingest import Ingest
 from rubban.service.live import project_config
@@ -41,6 +42,7 @@ BROADCAST_EVERY = 10.0
 CONSOLE_EVERY = 1.0  # 009: consoles of ended sign-ins close within 5 s (SC-006)
 PRUNE_EVERY = 24 * 3600.0  # 009 FR-006: the console record's retention, daily
 AUTO_CLOSE_EVERY = 15 * 60.0  # 013 FR-022: idle conversations close within 15 minutes
+LOCK_FD_ENV = "RUBBAN_SERVICE_LOCK_FD"  # 015: the lock a restart in place hands to its new image
 
 
 def pidfile(locs: paths.Locations) -> Path:
@@ -105,21 +107,19 @@ def wait_running(locs: paths.Locations, timeout: float = 5.0) -> int | None:
 
 def listen_addresses(listen: cfg.Listen) -> list[str]:
     """The addresses the board binds. "private" means loopback plus every private-network
-    address this machine has now (read from ifconfig: Rubban runs natively on macOS)."""
+    address this machine has now (``ifconfig`` on macOS, ``ip`` on Linux)."""
     if listen.host == cfg.PRIVATE:
-        out = subprocess.run(
-            ["/sbin/ifconfig"], capture_output=True, text=True, timeout=5, check=False
-        ).stdout
-        words = (ln.split() for ln in out.splitlines())
-        found = [w[1] for w in words if len(w) > 1 and w[0] in ("inet", "inet6")]
+        found = [addr for _iface, addr in hostos.interface_addresses()]
         private = [a for a in found if cfg.private_address(a)]
         return list(dict.fromkeys(["127.0.0.1", "::1", *private]))
     return [listen.host] if isinstance(listen.host, str) else list(listen.host)
 
 
-def board_sockets(listen: cfg.Listen) -> list[socket.socket]:
-    """One listening socket per address; an address that cannot be bound is skipped and logged,
-    but at least one must be (nothing is ever bound to every interface)."""
+def board_sockets(
+    listen: cfg.Listen, failed: list[tuple[str, int]] | None = None
+) -> list[socket.socket]:
+    """One listening socket per address; an address that cannot be bound is skipped, logged and
+    added to ``failed``, but at least one must be (nothing is ever bound to every interface)."""
     socks: list[socket.socket] = []
     for host in listen_addresses(listen):
         try:
@@ -133,8 +133,13 @@ def board_sockets(listen: cfg.Listen) -> list[socket.socket]:
             if family == socket.AF_INET6:
                 sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
             sock.bind(addr)
+            # Listening now, not when uvicorn starts serving: the pidfile written next must
+            # mean "reachable" (W3); Linux refuses a connection to a bound socket until then.
+            sock.listen(2048)
         except OSError as exc:
             log.warning("board not listening on %s: %s", host, exc)
+            if failed is not None:
+                failed.append((host, listen.port))
             continue
         socks.append(sock)
         log.info("board listening on %s port %d", host, listen.port)
@@ -193,6 +198,36 @@ def listening_url(locs: paths.Locations) -> str | None:
     return _url(host, next(p for h, p in bound if h == host))
 
 
+def running_install(locs: paths.Locations) -> tuple[str | None, str | None] | None:
+    """(version, python) of the running service as it recorded them; (None, None) for a service
+    from before 015, which recorded neither; None when no running service recorded anything."""
+    try:
+        data = json.loads(addresses_file(locs).read_text(encoding="utf-8"))
+        pid = int(data["pid"])
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+    if pid != running_pid(locs):
+        return None
+    version, python = data.get("version"), data.get("python")
+    return (version if isinstance(version, str) else None,
+            python if isinstance(python, str) else None)  # fmt: skip
+
+
+def foreign_version(locs: paths.Locations) -> str | None:
+    """The running service's version when it is not this install at this version (another
+    interpreter, or this one before an upgrade); "unknown" for one from before 015. None when it
+    is ours or none runs."""
+    found = running_install(locs)
+    if found is None:
+        return None
+    version, python = found
+    # Ours only when both match: the same install upgraded in place keeps its interpreter's path
+    # but must still replace a server left running from before the upgrade.
+    if python == os.path.abspath(sys.executable) and version == rubban.__version__:
+        return None
+    return version or "unknown"
+
+
 def service_url(locs: paths.Locations) -> str | None:
     """What `rub up`/`down` print: the recorded address of the running service, else the
     configured one (None when the settings cannot be read: the service then refuses to start
@@ -206,11 +241,26 @@ def service_url(locs: paths.Locations) -> str | None:
         return None
 
 
-async def serve(locs: paths.Locations, workspace: str | None, sockets: list[socket.socket]) -> None:
+async def serve(locs: paths.Locations, workspace: str | None, sockets: list[socket.socket]) -> bool:
+    """Serve until stopped. True when the stop was a "Restart server now" (015 research D6)."""
     conn = db.connect(locs.database)
     service_cfg = cfg.load_service(locs.service_config)
     # 007 W9.5: the owner's own gh, looked up once now; never a path from the environment later.
     board = Board(conn=conn, locs=locs, service=service_cfg, prs=prs.Prs(prs.find_gh()))
+    stop = asyncio.Event()
+    restart = False
+
+    def request_restart() -> None:
+        nonlocal restart
+        restart = True
+        stop.set()
+
+    board.restart = request_restart
+    # None: the first tick reads the file again, so an edit saved while this start was reading
+    # it is never missed (the settings above may predate it).
+    board.settings_seen = None
+    started = time.monotonic()
+    supervised = os.environ.get(autostart.SUPERVISED_ENV) == "1"
     await asyncio.to_thread(board.claude_version)  # primed off the loop (Codex review G004-3)
     changed = asyncio.Event()
 
@@ -267,7 +317,6 @@ async def serve(locs: paths.Locations, workspace: str | None, sockets: list[sock
     )
     last_broadcast = 0.0
     last_auto_close: float | None = None  # None: not yet, so the first pass runs at start
-    stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
@@ -288,6 +337,27 @@ async def serve(locs: paths.Locations, workspace: str | None, sockets: list[sock
             if time.monotonic() - last_prune >= PRUNE_EVERY:
                 repo.prune_console_lines(conn, service_cfg.console.keep_days)
                 last_prune = time.monotonic()
+            # 015 research D7: trust and access changed in the file (the board, `rub server`, an
+            # editor) apply now; listening stays what this process bound.
+            seen = _mtime(locs.service_config)
+            if seen != board.settings_seen:
+                board.settings_seen = seen
+                try:
+                    saved = await asyncio.to_thread(cfg.load_service, locs.service_config)
+                    if board.access is not None:
+                        await board.access.refresh_own()  # for recheck() of open sockets
+                    if _mtime(locs.service_config) != seen:
+                        # changed again while it was read (a board save that applied its own,
+                        # newer settings): this read is stale; the next tick reads it anew
+                        board.settings_seen = None
+                    else:
+                        server_routes.apply(board, saved)  # no await since the check
+                        log.info("service settings reloaded")
+                except cfg.ConfigError as exc:
+                    log.warning("service settings not reloaded: %s %s", exc.code, exc.detail)
+            if supervised and time.monotonic() - started > autostart.STABLE_AFTER:
+                supervised = False
+                autostart.clear_supervised_starts(locs)  # ran long enough: not a crash loop
             if last_auto_close is None or time.monotonic() - last_auto_close >= AUTO_CLOSE_EVERY:
                 last_auto_close = time.monotonic()
                 if auto_close_all(board):
@@ -323,6 +393,14 @@ async def serve(locs: paths.Locations, workspace: str | None, sockets: list[sock
         for sock in sockets:
             sock.close()
         conn.close()
+    return restart
+
+
+def _mtime(path: Path) -> float | None:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
 
 
 def auto_close_all(board: Board) -> int:
@@ -364,7 +442,14 @@ def run_foreground(
     ``on_listening`` runs once the board's sockets are bound and recorded, before serving.
     Raises AlreadyRunningError, OSError (no address could be bound) or cfg.ConfigError."""
     paths.ensure_private_dir(locs.state)
-    lock_fd = os.open(locs.state / "service.lock", os.O_RDWR | os.O_CREAT, paths.FILE_MODE)
+    lock_fd = _inherited_lock(locs)  # a restart in place keeps the lock it already holds (D14 4)
+    supervised = os.environ.get(autostart.SUPERVISED_ENV) == "1"
+    if lock_fd is None and supervised and not autostart.note_supervised_start(locs):
+        log.error("restarting too often under the login job; not starting again")
+        return  # exit 0: launchd stops restarting it (research D5)
+    if lock_fd is None:
+        lock_fd = os.open(locs.state / "service.lock", os.O_RDWR | os.O_CREAT, paths.FILE_MODE)
+    restart = False
     try:
         try:
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -373,21 +458,65 @@ def run_foreground(
         # Bind first: the pidfile says "running" only once the board can be reached, so a
         # start that cannot listen is reported as failed (akhiq T090 cycle 4 W3). What was
         # bound is recorded before the pidfile, so a running service always has its record.
-        sockets = board_sockets(cfg.load_service(locs.service_config).listen)
-        record = {"pid": os.getpid(), "addresses": _bound(sockets)}
+        failed: list[tuple[str, int]] = []  # recorded: what this start tried and could not bind
+        sockets = board_sockets(cfg.load_service(locs.service_config).listen, failed)
+        # version and python: which Rubban install runs this server (the desktop app checks
+        # that the server it controls is its own).
+        record = {"pid": os.getpid(), "addresses": _bound(sockets), "failed": failed,
+                  "version": rubban.__version__,
+                  "python": os.path.abspath(sys.executable)}  # fmt: skip
         paths.write_private_file(addresses_file(locs), json.dumps(record).encode())
         paths.write_private_file(pidfile(locs), str(os.getpid()).encode())
         try:
             if on_listening is not None:
                 on_listening()
-            asyncio.run(serve(locs, workspace, sockets))
+            restart = asyncio.run(serve(locs, workspace, sockets))
         finally:
             with contextlib.suppress(FileNotFoundError):
-                if pidfile(locs).read_text().strip() == str(os.getpid()):
+                if not restart and pidfile(locs).read_text().strip() == str(os.getpid()):
                     pidfile(locs).unlink()
                     addresses_file(locs).unlink(missing_ok=True)
     finally:
-        os.close(lock_fd)
+        if not restart:
+            os.close(lock_fd)
+    if restart:
+        _restart_in_place(lock_fd)
+
+
+def _inherited_lock(locs: paths.Locations) -> int | None:
+    """The service lock a restart in place handed over, or None (and the variable is dropped,
+    so nothing the service starts inherits it). Only a descriptor of this state folder's
+    ``service.lock`` counts: a stale or stray number naming another file must not stand in for
+    the lock, or a second service could run beside the first."""
+    raw = os.environ.pop(LOCK_FD_ENV, None)
+    if raw is None or not raw.isdigit():
+        return None
+    fd = int(raw)
+    try:
+        held, lock = os.fstat(fd), os.stat(locs.state / "service.lock")
+    except OSError:
+        return None
+    if (held.st_dev, held.st_ino) != (lock.st_dev, lock.st_ino):
+        return None
+    os.set_inheritable(fd, False)
+    return fd
+
+
+def _restart_in_place(lock_fd: int) -> None:
+    """015 research D6, D14 4: the same process, a fresh image, the lock still held. The command
+    is the canonical service entry point, whatever started this one (``rub serve`` too)."""
+    os.set_inheritable(lock_fd, True)
+    os.environ[LOCK_FD_ENV] = str(lock_fd)
+    log.info("restarting in place")
+    for handler in logging.getLogger().handlers:
+        with contextlib.suppress(Exception):
+            handler.flush()
+    try:
+        argv = autostart.service_command()  # the same entry point and flags as the login job
+        os.execv(argv[0], argv)  # noqa: S606
+    except OSError:
+        log.exception("restart in place failed")
+        os._exit(1)  # a supervisor (login job) starts it again
 
 
 def start_detached(locs: paths.Locations, workspace: str | None = None) -> int | None:

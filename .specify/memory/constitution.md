@@ -1,4 +1,19 @@
 <!--
+## Sync Impact Report (v1.9.0, requested by the maintainer for 015-desktop-local-server, 2026-11-03)
+
+**Version Change:** 1.8.0 → 1.9.0 (MINOR: Platform Constraints and Development Workflow expanded)
+**Modified sections:**
+- Platform Constraints — Ubuntu 26.04 on x86-64 becomes a tested host beside macOS on Apple
+  silicon (the maintainer: "your main focus is macos and linux"). Measured: the full suite on
+  Ubuntu 26.04 with tmux 3.6 (015 research D13). The desktop app is bound by XI and XII wherever
+  it shows text.
+- Development Workflow — release automation may commit the version bump and changelog to its own
+  release-proposal branch, and tag and publish when the maintainer merges that proposal (the
+  maintainer asked for "a github action that builds and increases release versions and also add
+  changelog when we merge into main"). Nothing else changes: no commit or push to `main` without
+  the maintainer.
+**Templates:** none edited.
+
 ## Sync Impact Report (v1.8.0, approved by the maintainer 2026-11-02)
 
 **Version Change:** 1.7.0 → 1.8.0 (MINOR: Principle IV gains the queued-message exception)
@@ -417,9 +432,13 @@ and Arabic (`ar`), but nothing in code may assume that set or its size.
 
 ## Platform Constraints
 
-- Target: macOS on Apple silicon, running natively. Agents MUST NOT run in
-  containers, because a containerised session cannot reach host sessions over
-  native messaging (docs/research.md §3.10).
+- Targets: macOS on Apple silicon and Ubuntu 26.04 on x86-64, running natively.
+  Another platform is supported only once the suite has been measured on it.
+  Agents MUST NOT run in containers, because a containerised session cannot
+  reach host sessions over native messaging (docs/research.md §3.10).
+- The desktop app (a menu-bar / tray app that runs the server and opens the
+  board) follows Principles XI and XII wherever it shows text: every string from
+  the shared catalogue, in the computer's language when the catalogue has it.
 - Rubban is local-first: its core (start, stop, status, attach, board) MUST
   work with no Rubban-operated cloud service. Network reach beyond the host is
   limited to the user's private network.
@@ -437,7 +456,10 @@ and Arabic (`ar`), but nothing in code may assume that set or its size.
 - `main` is the protected base branch. Feature work happens on spec-kit
   branches (`NNN-short-name`) cut from `main`.
 - No git commit or push without the maintainer's explicit instruction. Work
-  finishes with "ready to commit". Commit messages follow Conventional Commits
+  finishes with "ready to commit". The one exception is release automation:
+  it MAY commit the version bump and changelog to its own release-proposal
+  branch, and tag and publish a release when the maintainer merges that
+  proposal into `main`. Commit messages follow Conventional Commits
   (`type(scope): description`) and contain no private information
   (Principle X).
 - Behaviour that touches principles I, II, IV, VIII, X or XI MUST have
@@ -473,4 +495,4 @@ and Arabic (`ar`), but nothing in code may assume that set or its size.
 - Every plan and review MUST check compliance. Unjustified violations block
   completion.
 
-**Version**: 1.8.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-11-02
+**Version**: 1.9.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-11-03

@@ -16,7 +16,7 @@ from enum import StrEnum
 
 MINIMUMS: dict[str, tuple[int, ...]] = {
     "claude": (2, 1, 303),
-    "tmux": (3, 7),
+    "tmux": (3, 6),  # 015: re-measured on Ubuntu 26.04 (tmux 3.6), full suite (research D13)
     "ttyd": (1, 7, 7),
 }
 OPTIONAL = frozenset({"ttyd"})  # without it the web terminal is unavailable, nothing else

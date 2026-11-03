@@ -11,6 +11,9 @@ phone (Chrome app) ──HTTPS──▶ proxy on your private network ──HTTP
                                                        tmux · Claude Code · your folders
 ```
 
+Proxy on another machine of your network (for example Nginx Proxy Manager)? Jump to
+[A reverse proxy on another machine](#a-reverse-proxy-on-another-machine).
+
 ## Why Rubban stays on the host, not in a container
 
 Rubban starts real Claude Code sessions in tmux, in your project folders, signed in as you. A
@@ -95,6 +98,60 @@ On a Linux host, use `network_mode: host` instead of `ports:` and `extra_hosts:`
 as `BIND_ADDRESS`: with host networking the `ports:` mapping no longer applies, and the Caddyfile's
 `bind` is what keeps Caddy off every other interface. Either way, `lsof -nP -iTCP:443 -sTCP:LISTEN`
 (or `ss -ltn` on Linux) must show that address, never `*:443`.
+
+## A reverse proxy on another machine
+
+The common home or office setup: Rubban runs on this computer and listens on its **private LAN
+address** (`192.0.2.10` below). A reverse proxy such as Nginx Proxy Manager runs on **another
+machine of the same network** (`192.0.2.20`), terminates TLS with its own certificate, and
+forwards a DNS name (`board.example.net`) to `http://192.0.2.10:8420` over plain HTTP.
+
+```text
+browser ──HTTPS──▶ proxy 192.0.2.20 (board.example.net) ──HTTP──▶ Rubban on 192.0.2.10:8420
+```
+
+Rubban reads `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` (and `Forwarded`) only
+from a peer in `trusted_proxies`; from anyone else it ignores them. The proxy **must pass
+WebSocket upgrades** (in Nginx Proxy Manager, turn on "Websockets Support"), or the board loads
+and stays "connecting". Do all the steps below from the board's **Server settings** page (menu
+bar: **Server settings…**), signed in as the owner, on this computer.
+
+1. **Listening.** Under Listening, choose this computer's LAN address (`192.0.2.10`), Save, then
+   **Restart server now**. "Now" shows `192.0.2.10:8420`. (Public addresses and `0.0.0.0` are
+   refused.)
+2. **Let the proxy be seen.** Open the board through the proxy once. Under Connections,
+   `192.0.2.20` appears flagged "sends proxy headers but isn't trusted", with the address,
+   scheme and host it claims. If that is your proxy, press **Trust as proxy**.
+3. **Say how the world sees the board.** Set Public address to `https://board.example.net`,
+   turn **Require HTTPS from proxies** on, and set Access to **Proxied only**. Direct requests to
+   `192.0.2.10:8420` from other devices are now refused with `403` and listed as "Refused: only
+   proxied connections are answered". Changes to trust, access and blocks apply within 2 seconds,
+   without a restart. The host checked is the proxy's `X-Forwarded-Host` or, when it sends none,
+   the `Host` header it sets (Nginx Proxy Manager's default proxy settings send `Host` and no
+   `X-Forwarded-Host`: INFERRED from its templates, not measured here). If every request through
+   the proxy is refused after this step, look at the host the Connections list shows it claiming.
+4. Open `https://board.example.net`. The session cookie is marked `Secure`.
+
+The same from a terminal on this computer:
+
+```bash
+rub server listen --address 192.0.2.10 && rub server restart
+rub server show                        # what is saved, what is bound now, who is trusted
+rub server trust 192.0.2.20
+rub server public-url https://board.example.net
+rub server require-https on
+rub server access proxy-only
+```
+
+**If you lock yourself out** (a wrong address, a proxy not trusted): on this computer use the
+menu's **Reset network settings**, or `rub server reset-network`. It listens on `127.0.0.1` only,
+sets Access back to "direct and proxied" and clears the block list, keeps trusted proxies and the
+public address, and restarts a running server. Agents keep running.
+
+**Keep the board private.** A public DNS name for the proxy is fine (for example, to get a
+certificate), but the board must stay unreachable from the internet (Constitution VIII): do not
+forward a router port to the proxy or to Rubban, and do not use a tunnel that publishes it. The
+sign-in page is for people on your own network or VPN.
 
 ## Check it
 
