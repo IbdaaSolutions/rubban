@@ -22,7 +22,9 @@ Files: `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `release-ple
    published. A failure leaves a draft, never a partial release.
 3. Nothing else is needed. The release pull request edits only version numbers
    (`pyproject.toml` through the Python release type, `board/package.json`,
-   `board/package-lock.json`, `uv.lock`) and the changelog, so it needs no review of code.
+   `board/package-lock.json`) and the changelog, so it needs no review of code. `uv.lock` keeps the
+   old version of Rubban itself until the next `uv lock` (MEASURED on the first run: release-please's
+   TOML updater changes nothing there); builds use `--frozen`, so this does not affect them.
 
 It is opened with the repository's default token, so GitHub does **not** run CI on it: it touches
 no code, and it saves minutes. **If `main` requires status checks**, that pull request can then
