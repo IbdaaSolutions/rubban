@@ -2976,7 +2976,7 @@ test("010 scroll: a swipe is wheel steps while tmux has the mouse, and nothing o
   (frame.contentWindow as unknown as { term: unknown }).term = term;
   const wheels: number[] = [];
   doc.querySelector(".xterm-screen")?.addEventListener("wheel", (e) => wheels.push((e as WheelEvent).deltaY));
-  installScrollGate(frame, () => Promise.resolve());
+  const stopLooking = installScrollGate(frame, () => Promise.resolve());
   const touch = (type: string, y: number) =>
     doc.dispatchEvent(
       Object.assign(new Event(type, { cancelable: true }), { touches: [{ clientX: 10, clientY: y }] }),
@@ -2990,6 +2990,7 @@ test("010 scroll: a swipe is wheel steps while tmux has the mouse, and nothing o
   touch("touchstart", 0);
   touch("touchmove", 400);
   expect(wheels).toHaveLength(4);
+  stopLooking(); // as the components do on unmount: its retry must not outlive the test
   frame.remove();
 });
 

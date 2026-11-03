@@ -142,8 +142,8 @@ Format: `[ID] [P?] [Story] Description`. `[P]`: parallel with the tasks around i
 - [ ] F04 Board end-to-end test for `/-/server` (en and ar, phone width, axe AA).
 - [ ] F05 Desktop interstitial page (window.py `_page`): follow the system light/dark theme
   instead of fixed colours.
-- [ ] F06 Prove release-please's TOML updater accepts the `uv.lock` filter path (dry-run once), or
-  run `uv lock` in the release job instead.
+- [x] F06 release-please's TOML updater changes nothing in `uv.lock` (MEASURED on the first run:
+  "No entries modified"), so that entry is gone; the lock's own Rubban version follows `uv lock`.
 - [ ] F07 Verify the gitleaks download by checksum. (The versions were checked upstream on
   2026-11-03 and recorded in research D15; setup-uv is pinned to v10.3.3.)
 - [ ] F08 Log a canonical or truncated address for untrust/unblock (not the raw request string).
