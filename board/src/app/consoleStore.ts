@@ -59,12 +59,12 @@ export function useConsoleSwitch(): ConsoleSwitch {
   );
 }
 
-/** The console cannot start here (ttyd or tmux missing): the entry says so, and a press says why. */
+/** The console cannot start here (tmux missing): the entry says so, and a press says why. */
 export function useConsoleUnavailable(): boolean {
   return useConsoleSwitch() === "unavailable";
 }
 
-/** Whether the entries (footer, More, palette, account menu) show: for the owner, while the
+/** Whether the entries (palette, account menu) show: for the owner, while the
  *  console is on; also when it cannot start here, so a press says why (FR-012). */
 export function useConsoleOffered(): boolean {
   return isOffered(useConsoleSwitch());
@@ -81,7 +81,7 @@ export function useConsoleOpen(): boolean {
 /** A terminal sheet (the console's or a session's) is on the page now. */
 const sheetShown = () =>
   document.querySelector(
-    "aside.terminal-drawer, aside.terminal-pane, aside.terminal-window, .terminal-sheet",
+    "aside.terminal-drawer, aside.terminal-window, .terminal-sheet",
   ) !== null;
 
 // The sheet follows the history entry: Back and Forward onto the console's entry open it again
@@ -131,7 +131,7 @@ export function openConsole(from: HTMLElement | null = null): void {
       window.location.href,
     );
   } else {
-    if (here.name === "thread" && here.terminal)
+    if ((here.name === "thread" || here.name === "ticket") && here.terminal)
       // Rule 2: a terminal reached by its address: its entry becomes the thread's, below ours.
       window.history.replaceState(
         state,
@@ -146,7 +146,7 @@ export function openConsole(from: HTMLElement | null = null): void {
   }
   // The address it stays at: without ``/terminal``, which App drops when it replaces a terminal.
   openedAt =
-    here.name === "thread" && here.terminal
+    (here.name === "thread" || here.name === "ticket") && here.terminal
       ? href({ ...here, terminal: false })
       : currentAddress();
   notify();

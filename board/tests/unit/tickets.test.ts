@@ -146,7 +146,6 @@ test("clean addresses (FR-005a) round-trip, odd and Arabic project names include
     "/-/users",
     "/-/spaces",
     "/-/new-project",
-    "/-/more",
     "/",
   ])
     expect(round(a), a).toBe(a);

@@ -130,6 +130,20 @@ def test_private_data_fails_on_denylisted_name(tmp_path: Path) -> None:
     assert "denylisted private name" in r.stdout
 
 
+def test_private_data_allows_only_the_repositorys_own_url(tmp_path: Path) -> None:
+    cfg = tmp_path / "cfg"
+    cfg.mkdir()
+    org = "Ibdaa" + "Solutions"  # private-data: allow
+    (cfg / "private-denylist.txt").write_text(f"{org}\n", encoding="utf-8")
+    links = tmp_path / "links.md"
+    env = {"RUBBAN_CONFIG_DIR": str(cfg), "PATH": "/usr/bin:/bin"}
+    script = str(SCRIPTS / "check_private_data.py")
+    links.write_text(f"https://github.com/{org}/rubban/issues/1\n", encoding="utf-8")
+    assert _run(sys.executable, script, str(links), env=env).returncode == 0
+    links.write_text(f"https://github.com/{org}/other\n", encoding="utf-8")
+    assert _run(sys.executable, script, str(links), env=env).returncode == 1
+
+
 def test_private_data_reports_not_run_on_empty_input(tmp_path: Path) -> None:
     r = _run(sys.executable, str(SCRIPTS / "check_private_data.py"), str(tmp_path / "missing.md"))
     assert r.returncode == 2

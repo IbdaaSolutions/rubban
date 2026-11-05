@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import i18next from "i18next";
 import { initReactI18next } from "react-i18next";
 import { useEffect } from "react";
+import { displayState } from "../../src/components/displayState";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
 import { api, ApiError, type CardData, type FileNote, type MemoryFile, type ProjectDetail, type PullRequest, type WorkbenchFile } from "../../src/api";
@@ -14,12 +15,13 @@ import { FilesPane } from "../../src/app/FilesPane";
 import { FileViewer } from "../../src/app/FileViewer";
 import { LockToggle } from "../../src/app/LockToggle";
 import { ConsoleHost } from "../../src/app/ConsoleHost";
+import { closeAllTerminals, setEngineLoader } from "../../src/app/terminal/terminalStore";
 import { closeConsole, dropConsole, openConsole, setConsoleSwitch, useConsoleOpen } from "../../src/app/consoleStore";
 import { refusalText } from "../../src/app/ConversationActions";
 import { closeFile, useOpenFile } from "../../src/app/fileView";
 import { LiveContext, type Live } from "../../src/app/live";
 import { ToolSwitches } from "../../src/app/ProjectSettings";
-import { Toolbar } from "../../src/app/Toolbar";
+import { SessionHead } from "../../src/app/SessionHead";
 import { MemoryPane, PartnerPane, PrsPane } from "../../src/app/WorkbenchPanes";
 import {
   ageSeconds, clampPct, clockText, nudge, pinAt, pinKind, pinsShown, PRS_POLL_MS, safeLink, toolOn, toolsFor, unsentCount,
@@ -122,23 +124,40 @@ test("video pins show near their time only; PDF notes are list entries, never pi
 
 // --- the toolbar --------------------------------------------------------------------------------
 
-test("Files is in the toolbar only while its tool is on, after Record and before Lock", () => {
-  const at = (c: CardData) => (
-    <LiveContext.Provider value={live({ cards: [c] })}>
-      <Toolbar project="harbour" thread="studio" name="studio" card={c} onNotice={() => undefined} />
-    </LiveContext.Provider>
+/** A session's head: its menu holds what the tool strip did (016). */
+function head(c: CardData | null, thread: string, owner = false) {
+  return (
+    <SessionHead
+      thread={thread}
+      name={thread}
+      variant="full"
+      owner={owner}
+      card={c}
+      shown={displayState(c, null)}
+      agent={null}
+      terminalOn={false}
+      terminalInMain={false}
+      onShowTerminal={() => undefined}
+      onShowConversation={() => undefined}
+      onCloseTerminal={null}
+      onNotice={() => undefined}
+      onClearFailed={() => undefined}
+    />
   );
+}
+const openMenu = () => fireEvent.click(screen.getByRole("button", { name: t("thread.more") }));
+
+test("Files is in the session's menu only while its tool is on, after History and before Lock", () => {
+  const at = (c: CardData) => <LiveContext.Provider value={live({ cards: [c] })}>{head(c, "studio")}</LiveContext.Provider>;
   const { rerender } = render(at(card({ tools: [] })));
+  openMenu();
   expect(screen.queryByRole("button", { name: t("toolbar.files") })).toBeNull();
   expect(toolOn(card({ tools: undefined }).tools, "files")).toBe(false);
   rerender(at(card()));
-  const bar = screen.getByRole("toolbar");
-  const names = [...bar.querySelectorAll("button, a")].map((el) => el.textContent ?? "");
+  const names = [...document.querySelectorAll(".menu-panel button, .menu-panel a")].map((el) => el.textContent ?? "");
   const files = names.indexOf(t("toolbar.files"));
-  expect(files).toBeGreaterThan(names.indexOf(t("toolbar.record")));
+  expect(files).toBeGreaterThan(names.indexOf(t("history.open")));
   expect(files).toBeLessThan(names.findIndex((n) => n === t("lock.lock")));
-  const button = screen.getByRole("button", { name: t("toolbar.files") });
-  expect(button.getAttribute("aria-pressed")).toBe("false");
 });
 
 // --- the Files pane -----------------------------------------------------------------------------
@@ -227,11 +246,8 @@ test("a stopped member keeps the project's tools (read from its settings), but n
   const project = vi.spyOn(api, "project").mockResolvedValue({
     tools: { files: true, notes: true, prs: true, memory: true, partner: true },
   } as unknown as ProjectDetail);
-  render(
-    <LiveContext.Provider value={live({ cards: [] })}>
-      <Toolbar project="harbour" thread="docs" name="docs" card={null} owner onNotice={() => undefined} />
-    </LiveContext.Provider>,
-  );
+  render(<LiveContext.Provider value={live({ cards: [] })}>{head(null, "docs", true)}</LiveContext.Provider>);
+  openMenu();
   await screen.findByRole("button", { name: t("toolbar.files") });
   expect(project).toHaveBeenCalledWith("harbour");
   expect(screen.getByRole("button", { name: t("toolbar.prs") })).toBeTruthy();
@@ -412,20 +428,17 @@ test("Notes is off, with why, while Files is off; turning Files off turns Notes 
 
 // --- 007 US2 to US4: PRs & CI, Memory, Partner (T308, T312) ----------------------------------
 
-test("the toolbar keeps 005's order; PRs, Memory and Partner are a member's; Partner is the owner's, with the terminal", () => {
+test("the menu keeps 005's order; PRs, Memory and Partner are a member's; Partner is the owner's, with the terminal", () => {
   const all = card({ tools: ["files", "prs", "memory", "partner"], terminal_available: true });
   expect(toolsFor(all.tools, all, "studio", true)).toEqual(["files", "prs", "memory", "partner"]);
   expect(toolsFor(all.tools, all, "studio", false)).toEqual(["files", "prs", "memory"]);
   expect(toolsFor(all.tools, { ...all, terminal_available: false }, "studio", true)).toEqual(["files", "prs", "memory"]);
   expect(toolsFor(all.tools, all, "room", true)).toEqual(["files"]);
   expect(toolsFor([], card({ tools: [] }), "studio", true)).toEqual([]);
-  render(
-    <LiveContext.Provider value={live({ cards: [all] })}>
-      <Toolbar project="harbour" thread="studio" name="studio" card={all} owner onNotice={() => undefined} />
-    </LiveContext.Provider>,
-  );
-  const names = [...screen.getByRole("toolbar").querySelectorAll("button, a")].map((el) => el.textContent ?? "");
-  const order = ["toolbar.record", "toolbar.files", "toolbar.prs", "toolbar.memory", "toolbar.partner"].map((k) => names.indexOf(t(k)));
+  render(<LiveContext.Provider value={live({ cards: [all] })}>{head(all, "studio", true)}</LiveContext.Provider>);
+  openMenu();
+  const names = [...document.querySelectorAll(".menu-panel button, .menu-panel a")].map((el) => el.textContent ?? "");
+  const order = ["history.open", "toolbar.files", "toolbar.prs", "toolbar.memory", "toolbar.partner"].map((k) => names.indexOf(t(k)));
   expect(order.every((i) => i >= 0)).toBe(true);
   expect([...order].sort((a, b) => a - b)).toEqual(order);
   expect(order[order.length - 1]).toBeLessThan(names.findIndex((n) => n === t("lock.lock")));
@@ -578,7 +591,6 @@ test(
 
 test("Partner opens the owner's shell only when asked, then its terminal by the card returned", async () => {
   const open = vi.spyOn(api, "openPartner").mockResolvedValueOnce({ card: "p9", reused: false }).mockRejectedValueOnce(new ApiError(409, "no_shell"));
-  const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200 }));
   const { unmount } = render(
     <LiveContext.Provider value={live()}>
       <PartnerPane tool={{ tool: "partner", project: "harbour", thread: "studio" }} variant="pane" />
@@ -590,10 +602,9 @@ test("Partner opens the owner's shell only when asked, then its terminal by the 
     fireEvent.click(screen.getByRole("button", { name: t("workbench.partner.open") }));
   });
   expect(open).toHaveBeenCalledWith("harbour", "studio");
-  const frame = await screen.findByTitle(t("workbench.partner.frame_title", { name: "studio" }));
-  expect(frame.getAttribute("src")).toBe("/term/p9/");
-  expect(frame.getAttribute("dir")).toBe("ltr");
-  expect(fetchSpy).toHaveBeenCalled();
+  const frame = await screen.findByRole("group", { name: t("workbench.partner.frame_title", { name: "studio" }) });
+  expect(frame.getAttribute("data-terminal")).toBe("card:p9");
+  expect(frame.querySelector(".terminal-host")?.getAttribute("dir")).toBe("ltr");
   unmount();
   render(
     <LiveContext.Provider value={live()}>
@@ -641,7 +652,6 @@ test("Open on this computer names the version shown; a file changed since says s
     <FileViewer
       open={{ conversation: "c1", file: PDF, version: { id: "v2", v: "2000-2048", n: 2, of: 2, mark: null } }}
       local
-      variant="pane"
     />,
   );
   fireEvent.click(await screen.findByRole("button", { name: t("file.open_local") }));
@@ -652,7 +662,7 @@ test("Open on this computer names the version shown; a file changed since says s
 test("Open on this computer without a version sends none", async () => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("x", { status: 200 }));
   const opened = vi.spyOn(api, "fileOpen").mockResolvedValueOnce({ outcome: "opened" });
-  render(<FileViewer open={{ conversation: "c1", file: PDF }} local variant="pane" />);
+  render(<FileViewer open={{ conversation: "c1", file: PDF }} local />);
   fireEvent.click(await screen.findByRole("button", { name: t("file.open_local") }));
   expect(opened).toHaveBeenCalledWith("c1", "out/brief.pdf", null);
   expect(await screen.findByText(t("file.opened_local"))).toBeTruthy();
@@ -731,7 +741,12 @@ const consoleAt = (project: string | null = live().project) =>
     </LiveContext.Provider>,
   );
 
+// No xterm in jsdom: the console's terminal is a place on the page here, never started.
+beforeEach(() => setEngineLoader(() => new Promise(() => undefined)));
+
 afterEach(() => {
+  setEngineLoader(null);
+  closeAllTerminals();
   act(() => dropConsole()); // synchronous: no history step left to land in the next test
   setConsoleSwitch(null);
 });
@@ -745,13 +760,12 @@ test("it opens with the project it is given, none included, not the feed's (FR-0
   expect(live().project).not.toBeNull(); // the feed still names one
 });
 
-test("a reason the board does not know is a failure, never \"needs ttyd\" (review 3)", async () => {
+test("a reason the board does not know is a failure (review 3)", async () => {
   vi.spyOn(api, "openConsole").mockResolvedValue({ state: "unavailable", reason: "something_new" as never, project: null });
   setConsoleSwitch("on");
   consoleAt();
   act(() => openConsole());
   await screen.findByText(t("console.failed"));
-  expect(screen.queryByText(t("console.unavailable_ttyd"))).toBeNull();
 });
 
 test("an answer to an old check never ends the console opened since (review 4)", async () => {
@@ -764,17 +778,17 @@ test("an answer to an old check never ends the console opened since (review 4)",
     setConsoleSwitch("on");
     const { container } = consoleAt(null);
     act(() => openConsole());
-    const frame = () => container.querySelector("iframe.terminal-frame")?.getAttribute("src");
+    const frame = () => container.querySelector(".terminal-frame")?.getAttribute("data-terminal");
     await act(() => vi.advanceTimersByTimeAsync(10));
-    expect(frame()).toBe("/console/?n=0");
+    expect(frame()).toBe("console:0");
     await act(() => vi.advanceTimersByTimeAsync(3000)); // a check goes out; its answer waits
     fireEvent.click(screen.getByRole("button", { name: t("console.end") }));
     await act(() => vi.advanceTimersByTimeAsync(10));
     fireEvent.click(screen.getByRole("button", { name: t("console.open_again") }));
     await act(() => vi.advanceTimersByTimeAsync(10));
-    expect(frame()).toBe("/console/?n=1");
+    expect(frame()).toBe("console:1");
     await act(async () => answer({ state: "none", reason: null, project: null })); // the old one: gone
-    expect(frame()).toBe("/console/?n=1");
+    expect(frame()).toBe("console:1");
   } finally {
     vi.useRealTimers();
   }
@@ -795,25 +809,25 @@ test("open: the project being viewed, then the console's frame; End says it ende
   setConsoleSwitch("on");
   const { container } = consoleAt();
   act(() => openConsole());
-  await waitFor(() => expect(container.querySelector("iframe.terminal-frame")?.getAttribute("src")).toBe("/console/?n=0"));
+  await waitFor(() => expect(container.querySelector(".terminal-frame")?.getAttribute("data-terminal")).toBe("console:0"));
   expect(opened).toHaveBeenCalledWith(live().project);
   fireEvent.click(screen.getByRole("button", { name: t("console.end") }));
   await screen.findByText(t("console.ended"));
   expect(ended).toHaveBeenCalledTimes(1);
-  expect(container.querySelector("iframe.terminal-frame")).toBeNull();
+  expect(container.querySelector(".terminal-frame")).toBeNull();
   expect(screen.queryByRole("group", { name: t("terminal.size") })).toBeNull(); // no frame: no size
   fireEvent.click(screen.getByRole("button", { name: t("console.open_again") }));
-  await waitFor(() => expect(container.querySelector("iframe.terminal-frame")?.getAttribute("src")).toBe("/console/?n=1"));
+  await waitFor(() => expect(container.querySelector(".terminal-frame")?.getAttribute("data-terminal")).toBe("console:1"));
   expect(opened).toHaveBeenCalledTimes(2);
 });
 
-test("the sheet says why it cannot open: tmux or ttyd missing, the host failing, or Rubban out of reach (FR-012)", async () => {
+test("the sheet says why it cannot open: tmux missing, the host failing, or Rubban out of reach (FR-012)", async () => {
   setConsoleSwitch("unavailable");
   const open = vi.spyOn(api, "openConsole");
   // The service's own answer to an open it cannot do (contracts/console-api.md): 503 with the reason.
   const cases: [() => Promise<unknown>, string][] = [
     [() => Promise.reject(new ApiError(503, "console_unavailable", { reason: "tmux_missing" })), "console.unavailable_tmux"],
-    [() => Promise.reject(new ApiError(503, "console_unavailable", { reason: "ttyd_missing" })), "console.unavailable_ttyd"],
+    [() => Promise.reject(new ApiError(503, "console_unavailable", { reason: "other" })), "console.failed"],
     [() => Promise.reject(new ApiError(503, "terminal_unavailable")), "console.failed"],
     [() => Promise.reject(new ApiError(0, "network")), "console.unreachable"],
   ];
@@ -854,10 +868,10 @@ test("only the service's 'no console' ends it on the sheet: a refused End leaves
   setConsoleSwitch("on");
   const { container } = consoleAt();
   act(() => openConsole());
-  await waitFor(() => expect(container.querySelector("iframe.terminal-frame")).not.toBeNull());
+  await waitFor(() => expect(container.querySelector(".terminal-frame")).not.toBeNull());
   fireEvent.click(screen.getByRole("button", { name: t("console.end") }));
   await waitFor(() => expect(api.endConsole).toHaveBeenCalled());
   await act(async () => undefined);
   expect(screen.queryByText(t("console.ended"))).toBeNull();
-  expect(container.querySelector("iframe.terminal-frame")).not.toBeNull();
+  expect(container.querySelector(".terminal-frame")).not.toBeNull();
 });

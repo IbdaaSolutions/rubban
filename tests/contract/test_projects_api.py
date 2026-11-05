@@ -2043,7 +2043,7 @@ PARTNER_URL = "/api/v1/projects/demo/members/api/partner"
 
 def _partner_env(locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch,  # type: ignore[no-untyped-def]
                  *, terminal: bool = True, tool: bool = True):  # fmt: skip
-    from rubban.service.terminal import TerminalProxy
+    from rubban.service.terminal import Terminals
     from tests.contract.conftest import make_env
 
     monkeypatch.setenv("SHELL", "/bin/sh")
@@ -2054,7 +2054,7 @@ def _partner_env(locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatc
 
         from rubban.service.app import create_app
 
-        e.board.terminal = TerminalProxy(locs.runtime, 15)
+        e.board.terminal = Terminals()
         e.client = TestClient(create_app(e.board), base_url="http://testserver")
     (tmp_path / "ws" / "api").mkdir(parents=True, exist_ok=True)
     _set_tools(locs, partner=tool)
@@ -2168,23 +2168,34 @@ def test_partner_is_the_owners_and_needs_the_terminal_and_the_tool(  # type: ign
 def test_the_terminal_serves_a_partner_only_to_the_owner_while_the_tool_is_on(  # type: ignore[no-untyped-def]
     locs: paths.Locations, tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from rubban.service import terminal as term_mod
+    from starlette.websockets import WebSocketDisconnect
+
+    from rubban.service import termbridge
 
     e, h, _fake = _partner_env(locs, tmp_path, monkeypatch)
     card = e.client.post(PARTNER_URL, headers=h).json()["card"]
 
-    def no_ttyd(*_a: object, **_k: object) -> object:
-        raise FileNotFoundError("ttyd")
+    async def no_tmux(_self: object) -> None:
+        raise FileNotFoundError("tmux")
 
-    monkeypatch.setattr(term_mod.subprocess, "Popen", no_ttyd)
-    assert e.client.get(f"/term/{card}/").status_code == 503  # served: it reached ttyd
+    monkeypatch.setattr(termbridge.TmuxViewer, "start", no_tmux)
+
+    def code(launch: str) -> int:
+        with (
+            pytest.raises(WebSocketDisconnect) as exc,
+            e.client.websocket_connect(f"/term/{launch}/ws",
+                                       headers={"origin": "http://testserver"}) as ws,
+        ):  # fmt: skip
+            ws.receive_bytes()
+        return exc.value.code
+
+    assert code(card) == 1011  # served: it reached tmux
     _set_tools(locs, partner=False)
-    r = e.client.get(f"/term/{card}/")
-    assert (r.status_code, r.json()["error"]["code"]) == (404, "not_found")
+    assert code(card) == 4403
     _set_tools(locs, partner=True)
     e.login("brother")
-    assert e.client.get(f"/term/{card}/").status_code == 403  # owner only, like the route
-    assert e.client.get(f"/term/{e.launch_id}/").status_code == 503  # a member's: theirs too
+    assert code(card) == 4403  # owner only, like the route
+    assert code(e.launch_id) == 1011  # a member's: theirs too
 
 
 def test_turning_partner_off_ends_the_shells_and_closes_their_sockets(  # type: ignore[no-untyped-def]
@@ -2300,7 +2311,7 @@ def test_project_stop_ends_an_open_partner_shell(  # type: ignore[no-untyped-def
     subprocess.run([*server, "new-session", "-d", "-t", f"={name}"], check=True)
     listed = [*server, "list-sessions", "-F", "#{session_name}"]
     assert len(subprocess.run(listed, capture_output=True, text=True).stdout.split()) == 2
-    from rubban.service.terminal import TerminalProxy
+    from rubban.service.terminal import Terminals
 
     closed: list[int] = []
 
@@ -2308,7 +2319,7 @@ def test_project_stop_ends_an_open_partner_shell(  # type: ignore[no-untyped-def
         async def close(self, code: int = 1000) -> None:
             closed.append(code)
 
-    board.terminal = TerminalProxy(locs.runtime, 15)
+    board.terminal = Terminals()
     board.terminal.sockets[opened.card].add(Socket())  # type: ignore[arg-type]
     stop = c.post("/api/v1/projects/demo/stop")
     assert stop.status_code == 202, stop.text
@@ -2377,31 +2388,30 @@ def test_a_partner_terminal_that_registers_after_partner_was_turned_off_is_close
 ) -> None:
     """007 review P2, the other order: the terminal passed its checks and is starting while the
     change turns partner off and closes the sockets it knows of. The socket it then registers
-    is checked again under the same lock and closed with 4403, its ttyd stopped."""
+    is checked again under the same lock and closed with 4403, its viewer ended."""
     import asyncio
     import threading
 
     from starlette.websockets import WebSocketDisconnect
 
-    from rubban.service import terminal as term_mod
+    from rubban.service import termbridge
 
     e, h, _fake = _partner_env(locs, tmp_path, monkeypatch)
     card = e.client.post(PARTNER_URL, headers=h).json()["card"]
     entered, release = threading.Event(), threading.Event()
-    killed: list[str] = []
+    closed: list[str] = []
     proxy = e.board.terminal
     assert proxy is not None
 
-    async def slow_start(self, launch):  # type: ignore[no-untyped-def]
+    async def slow_start(self) -> None:  # type: ignore[no-untyped-def]
         entered.set()
         assert await asyncio.to_thread(release.wait, 10)
-        return term_mod._Ttyd(None, "/nonexistent.sock", 0.0)  # type: ignore[arg-type]
 
-    async def kill(self, launch_id: str) -> None:  # type: ignore[no-untyped-def]
-        killed.append(launch_id)
+    async def close(self) -> None:  # type: ignore[no-untyped-def]
+        closed.append(self.target.session)
 
-    monkeypatch.setattr(term_mod.TerminalProxy, "_start", slow_start)
-    monkeypatch.setattr(term_mod.TerminalProxy, "_kill", kill)
+    monkeypatch.setattr(termbridge.TmuxViewer, "start", slow_start)
+    monkeypatch.setattr(termbridge.TmuxViewer, "close", close)
     codes: list[int] = []
     with _partner_threaded(e) as c:
 
@@ -2422,7 +2432,7 @@ def test_a_partner_terminal_that_registers_after_partner_was_turned_off_is_close
         release.set()
         t.join(10)
     assert codes == [4403]
-    assert card in killed  # its ttyd goes too
+    assert closed  # its viewer goes too
     assert not proxy.sockets.get(card)
 
 

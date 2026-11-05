@@ -62,6 +62,35 @@ export function NotRefreshed({ since }: { since: Date | null }) {
   );
 }
 
+/** A row of the project's list: an agent's thread sits under its conversation, in that conversation's
+ *  place, so one line of work reads as one block. What it shows is still its own. */
+type Together = ConversationItem & { own?: Pick<ConversationItem, "last_activity_at" | "running"> };
+
+/** "TA-12-app" is an agent's thread of TA-12; "TA-12" is the conversation's own. */
+const isAgentThread = (c: ConversationItem) => !!c.ticket && !!c.ref && !/^[^-]+-\d+$/.test(c.ref);
+const ownRunning = (c: Together) => (c.own ?? c).running;
+
+function together(items: readonly ConversationItem[]): Together[] {
+  const latest = new Map<string, { at: string; running: boolean }>();
+  for (const c of items) {
+    if (!c.ticket) continue;
+    const held = latest.get(c.ticket);
+    latest.set(c.ticket, {
+      at: !held || c.last_activity_at > held.at ? c.last_activity_at : held.at,
+      running: (held?.running ?? false) || c.running,
+    });
+  }
+  // The conversation's own first: the date groups keep this order among equal times.
+  return [...items]
+    .sort((a, b) => Number(isAgentThread(a)) - Number(isAgentThread(b)))
+    .map((c) => {
+      const held = c.ticket ? latest.get(c.ticket) : undefined;
+      return held
+        ? { ...c, last_activity_at: held.at, running: held.running, own: { last_activity_at: c.last_activity_at, running: c.running } }
+        : c;
+    });
+}
+
 export function ConversationList({ thread }: { thread: string | null }) {
   const { t, i18n } = useTranslation();
   const { workspace, online, serviceNow, changed } = useLive();
@@ -171,8 +200,8 @@ export function ConversationList({ thread }: { thread: string | null }) {
         ? t("history.title_room")
         : t("history.title_agent", { name: thread });
 
-  const row = (c: ConversationItem) => (
-    <li key={c.id} className="conv-item">
+  const row = (c: Together) => (
+    <li key={c.id} className="conv-item" data-running={ownRunning(c) || undefined} data-sub={isAgentThread(c) || undefined}>
       <a className="thread-row conv-row" href={recordHref(c.id)}>
         <span className="conv-row-icon" aria-hidden="true">
           <ConversationState conversation={c} compact />
@@ -188,8 +217,8 @@ export function ConversationList({ thread }: { thread: string | null }) {
             <strong className="thread-row-name conv-row-title" dir="auto">
               {c.title || t("history.untitled")}
             </strong>
-            <time className="thread-row-age" dateTime={c.last_activity_at} title={fullTime(c.last_activity_at, i18n.language)}>
-              {activityTime(c.last_activity_at, i18n.language, now)}
+            <time className="thread-row-age" dateTime={(c.own ?? c).last_activity_at} title={fullTime((c.own ?? c).last_activity_at, i18n.language)}>
+              {activityTime((c.own ?? c).last_activity_at, i18n.language, now)}
             </time>
           </span>
           <span className="thread-row-activity conv-row-meta">
@@ -272,7 +301,7 @@ export function ConversationList({ thread }: { thread: string | null }) {
           <p className="empty">{t("history.empty")}</p>
         ) : (
           <>
-            <DateGroups items={current} now={now} idPrefix="history" renderItem={row} />
+            <DateGroups items={thread === null ? together(current) : current} now={now} idPrefix="history" renderItem={row} />
             {removed.length > 0 && (
               <section className="date-group" aria-labelledby="history-former">
                 <h2 className="threads-heading date-group-heading" id="history-former">

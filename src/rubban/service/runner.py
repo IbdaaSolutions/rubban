@@ -26,14 +26,14 @@ import uvicorn
 import rubban
 from rubban import autostart, hostos, paths
 from rubban.config import models as cfg
-from rubban.launch import conversation
+from rubban.launch import conversation, tmux
 from rubban.service import console as console_mod
 from rubban.service import prs, server_routes
 from rubban.service.app import Board, broadcast, create_app
 from rubban.service.ingest import Ingest
 from rubban.service.live import project_config
 from rubban.service.reconcile import Reconciler
-from rubban.service.terminal import TerminalProxy
+from rubban.service.terminal import Terminals
 from rubban.store import db, repo
 
 log = logging.getLogger("rubban.service")
@@ -283,9 +283,12 @@ async def serve(locs: paths.Locations, workspace: str | None, sockets: list[sock
     del workspace
     reconciler = Reconciler(conn, "*", on_change=lambda _lid: changed.set(), locs=locs)
     if service_cfg.terminal.enabled:
-        board.terminal = TerminalProxy(locs.runtime, service_cfg.terminal.idle_minutes)
+        board.terminal = Terminals()
     # 009: no console outlives the service that ran it, whatever the switches say now (C16).
     await asyncio.to_thread(console_mod.kill_leftovers)
+    # 016: viewer sessions a service that died could not end (tmux.control_argv).
+    with contextlib.suppress(tmux.TmuxError, OSError):
+        await asyncio.to_thread(tmux.kill_orphan_viewers)
     repo.prune_console_lines(conn, service_cfg.console.keep_days)
     last_prune = time.monotonic()
     if service_cfg.console.enabled and board.terminal is not None:
@@ -332,8 +335,6 @@ async def serve(locs: paths.Locations, workspace: str | None, sockets: list[sock
             ingest.keep_only_usage(live)  # and its usage interval and pane id
             if board.composer is not None:
                 board.composer.keep_only(live)  # and its mutexes and Escape cooldown
-            if board.terminal is not None:
-                await board.terminal.stop_idle()
             if time.monotonic() - last_prune >= PRUNE_EVERY:
                 repo.prune_console_lines(conn, service_cfg.console.keep_days)
                 last_prune = time.monotonic()

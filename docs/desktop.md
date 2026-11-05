@@ -51,7 +51,7 @@ the board in its browser when the board runs on a Mac or Linux machine you can r
    shown as such in the menu ("Server running from another Rubban install"). The app asks once
    whether to restart it with the app's own version; its board has no Server settings page
    until you do. Agents keep running either way.
-8. The app takes your shell's `PATH` when it opens, so the server it starts finds tmux, ttyd and
+8. The app takes your shell's `PATH` when it opens, so the server it starts finds tmux and
    Claude Code as a terminal would. If you change where those live, restart the server.
 
 ### Linux

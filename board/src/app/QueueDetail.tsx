@@ -10,8 +10,6 @@ import { StateBadge } from "../components/StateBadge";
 import { displayState } from "../components/displayState";
 import { formatCount } from "../components/numbers";
 import { useStateText } from "../components/stateText";
-import { ContextPane } from "./ContextPane";
-import { setContextHidden, takeContextFocus, useContextHidden } from "./contextHidden";
 import { ROOM, useLive } from "./live";
 import { Messages } from "./Messages";
 import { kindKey, queueHref, targetOf, type QueueEntry } from "./Queue";
@@ -68,13 +66,6 @@ function CardDetail({
   const [card, setCard] = useState<{ key: string; card: CardData | null; failed: boolean } | null>(null);
   const [reply, setReply] = useState<{ key: string; message: RoomMessage | null } | null>(null);
   const generation = useRef(0);
-  // The live session pane beside the item (wide), hidden or shown as beside threads.
-  // Over the page (US9) there is no pane beside it: the session is one action away instead.
-  const contextHidden = useContextHidden() || inPlace !== null;
-  const showContext = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (contextHidden && takeContextFocus("opener")) showContext.current?.focus();
-  }, [contextHidden]);
   const project = entry?.project ?? null;
   const cardId = entry?.item.card ?? null;
   const thread = entry ? (entry.item.kind === "lead_session" ? ROOM : entry.item.name) : null;
@@ -212,19 +203,6 @@ function CardDetail({
             )}
             {layout !== "phone" && !inPlace && position && <span>{position}</span>}
           </p>
-          {layout === "wide" && contextHidden && !inPlace && (
-            <button
-              ref={showContext}
-              id="context-show"
-              type="button"
-              className="button button-quiet thread-act"
-              aria-expanded={false}
-              onClick={() => setContextHidden(false)}
-            >
-              <Icon name="panel" size={18} />
-              <span className="label">{t("context.open")}</span>
-            </button>
-          )}
           <h1 id={inPlace ? inPlace.titleId : "queue-detail-title"} className="thread-title">
             {answered ? t("queue.gone") : title}
           </h1>
@@ -279,15 +257,11 @@ function CardDetail({
             </a>
           </p>
         </div>
-        {(layout !== "wide" || inPlace) && (
-          <div className="queue-detail-foot">
-            <SessionControl target={targetOf(project, entry.item, name)} variant="block" onTerminal={inPlace?.onTerminal} showReasons />
-          </div>
-        )}
+        {/* 016: the real session, one action away, at every width (never a pane beside it). */}
+        <div className="queue-detail-foot">
+          <SessionControl target={targetOf(project, entry.item, name)} variant="block" onTerminal={inPlace?.onTerminal} showReasons />
+        </div>
       </section>
-      {layout === "wide" && !contextHidden && (
-        <ContextPane project={project} thread={thread} name={name} card={live ?? null} onHide={() => setContextHidden(true)} />
-      )}
     </div>
   );
 }

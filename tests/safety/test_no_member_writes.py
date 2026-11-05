@@ -393,7 +393,7 @@ def test_workbench_routes_write_nothing_in_members(  # 007 SC-003, review W1, Co
     from rubban.launch import resumable
     from rubban.service import prs
     from rubban.service.app import create_app
-    from rubban.service.terminal import TerminalProxy
+    from rubban.service.terminal import Terminals
     from rubban.store import repo
     from tests.contract.conftest import make_env
     from tests.contract.test_composer import FakeTmux as ComposerTmux
@@ -409,7 +409,7 @@ def test_workbench_routes_write_nothing_in_members(  # 007 SC-003, review W1, Co
     service = cfg.Service.model_validate({"composer": {"enabled": True},
                                           "terminal": {"enabled": True}})  # fmt: skip
     e = make_env(locs, tmp_path, service)
-    e.board.terminal = TerminalProxy(locs.runtime, 15)
+    e.board.terminal = Terminals()
     e.client = TestClient(create_app(e.board), base_url="http://testserver")
     exe, gh_log = _fake_gh(tmp_path)
     e.board.prs = prs.Prs(str(exe))

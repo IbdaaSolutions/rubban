@@ -331,7 +331,6 @@
     "tool_missing": "{{tool}} was not found. Install it and try again.",
     "tool_too_old": "{{tool}} {{found}} is older than the {{required}} Rubban was tested with.",
     "tool_unparseable": "Could not read the version of {{tool}}.",
-    "ttyd_unavailable": "ttyd is not available: the web terminal will be unavailable (everything else works).",
     "signed_out": "Claude Code is not signed in. Run `claude` once and sign in yourself; Rubban never signs in for you.",
     "sign_in_unknown": "Could not tell whether Claude Code is signed in; sessions may stop at the sign-in screen.",
     "member": {
@@ -828,7 +827,6 @@
     "group": {
       "board": "Board",
       "agents": "Starting members and the lead",
-      "terminal": "Web terminal",
       "folders": "Member and lead folders"
     },
     "listen": "  Address: {{address}} ({{mode}}; from {{source}}, checked {{at}})",

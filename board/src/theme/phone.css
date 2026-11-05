@@ -94,66 +94,6 @@
   order: -2;
 }
 
-.thread > .statusbar-fold {
-  order: -1;
-  padding: 0;
-  gap: 0;
-  border-block-end: 1px solid var(--line);
-}
-
-.status-fold {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  inline-size: 100%;
-  min-block-size: var(--touch);
-  padding-inline: var(--space-3);
-  border: 0;
-  background: transparent;
-  color: var(--ink-soft);
-  font: inherit;
-  font-size: var(--text-xs);
-  text-align: start;
-  cursor: pointer;
-}
-
-.status-fold .ctx {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  flex: none;
-}
-
-.status-fold .ctx-asof {
-  display: none; /* the flag says stale; the sheet says as of when */
-}
-
-.status-fold-model {
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.status-fold-flag {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  flex: none;
-  padding-inline: var(--space-2);
-  border: 1px solid var(--line-strong, var(--line));
-  border-radius: var(--radius-pill);
-  color: var(--ink);
-}
-
-.status-fold-more {
-  margin-inline-start: auto;
-  display: inline-flex;
-  flex: none;
-}
-
 .statusbar-sheet .statusbar-facts {
   flex-direction: column;
   flex-wrap: nowrap;
@@ -200,49 +140,6 @@
   font-size: var(--text-sm);
 }
 
-/* --- the thread head, folded (a phone, or a very short screen): the name and its state (FR-007) */
-
-.thread.is-folded > .thread-head {
-  flex-wrap: nowrap;
-  gap: var(--space-1);
-  padding-block: var(--space-1);
-  padding-inline: var(--space-1);
-}
-
-/* History, New conversation, Interrupt and the live session are in ⋯ when the head folds
-   (a phone in landscape is "split" by width): never twice. */
-.thread.is-folded .thread-actions .thread-act {
-  display: none;
-}
-
-.thread.is-folded .thread-title-block {
-  min-inline-size: 4.5rem;
-}
-
-.thread.is-folded .thread-title-row {
-  flex-wrap: wrap;
-  row-gap: 0;
-  column-gap: var(--space-2);
-}
-
-.thread.is-folded .thread-title-row .thread-title {
-  font-size: var(--text-lg);
-}
-
-.thread.is-folded .thread-title-row .state {
-  min-inline-size: 0;
-  max-inline-size: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-}
-
-.thread.is-folded .thread-actions {
-  gap: 0;
-}
-
-.thread-about,
 .thread-more {
   min-inline-size: var(--touch);
   min-block-size: var(--touch);
@@ -256,20 +153,6 @@
 }
 
 /* the Lead's team, one row that scrolls on its own (FR US3-2) */
-.thread > .team-strip ul {
-  padding-block: 0;
-  padding-inline: var(--space-2);
-}
-
-.thread > .team-strip .team-chip {
-  min-block-size: var(--touch);
-  border-color: transparent;
-  padding-inline: var(--space-2);
-}
-
-.thread > .team-strip .team-chip.is-attention {
-  border-color: var(--attention);
-}
 
 .thread-sheet-facts {
   display: flex;
@@ -440,7 +323,6 @@
   opacity: 0.6;
 }
 
-
 /* the saved prompts sheet */
 .saved-prompts-why {
   margin: 0;
@@ -503,16 +385,22 @@
   gap: var(--space-2);
 }
 
-/* --- the keyboard is open: the header and tabs step aside (FR-009, keyboard.ts) ---------- */
+/* --- text fields on a touch screen ------------------------------------------------------- */
+
+/* iOS Safari zooms into a focused field under 16px and stays zoomed, cutting off the page. Every
+   field, whichever rule sizes it, sign-in and the terminal's own input included. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"]),
+  textarea,
+  select {
+    font-size: var(--text-md) !important;
+  }
+}
+
+/* --- the keyboard is open: the board fits what is visible (FR-009, keyboard.ts) ---------- */
 
 html[data-keyboard="open"] .shell {
   block-size: var(--vv-h, 100dvh);
-  grid-template-rows: 0 minmax(0, 1fr) 0;
-}
-
-html[data-keyboard="open"] .shell > .header,
-html[data-keyboard="open"] .shell > .bottom-tabs {
-  display: none;
 }
 
 .composer.is-one-row .message-box::placeholder {
@@ -575,6 +463,7 @@ html[data-keyboard="open"] .shell > .bottom-tabs {
 
 .terminal-keys {
   flex: none;
+  flex-wrap: wrap;
   align-items: stretch;
   gap: 0;
   padding-block: var(--space-1);
@@ -583,29 +472,23 @@ html[data-keyboard="open"] .shell > .bottom-tabs {
   scrollbar-width: none;
 }
 
-/* eight equal keys across the width (each at least a touch target: 8 × 44 fits 360) */
+/* Every key a touch target wide, in both directions: nothing shrinks under its neighbour (F10). A
+   narrow phone puts what does not fit on a second row rather than overlapping or scrolling it. */
 .terminal-keys-group {
   display: flex;
+  flex: 1 1 auto;
   min-inline-size: 0;
 }
 
-.terminal-keys-group:nth-child(1),
-.terminal-keys-group:nth-child(3) {
-  flex: 2 1 0;
-}
-
-.terminal-keys-group:nth-child(2) {
-  flex: 4 1 0;
-}
-
 .terminal-key {
-  flex: 1 1 0;
+  flex: 1 0 var(--touch);
+  gap: var(--space-1);
   min-inline-size: var(--touch);
   padding-inline: 0;
   justify-content: center;
   overflow: hidden;
   font-family: var(--font-mono);
-  font-size: var(--text-2xs); /* "Ctrl+C" whole in a 44px key at 360 (checked in e2e) */
+  font-size: var(--text-2xs); /* "Ctrl+C" whole in a 44px key (checked in e2e) */
   white-space: nowrap;
   touch-action: manipulation;
 }
@@ -613,7 +496,6 @@ html[data-keyboard="open"] .shell > .bottom-tabs {
 .terminal-keys-group:nth-child(2) .terminal-key {
   font-size: var(--text-lg); /* the arrows: big enough to aim at */
 }
-
 
 /* --- Home's queue rows on a phone: full-width text, Retry on its own line (FR-013) -------- */
 

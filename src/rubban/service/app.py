@@ -107,7 +107,7 @@ COOKIE = "rubban_session"
 CSRF_HEADER = "x-rubban-csrf"
 if TYPE_CHECKING:
     from rubban.service.console import ConsoleManager
-    from rubban.service.terminal import TerminalProxy
+    from rubban.service.terminal import Terminals
 
 log = logging.getLogger("rubban.service")
 STATIC = Path(__file__).resolve().parent / "static"
@@ -123,7 +123,7 @@ class Board:
     conn: sqlite3.Connection
     locs: paths.Locations
     service: cfg.Service
-    terminal: TerminalProxy | None = None  # attached when enabled
+    terminal: Terminals | None = None  # attached when enabled
     console: ConsoleManager | None = None  # 009: attached when [console] and [terminal] are on
     composer: Composer | None = None
     # Remote Control per launch, from its hooks (002 research F-rc), shared with the ingest.
@@ -4116,10 +4116,7 @@ def create_app(board: Board) -> FastAPI:
             authorize(s.user, Action.CONSOLE)  # asked once, as when on; 404 whatever it says
             return error(404, "not_found")
 
-        for path, verbs in (("/api/v1/console", ["GET", "POST", "DELETE"]),
-                              ("/api/v1/console/leave-scroll", ["POST"]),
-                              ("/console/{rest:path}", ["GET"])):  # fmt: skip
-            app.add_api_route(path, console_off, methods=verbs)
+        app.add_api_route("/api/v1/console", console_off, methods=["GET", "POST", "DELETE"])
 
         @app.websocket("/console/ws")
         async def console_off_ws(ws: WebSocket) -> None:

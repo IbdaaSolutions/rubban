@@ -16,11 +16,11 @@ export const PORT = Number(process.env.RUBBAN_E2E_PORT ?? 8432);
 export const EMPTY_PORT = PORT + 100;
 export const EMPTY_URL = `http://127.0.0.1:${EMPTY_PORT}`;
 
-/** Whether the demo can serve terminals (ttyd on PATH). Terminal tests skip only on this, never
+/** Whether the demo can serve terminals (tmux on PATH). Terminal tests skip only on this, never
  * because a button failed to show up: that is the regression they exist to catch. */
-export const HAS_TTYD = (() => {
+export const HAS_TMUX = (() => {
   try {
-    execFileSync("which", ["ttyd"], { stdio: "ignore" });
+    execFileSync("which", ["tmux"], { stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -105,11 +105,6 @@ export function paneInMode(member: string): boolean {
   );
 }
 
-/** Leave copy mode, if the pane is in it (so later tests see the prompt). */
-export function leaveCopyMode(member: string): void {
-  if (paneInMode(member)) execFileSync("tmux", ["-L", info().tmux, "send-keys", "-t", `=rub_harbour_${member}:=claude`, "-X", "cancel"]);
-}
-
 /** Send one hook event through the real rub-hook forwarder, as Claude Code would. */
 export function hook(member: string, payload: Record<string, unknown>): void {
   const { socket, spool, tokens } = info();
@@ -138,7 +133,7 @@ export async function signIn(page: Page, path = "/harbour", user = "owner"): Pro
   await page.getByLabel(authLabel("username")).fill(user);
   await page.getByLabel(authLabel("password")).fill(PASSWORD);
   await page.locator("form button[type=submit]").click();
-  await expect(page.locator("header.header")).toBeVisible();
+  await expect(page.locator(".sidebar, .sidebar-open").first()).toBeVisible();
 }
 
 /** Save a user's language preference before the page loads, through the API. */
@@ -148,6 +143,18 @@ export async function prefer(page: Page, locale: string, user = "owner"): Promis
   const { csrf } = (await r.json()) as { csrf: string };
   await page.request.patch("/api/v1/me", { data: { locale, theme: "system", palette: "ember" }, headers: { "x-rubban-csrf": csrf } });
   await page.request.post("/api/v1/auth/logout", { headers: { "x-rubban-csrf": csrf } });
+}
+
+/** What a terminal on the page shows, history included. The renderer draws on a canvas, so this
+ *  reads xterm's own buffer. */
+export function terminalText(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    type Buffer = { length: number; getLine: (i: number) => { translateToString: (trim: boolean) => string } | undefined };
+    const host = document.querySelector(".terminal-host") as (Element & { rubbanTerm?: { buffer: { active: Buffer } } }) | null;
+    const buffer = host?.rubbanTerm?.buffer.active;
+    if (!buffer) return "";
+    return Array.from({ length: buffer.length }, (_, i) => buffer.getLine(i)?.translateToString(true) ?? "").join("\n");
+  });
 }
 
 /** No horizontal scroll at this width (Constitution XII). */

@@ -30,9 +30,10 @@ test.beforeEach(async ({ page }) => {
 
 test("search finds a reply, marks the match and says what it covers (FR-030, FR-031)", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  // Search is in the rail beside a thread from 768px (and the icon navigation from 1280px), and
-  // in More on a phone.
-  await signIn(page, layoutOf(page) === "phone" ? "/#/more" : "/#/p/harbour/t/room");
+  // Search is in the sidebar foot's menu (016).
+  await signIn(page, "/#/p/harbour/t/room");
+  if (layoutOf(page) === "phone") await page.locator(".sidebar-open").click();
+  await page.getByRole("button", { name: "Account and settings" }).click();
   await page.getByRole("link", { name: "Search", exact: true }).first().click();
   await expect(page).toHaveURL(/\/-\/search$/);
   await page.getByRole("searchbox", { name: "Search conversations" }).fill("deprecated call");
@@ -203,14 +204,16 @@ test("the command palette: keyboard, screen-reader roles, and a touch button (FR
   await axeClean(page);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/atlas$/);
-  // Touch: the header's button; a search and a new conversation are one choice away.
+  // Touch: the sidebar's button; a search and a new conversation are one choice away.
   await page.goto("/#/p/harbour");
+  if (layoutOf(page) === "phone") await page.locator(".sidebar-open").click();
   await page.getByRole("button", { name: "Search and commands (Ctrl+K)" }).click();
   await box.fill("upgrade");
   await expect(options.first()).toHaveText(/^Search for “\u2068upgrade\u2069”/);
   await expect(options).toHaveCount(1); // nothing else matches "upgrade"
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/-\/search\?q=upgrade$/);
+  if (layoutOf(page) === "phone") await page.locator(".sidebar-open").click();
   await page.getByRole("button", { name: "Search and commands (Ctrl+K)" }).click();
   await box.fill("new conversation with the lead");
   await page.getByRole("option", { name: /^New conversation with the lead/ }).click(); // by touch
@@ -221,15 +224,11 @@ test("the command palette: keyboard, screen-reader roles, and a touch button (FR
 
 test("project settings (owner): separate copies are said to write inside the member first (FR-006, FR-018)", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  // From the rail beside a thread (768px and up); on a phone, from More.
-  if (layoutOf(page) === "phone") {
-    await signIn(page, "/#/p/harbour"); // the project being viewed is the one More offers
-    await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "More" }).click();
-    await page.getByRole("main").getByRole("link", { name: "Project settings" }).click();
-  } else {
-    await signIn(page, "/#/p/harbour/t/room");
-    await page.getByRole("navigation", { name: "Conversations", exact: true }).getByRole("link", { name: "Project settings" }).click();
-  }
+  // From the sidebar foot's menu, at every width (016).
+  await signIn(page, "/#/p/harbour/t/room");
+  if (layoutOf(page) === "phone") await page.locator(".sidebar-open").click();
+  await page.getByRole("button", { name: "Account and settings" }).click();
+  await page.getByRole("link", { name: "Project settings" }).click();
   await expect(page).toHaveURL(/\/harbour\/settings$/);
   await expect(page.getByLabel("Keep messages for (days, 1–3650)")).toHaveValue(/^\d+$/);
   await expect(page.getByLabel("Allow starting, resuming and branching conversations from the board")).toBeChecked();
@@ -388,13 +387,13 @@ test("a conversation in its own copy is labelled, and its record says the copy i
 
 test("own copy is offered only where allowed, with where Claude Code will create it (FR-070, FR-071)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/history/docs");
-  await page.getByRole("button", { name: "New conversation", exact: true }).click();
+  await page.getByRole("main").getByRole("button", { name: "New conversation", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("radio", { name: /Plan first/ })).toBeVisible();
   await expect(dialog.getByRole("radio", { name: /In its own copy/ })).toHaveCount(0); // docs: not allowed
   await page.keyboard.press("Escape");
   await page.goto("/#/p/harbour/history/studio");
-  await page.getByRole("button", { name: "New conversation", exact: true }).click();
+  await page.getByRole("main").getByRole("button", { name: "New conversation", exact: true }).click();
   await dialog.getByRole("radio", { name: /In its own copy/ }).check();
   await dialog.getByLabel("Copy name").fill("try-this");
   const where = dialog.locator(".copy-where");
@@ -435,7 +434,7 @@ test("Arabic at every width: the copy label, the copy is yours, and the copy opt
   await noOverflow(page);
   await axeClean(page);
   await page.goto("/#/p/harbour/history/studio");
-  await page.getByRole("button", { name: ar.new.open, exact: true }).click();
+  await page.getByRole("main").getByRole("button", { name: ar.new.open, exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("radio", { name: new RegExp(ar.copy.in_copy) }).check();
   await dialog.getByLabel(ar.copy.slug).fill("try-this");

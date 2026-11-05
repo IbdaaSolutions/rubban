@@ -6,11 +6,10 @@ import {
   axeClean,
   compose,
   HAS_GH,
-  HAS_TTYD,
+  HAS_TMUX,
   hook,
   iso,
   layoutOf,
-  leaveCopyMode,
   noOverflow,
   paneCursor,
   paneInMode,
@@ -22,16 +21,20 @@ import {
   say,
   settled,
   signIn,
+  terminalText,
 } from "./demo";
 import { sizeText } from "../../src/components/numbers";
 
 const exact = (name: string) => new RegExp(`^${name}$`);
-// The rail beside a thread (768 px and up; a phone has the deck instead).
-const rail = (page: Page) => page.getByRole("navigation", { name: "Conversations", exact: true });
+// The sidebar (016): a column from 768 px, a drawer on a phone (openSidebar).
+const rail = (page: Page) => page.locator("nav.sidebar"); // in any language
 const railNeeds = (page: Page) => rail(page).locator("section", { has: page.locator("#needs-you") });
-const railAgents = (page: Page) => rail(page).locator("section", { has: page.locator("#agents-heading") });
+const railAgents = (page: Page) => rail(page).locator("section", { has: page.locator("#side-agents") });
 const agentRow = (page: Page, name: string) =>
-  railAgents(page).locator("a.agent-row", { has: page.locator(".thread-row-name", { hasText: exact(name) }) });
+  // Under its conversation when it runs in one, else among the agents; never the Needs you group.
+  rail(page)
+    .locator("section:not(.needs-pinned) li.side-row", { has: page.locator(".side-name", { hasText: exact(name) }) })
+    .first();
 // The deck at #/p/<project>: a tile per agent, and the Needs you band above them.
 const tile = (page: Page, name: string) => page.locator("li.tile", { has: page.locator(`h3[id="tile-${name}"]`) });
 const band = (page: Page) => page.locator("section.band");
@@ -48,7 +51,17 @@ async function deckRanks(page: Page): Promise<number[]> {
 }
 const sorted = (xs: number[]) => xs.every((x, i) => i === 0 || (xs[i - 1] ?? 0) <= x);
 
+/** Where the sidebar is a drawer, open it from the menu button with its badge. */
+async function openSidebar(page: Page) {
+  if (isPhone(page) && !(await rail(page).isVisible())) await page.locator(".sidebar-open").click();
+  await expect(rail(page)).toBeVisible();
+}
+
 async function openAccount(page: Page) {
+  await openSidebar(page);
+  // The mouse rests where the last press was. A drawer opening under it hovers a row's state, whose
+  // panel could cover the foot until the pointer moves: a person's next move closes it.
+  await page.mouse.move(0, 0);
   await page.getByRole("button", { name: "Account and settings" }).click();
 }
 
@@ -73,6 +86,8 @@ async function choose(page: Page, palette: string, theme: string) {
 }
 
 const isPhone = (page: Page) => layoutOf(page) === "phone";
+/** A Lead's request among the Needs you rows (the catalogue's words before the agent's name). */
+const REQUEST_ROW = say("en", "queue.title.agent_request").split("\u2068")[0]?.trim() ?? "";
 
 
 /** ⋯ opened: its menu, or on a phone the bottom sheet it opens (010 FR-015). */
@@ -81,37 +96,23 @@ async function moreMenu(page: Page, more = "More actions"): Promise<Locator> {
   return isPhone(page) ? page.locator("dialog.thread-sheet .thread-sheet-menu") : head(page).locator(".menu-panel");
 }
 
-/** A thread header action: its own button, or, on a phone, the same action inside ⋯. */
+/** A session's action: in its head's ⋯ (a sheet on a phone), at every width (016 the audit). */
 async function headerAction(page: Page, name: string): Promise<Locator> {
-  if (!isPhone(page)) return head(page).getByRole("button", { name, exact: true });
   return (await moreMenu(page)).getByRole("button", { name, exact: true });
 }
 
-/** The facts under a thread's name: its subtitle, or on a phone the ⋯ sheet's (010 FR-007). */
-async function threadFacts(page: Page): Promise<Locator> {
-  if (!isPhone(page)) return head(page).locator(".thread-sub");
-  await head(page).getByRole("button", { name: "More actions" }).click();
-  return page.locator("dialog.thread-sheet .thread-sheet-facts");
-}
-
-/** A session's facts, each with its source on screen: unfolded under the session strip, or on a
- *  phone the sheet its line opens (010 FR-006). */
+/** A session's facts, each with its source on screen: its menu's Session facts (016). */
 async function statusFacts(page: Page): Promise<Locator> {
-  const fold = page.locator(".statusbar-fold > .status-fold");
-  if (isPhone(page)) {
-    await fold.click();
-    return page.locator("dialog.statusbar-sheet");
-  }
-  if ((await fold.getAttribute("aria-expanded")) === "false") await fold.click();
-  return page.locator(".session-panel");
+  await (await moreMenu(page)).getByRole("button", { name: say("en", "statusbar.label") }).click();
+  const sheet = page.locator("dialog.statusbar-sheet");
+  await expect(sheet).toBeVisible();
+  return sheet;
 }
 
-/** The live session pane beside a wide thread: hidden unless shown, opened from the header. */
-async function showLivePane(page: Page): Promise<Locator> {
-  const pane = page.locator("aside.context");
-  await head(page).getByRole("button", { name: say("en", "context.open") }).click();
-  await expect(pane).toBeVisible();
-  return pane;
+/** Word, source and age: the head's own line where there is room (FR-023), else the facts. */
+async function threadFacts(page: Page): Promise<Locator> {
+  if (!isPhone(page) && layoutOf(page) === "wide") return page.locator("section.thread-full");
+  return statusFacts(page);
 }
 
 /** Close a phone's open sheet (Escape); nothing elsewhere. */
@@ -119,9 +120,9 @@ async function closeSheet(page: Page): Promise<void> {
   if (isPhone(page)) await page.keyboard.press("Escape");
 }
 
-/** The thread's "a record of replies" notice, behind the head's ⓘ on every layout (010 FR-017). */
+/** The thread's "a record of replies" notice, in the head's menu on every layout (010 FR-017). */
 async function recordNote(page: Page): Promise<Locator> {
-  await head(page).getByRole("button", { name: say("en", "thread.about") }).click();
+  await (await moreMenu(page)).getByRole("button", { name: say("en", "thread.about") }).click();
   return page.locator("dialog.thread-sheet .thread-about-text");
 }
 
@@ -145,17 +146,14 @@ test("needs you first, with the reason; the header and title count it (FR-089)",
   const billing = needs.locator(".band-item", { hasText: "billing" });
   await expect(badge(billing)).toHaveAttribute("data-state", "rate_limited"); // a failure, never calm (FR-096)
   await expect(billing).toContainText("Claude Code reported a usage limit");
-  if (!isPhone(page)) {
-    // 011: the Agents tab's list, with Needs you pinned below it (FR-011b, FR-018a).
-    await page.goto("/harbour/agents/lead?pane=agents");
-    await expect(railNeeds(page)).toHaveClass(/needs-pinned/);
-    // Another session's permission is answerable from the rail, as a compact card (005 FR-008).
-    await expect(railNeeds(page).locator(".perm[data-form=compact]")).toContainText(/site\p{Cf}* wants permission to use \p{Cf}*Bash/u);
-    const row = railNeeds(page).locator("a.agent-row", { hasText: "billing" });
-    await expect(badge(row)).toHaveAttribute("data-state", "rate_limited");
-    await expect(row).toContainText("Claude Code reported a usage limit");
-  }
-  await expect(page.locator(".pill-attention")).toHaveText(/⁨\d+⁩ needs? you/);
+  // 016: Needs you is the sidebar's first group, one line each; the card is over its session.
+  await openSidebar(page);
+  await expect(railNeeds(page)).toHaveClass(/needs-pinned/);
+  await expect(rail(page).locator("section").first()).toHaveClass(/needs-pinned/); // first (FR-029)
+  await expect(railNeeds(page).locator(".perm")).toHaveCount(0);
+  const row = railNeeds(page).locator("li.side-row", { hasText: "billing" });
+  await expect(row).toHaveAttribute("data-state", "rate_limited");
+  await expect(railNeeds(page).locator("#needs-you .count")).toHaveText(/^\d+$/);
   await expect(page).toHaveTitle(/^\(⁨\d+⁩\) ⁨Rubban⁩$/);
 });
 
@@ -169,14 +167,16 @@ test("agents keep workspace order and show state as shape + word (FR-088)", asyn
   await expect(app).toHaveAttribute("data-state", "working");
   await expect(app.locator("svg")).toBeAttached();
   await expect(app).toContainText("Working"); // the word, for screen readers too
-  if (!isPhone(page)) {
-    await page.goto("/harbour/agents/lead?pane=agents");
-    await expect(railAgents(page).locator(".thread-row-name")).toHaveText(MEMBERS);
-    const row = badge(agentRow(page, "app"));
-    await expect(row).toHaveAttribute("data-state", "working");
-    await expect(row.locator("svg")).toBeAttached();
-    await expect(row).toContainText("Working");
-  }
+  await openSidebar(page);
+  // The lead first, then the agents in workspace order (FR-030).
+  // Whoever runs in an open conversation is listed under it; the rest keep workspace order.
+  const listed = await railAgents(page).locator(".side-name").allTextContents();
+  expect(listed.length).toBeGreaterThan(0);
+  expect(listed).toEqual(["Lead", ...MEMBERS].filter((m) => listed.includes(m)));
+  const row = agentRow(page, "app");
+  await expect(row).toHaveAttribute("data-state", "working");
+  await expect(row.locator("svg").first()).toBeAttached();
+  await expect(row).toContainText("Working");
 });
 
 // 005 T021: one observed state per agent, each with its own sentence, source and age.
@@ -209,6 +209,234 @@ test("Stopped by a rub command, Stale and Rate-limited, each with where it was o
   await page.goto("/#/p/harbour/t/billing");
   facts = await threadFacts(page);
   await expect(facts.locator(".thread-age")).toContainText("⁨Claude Code (StopFailure)⁩");
+});
+
+// 016 FR-020 to FR-024 (R9): showing less must not make the board untruthful. By real interaction,
+// never by text hidden on the page: a row's word and age at rest, its source by touch, keyboard and
+// hover, the age moving on with no new event, and what is wrong visible with nothing pressed.
+test("sidebar rows: shape, word and age at rest; touch, keyboard and hover open source and age (FR-020, FR-021)", async ({ page }) => {
+  await signIn(page, "/harbour/agents/app");
+  await openSidebar(page);
+  const touch = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+  const words: Record<string, RegExp> = { app: /^Working$/, site: /^Waiting$/, infra: /^Stale$/, docs: /^Not started$/, billing: /^Limited$/ }; // docs: as listed under HA-1
+  for (const [name, word] of Object.entries(words)) {
+    const row = agentRow(page, name);
+    await expect(row.locator(".side-glyph svg"), name).toBeVisible();
+    const press = row.getByRole("button");
+    await expect(press.locator(".state-word"), name).toHaveText(word);
+    await expect(press.locator(".state-age"), name).toHaveText(/^\S+$/);
+    // The word and age are whole, however long the name: nothing clipped.
+    expect(await press.evaluate((el) => el.scrollWidth <= el.clientWidth), name).toBe(true);
+  }
+  const press = agentRow(page, "site").getByRole("button");
+  const panel = agentRow(page, "site").locator(".state-panel");
+  await expect(panel).toHaveCount(0); // not on the page at rest: FR-024 is not hidden text
+  // The keyboard: Enter opens it, Escape closes it and focus stays on the state. A panel closes when
+  // the list scrolls, so the row is brought into view first, not by the focus's own scroll.
+  await press.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await press.focus();
+  await page.keyboard.press("Enter");
+  await expect(press).toHaveAttribute("aria-expanded", "true");
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText("Waiting on me");
+  await expect(panel).toContainText(/Claude Code \(.+\).*ago/);
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(press).toBeFocused();
+  if (touch) {
+    // Touch: a tap opens it, and a second tap closes it. Nothing is lost for want of a hover.
+    await press.tap();
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText(/Claude Code \(.+\).*ago/);
+    await press.tap();
+    await expect(panel).toHaveCount(0);
+  } else {
+    // Hover: it opens, stays while the pointer reaches it, and goes when the pointer leaves.
+    await press.hover();
+    await expect(panel).toBeVisible();
+    await panel.hover();
+    await expect(panel).toBeVisible();
+    await agentRow(page, "docs").locator(".side-link").hover();
+    await expect(panel).toHaveCount(0);
+  }
+});
+
+test("split: another agent's terminal beside this one, its own session; closing it leaves the rest (016)", async ({ page }, info) => {
+  test.skip(!["desktop", "wide"].includes(info.project.name), "the head's Split: one wide width");
+  await page.addInitScript(() => localStorage.removeItem("rubban.split.harbour"));
+  await signIn(page, "/harbour/agents/app/terminal");
+  const cells = page.locator(".thread-terminal .terminal-pane-cell");
+  await expect(cells).toHaveCount(1);
+  await page.getByRole("button", { name: say("en", "terminal.split") }).click();
+  await page.getByRole("button", { name: "studio", exact: true }).click();
+  await expect(cells).toHaveCount(2);
+  const pane = cells.filter({ hasText: "studio" });
+  await expect(pane.locator(".terminal-state")).toHaveCount(0);
+  // Two terminals, each the width of its half, and two different sessions.
+  const keys = await page.locator(".thread-terminal [data-terminal]").evaluateAll((els) => els.map((el) => el.getAttribute("data-terminal")));
+  expect(new Set(keys).size).toBe(2);
+  await noOverflow(page);
+  await axeClean(page);
+  // Closing the pane closes only it.
+  await pane.getByRole("button", { name: say("en", "terminal.split_close", { name: "studio" }) }).click();
+  await expect(cells).toHaveCount(1);
+  await expect(page.locator(".thread-terminal [data-terminal]")).toHaveCount(1);
+});
+
+test("a state's age moves on with no new event (FR-021)", async ({ page }, info) => {
+  test.skip(!["desktop", "phone-390"].includes(info.project.name), "real time passes: one wide and one phone width");
+  // The live feed's first cards pass, every later one is dropped: nothing new arrives.
+  let seen = false;
+  await page.routeWebSocket("**/api/v1/live", (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => {
+      if (typeof m === "string" && (JSON.parse(m) as { type?: string }).type === "cards") {
+        if (seen) return;
+        seen = true;
+      }
+      ws.send(m);
+    });
+  });
+  await signIn(page, "/harbour/agents/app");
+  await openSidebar(page);
+  const age = agentRow(page, "docs").locator(".state-age");
+  await expect(age).toHaveText(/^\S+$/);
+  const app = agentRow(page, "app").locator(".state-age");
+  const first = await app.textContent();
+  await expect.poll(() => app.textContent(), { timeout: 70_000 }).not.toBe(first);
+});
+
+test("stale, unknown and missing are visible with no action (FR-022)", async ({ page }) => {
+  await page.routeWebSocket("**/api/v1/live", (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => {
+      if (typeof m !== "string") return ws.send(m);
+      const data = JSON.parse(m) as { type?: string; cards?: { name?: string; lane?: string; reason?: string | null }[] };
+      if (data.type === "cards" && data.cards) {
+        // studio's reading is unknown; billing has no session at all (missing).
+        for (const c of data.cards) if (c.name === "studio") Object.assign(c, { lane: "unknown", reason: "unreadable" });
+        data.cards = data.cards.filter((c) => c.name !== "billing");
+      }
+      ws.send(JSON.stringify(data));
+    });
+  });
+  await signIn(page, "/harbour/agents/app");
+  await openSidebar(page);
+  await expect(agentRow(page, "infra").locator(".state-word")).toHaveText("Stale");
+  await expect(agentRow(page, "studio").locator(".state-word")).toHaveText("Unknown");
+  await expect(agentRow(page, "billing").locator(".state-word")).toHaveText(/^(Offline|Stopped)$/);
+  for (const name of ["infra", "studio", "billing"]) await expect(agentRow(page, name).locator(".state-word")).toBeVisible();
+});
+
+test("a lost connection is loud at once, with nothing pressed, and counts nothing (FR-022, FR-032)", async ({ page }) => {
+  let close: (() => void) | null = null;
+  await page.routeWebSocket("**/api/v1/live", (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => ws.send(m));
+    close = () => {
+      void ws.close();
+      void server.close();
+    };
+  });
+  await signIn(page, "/harbour/agents/app");
+  await expect(page.locator(".banner-loud")).toHaveCount(0);
+  await page.routeWebSocket("**/api/v1/live", (ws) => void ws.close()); // and it stays lost
+  (close as (() => void) | null)?.();
+  await expect(page.getByRole("alert").filter({ hasText: say("en", "header.reconnecting") })).toBeVisible();
+  if (!isPhone(page)) {
+    await expect(page.locator(".connection-lost")).toBeVisible();
+    await expect(railNeeds(page)).toHaveCount(0); // last known is not current
+  }
+});
+
+test("an open session's head: word, source and age together on one thin line; the word survives a long name (FR-023, FR-027)", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "the 1440 line; a phone's is a press, tested above");
+  await signIn(page, "/harbour/agents/docs");
+  const line = head(page).locator(".head-state-line");
+  await expect(line.locator(".state-word")).toHaveText("Stopped");
+  await expect(line.locator(".thread-age")).toHaveText(/^⁨rub command⁩, ⁨\d+ minutes ago⁩$/);
+  expect((await head(page).boundingBox())?.height).toBeLessThanOrEqual(44);
+});
+
+// 016 layout: what the session gets, and that a switch never reconnects (FR-008, FR-013, SC-003, SC-004).
+test("1440: one sidebar, one 44 px head; the terminal gets ≥ 140 columns and ≥ 75%; the switch never reconnects", async ({ page }, info) => {
+  test.skip(!HAS_TMUX, "tmux is not installed here");
+  test.skip(info.project.name !== "desktop", "measured at 1440 × 900");
+  let sockets = 0;
+  page.on("websocket", (ws) => {
+    if (ws.url().includes("/term/")) sockets += 1;
+  });
+  await signIn(page, "/harbour/agents/app");
+  await expect(page.locator(".inav, footer.app-footer, header.header, aside.context")).toHaveCount(0);
+  await page.locator("#open-terminal").click();
+  await expect.poll(() => terminalText(page)).toContain("demo app");
+  const view = page.locator(".thread-terminal");
+  const box = await view.boundingBox();
+  expect(((box?.width ?? 0) * (box?.height ?? 0)) / (1440 * 900)).toBeGreaterThanOrEqual(0.75);
+  const cols = await page.evaluate(() => (document.querySelector(".terminal-host") as (Element & { rubbanTerm?: { cols: number } }) | null)?.rubbanTerm?.cols ?? 0);
+  expect(cols).toBeGreaterThanOrEqual(140);
+  await page.getByRole("button", { name: say("en", "session.conversation"), exact: true }).click();
+  await expect(view).toBeHidden();
+  await expect(page.locator(".message-box")).toBeVisible();
+  await page.locator("#open-terminal").click();
+  await expect(view).toBeVisible();
+  expect(sockets).toBe(1); // one connection across both switches
+  await expect.poll(() => terminalText(page)).toContain("demo app");
+  // An old address lands on the same place, and the rest of the board stays reachable.
+  await page.goto("/harbour/agents/app/terminal");
+  await expect(view).toBeVisible();
+  await page.goBack();
+});
+
+test("the sidebar collapses, and the choice is remembered on this device; the way back says what needs you (FR-025)", async ({ page }) => {
+  test.skip(isPhone(page), "a phone's is a drawer");
+  await signIn(page, "/harbour/agents/app");
+  await expect(rail(page)).toBeVisible();
+  await page.getByRole("button", { name: say("en", "sidebar.collapse") }).click();
+  await expect(rail(page)).toHaveCount(0);
+  await page.reload();
+  await expect(head(page)).toBeVisible();
+  await expect(rail(page)).toHaveCount(0);
+  await expect(page.locator(".sidebar-badge")).toBeVisible();
+  await page.locator(".sidebar-open").click();
+  await expect(rail(page)).toBeVisible();
+});
+
+test("phone: the sidebar is a drawer from the head's menu button, with the count as its badge; the terminal has ≥ 80% of the height (FR-025, SC-004)", async ({ page }, info) => {
+  test.skip(!["phone", "phone-390"].includes(info.project.name), "the phone widths");
+  await signIn(page, "/harbour/agents/app");
+  await expect(rail(page)).toHaveCount(0);
+  await expect(page.locator(".sidebar-badge")).toHaveText(/^\d+$/);
+  await page.locator(".sidebar-open").click();
+  await expect(rail(page)).toBeVisible();
+  await agentRow(page, "site").locator(".side-link").click();
+  await expect(rail(page)).toHaveCount(0); // going somewhere closes it
+  await expect(head(page).locator(".thread-title")).toHaveText("site");
+  if (HAS_TMUX) {
+    await page.goto("/harbour/agents/app");
+    await page.locator("#open-terminal").click();
+    await expect.poll(() => terminalText(page)).toContain("demo app");
+    const box = await page.locator(".thread-terminal").boundingBox();
+    expect((box?.height ?? 0) / (page.viewportSize()?.height ?? 1)).toBeGreaterThanOrEqual(0.8);
+  }
+  await noOverflow(page);
+});
+
+test("every moved place is within two actions: the foot's menu and the palette (FR-031)", async ({ page }) => {
+  await signIn(page, "/harbour/agents/app");
+  await openAccount(page);
+  for (const key of ["inav.search", "inav.usage", "inav.projects", "users.title", "readiness.title", "server.title", "danger.title", "agents.title", "settings_project.title", "console.title", "auth.sign_out"])
+    await expect(page.getByRole(key === "console.title" || key === "auth.sign_out" ? "button" : "link", { name: say("en", key), exact: true }), key).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.locator("body").press("Control+k");
+  const palette = page.locator(".palette");
+  await expect(palette).toBeVisible();
+  for (const key of ["inav.usage", "users.title", "server.title", "console.open", "statusbar.label"])
+    await expect(palette.locator(".palette-label", { hasText: say("en", key) }).first(), key).toBeAttached();
 });
 
 test("a session waiting on you is never shown Rate-limited (T021)", async ({ page }) => {
@@ -279,14 +507,14 @@ test("the deck: six tiles with word, source and age; the band holds the waiting 
 // board. Its header now offers Interrupt (one Esc, never while it asks) and its own Claude app link,
 // from the Remote Control id Claude Code gives the session's hooks (002 research F-rc; the demo
 // agent's hooks carry a made-up one).
-test("a working agent: Interrupt and its own Open in Claude app link in the header", async ({ page }) => {
+test("a working agent: Interrupt and its own Open in Claude app link in the head's menu", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/app");
   await expect(await headerAction(page, "Interrupt")).toBeEnabled();
-  if (isPhone(page)) await page.keyboard.press("Escape");
-  const open = head(page).getByRole("link", { name: /^Open (in Claude app|⁨app⁩ in the Claude app)$/ });
+  const open = (isPhone(page) ? page.locator("dialog.thread-sheet") : head(page)).getByRole("link", { name: /^Open (in Claude app|⁨app⁩ in the Claude app)$/ });
   await expect(open).toBeVisible({ timeout: 15_000 }); // once the demo session's hook has come
   await expect(open).toHaveAttribute("href", "https://claude.ai/code/session_demoapp00000");
   await expect(open).toHaveAttribute("target", "_blank");
+  await page.keyboard.press("Escape");
   // Every header action stays on screen at every width.
   const width = page.viewportSize()?.width ?? 0;
   for (const action of await head(page).locator(".thread-actions > *:visible").all()) {
@@ -302,11 +530,13 @@ test("a working agent: Interrupt and its own Open in Claude app link in the head
 test("a session started without Remote Control offers no Claude app link", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/docs");
   await expect(head(page).getByRole("heading", { name: "docs" })).toBeVisible();
-  await expect(head(page).getByRole("link", { name: /Claude app/ })).toHaveCount(0);
-  const app = head(page).locator(".session-control").getByRole("button", { name: /Claude app/ });
+  const menu = await moreMenu(page);
+  await expect(menu.getByRole("link", { name: /Claude app/ })).toHaveCount(0);
+  const app = menu.getByRole("button", { name: /Claude app/ });
   await expect(app).toHaveAttribute("aria-disabled", "true");
-  await expect(app).toHaveAccessibleDescription("The session isn't running.");
+  await expect(app).toContainText("The session isn't running.");
   await axeClean(page);
+  await page.keyboard.press("Escape");
   // The new-conversation choice starts from what docs' next session would get by the settings: off.
   await (await headerAction(page, "New conversation")).click();
   await expect(page.getByRole("dialog").getByRole("checkbox", { name: /Reachable from the Claude app/ })).not.toBeChecked();
@@ -315,10 +545,11 @@ test("a session started without Remote Control offers no Claude app link", async
   await page.goto("/#/p/harbour/t/studio");
   // Started with it: the header says so, with the Claude Code hook that said it and how long ago
   // (Constitution V), read to assistive technology.
-  const facts = await threadFacts(page);
+  await expect(page.locator(".menu-panel, dialog.thread-sheet")).toHaveCount(0);
+  const facts = await statusFacts(page);
   await expect(facts.locator(".thread-rc")).toBeVisible({ timeout: 15_000 });
   await expect(facts.locator(".thread-rc-age")).toHaveText(/^⁨Claude Code \((Notification|Stop|UserPromptSubmit)\)⁩, ⁨(now|\d+ (seconds?|minutes?) ago)⁩$/);
-  await closeSheet(page);
+  await page.keyboard.press("Escape");
   await (await headerAction(page, "New conversation")).click();
   await expect(page.getByRole("dialog").getByRole("checkbox", { name: /Reachable from the Claude app/ })).toBeChecked();
 });
@@ -394,59 +625,49 @@ test("the room: @ picker, chips, everyone, and the lead's reply (FR-094)", async
   await expect(log.locator(".message-lead").last()).toContainText("would ask site", { timeout: 10_000 });
 });
 
-test("the terminal opens only on request, in its place, and closes back to the thread (FR-092)", async ({ page }) => {
+test("the terminal opens only on request, in the main area, and switches back to the thread (FR-092, FR-013)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/studio");
-  const open = page.locator("#open-terminal"); // the thread header's Terminal, at every width
-  test.skip(!HAS_TTYD, "ttyd is not installed here");
+  const open = page.locator("#open-terminal"); // the head's switch, at every width
+  test.skip(!HAS_TMUX, "tmux is not installed here");
   await expect(open).toBeVisible(); // after live data
+  await expect(page.locator(".terminal-frame")).toHaveCount(0); // never attaches on its own
   await open.click();
   await expect(page).toHaveURL(/\/harbour\/agents\/studio\/terminal(\?card=[^/]+)?$/);
-  const frame = page.locator("iframe.terminal-frame");
+  const frame = page.locator(".thread-terminal .terminal-frame");
   await expect(frame).toBeVisible();
-  const layout = layoutOf(page);
-  if (layout === "wide") {
-    await expect(page.locator("aside.terminal-drawer")).toBeVisible();
-    await expect(page.getByRole("log", { name: `Conversation with ${iso("studio")}` }).or(page.getByText("No messages yet."))).toBeVisible(); // still beside it
-  } else if (layout === "split") {
-    await expect(page.locator("aside.terminal-pane")).toBeVisible(); // Docked: the thread's column
-  } else {
-    await expect(page.locator("dialog.terminal-sheet[open]")).toBeVisible();
-  }
-  await page.getByRole("button", { name: "Close terminal" }).click();
+  await expect(open).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: say("en", "session.conversation"), exact: true }).click();
   await expect(page).toHaveURL(/\/harbour\/agents\/studio$/);
+  await expect(frame).toBeHidden();
   await expect(open).toBeFocused();
-  // Closing steps back: Back now leaves the thread, it never reopens the terminal.
+  // Switching steps back: Back now leaves the thread, it never reopens the terminal.
   await page.goBack();
-  await expect(page.locator("iframe.terminal-frame")).toHaveCount(0);
+  await expect(page.locator(".thread-terminal:visible")).toHaveCount(0);
   await page.goForward();
   await expect(page).toHaveURL(/\/harbour\/agents\/studio$/);
-  // Back also closes it, and focus returns to the button.
+  // Back also switches it, and focus returns to the button.
   await open.click();
   await expect(frame).toBeVisible();
   await page.goBack();
-  await expect(page.locator("iframe.terminal-frame")).toHaveCount(0);
+  await expect(frame).toBeHidden();
   await expect(open).toBeFocused();
-  if (layout !== "phone") {
-    // Docked, Esc on the page closes it (inside the terminal Esc stays the terminal's).
-    await open.click();
-    await page.getByRole("button", { name: "Close terminal" }).focus();
-    await page.keyboard.press("Escape");
-    await expect(page.locator("iframe.terminal-frame")).toHaveCount(0);
-  }
+  // The menu's Close ends the connection too.
+  await open.click();
+  await (await moreMenu(page)).getByRole("button", { name: "Close terminal" }).click();
+  await expect(page.locator(".terminal-frame")).toHaveCount(0);
 });
 
-test("phone: the team, then a conversation, with a compact header and the bottom tabs (SC-011)", async ({ page }) => {
+test("phone: the team, then a conversation, one thin bar above each (SC-011)", async ({ page }) => {
   test.skip(!isPhone(page), "phone layout only");
   await signIn(page);
-  const header = await page.locator("header.header").boundingBox();
-  expect(header?.height ?? 999).toBeLessThanOrEqual(64);
+  const bar = await page.locator(".page-bar").boundingBox();
+  expect(bar?.height ?? 999).toBeLessThanOrEqual(48);
   await expect(page.locator(".deck-grid")).toBeVisible();
   await expect(band(page)).toBeInViewport(); // what needs you is on the first screen
   await tile(page, "studio").getByRole("link", { name: "studio" }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: "studio" })).toBeVisible();
   await expect(page.locator(".deck-grid")).toHaveCount(0);
-  await expect(page.locator(".bottom-tabs")).toBeVisible();
-  await head(page).getByRole("link", { name: "Team" }).click(); // the way back up
+  await page.goBack(); // the way back up
   await expect(page).toHaveURL(/\/harbour$/);
   await expect(page.locator(".deck-grid")).toBeVisible();
 });
@@ -491,7 +712,7 @@ test("no accessibility violations (WCAG 2.1 AA), every palette, light and dark (
 });
 
 test("comic style: AA in every palette, light and dark, and it survives a reload", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000); // 016: each palette is chosen through the drawer on a phone
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page, "/#/p/harbour/t/site");
   await expect(page.locator(".perm").first()).toBeVisible();
@@ -553,7 +774,7 @@ test("no horizontal scroll at this width, on every 005 surface (SC-003)", async 
     ["/#/", "#queue-needs"],
     ["/#/p/harbour", ".deck-grid"],
     ["/#/p/harbour/t/site", ".perm"],
-    ["/#/p/harbour/t/app", ".statusbar"], // folded to one line on a phone (010)
+    ["/#/p/harbour/t/app", ".thread-head"],
   ] as const) {
     await page.goto(path);
     await expect(page.locator(ready).first()).toBeVisible();
@@ -561,7 +782,7 @@ test("no horizontal scroll at this width, on every 005 surface (SC-003)", async 
   }
 });
 
-test("a long Remote Control name shrinks in the header, never widening the page", async ({ page }) => {
+test("a long Remote Control name never widens the page; its whole name is in the session's facts", async ({ page }) => {
   const long = "Harbour release review for the billing and site migration, with the whole team!!";
   expect(long).toHaveLength(80);
   await rewriteCards(page, (c) => {
@@ -569,12 +790,12 @@ test("a long Remote Control name shrinks in the header, never widening the page"
       Object.assign(c, { remote_control: { url: "https://claude.ai/code/session_demoapp00000", kind: "session" }, remote_control_name: long });
   });
   await signIn(page, "/#/p/harbour/t/app");
-  const rc = (await threadFacts(page)).locator(".thread-rc");
-  await expect(rc).toBeVisible();
-  await expect(rc.locator(".visually-hidden")).toHaveText(`Remote Control on. Its name on claude.ai and in the Claude app: ${iso(long)}`);
+  const word = head(page).locator(".state-word");
+  await expect(word).toBeVisible();
   await noOverflow(page);
-  const box = await rc.boundingBox();
-  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+  expect(await word.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true); // the state word never gives way
+  const said = `Remote Control on. Its name on claude.ai and in the Claude app: ${iso(long)}`;
+  await expect((await statusFacts(page)).getByText(said)).toBeVisible();
 });
 
 test("Arabic: right-to-left, no English UI text, names stay left-to-right", async ({ page }) => {
@@ -583,7 +804,8 @@ test("Arabic: right-to-left, no English UI text, names stay left-to-right", asyn
   await page.locator("#lang").selectOption("ar");
   await page.keyboard.press("Escape");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  await expect(page.locator(".wordmark")).toHaveText("ربّان");
+  if (isPhone(page)) await page.keyboard.press("Escape"); // the account sheet, then the drawer
+  await expect(rail(page).locator(".wordmark").or(page.locator(".page-bar .wordmark")).first()).toBeVisible();
   const en = (await (await page.request.get("/i18n/en/board.json")).json()) as Record<string, unknown>;
   const ar = (await (await page.request.get("/i18n/ar/board.json")).json()) as Record<string, unknown>;
   const same = new Set<string>(); // key names and brands are the same in both: not English UI text (Remote Control is a Claude Code feature name, kept as is)
@@ -599,10 +821,10 @@ test("Arabic: right-to-left, no English UI text, names stay left-to-right", asyn
     } else if (o && typeof o === "object") Object.values(o).forEach(walk);
   };
   walk(en);
-  const surfaces = "header, nav, .deck, .thread-head, .composer, .thread-record-note, .bottom-tabs";
+  const surfaces = "header, nav, .deck, .thread-head, .composer, .thread-record-note";
   for (const path of ["/#/p/harbour", "/#/p/harbour/t/studio"]) {
     await page.goto(path);
-    await expect(page.locator("header.header")).toBeVisible();
+    await expect(page.locator(".sidebar, .sidebar-open").first()).toBeVisible();
     await expect(page.locator(path.includes("/t/") ? ".thread-head" : ".deck-grid").first()).toBeVisible();
     // UI text only: conversation text (a reply naming `missing.png`, in a dir="auto" block) is
     // the session's own words, never the board's, so it is left out of the check.
@@ -652,7 +874,7 @@ test("removing a user asks first", async ({ page }, info) => {
   await page.request.post("/api/v1/auth/logout", { headers: { "x-rubban-csrf": csrf } });
   await signIn(page);
   await openAccount(page);
-  await page.getByRole("button", { name: "Users" }).click();
+  await page.getByRole("link", { name: "Users" }).click();
   const row = page.getByRole("row", { name: new RegExp(name) });
   await row.getByRole("button", { name: "Remove" }).click();
   await expect(row).toContainText(`Remove ${iso(name)}?`);
@@ -665,7 +887,6 @@ test("removing a user asks first", async ({ page }, info) => {
 
 test("a malformed address never blanks the board", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/%E0%A4%A");
-  await expect(page.locator("header.header")).toBeVisible();
   // An address that cannot be read is just an unknown place: Home, never a blank board.
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
 });
@@ -711,22 +932,24 @@ test("every thread is labelled as a record, phones included (Constitution VI)", 
   await expect(note).toContainText("as Claude Code reports them");
 });
 
-test("Esc closes the topmost layer only: the @ picker, not the terminal drawer", async ({ page }) => {
-  test.skip((page.viewportSize()?.width ?? 0) < 1344, "the drawer is a wide-screen layout");
+test("Esc closes the topmost layer only: the @ picker, not the floating terminal", async ({ page }, info) => {
+  test.skip(!["desktop", "wide"].includes(info.project.name), "the floating window, once");
   await signIn(page, "/#/p/harbour/t/room");
   const open = page.locator("#open-terminal");
-  test.skip(!HAS_TTYD, "ttyd is not installed here");
+  test.skip(!HAS_TMUX, "tmux is not installed here");
   await expect(open).toBeVisible(); // after live data
   await open.click();
-  await expect(page.locator("aside.terminal-drawer")).toBeVisible();
+  await (await moreMenu(page)).getByRole("button", { name: "Overlay" }).click();
+  await expect(page.locator("aside.terminal-window")).toBeVisible();
   const box = page.getByPlaceholder(/Message the lead/);
   await box.fill("@");
   await expect(page.getByRole("listbox")).toBeVisible();
   await box.press("Escape");
   await expect(page.getByRole("listbox")).toHaveCount(0);
-  await expect(page.locator("aside.terminal-drawer")).toBeVisible(); // still open
+  await expect(page.locator("aside.terminal-window")).toBeVisible(); // still open
   await box.fill("");
-  await page.getByRole("button", { name: "Close terminal" }).click();
+  await page.locator("aside.terminal-window").getByRole("button", { name: "Docked" }).click();
+  await page.getByRole("button", { name: say("en", "session.conversation"), exact: true }).click();
 });
 
 test("a session with no signal needs you too; one Rubban stopped does not (FR-104)", async ({ page }) => {
@@ -734,11 +957,9 @@ test("a session with no signal needs you too; one Rubban stopped does not (FR-10
   const infra = band(page).locator(".band-item", { hasText: "infra" });
   await expect(badge(infra)).toHaveAttribute("data-state", "stale");
   await expect(band(page).locator(".band-item", { hasText: "docs" })).toHaveCount(0); // its own stop, said on its tile
-  if (!isPhone(page)) {
-    await page.goto("/harbour/agents/lead?pane=agents");
-    await expect(railNeeds(page).locator("a.agent-row", { hasText: "infra" })).toBeVisible();
-    await expect(railNeeds(page).locator("a.agent-row", { hasText: "docs" })).toHaveCount(0);
-  }
+  await openSidebar(page);
+  await expect(railNeeds(page).locator("li.side-row", { hasText: "infra" })).toBeVisible();
+  await expect(railNeeds(page).locator("li.side-row", { hasText: "docs" })).toHaveCount(0);
 });
 
 test("a thread says where its state comes from, and how old it is, phones included (Constitution V)", async ({ page }) => {
@@ -758,25 +979,21 @@ test("sign-in puts the cursor in Username", async ({ page }) => {
 test("message snippets read from their own start in either direction", async ({ page }) => {
   await signIn(page);
   await expect(tile(page, "studio").locator(".tile-last")).toHaveAttribute("dir", "auto");
-  if (!isPhone(page)) {
-    await page.goto("/harbour/agents/lead?pane=agents");
-    await expect(rail(page).locator(".thread-row-snippet").first()).toHaveCSS("unicode-bidi", "plaintext");
-  }
 });
 
-test("Ctrl+] leaves the terminal for its Close button; touch screens get the key bar", async ({ page }) => {
+test("Ctrl+] leaves the terminal for the head's switch; touch screens get the key bar", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/studio");
   const open = page.locator("#open-terminal");
-  test.skip(!HAS_TTYD, "ttyd is not installed here");
+  test.skip(!HAS_TMUX, "tmux is not installed here");
   await expect(open).toBeVisible(); // after live data
   await open.click();
-  const frame = page.locator("iframe.terminal-frame");
+  const frame = page.locator(".terminal-frame");
   await expect(frame).toBeVisible();
-  await expect(page.locator(".terminal-title")).toHaveText(`Terminal of ${iso("studio")}`); // one sentence (XI)
-  await expect.poll(() => frame.evaluate((f: HTMLIFrameElement) => typeof (f.contentWindow as unknown as { term?: { input?: unknown } }).term?.input)).toBe("function");
-  await page.frameLocator("iframe.terminal-frame").locator(".xterm").click();
+  await expect(frame).toHaveAttribute("aria-label", `Terminal of ${iso("studio")}`); // one sentence (XI)
+  await expect(page.locator(".terminal-state")).toHaveCount(0, { timeout: 15_000 }); // live
+  await page.locator(".terminal-frame .xterm-screen").click();
   await page.keyboard.press("Control+BracketRight");
-  await expect(page.getByRole("button", { name: "Close terminal" })).toBeFocused();
+  await expect(open).toBeFocused();
   const keys = page.getByRole("toolbar", { name: /keys/i });
   if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) await expect(keys).toBeVisible();
   else await expect(keys).toBeHidden();
@@ -801,7 +1018,7 @@ test("a clear or a setting that fails says so (akhiq T090 cycle 4)", async ({ pa
   await expect(page.getByRole("status").filter({ hasText: say("en", "settings.not_saved") })).toBeVisible();
 });
 
-test("offline, the header shows only Reconnecting, never last-known counts (akhiq T090 cycle 5)", async ({ page }) => {
+test("offline, the board says Reconnecting and never last-known counts (akhiq T090 cycle 5)", async ({ page }) => {
   // The feed is cut mid-session, with cards already on screen, and refused while reconnecting.
   let live = true;
   const feeds: { close: () => Promise<void> }[] = [];
@@ -811,103 +1028,66 @@ test("offline, the header shows only Reconnecting, never last-known counts (akhi
     ws.connectToServer();
   });
   await signIn(page);
-  await expect(page.locator(".header .pill", { hasText: /need/ })).toBeVisible(); // live: counted
+  await expect(page).toHaveTitle(/^\(⁨\d+⁩\)/); // live: counted
   live = false;
   for (const ws of feeds) await ws.close();
-  await expect(page.locator(".header").getByText("Reconnecting…")).toBeVisible();
-  await expect(page.locator(".header .pill", { hasText: /All clear|need/ })).toHaveCount(0);
+  await expect(page.locator(".banners").getByText("Reconnecting…")).toBeVisible();
+  await expect(page.locator("#needs-you")).toHaveCount(0);
   await expect(page).toHaveTitle("Rubban"); // the tab title drops the count too (cycle 6)
-  // The bottom tabs drop their count with it.
-  if (isPhone(page)) await expect(page.locator(".bottom-tabs .count")).toHaveCount(0);
+  // The menu button's badge drops its count with it.
+  await expect(page.locator(".sidebar-badge")).toHaveCount(0);
 });
 
 test("failures read as sentences: terminal and users list (akhiq T090 cycle 5)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/studio");
   // A terminal that cannot start: a sentence, not a raw error body in a frame.
-  await page.route("**/term/**", (r) => r.fulfill({ status: 503, contentType: "application/json", body: '{"error":{"code":"terminal_unavailable","params":{}}}' }));
+  await page.routeWebSocket(/\/term\//, (ws) => void ws.close({ code: 1011 }));
   const open = page.locator("#open-terminal");
-  test.skip(!HAS_TTYD, "ttyd is not installed here");
+  test.skip(!HAS_TMUX, "tmux is not installed here");
   await expect(open).toBeVisible(); // after live data
   await open.click();
   await expect(page.getByRole("alert").filter({ hasText: "The terminal could not start" })).toBeVisible();
-  await expect(page.locator("iframe.terminal-frame")).toHaveCount(0);
-  await page.getByRole("button", { name: "Close terminal" }).click();
+  await page.getByRole("button", { name: say("en", "session.conversation"), exact: true }).click();
   // A users list that cannot load says so, never an empty table.
   await page.route("**/api/v1/users", (r) => (r.request().method() === "GET" ? r.fulfill({ status: 500, body: "{}" }) : r.fallback()));
   await page.goto("/#/users");
   await expect(page.getByRole("status").filter({ hasText: "Something went wrong" })).toBeVisible();
 });
 
-// --- 005 T039: a thread that uses the screen -------------------------------------------------
+// --- 005 T039: a thread that uses the screen (016: the sidebar and one line) ----------------
 
-test("1440: rail, thread and context side by side, the header on one row (T039)", async ({ page }, info) => {
+test("1440: the sidebar and the thread side by side, the head on one row (T039)", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "the 1440 layout");
   await signIn(page, "/#/p/harbour/t/app");
-  await showLivePane(page);
-  const [r, t, c] = await Promise.all(
-    [rail(page), page.locator("section.thread-full"), page.locator("aside.context")].map((l) => l.boundingBox()),
-  );
-  expect(r && t && c).toBeTruthy();
-  if (!r || !t || !c) return;
+  const [r, t] = await Promise.all([rail(page), page.locator("section.thread-full")].map((l) => l.boundingBox()));
+  expect(r && t).toBeTruthy();
+  if (!r || !t) return;
   expect(r.x + r.width).toBeLessThanOrEqual(t.x + 1);
-  expect(t.x + t.width).toBeLessThanOrEqual(c.x + 1);
-  expect(Math.max(r.y, t.y, c.y)).toBeLessThan(Math.min(r.y + r.height, t.y + t.height, c.y + c.height)); // one row
-  // The header is one row: title, state and every action share it.
+  expect(t.x + t.width).toBeLessThanOrEqual(1440);
+  // The head is one row: title, state and every action share it.
   const title = await head(page).locator(".thread-title").boundingBox();
   for (const action of await head(page).locator(".thread-actions > *:visible").all()) {
     const box = await action.boundingBox();
     expect(box && title && box.y < title.y + title.height && title.y < box.y + box.height).toBe(true);
   }
-  await expect(head(page).locator(".thread-title-row .state[data-state=working]")).toBeVisible();
+  await expect(head(page).locator(".head-state-line .state[data-state=working]")).toBeVisible();
 });
 
-test("1280: the terminal opens as a drawer beside the rail and thread, nothing scrolls sideways (T039, FR-092)", async ({ page }, info) => {
+test("1280: a /terminal address lands in the main area, beside the sidebar, nothing scrolls sideways (T039, FR-013)", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "the first wide width");
   await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page, "/#/p/harbour/t/studio/terminal");
   await expect(page.locator(".shell")).toHaveAttribute("data-layout", "wide");
-  // The same width that shows the live session pane shows the terminal as a drawer, not a sheet.
-  await expect(page.locator("aside.terminal-drawer")).toBeVisible();
+  await expect(page.locator(".thread-terminal")).toBeVisible();
   await expect(page.locator("dialog.terminal-sheet")).toHaveCount(0);
   await expect(rail(page)).toBeVisible();
-  await expect(page.locator("section.thread-full")).toBeVisible();
   await noOverflow(page);
 });
 
 // At wide widths the live session pane is hidden unless shown: its facts are the session strip's,
 // so the thread keeps the width. The header's "Live session" shows it, its › hides it, and the
 // choice holds for every thread on this device.
-test("wide: the live session pane is hidden unless shown, and the choice is kept (T039)", async ({ page }, info) => {
-  test.skip(!["desktop", "wide"].includes(info.project.name), "the wide layouts");
-  await signIn(page, "/#/p/harbour/t/app");
-  const pane = page.locator("aside.context");
-  const thread = page.locator("section.thread-full");
-  const show = head(page).getByRole("button", { name: "Live session" });
-  await expect(pane).toHaveCount(0);
-  await expect(show).toHaveAttribute("aria-expanded", "false");
-  const wide = (await thread.boundingBox())?.width ?? 0;
-  await show.click();
-  await expect(pane).toBeVisible();
-  await expect(pane.getByRole("button", { name: "Hide the live session" })).toBeFocused();
-  await expect(show).toHaveCount(0); // nothing to bring back while it shows
-  expect((await thread.boundingBox())?.width ?? 0).toBeLessThan(wide - 100); // the pane takes its width
-  await noOverflow(page);
-  await axeClean(page);
-  // Kept on this device, for every thread.
-  await page.reload();
-  await expect(pane).toBeVisible();
-  await page.goto("/#/p/harbour/t/studio");
-  await expect(head(page).getByRole("heading", { level: 1, name: "studio" })).toBeVisible();
-  await expect(pane).toBeVisible();
-  await pane.getByRole("button", { name: "Hide the live session" }).click();
-  await expect(pane).toHaveCount(0);
-  await expect(show).toBeFocused();
-  await page.reload();
-  await expect(head(page).getByRole("heading", { level: 1, name: "studio" })).toBeVisible();
-  await expect(pane).toHaveCount(0);
-});
-
-test("2000: messages keep their measure, the extra width goes to the panes (T039, SC-002)", async ({ page }, info) => {
+test("2000: messages keep their measure, the sidebar stays its size (T039, SC-002)", async ({ page }, info) => {
   test.skip(info.project.name !== "wide", "the 2000 layout");
   await signIn(page, "/#/p/harbour/t/room");
   const log = page.getByRole("log", { name: `Conversation with ${iso("Lead")}` });
@@ -924,8 +1104,7 @@ test("2000: messages keep their measure, the extra width goes to the panes (T039
     expect((await body.boundingBox())?.width ?? 1e9).toBeLessThanOrEqual(measure + 1);
   }
   const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
-  expect((await rail(page).boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(24 * rem - 1); // --rail-w-wide
-  expect((await (await showLivePane(page)).boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(700); // FR-004, when shown
+  expect((await rail(page).boundingBox())?.width ?? 1e9).toBeLessThanOrEqual(16 * rem); // the sidebar stays quiet
 });
 
 // A reply's table (004 US5) keeps whole words: the reply's text may break anywhere, a cell may
@@ -973,19 +1152,15 @@ test("a reply's table keeps whole words, may widen its card past the measure, an
   await noOverflow(page);
 });
 
-test("1024: the live session opens as a drawer, Escape closes it and focus returns (T039)", async ({ page }, info) => {
+test("1024: the session's facts open as a sheet, Escape closes it and focus returns (T039)", async ({ page }, info) => {
   test.skip(info.project.name !== "tablet", "the split layout at 1024");
   await signIn(page, "/#/p/harbour/t/app");
-  await expect(page.locator("aside.context")).toHaveCount(0); // no pane beside the thread here
-  const opener = head(page).getByRole("button", { name: "Live session" });
-  await opener.click();
-  const drawer = page.getByRole("dialog", { name: "Live session" });
-  await expect(drawer).toBeVisible();
-  await expect(drawer.locator("aside.context")).toContainText(`Live session · ${iso("app")}`);
+  const facts = await statusFacts(page);
+  await expect(facts).toContainText(say("en", "context.session"));
   await axeClean(page);
   await page.keyboard.press("Escape");
-  await expect(drawer).toHaveCount(0);
-  await expect(opener).toBeFocused();
+  await expect(facts).toHaveCount(0);
+  await expect(head(page).getByRole("button", { name: "More actions" })).toBeFocused();
 });
 
 test("768 to 1279: the thread header fits beside the rail, nothing scrolls sideways (T039, SC-003)", async ({ page }, info) => {
@@ -995,22 +1170,22 @@ test("768 to 1279: the thread header fits beside the rail, nothing scrolls sidew
     await page.setViewportSize({ width, height: 800 });
     await page.reload();
     await expect(page.locator(".shell")).toHaveAttribute("data-layout", "split");
-    await expect(head(page).getByRole("group", { name: `Session of ${iso("infra")}` })).toBeVisible();
+    await expect(head(page).getByRole("group", { name: say("en", "session.view") })).toBeVisible();
     // The name is never clipped to nothing, and the page never scrolls sideways.
     expect(await page.locator("#thread-title").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await noOverflow(page);
   }
 });
 
-test("360 and 390: the header holds only ⓘ, the session control and ⋯ (T039, 010 FR-007)", async ({ page }, info) => {
+test("360 and 390: the head holds the menu button, the name and state, the switch and ⋯ (T039, FR-027)", async ({ page }, info) => {
   test.skip(!["phone", "phone-390"].includes(info.project.name), "the phone widths");
   await signIn(page, "/#/p/harbour/t/app"); // working: Interrupt is offered, from ⋯
-  await expect(head(page).locator(".session-control")).toBeVisible();
+  await expect(head(page).locator(".sidebar-open")).toBeVisible();
   const shown = head(page).locator(".thread-actions > *:visible");
-  await expect(shown).toHaveCount(3);
-  await expect(shown.nth(0)).toHaveClass(/thread-about/);
-  await expect(shown.nth(1)).toHaveClass(/session-control/);
-  await expect(shown.nth(2)).toHaveClass(/thread-more/);
+  await expect(shown).toHaveCount(2);
+  await expect(shown.nth(0)).toHaveClass(/view-switch/);
+  await expect(shown.nth(1)).toHaveClass(/thread-more/);
+  expect((await head(page).boundingBox())?.height ?? 99).toBeLessThanOrEqual(48);
   const menu = await moreMenu(page);
   await expect(menu.getByRole("link", { name: "History" })).toBeVisible();
   await expect(menu.getByRole("button", { name: "New conversation" })).toBeVisible();
@@ -1041,7 +1216,7 @@ test("tabs: three open and close without stopping anything (T051)", async ({ pag
   await page.getByRole("button", { name: `Close ${iso("studio")}` }).click();
   await expect(tabs).toHaveText([/app/, /site/]);
   await page.getByRole("button", { name: `Close ${iso("site")}` }).click(); // the open one: on to the next
-  await expect(tabs).toHaveText([/app/]);
+  await expect(tabs).toHaveCount(0); // FR-028: only with two or more open
   await expect(page).toHaveURL(/\/harbour\/agents\/app$/);
   expect(sent).toEqual([]); // closing a tab stops nothing (FR-017)
   // The sessions still run.
@@ -1067,16 +1242,14 @@ test("Alt+1 opens the first agent and Alt+0 the Lead; in the message box it does
   await box.fill("");
 });
 
-test("the session strip has Record and Lock; unfolded, 008's usage facts, the session's facts, and 006's Compact and Restart (T051, SC-007)", async ({ page }) => {
+test("the session's menu has History and Lock; its facts, 008's usage facts, and 006's Compact and Restart (T051, SC-007)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/app");
-  if (!isPhone(page)) {
-    // On the strip under the name (a phone's are in ⋯); the terminal is the header's.
-    const tools = page.locator(".session-strip").getByRole("toolbar", { name: `Tools for ${iso("app")}` });
-    // 007: plus each workbench tool the card lists as on (none unless the project turned it on).
-    await expect(tools.locator(":scope > *")).toHaveCount(2 + (await workbenchTools(page, "harbour", "app")).length);
-    await expect(tools.getByRole("link", { name: "Record" })).toBeVisible();
-    await expect(tools.getByRole("button", { name: "Lock" })).toBeVisible(); // 006, last
-  }
+  // The tool strip's are in the head's menu; 007: each workbench tool the card lists as on.
+  const tools = await moreMenu(page);
+  await expect(tools.getByRole("link", { name: "History" })).toBeVisible();
+  await expect(tools.getByRole("button", { name: "Lock" })).toBeVisible();
+  for (const tool of await workbenchTools(page, "harbour", "app")) await expect(tools.getByRole("button", { name: say("en", `toolbar.${tool}`), exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   let bar = await statusFacts(page);
   // Where a reading comes from: a line on screen under it, unfolded or in the phone's sheet (010 FR-006).
   const whyText = async (fact: Locator, re: RegExp) => expect(fact.locator(".fact-why")).toHaveText(re);
@@ -1089,7 +1262,7 @@ test("the session strip has Record and Lock; unfolded, 008's usage facts, the se
   for (const term of ["Effort", "Context", "Lines"]) await expect(bar.locator("dt", { hasText: new RegExp(`^${term}$`) })).toHaveCount(1);
   await expect(bar.locator(".statusbar-facts")).not.toContainText(/token|plan/i); // no token totals, no plan windows here
   await expect(bar.locator(".statusbar-actions").getByRole("button")).toHaveText(["Compact", "Restart"]); // 006 US4
-  if (!isPhone(page)) await expect(bar.locator(".facts dt")).toHaveText(["This turn", "Started", "Session", "Path"]); // the pane's, here
+  await expect(bar.locator(".facts dt")).toHaveText(["This turn", "Started", "Session", "Path"]); // what the live session pane held
   // infra started without a model choice; Claude Code still reports one (the demo's reading is
   // hours old), so that shows, with its source. A dash with why is proved in the unit tests.
   await page.goto("/#/p/harbour/t/infra");
@@ -1098,41 +1271,39 @@ test("the session strip has Record and Lock; unfolded, 008's usage facts, the se
   await whyText(bar.locator(".statusbar-facts > div").first(), /^From Claude Code's status line, /);
 });
 
-test("the footer says the connection and both versions (T051, FR-024)", async ({ page }) => {
-  test.skip(layoutOf(page) !== "wide", "the footer is from 1280px; a phone has it in More");
+test("the foot's menu says the connection and both versions; the connection's quiet mark is at rest (T051, FR-024)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/app");
-  const footer = page.locator("footer.app-footer");
-  await expect(footer).toContainText("Board connected");
-  await expect(footer).toContainText(/Rubban ⁨\S+⁩/);
-  await expect(footer).toContainText(/Claude Code ⁨2\.1\.306⁩ · (meets|below) ⁨\S+⁩/); // the demo's stand-in
-  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible(); // the icon navigation
+  await openAccount(page);
+  const facts = page.locator(".menu-facts");
+  await expect(facts).toContainText("Board connected");
+  await expect(facts).toContainText(/Rubban ⁨\S+⁩/);
+  await expect(facts).toContainText(/Claude Code ⁨2\.1\.306⁩ · (meets|below) ⁨\S+⁩/); // the demo's stand-in
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".connection-mark svg")).toBeVisible();
 });
 
-test("phones: bottom tabs Needs you · Team · Lead · More, each a 44px target (T051, FR-025)", async ({ page }) => {
+test("phones: the drawer holds every section, each a 44px target (T051, FR-025, FR-031)", async ({ page }) => {
   test.skip(!isPhone(page), "the phone layout");
   await signIn(page, "/#/p/harbour");
-  const tabs = page.getByRole("navigation", { name: "Sections" }).getByRole("link");
-  await expect(tabs).toHaveCount(4);
-  await expect(tabs.nth(0)).toContainText("Needs you");
-  await expect(tabs.nth(0)).toContainText(/\u2068\d+\u2069 needs? you/); // the count, said
-  for (const tab of await tabs.all()) expect((await tab.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
-  await expect(tabs.nth(1)).toHaveAttribute("aria-current", "page");
-  await tabs.nth(2).click();
-  await expect(page).toHaveURL(/\/harbour\/agents\/lead$/);
-  await expect(tabs.nth(2)).toHaveAttribute("aria-current", "page");
-  await expect(page.locator(".team-strip")).toBeVisible(); // the team above the Lead's record
-  await tabs.nth(3).click();
-  await expect(page).toHaveURL(/\/-\/more$/);
-  await expect(page.getByRole("heading", { level: 1, name: "More" })).toBeVisible();
-  await expect(page.locator(".more-foot")).toContainText("Board connected");
-  await tabs.nth(0).click();
+  const button = page.locator(".sidebar-open");
+  expect((await button.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await expect(button).toContainText(/\u2068\d+\u2069 needs? you/); // the count, said
+  await openSidebar(page);
+  for (const row of await rail(page).locator(".side-link, .side-foot-link").all()) expect((await row.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await agentRow(page, "Lead").locator(".side-link").click(); // the Lead runs in HA-3: it opens there
+  await expect(page).toHaveURL(/\/harbour\/HA-3$/);
+  await expect(rail(page)).toHaveCount(0); // going somewhere closed it
+  await openSidebar(page);
+  await rail(page).getByRole("link", { name: say("en", "sidebar.overview") }).click();
   await expect(page).toHaveURL(/:\d+\/$/);
   await expect(page.locator("#queue-needs")).toBeVisible();
-  // A thread waiting on you is the longest screen: the tabs stay on top of it, tappable.
+  await page.goto("/-/more"); // an old link
+  await expect(page.locator("#queue-needs")).toBeVisible();
+  // A thread waiting on you is the longest screen: the menu button stays on top of it, tappable.
   await page.goto("/#/p/harbour/t/site");
   await expect(page.locator(".perm[data-form=full]")).toBeVisible();
-  await tabs.nth(1).click({ timeout: 5_000 });
-  await expect(page).toHaveURL(/\/harbour$/);
+  await button.click({ timeout: 5_000 });
+  await expect(rail(page)).toBeVisible();
   await noOverflow(page);
   await axeClean(page);
 });
@@ -1164,17 +1335,17 @@ test("touch: compact controls are 44px targets too (FR-025, WCAG 2.5.5)", async 
   await tall(".band .perm[data-form=compact] .action-buttons .button");
   await noOverflow(page);
   await page.goto("/#/p/harbour/t/room");
-  await expect(page.locator(".team-strip")).toBeVisible();
-  await tall(".team-chip");
+  await tall(".view-switch-part");
+  await tall(".sidebar-open, .sidebar .side-link");
   await noOverflow(page);
 });
 
 // 008 (T117): Claude Code's own figures from its status line, seeded over 14 days for harbour
 // (tests/fixtures/board_demo.py seed_usage). harbour shows cost; atlas does not.
-// The status bar's facts, or (folded, 010 FR-006/FR-017) its open sheet's: both have dl > div.
+// The session's facts, in their sheet (016: on demand, from its menu).
 const fact = (page: Page, term: string | RegExp) =>
   page
-    .locator(".session-panel .statusbar-facts > div, dialog.statusbar-sheet .statusbar-facts > div")
+    .locator("dialog.statusbar-sheet .statusbar-facts > div")
     .filter({ has: page.locator("dt", { hasText: typeof term === "string" ? exact(term) : term }) });
 /** Where a fact comes from: the line under it, unfolded or in the phone's sheet (010). */
 const factWhy = async (_page: Page, f: Locator, re: RegExp) => expect(f.locator(".fact-why")).toHaveText(re);
@@ -1204,10 +1375,10 @@ test("008: a Rate-limited session says when its full 5-hour window resets (T117)
   await expect((await threadFacts(page)).locator(".thread-detail")).toHaveText(/^Claude Code reported a usage limit · resets ⁨.+⁩$/);
 });
 
-test("008: the wide footer shows the plan windows with their reset times (T117)", async ({ page }) => {
-  test.skip(layoutOf(page) !== "wide", "the footer is from 1280px; a phone has it in More");
+test("008: the foot's menu shows the plan windows with their reset times (T117)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/app");
-  const plan = page.locator("footer.app-footer").getByRole("group", { name: "Plan usage" });
+  await openAccount(page);
+  const plan = page.getByRole("group", { name: "Plan usage" });
   await expect(plan).toBeVisible();
   await expect(plan.getByRole("meter", { name: "5-hour" })).toHaveAttribute("aria-valuenow", "41");
   await expect(plan.getByRole("meter", { name: "Week" })).toHaveAttribute("aria-valuenow", "12");
@@ -1316,9 +1487,8 @@ async function storedReply(page: Page): Promise<string> {
   return r.messages.filter((m) => m.author === "agent").at(-1)?.text ?? "";
 }
 
-test("004 F1: an agent's progress shows on its thread, rail row and tile while it works, then goes", async ({ page }) => {
-  // The Agents tab's list beside it (a phone shows the thread alone).
-  await signIn(page, isPhone(page) ? "/harbour/agents/studio" : "/harbour/agents/studio?pane=agents");
+test("004 F1: an agent's progress shows on its thread and tile while it works, then goes", async ({ page }) => {
+  await signIn(page, "/harbour/agents/studio");
   await expect(agentLog(page).or(page.getByText("No messages yet."))).toBeVisible();
   // The hooks Claude Code sends as a turn runs, through the real rub-hook path, held open here so
   // each place can be looked at.
@@ -1327,21 +1497,19 @@ test("004 F1: an agent's progress shows on its thread, rail row and tile while i
   hook("studio", { hook_event_name: "PreToolUse", prompt_id: turn, tool_name: "Read" });
   hook("studio", { hook_event_name: "PostToolUse", prompt_id: turn, tool_name: "Read" });
   hook("studio", { hook_event_name: "PreToolUse", prompt_id: turn, tool_name: "Grep" });
-  const line = (await threadFacts(page)).locator(".thread-progress"); // on a phone, in ⋯ (010)
+  const line = page.locator(".thread-activity .thread-progress");
   await expect(line).toHaveText(PROGRESS, { timeout: 5000 });
   await expect(line.locator("bdi[dir=ltr]").first()).toHaveText("Grep"); // as reported, LTR
-  if (!isPhone(page)) await expect(agentRow(page, "studio").locator(".thread-row-snippet")).toHaveText(PROGRESS);
   await page.goto("/#/p/harbour");
   await expect(tile(page, "studio").locator(".tile-last")).toHaveText(PROGRESS);
   hook("studio", { hook_event_name: "Stop", prompt_id: turn, last_assistant_message: "(e2e) progress probe done" });
   await expect(tile(page, "studio").locator(".tile-last")).not.toHaveText(/^Last: /, { timeout: 5000 });
   await page.goto("/#/p/harbour/t/studio");
-  const facts = await threadFacts(page); // kept open: the sheet follows the live card
-  await expect(facts.locator(".thread-progress")).toHaveCount(0);
+  await expect(line).toHaveCount(0);
   // The stand-in's own turn: progress while it runs its tools, gone once it has answered.
   await compose(page, "studio", `Progress ${Date.now()}`);
-  await expect(facts.locator(".thread-progress")).toHaveText(PROGRESS, { timeout: 5000 });
-  await expect(facts.locator(".thread-progress")).toHaveCount(0, { timeout: 15_000 });
+  await expect(line).toHaveText(PROGRESS, { timeout: 5000 });
+  await expect(line).toHaveCount(0, { timeout: 15_000 });
   await settled(page, "studio");
 });
 
@@ -1379,8 +1547,8 @@ test("004 F3/F4: chips only for the reply's own files; the image and the text op
   await expect(lastReply(page)).toContainText("../outside.txt"); // named, but outside its folder
   await expect(lastReply(page)).toContainText("missing.png"); // named, but not there
   const layout = layoutOf(page);
-  // Where the file opens: beside the thread at wide widths, a drawer from 768, a sheet on a phone.
-  const viewer = layout === "wide" ? page.locator(".context-file .file-viewer") : page.locator(layout === "phone" ? "dialog.file-sheet" : "dialog.file-drawer");
+  // Where the file opens: a drawer from 768, a sheet on a phone (016: never a column).
+  const viewer = page.locator(layout === "phone" ? "dialog.file-sheet" : "dialog.file-drawer");
   await chips.nth(0).click();
   await expect(viewer.locator("img.file-media")).toBeVisible();
   await expect(viewer.locator(".file-title")).toContainText("promo.png");
@@ -1391,9 +1559,9 @@ test("004 F3/F4: chips only for the reply's own files; the image and the text op
     expect(box?.width ?? 0).toBeGreaterThanOrEqual((page.viewportSize()?.width ?? 0) - 1);
     await noOverflow(page);
   }
-  await viewer.getByRole("button", { name: layout === "wide" ? "Back to live session" : "Close", exact: true }).click();
+  await viewer.getByRole("button", { name: "Close", exact: true }).click();
   await expect(viewer).toHaveCount(0);
-  if (layout !== "wide") await expect(chips.nth(0)).toBeFocused(); // back to the chip that opened it
+  await expect(chips.nth(0)).toBeFocused(); // back to the chip that opened it
   await chips.nth(1).click();
   await expect(viewer.locator("pre.file-text")).toHaveText(/Demo summary: invented text/);
   await expect(viewer.locator("pre.file-text")).toHaveAttribute("dir", "auto");
@@ -1421,15 +1589,11 @@ async function workbenchTools(page: Page, project: string, member: string): Prom
 }
 
 /** Open a workbench tool from the thread: its button on the session strip, or on a phone the ⋯ menu. */
-async function openWorkbench(page: Page, member: string, label: string, more = "More actions"): Promise<void> {
-  if (isPhone(page)) {
-    await (await moreMenu(page, more)).getByRole("button", { name: label, exact: true }).click();
-  } else {
-    await page.getByRole("toolbar", { name: new RegExp(iso(member)) }).getByRole("button", { name: label, exact: true }).click();
-  }
+async function openWorkbench(page: Page, _member: string, label: string, more = "More actions"): Promise<void> {
+  await (await moreMenu(page, more)).getByRole("button", { name: label, exact: true }).click();
 }
 
-/** The tool pane: beside the thread at wide widths, else the sheet or drawer over the board. */
+/** The tool pane: the sheet or drawer over the board. */
 const toolPane = (page: Page, tool: "files" | "memory") => page.locator(tool === "files" ? ".files-pane:not(.tool-pane)" : ".tool-pane-memory");
 
 test("007 K1: studio's Files lists promo.png as v2 of 2, with v1 missing", async ({ page }, info) => {
@@ -1457,16 +1621,10 @@ test("007: a stopped member keeps Files, PRs & CI and Memory (the project's tool
   await expect(head(page).getByRole("heading", { name: "docs" })).toBeVisible();
   const cards = ((await (await page.request.get("/api/v1/cards?project=harbour")).json()) as { cards: ToolCard[] }).cards;
   expect(cards.find((c) => c.name === "docs")).toBeUndefined(); // stopped by `rub down`: no card
-  if (isPhone(page)) {
-    const menu = await moreMenu(page);
-    for (const label of ["Files", "PRs & CI", "Memory"]) await expect(menu.getByRole("button", { name: label, exact: true })).toBeVisible();
-    await expect(menu.getByRole("button", { name: "Partner", exact: true })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-  } else {
-    const bar = page.getByRole("toolbar", { name: new RegExp(iso("docs")) });
-    for (const label of ["Files", "PRs & CI", "Memory"]) await expect(bar.getByRole("button", { name: label, exact: true })).toBeVisible();
-    await expect(bar.getByRole("button", { name: "Partner", exact: true })).toHaveCount(0);
-  }
+  const menu = await moreMenu(page);
+  for (const label of ["Files", "PRs & CI", "Memory"]) await expect(menu.getByRole("button", { name: label, exact: true })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Partner", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   // Files reads the stopped session's conversation record; Memory the member's files.
   await openWorkbench(page, "docs", "Files");
   const files = page.getByRole("region", { name: `Files · ${iso("docs")}` });
@@ -1533,17 +1691,17 @@ test("007 K4: Memory lists CLAUDE.md with size and age, and nothing from the con
 
 test("007 K5: Partner opens the owner's own shell in the member folder, labelled as not the agent's", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "quickstart K5 is at 1440");
-  test.skip(!HAS_TTYD, "ttyd is not installed here");
+  test.skip(!HAS_TMUX, "tmux is not installed here");
   await signIn(page, "/#/p/harbour/t/studio");
   await openWorkbench(page, "studio", "Partner");
   const pane = page.getByRole("region", { name: say("en", "workbench.partner.title") });
   await expect(pane.getByRole("heading", { level: 2 })).toHaveText("Your shell, not the agent's");
-  await expect(pane.locator("iframe")).toHaveCount(0); // only when asked
+  await expect(pane.locator(".context-terminal")).toHaveCount(0); // only when asked
   await pane.getByRole("button", { name: "Open your shell" }).click();
-  const frame = pane.locator("iframe.context-terminal");
+  const frame = pane.locator(".context-terminal");
   await expect(frame).toBeVisible({ timeout: 15_000 });
-  await expect(frame).toHaveAttribute("dir", "ltr"); // the terminal is always LTR
-  await expect(frame).toHaveAttribute("title", say("en", "workbench.partner.frame_title", { name: "studio" }));
+  await expect(frame.locator(".terminal-host")).toHaveAttribute("dir", "ltr"); // the terminal is always LTR
+  await expect(frame).toHaveAttribute("aria-label", say("en", "workbench.partner.frame_title", { name: "studio" }));
   // A shell of its own, in studio's folder: never studio's session window.
   await expect.poll(() => paneFolder("rub_harbour_studio_partner", "shell", true), { timeout: 10_000 }).toMatch(/[/\\]ws[/\\]studio$/);
 });
@@ -1552,8 +1710,8 @@ test("007 K7: with every tool off (atlas), no tool buttons, and each tool route 
   test.skip(info.project.name !== "desktop", "one run is enough: the routes do not depend on width");
   await signIn(page, "/#/p/atlas/t/mobile");
   await expect(page.getByRole("heading", { level: 1, name: "mobile" })).toBeVisible();
-  const tools = page.getByRole("toolbar", { name: `Tools for ${iso("mobile")}` });
-  await expect(tools.getByRole("link", { name: "Record" })).toBeVisible();
+  const tools = await moreMenu(page);
+  await expect(tools.getByRole("link", { name: "History" })).toBeVisible();
   for (const name of ["Files", "PRs & CI", "Memory", "Partner"]) await expect(tools.getByRole("button", { name, exact: true })).toHaveCount(0);
   const { csrf } = (await (await page.request.get("/api/v1/me")).json()) as { csrf: string };
   const headers = { "x-rubban-csrf": csrf };
@@ -1641,17 +1799,15 @@ test("390 × 844: a thread is mostly conversation, the lead's too (010 SC-001)",
   await expect(page.locator(".messages-list > li").first()).toBeVisible();
   expect(await messagesShare(page)).toBeGreaterThanOrEqual(0.6);
   await page.goto("/#/p/harbour/t/room");
-  await expect(page.locator(".team-strip")).toBeVisible();
   await expect(page.locator(".messages-list > li").first()).toBeVisible();
-  expect(await messagesShare(page)).toBeGreaterThanOrEqual(0.5);
-  // Folded: one status line, an ⓘ for the record's notice, no subtitle, one row for the box.
-  await expect(page.locator(".status-fold")).toBeVisible();
+  expect(await messagesShare(page)).toBeGreaterThanOrEqual(0.6);
+  // One thin head, the record's notice in its menu, no subtitle, one row for the box.
   await expect(page.locator(".thread-record-note")).toHaveCount(0);
   await expect(page.locator(".thread-sub")).toHaveCount(0);
   await expect(page.locator(".composer-hint")).toHaveCount(0);
 });
 
-test("390 × 500, focus in the box: the last message and the box stay on screen; the keyboard sends header and tabs aside (010 SC-002, FR-009)", async ({ page }, info) => {
+test("390 × 500, focus in the box: the last message and the box stay on screen under the one thin head (010 SC-002, FR-009)", async ({ page }, info) => {
   test.skip(info.project.name !== "phone-390", "a phone with its keyboard open");
   await page.setViewportSize({ width: 390, height: 500 });
   await signIn(page, "/#/p/harbour/t/app");
@@ -1675,12 +1831,10 @@ test("390 × 500, focus in the box: the last message and the box stay on screen;
       vv.dispatchEvent(new Event("resize"));
     });
     await expect(page.locator("html")).toHaveAttribute("data-keyboard", "open");
-    await expect(page.locator("header.header")).toBeHidden();
-    await expect(page.locator(".bottom-tabs")).toBeHidden();
+    await expect(head(page)).toBeVisible();
     await onScreen(300);
     await box.blur();
     await expect(page.locator("html")).not.toHaveAttribute("data-keyboard", "open");
-    await expect(page.locator("header.header")).toBeVisible();
     await page.evaluate(() => delete (window.visualViewport as unknown as Record<string, unknown>).height);
   }
 });
@@ -1689,29 +1843,26 @@ test("844 × 390, a phone in landscape: the same folding, and the box never cove
   test.skip(info.project.name !== "phone-390", "a phone turned sideways");
   await page.setViewportSize({ width: 844, height: 390 });
   await signIn(page, "/#/p/harbour/t/app");
-  await expect(page.locator(".status-fold")).toBeVisible();
+  await expect(head(page)).toBeVisible();
   const list = await page.locator(".messages").boundingBox();
   const form = await page.locator("form.composer").boundingBox();
   expect(list && form && list.height >= 80 && list.y + list.height <= form.y + 1).toBe(true);
   await noOverflow(page);
-  // The folded head (010 review E1): the session control as icons, every other action once, in ⋯.
-  await expect(head(page).locator(".session-control-icon")).toBeVisible();
-  await expect(head(page).locator(".thread-actions .thread-act:visible")).toHaveCount(0);
+  // A very short screen: the sidebar a drawer, every other action once, in ⋯.
+  await expect(page.locator(".sidebar-open")).toBeVisible();
   await head(page).getByRole("button", { name: "More actions" }).click();
   const visible = (role: "link" | "button", name: string) =>
     page.getByRole(role, { name, exact: true }).filter({ visible: true });
   await expect(visible("link", "History")).toHaveCount(1);
   await expect(visible("button", "New conversation")).toHaveCount(1);
   await expect(visible("button", "Interrupt")).toHaveCount(1); // app is working: offered
-  await expect(visible("button", say("en", "context.open"))).toHaveCount(1); // its live session
+  await expect(visible("button", say("en", "statusbar.label"))).toHaveCount(1); // its session's facts
 });
 
-test("phone: the status line opens every reading with its source and age, and ⋯ opens as a sheet (010 FR-006, FR-015)", async ({ page }) => {
+test("phone: Session facts opens every reading with its source and age, and ⋯ opens as a sheet (010 FR-006, FR-015)", async ({ page }) => {
   test.skip(layoutOf(page) !== "phone", "phone layout only");
   await signIn(page, "/#/p/harbour/t/app");
-  await page.locator(".status-fold").click();
-  const sheet = page.locator("dialog.statusbar-sheet");
-  await expect(sheet).toBeVisible();
+  const sheet = await statusFacts(page);
   await expect(sheet.locator(".fact-why").first()).toBeVisible();
   await expect(sheet.locator(".fact-why", { hasText: /status line.*ago/ }).first()).toBeVisible();
   await expect(sheet.getByRole("button", { name: say("en", "statusbar.compact") })).toBeVisible();
@@ -1724,7 +1875,6 @@ test("phone: the status line opens every reading with its source and age, and �
   const box = await more.boundingBox();
   const vh = page.viewportSize()?.height ?? 0;
   expect(box && box.y >= 0 && box.y + box.height <= vh + 1 && box.height <= vh * 0.86).toBe(true); // never runs off screen
-  await expect(more.locator(".thread-sheet-facts")).toContainText(/ago/); // the subtitle's source and age (V)
   await axeClean(page);
   await page.keyboard.press("Escape");
   await expect(more).toHaveCount(0);
@@ -1755,7 +1905,7 @@ test("phone: a press on an unavailable Terminal shows why on screen (010 SC-003,
 });
 
 test("phone terminal: the key bar sends exactly one key per press into that session; the text size changes and is kept (010 US4)", async ({ page }) => {
-  test.skip(!HAS_TTYD, "ttyd is not installed here");
+  test.skip(!HAS_TMUX, "tmux is not installed here");
   test.skip(layoutOf(page) !== "phone", "phone layout only");
   await signIn(page, "/#/p/harbour/t/app");
   test.skip(!(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)), "the key bar is for touch screens");
@@ -1764,8 +1914,8 @@ test("phone terminal: the key bar sends exactly one key per press into that sess
   await page.locator("#open-terminal").click();
   const keys = page.getByRole("toolbar", { name: say("en", "terminal.keys") });
   await expect(keys).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator(".terminal-hint")).toBeHidden(); // no Ctrl+] on a touch screen
-  await expect(keys.getByRole("button")).toHaveCount(9); // with ⇧Tab (D-36)
+  await expect(keys.getByRole("button")).toHaveCount(10); // with ⇧Tab (D-36) and Select (016)
+  await expect(page.locator(".terminal-state")).toHaveCount(0, { timeout: 15_000 }); // live
   // Every key's label whole, at 360 too (none clipped: Ctrl+C is the longest).
   for (const key of await keys.getByRole("button").all()) {
     expect(await key.evaluate((b) => b.scrollWidth <= b.clientWidth), await key.textContent() ?? "").toBe(true);
@@ -1776,55 +1926,47 @@ test("phone terminal: the key bar sends exactly one key per press into that sess
   await expect.poll(() => paneCursor("app")).toBe((Math.floor(before / 8) + 1) * 8);
   await keys.getByRole("button", { name: say("en", "terminal.key.enter"), exact: true }).click();
   await expect.poll(() => paneCursor("app")).toBe(0); // an empty line: nothing was sent as a turn
-  // Text size: the terminal's own option, remembered on this device.
+  // Text size: the terminal's own option, in the head's menu, remembered on this device.
+  await moreMenu(page);
   const now = page.locator(".terminal-size-now");
   const size = Number(await now.textContent());
   await page.getByRole("button", { name: say("en", "terminal.size_up") }).click();
   await expect(now).toHaveText(String(size + 1));
-  const frame = page.frames().find((f) => f.url().includes("/term/"));
-  expect(await frame?.evaluate(() => (window as unknown as { term: { options: { fontSize: number } } }).term.options.fontSize)).toBe(size + 1);
+  expect(await page.locator(".terminal-host").evaluate((h) => (h as unknown as { rubbanTerm: { options: { fontSize: number } } }).rubbanTerm.options.fontSize)).toBe(size + 1);
   expect(await page.evaluate(() => localStorage.getItem("rubban.terminal.font_size"))).toBe(String(size + 1));
   await page.getByRole("button", { name: say("en", "terminal.size_down") }).click();
   await expect(now).toHaveText(String(size));
-  await expect(page.locator(".terminal-frame")).toHaveCSS("direction", "ltr");
+  await expect(page.locator(".terminal-host")).toHaveCSS("direction", "ltr");
+  await page.keyboard.press("Escape");
   await noOverflow(page);
 });
 
 // 010 FR-019: Docked or Overlay on split and wide. Docked is the layout's own place: the drawer
 // beside the thread from 1280, the thread's column between 768 and 1279. Overlay is a floating
 // window, not modal: the board around it stays usable.
-test("split and wide: Docked is the drawer or the thread's column; Overlay floats, not modal, remembered (010 FR-019)", async ({ page }, info) => {
-  test.skip(!HAS_TTYD, "ttyd is not installed here");
+test("split and wide: Docked is the main area; Overlay floats, not modal, remembered (010 FR-019, 016 FR-013)", async ({ page }, info) => {
+  test.skip(!HAS_TMUX, "tmux is not installed here");
   test.skip(info.project.name !== "wide" && info.project.name !== "tablet", "measured at 2000 and 1024 wide");
   await signIn(page, "/#/p/harbour/t/app");
   await page.evaluate(() => localStorage.removeItem("rubban.terminal.place"));
   await page.locator("#open-terminal").click();
-  const place = page.getByRole("group", { name: say("en", "terminal.place") });
-  const docked = place.getByRole("button", { name: say("en", "terminal.place_docked") });
-  const overlay = place.getByRole("button", { name: say("en", "terminal.place_overlay") });
-  const inLayout = page.locator(layoutOf(page) === "wide" ? "aside.terminal-drawer" : "aside.terminal-pane");
+  const inLayout = page.locator(".thread-terminal");
   const floating = page.locator("aside.terminal-window");
-  await expect(docked).toHaveAttribute("aria-pressed", "true"); // the default
   await expect(inLayout).toBeVisible();
-  if (layoutOf(page) === "split") {
-    // The thread's column, covered whole; the rail stays beside it.
-    const covers = await inLayout.evaluate((el) => {
-      const o = el.getBoundingClientRect();
-      const m = document.querySelector(".workspace > .main")?.getBoundingClientRect();
-      return !!m && o.left <= m.left + 1 && o.right >= m.right - 1 && o.top <= m.top + 1 && o.bottom >= m.bottom - 1;
-    });
-    expect(covers).toBe(true);
-  }
-  await overlay.click();
+  const menu = await moreMenu(page);
+  const place = menu.getByRole("group", { name: say("en", "terminal.place") });
+  await expect(place.getByRole("button", { name: say("en", "terminal.place_docked") })).toHaveAttribute("aria-pressed", "true"); // the default
+  await place.getByRole("button", { name: say("en", "terminal.place_overlay") }).click();
   await expect(floating).toBeVisible();
-  await expect(page.locator("aside.terminal-drawer, aside.terminal-pane")).toHaveCount(0);
+  await expect(inLayout).toBeHidden();
+  const overlay = floating.getByRole("button", { name: say("en", "terminal.place_overlay") });
   await expect(overlay).toHaveAttribute("aria-pressed", "true");
   // A box that floats over the board, not the whole screen.
   const box = await floating.boundingBox();
   const width = page.viewportSize()?.width ?? 0;
   expect(box && box.x > 0 && box.x + box.width < width).toBe(true);
-  await expect(page.locator("iframe.terminal-frame")).toBeVisible();
-  await axeClean(page, "iframe.terminal-frame");
+  await expect(page.locator(".terminal-frame")).toBeVisible();
+  await axeClean(page);
   // Not modal: the board beside it still takes a press (its menus open over the window), and it stays.
   await page.getByRole("button", { name: say("en", "account.menu") }).click();
   await expect(page.locator(".menu-item", { hasText: say("en", "console.title") })).toBeVisible();
@@ -1833,15 +1975,15 @@ test("split and wide: Docked is the drawer or the thread's column; Overlay float
   // Remembered on this device: it opens as an Overlay next time; Docked brings its place back.
   await page.reload(); // the address still opens the terminal
   await expect(floating).toBeVisible();
-  await page.getByRole("button", { name: say("en", "terminal.place_docked") }).click();
+  await floating.getByRole("button", { name: say("en", "terminal.place_docked") }).click();
   await expect(inLayout).toBeVisible();
   await expect(floating).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("rubban.terminal.place"))).toBe("docked");
-  await page.getByRole("button", { name: "Close terminal" }).click();
+  await page.getByRole("button", { name: say("en", "session.conversation"), exact: true }).click();
 });
 
 test("the floating terminal moves by its head, resizes from its corner, by keyboard too; remembered and kept on screen (010 FR-019)", async ({ page }, info) => {
-  test.skip(!HAS_TTYD, "ttyd is not installed here");
+  test.skip(!HAS_TMUX, "tmux is not installed here");
   test.skip(info.project.name !== "wide", "measured at 2000 wide");
   await signIn(page, "/#/p/harbour/t/app");
   await page.evaluate(() => {
@@ -1906,72 +2048,31 @@ test("the floating terminal moves by its head, resizes from its corner, by keybo
   });
 });
 
-// 010 FR-020: tmux's mouse is on for Rubban's own sessions, so a wheel scrolls back.
-test("a wheel over the terminal scrolls back through the session's output (tmux copy mode, 010 FR-020)", async ({ page }, info) => {
-  test.skip(!HAS_TTYD, "ttyd is not installed here");
+// 016 FR-003, FR-004: a wheel is xterm's own history, tmux is not involved, and the first key after
+// it reaches the session as pressed.
+test("a wheel stays in the board's terminal, and the first key after it reaches the session (016)", async ({ page }, info) => {
+  test.skip(!HAS_TMUX, "tmux is not installed here");
   test.skip(info.project.name !== "wide", "a wheel: once, at 2000 wide");
   await signIn(page, "/#/p/harbour/t/app");
-  leaveCopyMode("app");
   await page.locator("#open-terminal").click();
-  const term = () => page.frames().find((f) => f.url().includes("/term/"));
-  await expect.poll(() => term()?.evaluate(() => !!document.querySelector(".xterm-screen")) ?? false, { timeout: 15_000 }).toBe(true);
-  try {
-    const box = await page.locator("iframe.terminal-frame").boundingBox();
-    expect(box).not.toBeNull();
-    if (!box) return;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await expect
-      .poll(
-        async () => {
-          await page.mouse.wheel(0, -240);
-          return paneInMode("app");
-        },
-        { timeout: 10_000 },
-      )
-      .toBe(true);
-  } finally {
-    leaveCopyMode("app");
-  }
-  await page.getByRole("button", { name: "Close terminal" }).click();
-});
-
-// 010 FR-020: after a wheel, typing returns to the prompt: the pane leaves copy mode and the key
-// pressed (that key, once) reaches the session.
-test("after a wheel, a typed letter leaves copy mode and reaches the session (010 FR-020)", async ({ page }, info) => {
-  test.skip(!HAS_TTYD, "ttyd is not installed here");
-  test.skip(info.project.name !== "wide", "a wheel: once, at 2000 wide");
-  await signIn(page, "/#/p/harbour/t/app");
-  leaveCopyMode("app");
-  await page.locator("#open-terminal").click();
-  const term = () => page.frames().find((f) => f.url().includes("/term/"));
-  await expect(page.locator("iframe.terminal-frame[data-scroll-gate=on]")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".xterm-screen")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".terminal-state")).toHaveCount(0, { timeout: 15_000 }); // live
   const before = paneText("app").trimEnd();
-  try {
-    const box = await page.locator("iframe.terminal-frame").boundingBox();
-    expect(box).not.toBeNull();
-    if (!box) return;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await expect
-      .poll(
-        async () => {
-          await page.mouse.wheel(0, -240);
-          return paneInMode("app");
-        },
-        { timeout: 10_000 },
-      )
-      .toBe(true);
-    await term()?.evaluate(() => (window as unknown as { term: { focus: () => void } }).term.focus());
-    await page.keyboard.press("z");
-    await expect.poll(() => paneInMode("app"), { timeout: 10_000 }).toBe(false);
-    // The letter, once, on the prompt line (the prompt's own space before it).
-    await expect.poll(() => paneText("app").trimEnd(), { timeout: 10_000 }).toMatch(/[^z]z$/);
-    expect(paneText("app").trimEnd().slice(0, -1).trimEnd()).toBe(before);
-    await page.keyboard.press("Backspace"); // not held: straight to the session
-    await expect.poll(() => paneText("app").trimEnd(), { timeout: 10_000 }).toBe(before);
-  } finally {
-    leaveCopyMode("app");
-  }
-  await page.getByRole("button", { name: "Close terminal" }).click();
+  const box = await page.locator(".xterm-screen").boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, -240);
+  await page.waitForTimeout(200);
+  expect(paneInMode("app")).toBe(false);
+  await page.locator(".xterm-helper-textarea").focus();
+  await page.keyboard.press("z");
+  await expect.poll(() => paneText("app").trimEnd(), { timeout: 10_000 }).toMatch(/[^z]z$/);
+  expect(paneText("app").trimEnd().slice(0, -1).trimEnd()).toBe(before);
+  await expect.poll(() => terminalText(page)).toMatch(/z\s*$/);
+  await page.keyboard.press("Backspace");
+  await expect.poll(() => paneText("app").trimEnd(), { timeout: 10_000 }).toBe(before);
+  await page.getByRole("button", { name: say("en", "session.conversation"), exact: true }).click();
 });
 
 test("phone: Home's rows are full-width text, Retry on its own line (010 FR-013)", async ({ page }) => {
@@ -1993,13 +2094,14 @@ test("phone: Home's rows are full-width text, Retry on its own line (010 FR-013)
   }
 });
 
-test("phone: the header's count and the Needs you tab's badge are the same number (010 FR-014)", async ({ page }) => {
+test("phone: the menu button's badge and the drawer's Needs you are the same number (010 FR-014)", async ({ page }) => {
   test.skip(layoutOf(page) !== "phone", "phone layout only");
   await signIn(page, "/#/");
-  const pill = page.locator("header .pill-attention .pill-count");
-  const tab = page.locator(".bottom-tabs .count");
-  await expect(tab).toBeVisible();
-  await expect(pill).toHaveText((await tab.textContent()) ?? "");
+  const badge = page.locator(".sidebar-badge");
+  await expect(badge).toBeVisible();
+  const count = (await badge.textContent()) ?? "";
+  await openSidebar(page);
+  await expect(railNeeds(page).locator("#needs-you .count")).toHaveText(count);
 });
 
 // 010 FR-017 (the maintainer's unfolded foldable): touch at a split width folds the same chrome.
@@ -2014,9 +2116,8 @@ test.describe("touch at split widths (010 FR-017)", () => {
     for (const thread of ["room", "app"]) {
       await page.goto(`/#/p/harbour/t/${thread}`);
       await expect(page.locator(".messages-list > li").first()).toBeVisible();
-      await expect(page.locator(".session-strip > .status-fold")).toBeVisible();
       await expect(page.locator("form.composer.is-one-row")).toBeVisible();
-      await expect(page.locator(".thread-record-note")).toHaveCount(0); // behind ⓘ
+      await expect(page.locator(".thread-record-note")).toHaveCount(0); // in the head's menu
       const share = await page.evaluate(() => {
         const column = document.querySelector("section.thread")?.getBoundingClientRect();
         const list = document.querySelector(".messages")?.getBoundingClientRect();
@@ -2029,16 +2130,12 @@ test.describe("touch at split widths (010 FR-017)", () => {
   });
 });
 
-test("a desktop keeps the conversation's room: one strip under the name, a one-row box; the notice is behind ⓘ (010 FR-017)", async ({ page }, info) => {
+test("a desktop keeps the conversation's room: one head, a one-row box; the notice is in the menu (010 FR-017)", async ({ page }, info) => {
   test.skip(!["desktop", "wide"].includes(info.project.name), "fine pointer, tall enough");
   await signIn(page, "/#/p/harbour/t/app");
-  const strip = page.locator(".session-strip");
-  await expect(strip).toBeVisible();
-  await expect(page.locator(".session-panel")).toHaveCount(0); // folded until asked
-  // Right under the head, above the conversation; the box is one row (@ Mention beside it).
-  const [h, s, log] = await Promise.all([head(page).boundingBox(), strip.boundingBox(), page.locator(".messages").boundingBox()]);
-  expect(Math.abs((h?.y ?? 0) + (h?.height ?? 0) - (s?.y ?? 0))).toBeLessThanOrEqual(2);
-  expect((s?.y ?? 0) + (s?.height ?? 0)).toBeLessThanOrEqual((log?.y ?? 0) + 1);
+  await expect(page.locator(".session-strip, .session-panel")).toHaveCount(0); // no strip: the head is all
+  const [h, log] = await Promise.all([head(page).boundingBox(), page.locator(".messages").boundingBox()]);
+  expect((h?.y ?? 0) + (h?.height ?? 0)).toBeLessThanOrEqual((log?.y ?? 0) + 1);
   await expect(page.locator("form.composer.is-one-row")).toBeVisible();
   await expect(page.locator(".composer-hint")).toHaveCount(0); // the shortcut is Send's hover
   await expect(page.locator("form.composer button[type=submit]")).toHaveAttribute("title", say("en", "composer.hint"));
@@ -2136,8 +2233,8 @@ test("010 permission mode: Auto mode on the tile, the thread head and the queue;
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/mode-deck-${info.project.name}.png`, fullPage: true });
   await axeClean(page);
   await page.goto("/#/p/harbour/t/site");
-  if (isPhone(page)) {
-    // The folded head: the word, and a press says where it came from and how old it is.
+  if (layoutOf(page) !== "wide") {
+    // The line with no room: the word, and a press says where it came from and how old it is.
     const press = head(page).getByRole("button", { name: /Auto mode/ });
     await press.click();
     await expect(page.locator(".why-note")).toContainText(/Auto mode.*Claude Code.*ago.*never changes it/);
@@ -2160,38 +2257,44 @@ test("010 permission mode: Auto mode on the tile, the thread head and the queue;
 // The demo's tickets (tests/fixtures/board_demo.py): HA-3 (Lead + site, newest), HA-2 (on app),
 // HA-1 "Release plan for version 2" (Lead's stopped thread; docs not started; infra busy elsewhere).
 
-const roster = (page: Page) => page.locator("nav.threads section.roster"); // in any language
+// 016: the open conversation's agents, grouped under the lead in the sidebar (FR-030).
+const roster = (page: Page) => page.locator(".sidebar-scroll"); // the open conversation's, and the other agents
 const rosterRow = (page: Page, name: string) =>
-  roster(page).locator("li.roster-item", { has: page.locator(".thread-row-name", { hasText: exact(name) }) });
-const rosterNames = (page: Page) => roster(page).locator("li.roster-item:not(.is-outside) .thread-row-name");
+  roster(page)
+    .locator(".side-conversation-group.is-current > .side-rows > li.side-row, section:has(#side-agents) li.side-row")
+    .filter({ has: page.locator(".side-name", { hasText: exact(name) }) });
+const rosterNames = (page: Page) => roster(page).locator(".side-conversation-group.is-current li.side-row .side-name");
 
-test("a conversation lists only its agents, with their threads and real states (011 FR-011, FR-016)", async ({ page }) => {
-  await signIn(page, "/harbour/HA-1?pane=open"); // its agents, opened in the pane
-  await expect(rosterNames(page)).toHaveText(["Lead", "docs", "infra"]); // the agent it started on first
-  await expect(roster(page)).toContainText(say("en", "roster.linked_note")); // FR-022
-  const lead = rosterRow(page, "Lead");
-  await expect(lead.locator("[data-roster]")).toHaveAttribute("data-roster", "stopped");
-  await expect(lead.locator(".roster-thread bdi[dir='ltr']")).toHaveText("HA-1");
-  await expect(lead.locator(".roster-first")).toHaveText(say("en", "roster.started_here"));
-  await expect(lead.getByRole("button", { name: say("en", "roster.row_menu", { name: "Lead" }) })).toHaveCount(0); // stays in it
+test("a conversation's agents are grouped under the lead, with their real states (011 FR-011, FR-016; 016 FR-030)", async ({ page }) => {
+  await signIn(page, "/harbour/HA-1?pane=open"); // an old address: the conversation it names
+  await openSidebar(page);
+  await expect(rosterNames(page)).toHaveText(["Lead", "docs", "infra"]);
+  await expect(rosterRow(page, "docs")).toHaveClass(/is-sub/);
+  await expect(rosterRow(page, "Lead").locator(".state-word")).toHaveText(say("en", "roster.state.stopped"));
   await expect(rosterRow(page, "infra")).toContainText("Busy in another conversation");
   await expect(rosterRow(page, "docs")).toContainText("Not started");
-  await expect(rosterRow(page, "docs")).toContainText("No thread yet");
-  // No configured member outside it is listed until asked; then apart, each with Add.
-  for (const m of ["app", "site", "studio", "billing"]) await expect(rosterRow(page, m)).toHaveCount(0);
+  // An agent running in another open conversation is listed there; the rest stay apart from the
+  // group. Asked for, every other agent is here, each with Add.
+  for (const m of ["studio", "billing"]) {
+    await expect(rosterRow(page, m)).not.toHaveClass(/is-sub/);
+    await expect(rosterRow(page, m).getByRole("button", { name: `Add ${iso(m)} to this conversation` })).toHaveCount(0);
+  }
+  await expect(rosterRow(page, "app")).toHaveCount(0);
   await roster(page).getByRole("button", { name: "Show all agents" }).click();
   await expect(roster(page).getByRole("button", { name: "Show all agents" })).toHaveAttribute("aria-pressed", "true");
-  for (const m of ["app", "site", "studio", "billing"]) {
-    await expect(rosterRow(page, m)).toHaveClass(/is-outside/);
-    await expect(rosterRow(page, m)).toContainText("Not in this conversation");
-    await expect(rosterRow(page, m).getByRole("button", { name: `Add ${iso(m)} to this conversation` })).toBeVisible();
-  }
+  for (const m of ["app", "site", "studio", "billing"]) await expect(rosterRow(page, m).getByRole("button", { name: `Add ${iso(m)} to this conversation` })).toBeVisible();
   await expect(rosterNames(page)).toHaveText(["Lead", "docs", "infra"]);
   await noOverflow(page);
   await axeClean(page);
-  // Opening an agent outside it starts nothing (FR-017): it says so and offers Add.
-  await rosterRow(page, "app").locator("a.roster-row").click();
-  await expect(page).toHaveURL(/\/harbour\/HA-1\?agent=app$/);
+  // Where a thread stands in it: its session's facts.
+  await page.goto("/harbour/HA-1");
+  const facts = await statusFacts(page);
+  await expect(facts.locator(".ticket-line .ticket-ref bdi[dir='ltr']")).toHaveText("HA-1");
+  await expect(facts.locator(".roster-first")).toHaveText(say("en", "roster.started_here"));
+  await expect(facts).toContainText(say("en", "roster.state.stopped"));
+  await page.keyboard.press("Escape");
+  // Opening an agent outside it starts nothing (FR-017): by its address it says so and offers Add.
+  await page.goto("/harbour/HA-1?agent=app");
   await expect(page.locator("main")).toContainText(say("en", "roster.not_in", { name: "app", ref: "HA-1" }));
   const t = (await (await page.request.get("/api/v1/projects/harbour/tickets")).json()) as { items: { ref: string; roster: unknown[] }[] };
   expect(t.items.find((x) => x.ref === "HA-1")?.roster).toHaveLength(3);
@@ -2199,41 +2302,20 @@ test("a conversation lists only its agents, with their threads and real states (
   await axeClean(page);
 });
 
-test("room for the conversation: the conversations pane hides and comes back, kept on this device", async ({ page }) => {
-  test.skip(layoutOf(page) === "phone", "a phone shows one screen at a time");
-  await signIn(page, "/harbour/HA-3");
-  const pane = page.locator(".threads");
-  await expect(pane).toBeVisible();
-  await page.getByRole("button", { name: say("en", "pane.rail_hide") }).click();
-  await expect(pane).toHaveCount(0);
-  const show = page.getByRole("button", { name: say("en", "pane.rail_show") });
-  await expect(show).toBeFocused();
-  await noOverflow(page);
-  await axeClean(page);
-  await page.reload();
-  await expect(page.locator("#thread-title")).toBeVisible();
-  await expect(pane).toHaveCount(0);
-  await show.click();
-  await expect(pane).toBeVisible();
-});
-
-test("a thread shows which conversation it is in: reference, title and where the title came from (FR-035)", async ({ page }) => {
+test("a thread shows which conversation it is in: reference in its head; title and where it came from in its facts (FR-035)", async ({ page }) => {
   await signIn(page, "/harbour/HA-3-site");
   await expect(page.getByRole("heading", { level: 1, name: "site" })).toBeVisible();
-  const line = head(page).locator(".ticket-line");
-  await expect(line.locator(".ticket-ref bdi[dir='ltr']")).toHaveText("HA-3");
+  await expect(head(page).locator(".ticket-ref bdi[dir='ltr']")).toHaveText("HA-3");
+  // Its session is the one running for this conversation: site waits on you here.
+  await expect(head(page).locator("[data-state]").first()).toHaveAttribute("data-state", "waiting_on_me");
+  await openSidebar(page);
+  await expect(rosterNames(page)).toHaveText(["Lead", "site"]);
+  await expect(rosterRow(page, "site").locator("a.side-link")).toHaveAttribute("aria-current", "page");
+  if (isPhone(page)) await page.keyboard.press("Escape");
+  const line = (await statusFacts(page)).locator(".ticket-line");
   await expect(line.locator(".ticket-title")).toHaveText("Where are we with the pricing page?");
   await expect(line.locator(".ticket-title-source")).toHaveText(say("en", "roster.title_source.first_message"));
-  // Its session is the one running for this conversation: site waits on you here.
-  await expect(badge(head(page))).toHaveAttribute("data-state", "waiting_on_me");
-  if (isPhone(page)) {
-    // The phone's strip names the conversation's other agents only.
-    const strip = page.getByRole("navigation", { name: say("en", "roster.heading") });
-    await expect(strip.locator(".team-chip strong")).toHaveText(["Lead"]);
-  } else {
-    await expect(rosterNames(page)).toHaveText(["Lead", "site"]);
-    await expect(rosterRow(page, "site").locator("a.roster-row")).toHaveAttribute("aria-current", "page");
-  }
+  await page.keyboard.press("Escape");
   await noOverflow(page);
   await axeClean(page);
 });
@@ -2245,6 +2327,8 @@ test("a reference opens its conversation; the project reopens the one last open 
   await expect(page).toHaveURL(/\/harbour\/HA-2$/);
   await expect(page.getByRole("heading", { level: 1, name: "app" })).toBeVisible(); // the agent it started on
   await page.goto("/harbour/HA-1?pane=open");
+  await expect(page.locator("#thread-title")).toBeVisible();
+  await openSidebar(page);
   await expect(rosterNames(page)).toHaveText(["Lead", "docs", "infra"]);
   await page.goto("/harbour/continue"); // the last one open on this device, for this user
   await expect(page).toHaveURL(/\/harbour\/HA-1$/);
@@ -2264,39 +2348,39 @@ test("a reference opens its conversation; the project reopens the one last open 
 
 test("Arabic: the conversation's agents read right to left; references and names stay left to right", async ({ page }) => {
   await prefer(page, "ar");
-  await signIn(page, "/harbour/HA-1?pane=open"); // its agents, opened in the pane
+  await signIn(page, "/harbour/HA-1?pane=open");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  await expect(roster(page).locator("#roster-heading")).toHaveText(say("ar", "roster.heading"));
+  await openSidebar(page);
   await expect(rosterRow(page, "infra")).toContainText(say("ar", "roster.state.busy_elsewhere"));
-  await expect(rosterRow(page, "docs").locator(".thread-row-name bdi[dir='ltr']")).toHaveText("docs");
-  await expect(rosterRow(page, say("ar", "room.lead")).locator(".roster-thread bdi[dir='ltr']")).toHaveText("HA-1");
+  await expect(rosterRow(page, "docs").locator(".side-name bdi[dir='ltr']")).toHaveText("docs");
   await roster(page).getByRole("button", { name: say("ar", "roster.show_all") }).click();
   await expect(rosterRow(page, "app").getByRole("button", { name: say("ar", "roster.add_label", { name: "app" }) })).toBeVisible();
   // The row's start is the reading start: on the right in Arabic.
-  const row = await rosterRow(page, "docs").locator("a.roster-row").boundingBox();
-  const glyph = await rosterRow(page, "docs").locator(".thread-row-glyph").boundingBox();
+  const row = await rosterRow(page, "docs").locator("a.side-link").boundingBox();
+  const glyph = await rosterRow(page, "docs").locator(".side-glyph").boundingBox();
   expect((glyph?.x ?? 0) + (glyph?.width ?? 0)).toBeGreaterThan((row?.x ?? 0) + (row?.width ?? 0) / 2);
   await noOverflow(page);
   await axeClean(page);
 });
 
 test("removing an agent asks first, keeps its records and lists it with the others (FR-012)", async ({ page }) => {
-  await signIn(page, "/harbour/HA-1?pane=open"); // its agents, opened in the pane
-  await rosterRow(page, "docs").getByRole("button", { name: `Actions for ${iso("docs")}` }).click();
-  await page.getByRole("button", { name: "Remove from this conversation" }).click();
-  const confirm = page.locator(".roster-menu .confirm");
+  await signIn(page, "/harbour/HA-1?agent=docs"); // from its own head's ⋯ (016)
+  const menu = await moreMenu(page);
+  await menu.getByRole("button", { name: "Remove from this conversation" }).click();
+  const confirm = menu.locator(".confirm");
   await expect(confirm.locator(".confirm-text")).toHaveText(say("en", "roster.remove_confirm", { name: "docs" }));
   await confirm.getByRole("button", { name: "Remove from this conversation" }).click();
-  await expect(roster(page).locator(".roster-result")).toHaveText(say("en", "roster.removed", { name: "docs" }));
+  await openSidebar(page);
   await expect(rosterNames(page)).toHaveText(["Lead", "infra"]); // docs left
   await roster(page).getByRole("button", { name: "Show all agents" }).click();
-  await expect(rosterRow(page, "docs")).toHaveClass(/is-outside/);
+  await expect(rosterRow(page, "docs").getByRole("button", { name: `Add ${iso("docs")} to this conversation` })).toBeVisible();
 });
 
 // --- 011 US2/US4/US5: a busy agent's choice, the Lead's requests, the conversation's own actions --
 
 test("adding a busy agent offers switch or run alongside, naming where it runs; nothing starts (FR-020)", async ({ page }) => {
-  await signIn(page, "/harbour/HA-1?pane=open"); // its agents, opened in the pane
+  await signIn(page, "/harbour/HA-1?pane=open");
+  await openSidebar(page);
   await roster(page).getByRole("button", { name: "Show all agents" }).click();
   await rosterRow(page, "app").getByRole("button", { name: `Add ${iso("app")} to this conversation` }).click();
   const dialog = page.getByRole("dialog", { name: say("en", "choice.title", { name: "app" }) });
@@ -2453,7 +2537,7 @@ test("SC-011: a request approved from Needs you leaves the same page and draft; 
   const before = await place(page);
   const title = say("ar", "queue.title.agent_request", { agent: "docs" });
   const open = async () => {
-    await page.getByRole("button", { name: say("ar", "palette.open") }).click();
+    await page.keyboard.press("ControlOrMeta+k");
     await page.getByRole("option", { name: say("ar", "palette.open_request", { agent: "docs", ref: "HA-1", project: "harbour" }) }).click();
   };
   const overlay = page.getByRole("dialog", { name: title });
@@ -2489,7 +2573,6 @@ test("FR-040: in its own conversation, the Lead's request shows above the messag
   // Where the owner is: its address, the left pane's tab, what the conversation shows, the draft.
   const where = async () => ({
     url: page.url(),
-    tab: isPhone(page) ? null : await page.locator(".pane-tabs [aria-current=page]").innerText(),
     title: await page.locator("#thread-title").innerText(),
     draft: await page.locator("textarea.message-box").inputValue(),
   });
@@ -2515,7 +2598,8 @@ test("FR-040: in its own conversation, the Lead's request shows above the messag
   await page.goto("/harbour/HA-3");
   await page.locator("textarea.message-box").fill("Draft kept");
   before = await where();
-  await (isPhone(page) ? page.locator("header a.pill-attention") : page.locator("a.request-row")).click();
+  await openSidebar(page);
+  await railNeeds(page).locator("li.side-row", { hasText: REQUEST_ROW }).locator("a.side-link").click();
   const overlay = page.getByRole("dialog", { name: say("en", "queue.title.agent_request", { agent: "docs" }) });
   await overlay.getByRole("button", { name: approve, exact: true }).click();
   await expect.poll(() => rq.decided.length).toBe(2);
@@ -2539,14 +2623,13 @@ test("FR-040: four requests from one Lead turn show the first above the box and 
   const more = page.locator("section.needs-inline .needs-inline-more");
   const where = async () => ({
     url: page.url(),
-    tab: isPhone(page) ? null : await page.locator(".pane-tabs [aria-current=page]").innerText(),
     title: await page.locator("#thread-title").innerText(),
     draft: await box.inputValue(),
   });
   // The box stays on screen above the stack, above a phone's bottom tabs, nothing sideways.
   const boxInView = async () => {
     const b = await box.boundingBox();
-    const floor = isPhone(page) ? ((await page.locator(".bottom-tabs").boundingBox())?.y ?? 0) : (page.viewportSize()?.height ?? 0);
+    const floor = page.viewportSize()?.height ?? 0;
     expect(b).not.toBeNull();
     expect((b?.y ?? 0) + (b?.height ?? 0)).toBeLessThanOrEqual(floor);
     await noOverflow(page);
@@ -2564,9 +2647,8 @@ test("FR-040: four requests from one Lead turn show the first above the box and 
   }
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await axeClean(page);
-  if (isPhone(page)) await expect(page.locator(".bottom-tabs .count")).toHaveText("4");
-  else await expect(page.locator("a.request-row")).toHaveCount(4);
-  await expect(page.locator("header a.pill-attention")).toContainText(say("en", "header.needs_you_other", { count: "4" }));
+  if (isPhone(page)) await expect(page.locator(".sidebar-badge")).toHaveText("4");
+  else await expect(railNeeds(page).locator("li.side-row", { hasText: REQUEST_ROW })).toHaveCount(4);
   // Approving the first leaves the other three as they were, and the page as it was.
   await box.fill("Draft kept");
   const before = await where();
@@ -2583,7 +2665,10 @@ test("FR-040: four requests from one Lead turn show the first above the box and 
   await expect(page.getByRole("dialog").locator(".needs-overlay-head .queue-position")).toHaveText(position(2, 4));
   await page.goBack();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  const open = () => (isPhone(page) ? page.locator("header a.pill-attention") : page.locator("a.request-row").first()).click();
+  const open = async () => {
+    await openSidebar(page);
+    await railNeeds(page).locator("li.side-row", { hasText: REQUEST_ROW }).first().locator("a.side-link").click();
+  };
   const overlay = page.getByRole("dialog");
   const pos = overlay.locator(".needs-overlay-head .queue-position");
   await open();
@@ -2622,12 +2707,15 @@ test("a conversation's ⋯: rename it everywhere, close it as Done and reopen it
   const rename = page.getByRole("dialog", { name: say("en", "ticket_menu.rename_title", { ref: "HA-1" }) });
   await rename.getByLabel(say("en", "organise.title_label")).fill("Release plan, version 2");
   await rename.getByRole("button", { name: say("en", "organise.save") }).click();
-  await expect(head(page).locator(".ticket-title")).toHaveText("Release plan, version 2");
-  await expect(head(page).locator(".ticket-title-source")).toHaveText(say("en", "roster.title_source.user"));
+  await expect(head(page).locator(".ticket-ref")).toHaveAttribute("title", "Release plan, version 2");
   await (await more()).getByRole("button", { name: say("en", "ticket_menu.rename") }).click();
   await rename.getByLabel(say("en", "organise.title_label")).fill("Release plan for version 2"); // as the history specs know it
   await rename.getByRole("button", { name: say("en", "organise.save") }).click();
-  await expect(head(page).locator(".ticket-title")).toHaveText("Release plan for version 2");
+  await expect(head(page).locator(".ticket-ref")).toHaveAttribute("title", "Release plan for version 2");
+  const facts = await statusFacts(page);
+  await expect(facts.locator(".ticket-title")).toHaveText("Release plan for version 2");
+  await expect(facts.locator(".ticket-title-source")).toHaveText(say("en", "roster.title_source.user"));
+  await page.keyboard.press("Escape");
   // Close: nothing runs in it, and it says so; then it reads as closed.
   await (await more()).getByRole("button", { name: say("en", "ticket_menu.close") }).click();
   const close = page.getByRole("dialog", { name: say("en", "ticket_menu.close_title", { ref: "HA-1" }) });
@@ -2685,28 +2773,25 @@ test("in a conversation a stopped agent's state says where it comes from and how
   await expect(facts).toContainText(say("en", "display.stopped_by.cli"));
   await expect(facts).toContainText(/rub command.*days? ago/);
   await closeSheet(page);
-  if (!isPhone(page)) await expect(rosterRow(page, "Lead").locator(".thread-row-age")).toHaveText(/days? ago/);
+  await page.keyboard.press("Escape");
+  await openSidebar(page);
+  await expect(rosterRow(page, "Lead").locator(".state-age")).toHaveText(/^\S+$/);
   // An agent with no thread here says when it joined, from the conversation's agents.
-  if (!isPhone(page)) await expect(rosterRow(page, "infra").locator(".thread-row-age")).toHaveText(/ago/);
+  await expect(rosterRow(page, "infra").locator(".state-age")).toHaveText(/^\S+$/);
 });
 
 // --- 011 T041/T042: clean addresses, and the left pane drawn from them (FR-005a, FR-011b) ---------
 
-const paneTab = (page: Page, name: string) =>
-  page.getByRole("navigation", { name: say("en", "pane.label") }).getByRole("link", { name, exact: true });
-
-test("a deep link opens the same conversation, thread and pane depth, and so does a refresh (FR-005a)", async ({ page }) => {
-  // On a phone the thread is the screen; the pane is its own screen when the address asks.
-  const where = isPhone(page) ? "/harbour/HA-3-site?pane=open" : "/harbour/HA-3-site";
-  await signIn(page, where);
+test("a deep link opens the same conversation and thread, and so does a refresh (FR-005a)", async ({ page }) => {
+  await signIn(page, "/harbour/HA-3-site");
   for (const pass of ["first", "refresh"]) {
     if (pass === "refresh") await page.reload();
-    await expect(page).toHaveURL(new RegExp(`${where.replace(/[?]/g, "\\?")}$`));
-    await expect(paneTab(page, "Conversations")).toHaveAttribute("aria-current", "page");
+    await expect(page).toHaveURL(/\/harbour\/HA-3-site$/);
+    await expect(page.getByRole("heading", { level: 1, name: "site" })).toBeVisible();
+    await openSidebar(page);
     await expect(rosterNames(page)).toHaveText(["Lead", "site"]);
-    await expect(rosterRow(page, "site").locator("a.roster-row")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("link", { name: say("en", "pane.back_conversations") })).toBeVisible();
-    if (!isPhone(page)) await expect(page.getByRole("heading", { level: 1, name: "site" })).toBeVisible();
+    await expect(rosterRow(page, "site").locator("a.side-link")).toHaveAttribute("aria-current", "page");
+    if (isPhone(page)) await page.keyboard.press("Escape");
   }
   await noOverflow(page);
   await axeClean(page);
@@ -2722,10 +2807,9 @@ test("an old #/ address is replaced once by its clean form (FR-005a)", async ({ 
   await expect(page).toHaveURL(/\/-\/search\?q=prices$/);
 });
 
-test("the pane's tabs: conversations with their agents and what needs you, agents with where they run (FR-011b)", async ({ page }) => {
-  await signIn(page, "/harbour/HA-3?pane=conversations");
-  await expect(paneTab(page, "Conversations")).toHaveAttribute("aria-current", "page");
-  const list = page.locator("nav.threads section.pane-list");
+test("the history control: conversations with their agents and what needs you; an agent's threads in its facts (FR-011b)", async ({ page }) => {
+  await signIn(page, "/harbour/HA-3?pane=conversations"); // an old address lands on the list
+  const list = page.locator("main section.pane-list");
   const ha3 = list.locator("a.conv-pick", { has: page.locator(".ticket-ref", { hasText: "HA-3" }) });
   await expect(ha3).toContainText("Where are we with the pricing page?");
   await expect(ha3.locator(".pane-chip")).toHaveCount(2); // the Lead and site
@@ -2733,31 +2817,41 @@ test("the pane's tabs: conversations with their agents and what needs you, agent
   await expect(list.locator("a.conv-pick .ticket-ref")).toContainText(["HA-3", "HA-2"]);
   await noOverflow(page);
   await axeClean(page);
-  // Choosing one opens its agents, with ← back to the list; the address says so.
+  // Choosing one opens it, its agents grouped in the sidebar.
   await ha3.click();
-  await expect(page).toHaveURL(isPhone(page) ? /\/harbour\/HA-3\?pane=open$/ : /\/harbour\/HA-3$/);
+  await expect(page).toHaveURL(/\/harbour\/HA-3(\?pane=open)?$/);
+  await openSidebar(page);
   await expect(rosterNames(page)).toHaveText(["Lead", "site"]);
-  await page.getByRole("link", { name: say("en", "pane.back_conversations") }).click();
-  await expect(page).toHaveURL(/pane=conversations$/);
-  // Agents: every member, each with the conversations it runs in; one opens its threads.
-  await paneTab(page, "Agents").click();
-  await expect(page).toHaveURL(/pane=agents$/);
-  const site = page.locator("nav.threads a.agent-row", { has: page.locator(".thread-row-name", { hasText: exact("site") }) }).last();
-  await expect(site.locator(".pane-runs-in")).toContainText("HA-3-site");
-  await site.click();
-  await expect(page).toHaveURL(isPhone(page) ? /\/harbour\/agents\/site\?pane=open$/ : /\/harbour\/agents\/site$/);
-  await page.reload(); // the depth is the address's
-  await expect(paneTab(page, "Agents")).toHaveAttribute("aria-current", "page");
-  const threads = page.locator("nav.threads section.pane-list");
-  await expect(threads.locator(".ticket-ref", { hasText: "HA-3-site" })).toBeVisible();
-  await expect(page.getByRole("link", { name: say("en", "pane.back_agents") })).toBeVisible();
+  // The open conversations stay in the sidebar, the current one marked; its control leads to them all.
+  const inSidebar = rail(page).locator(".side-conversation");
+  await expect(inSidebar.locator(".ticket-ref")).toContainText(["HA-3", "HA-2"]);
+  await expect(inSidebar.filter({ hasText: "HA-3" }).locator("a")).toHaveAttribute("aria-current", "page");
+  await inSidebar.filter({ hasText: "HA-2" }).locator("a").click();
+  await expect(page).toHaveURL(/\/harbour\/HA-2$/);
+  if (isPhone(page)) await expect(rail(page)).toHaveCount(0); // choosing closes the drawer
+  await openSidebar(page);
+  await rail(page).getByRole("button", { name: say("en", "new.open") }).click();
+  await expect(page.getByRole("dialog", { name: say("en", "new.open") })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await openSidebar(page);
+  await rail(page).locator(".side-history").click();
+  await expect(page).toHaveURL(/\/harbour\/history$/);
+  if (isPhone(page)) await expect(rail(page)).toHaveCount(0); // going somewhere closed it
+  await openSidebar(page);
+  await expect(rail(page).locator(".side-history")).toHaveAttribute("aria-current", "page");
+  if (isPhone(page)) await page.keyboard.press("Escape");
+  // An agent's threads: its session's facts.
+  await page.goto("/harbour/agents/site");
+  const facts = await statusFacts(page);
+  await expect(facts.locator("section.pane-list .ticket-ref", { hasText: "HA-3-site" })).toBeVisible();
   await noOverflow(page);
   await axeClean(page);
 });
 
-test("Needs you is pinned below the tabs and folds to one line, kept on this device (FR-018a)", async ({ page }) => {
+test("Needs you is first in the sidebar and folds to one line, kept on this device (FR-018a)", async ({ page }) => {
   await signIn(page, "/harbour/HA-3?pane=conversations");
-  const toggle = page.locator("nav.threads .needs-toggle");
+  await openSidebar(page);
+  const toggle = page.locator("nav.sidebar .needs-toggle");
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator("#needs-rows")).toBeVisible();
   await toggle.click();
@@ -2765,19 +2859,18 @@ test("Needs you is pinned below the tabs and folds to one line, kept on this dev
   await expect(page.locator("#needs-rows")).toHaveCount(0);
   await expect(toggle).toContainText(/Needs you\s*\d+/); // the one line: its count
   await page.reload();
-  await expect(page.locator("nav.threads .needs-toggle")).toHaveAttribute("aria-expanded", "false");
-  await page.locator("nav.threads .needs-toggle").click(); // opened again for the specs after this one
+  await openSidebar(page);
+  await expect(page.locator("nav.sidebar .needs-toggle")).toHaveAttribute("aria-expanded", "false");
+  await page.locator("nav.sidebar .needs-toggle").click(); // opened again for the specs after this one
   await expect(page.locator("#needs-rows")).toBeVisible();
   await axeClean(page);
 });
 
-test("Arabic: the pane's tabs and lists read right to left; references stay left to right", async ({ page }) => {
+test("Arabic: the conversations list reads right to left; references stay left to right", async ({ page }) => {
   await prefer(page, "ar");
   await signIn(page, "/harbour/HA-3?pane=conversations");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  const tabs = page.getByRole("navigation", { name: say("ar", "pane.label") });
-  await expect(tabs.getByRole("link", { name: say("ar", "nav.threads") })).toHaveAttribute("aria-current", "page");
-  await expect(page.locator("nav.threads a.conv-pick .ticket-ref bdi[dir='ltr']").first()).toBeVisible();
+  await expect(page.locator("main a.conv-pick .ticket-ref bdi[dir='ltr']").first()).toBeVisible();
   await noOverflow(page);
   await axeClean(page);
   await prefer(page, "en"); // the specs after this file start in English

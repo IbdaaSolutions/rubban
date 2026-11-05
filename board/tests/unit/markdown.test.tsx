@@ -417,7 +417,7 @@ const served = (answer: (url: string) => Response) => {
   return fetchMock;
 };
 const viewer = (file: FileRef, local = false) =>
-  render(<FileViewer open={{ conversation: "c1", file }} local={local} variant="pane" />);
+  render(<FileViewer open={{ conversation: "c1", file }} local={local} />);
 
 test("the viewer shows video and audio with controls, from the files route", async () => {
   served(() => new Response("x", { status: 206 }));

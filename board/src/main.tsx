@@ -7,6 +7,7 @@ import "@fontsource/ibm-plex-sans-arabic/700.css";
 import "./theme/app.css";
 import "./theme/deck.css";
 import "./theme/phone.css";
+import "./theme/quiet.css";
 import "./theme/wizard.css";
 
 import { StrictMode } from "react";

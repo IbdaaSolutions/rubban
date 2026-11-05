@@ -140,7 +140,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8432)
     ap.add_argument("--host", help='listen address(es): "private" = loopback + LAN/VPN addresses')
-    ap.add_argument("--terminal", action="store_true", help="enable the web terminal (needs ttyd)")
+    ap.add_argument("--terminal", action="store_true", help="enable the web terminal")
     ap.add_argument("--composer", action="store_true", help="enable typing into sessions")
     ap.add_argument("--answer", action="store_true", help="allow answering permission requests")
     ap.add_argument(

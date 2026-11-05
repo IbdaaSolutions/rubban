@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, ApiError, type ConsoleState } from "../api";
+import { api, ApiError } from "../api";
 import { Icon } from "../components/Icon";
 import { closeConsole, useConsoleOpen } from "./consoleStore";
 import { TerminalSheet } from "./TerminalSheet";
@@ -19,7 +19,7 @@ type Phase =
   | { kind: "ended" }
   | { kind: "unreachable" }
   | { kind: "failed" }
-  | { kind: "unavailable"; reason: ConsoleState["reason"] };
+  | { kind: "unavailable" };
 
 /** No answer at all (status 0) is the service out of reach; any answer is the service's own. */
 const unreachable = (e: unknown) => !(e instanceof ApiError) || e.status === 0;
@@ -31,7 +31,7 @@ export function ConsoleHost({ project }: { project: string | null }) {
   return open ? <ConsoleSheet project={project} /> : null;
 }
 
-const REASONS = new Set(["ttyd_missing", "tmux_missing"]);
+const REASONS = new Set(["tmux_missing"]);
 
 function ConsoleSheet({ project }: { project: string | null }) {
   const { t } = useTranslation();
@@ -46,14 +46,14 @@ function ConsoleSheet({ project }: { project: string | null }) {
         if (!live) return;
         if (s.state === "running") setPhase({ kind: "running", attempt });
         else if (s.state === "unavailable")
-          setPhase(REASONS.has(s.reason ?? "") ? { kind: "unavailable", reason: s.reason } : { kind: "failed" });
+          setPhase(REASONS.has(s.reason ?? "") ? { kind: "unavailable" } : { kind: "failed" });
         else setPhase({ kind: "ended" });
       },
       (e: unknown) => {
         if (!live) return;
-        // FR-012: the service says why it cannot start one here (ttyd or tmux missing).
+        // FR-012: the service says why it cannot start one here (tmux missing).
         if (e instanceof ApiError && e.code === "console_unavailable" && REASONS.has(String(e.params.reason)))
-          setPhase({ kind: "unavailable", reason: e.params.reason === "tmux_missing" ? "tmux_missing" : "ttyd_missing" });
+          setPhase({ kind: "unavailable" });
         else setPhase({ kind: unreachable(e) ? "unreachable" : "failed" });
       },
     );
@@ -104,15 +104,15 @@ function ConsoleSheet({ project }: { project: string | null }) {
     phase.kind === "running"
       ? null
       : phase.kind === "unavailable"
-        ? t(phase.reason === "tmux_missing" ? "console.unavailable_tmux" : "console.unavailable_ttyd")
+        ? t("console.unavailable_tmux")
         : t(`console.${phase.kind}`);
   const retry = phase.kind === "ended" || phase.kind === "unreachable" || phase.kind === "failed";
   return (
     <TerminalSheet
       title={t("console.title")}
       label={t("console.title")}
-      // A new address per opening, so a reopened console is a fresh frame.
-      src={running ? `/console/?n=${phase.attempt}` : null}
+      // A new key per opening, so a reopened console is a fresh terminal.
+      terminal={running ? { key: `console:${phase.attempt}`, path: "/console/ws" } : null}
       notice={notice}
       alert={phase.kind === "failed" || phase.kind === "unreachable"}
       noticeActions={
@@ -122,7 +122,6 @@ function ConsoleSheet({ project }: { project: string | null }) {
           </button>
         ) : null
       }
-      leaveScroll={running ? () => api.consoleLeaveScroll() : null}
       onClose={closeConsole}
       returnFocus={false} // consoleStore returns it to the entry that opened the console
       actions={

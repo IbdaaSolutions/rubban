@@ -13,6 +13,12 @@ Labels:
 
 Doc root: `https://code.claude.com/docs/en/` (abbreviated `docs/` below).
 
+> **Update 2026-11-04 (016):** this file is historic, written 2026-10-19 and left as it was. The
+> web terminal is no longer ttyd: it is the board's own xterm.js over tmux control mode
+> ([D-42](decisions.md#2026-11-04)). Every "use ttyd" line below records what was true and planned
+> then. Measurements and current terminal facts are in
+> `specs/016-quiet-board-solid-terminals/research.md`.
+
 ---
 
 ## 1. Agents as unmodified interactive `claude` processes in tmux

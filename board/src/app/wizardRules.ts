@@ -462,7 +462,7 @@ export const KEY_VALUES = {
   "wizard.step": [...STEPS],
   "wizard.readiness.result": all<ReadinessResult>({ found: 1, too_old: 1, missing: 1, unknown: 1 }),
   "wizard.readiness.mode": [...all<NonNullable<ReadinessCheck["mode"]>>({ loopback: 1, private: 1, addresses: 1 }), "unknown"],
-  "wizard.readiness.group": ["board", "agents", "terminal"],
+  "wizard.readiness.group": ["board", "agents"],
   "wizard.readiness.from": ["settings", "service"],
   "wizard.scan.stopped": all<NonNullable<ScanResult["bound"]>>({ depth: 1, count: 1, time: 1 }),
   "wizard.scan.entry": all<Entry>({ refused: 1, missing: 1 }),

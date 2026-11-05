@@ -5,7 +5,7 @@
 // changes it for good: that runs once, last, in zz-actions.spec.ts.
 import { expect, test, type Page } from "@playwright/test";
 
-import { axeClean, EMPTY_URL, freshProject, HAS_TTYD, iso, layoutOf, noOverflow, PASSWORD, prefer, say, sayCount, signIn } from "./demo";
+import { axeClean, EMPTY_URL, freshProject, HAS_TMUX, iso, layoutOf, noOverflow, PASSWORD, prefer, say, sayCount, signIn } from "./demo";
 
 type Item = { name: string; card: string; lane: string; observed_at: string | null };
 type Summary = { project: string; state: string; needs_you: number; needs_you_items: Item[] };
@@ -79,29 +79,35 @@ for (const [locale, w] of [
   });
 }
 
-test("the switcher names the project and counts what needs you elsewhere; switching shows only that project (FR-021)", async ({ page }) => {
+/** Where the sidebar is a drawer, open it. */
+async function sidebar(page: Page): Promise<void> {
+  if (layoutOf(page) === "phone") await page.locator(".sidebar-open").click();
+  await expect(page.locator(".sidebar")).toBeVisible();
+}
+
+test("the sidebar lists the projects with what needs you in each; choosing one shows only that project (FR-021, FR-025)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/app");
   const atlas = (await summaries(page)).find((s) => s.project === "atlas");
   const elsewhere = atlas?.needs_you ?? 0;
   expect(elsewhere).toBeGreaterThan(0);
-  const switcher = page.getByRole("button", { name: /^Project: ⁨harbour⁩\. / });
-  await expect(switcher).toHaveAccessibleName(sayCount("en", "switcher.label_needs", elsewhere, { name: "harbour" }));
-  await expect(switcher.locator(".switcher-badge")).toHaveText(String(elsewhere));
-  await switcher.click();
-  await page.getByRole("link", { name: /atlas/ }).click();
+  await sidebar(page);
+  const row = page.locator(".side-project", { hasText: "atlas" });
+  await expect(row.locator(".count")).toHaveText(String(elsewhere));
+  await expect(page.locator(".side-project", { hasText: "harbour" }).locator("a")).toHaveAttribute("aria-current", "page");
+  await row.locator("a").click();
   await expect(page).toHaveURL(/\/atlas$/);
-  if (layoutOf(page) !== "phone") await expect(page.getByText("This project has no lead.")).toBeVisible(); // where the room would be
+  await expect(page.locator(".deck-lead")).toHaveCount(0); // no lead: the agents take the page
   await expect(agentNames(page)).toHaveText(["mobile", "backend", "legacy"]); // atlas's (legacy is archived), and nothing of harbour's
-  await expect(page.getByRole("button", { name: /^Project: ⁨atlas⁩\. / })).toBeVisible();
   await page.goto("/#/p/harbour");
   // 010 FR-018: the deck orders by need, so compare the team, not its order.
   await expect.poll(async () => (await agentNames(page).allTextContents()).sort()).toEqual(["app", "billing", "docs", "infra", "site", "studio"]);
-  // Home and the header count by one rule: the header counts what Home's queue lists, every
-  // project's (010 FR-014: the phone's Needs you tab counts the same set); the project card, its own.
-  const header = page.locator("header .pill-attention .pill-count");
+  // Home and the sidebar count by one rule: what Home's queue lists, every project's (010 FR-014);
+  // the project card, its own.
   await page.goto("/#/");
   const total = (await summaries(page)).reduce((n, s) => n + s.needs_you, 0);
-  await expect(header).toHaveText(String(total));
+  await sidebar(page);
+  await expect(page.locator("#needs-you .count")).toHaveText(String(total));
+  if (layoutOf(page) === "phone") await page.keyboard.press("Escape");
   await expect(page.locator("#queue-needs .count")).toHaveText(String(total));
   const harbour = (await summaries(page)).find((s) => s.project === "harbour")?.needs_you ?? 0;
   await expect(page.locator("li.project-card", { has: page.locator("#project-harbour") }).locator(".pill-attention")).toHaveText(
@@ -128,9 +134,10 @@ test("phones stack Home → project → conversation, and back (T058)", async ({
   await page.locator("li.tile", { has: page.locator("#tile-backend") }).getByRole("link", { name: "backend" }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: "backend" })).toBeVisible();
   await expect(page.locator(".deck-grid")).toHaveCount(0);
-  await page.locator(".thread-head .thread-back").click();
+  await page.goBack();
   await expect(page).toHaveURL(/\/atlas$/);
-  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: /Needs you/ }).click();
+  await sidebar(page);
+  await page.getByRole("link", { name: say("en", "sidebar.overview") }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
   await noOverflow(page);
 });
@@ -140,18 +147,25 @@ test("phones stack Home → project → conversation, and back (T058)", async ({
 const group = (page: Page, name: string) =>
   page.locator("section.space-group", { has: page.getByRole("heading", { level: 2, name: new RegExp(`^${name}`) }) });
 
+/** The project the sidebar marks as the one shown. */
+async function current(page: Page, name: string): Promise<void> {
+  if (layoutOf(page) === "phone") await page.locator(".sidebar-open").click();
+  await expect(page.locator(".side-project", { hasText: name }).locator("a")).toHaveAttribute("aria-current", "page");
+  if (layoutOf(page) === "phone") await page.keyboard.press("Escape");
+}
+
 test("the board's own pages show the project opened last on this device, even after a reload", async ({ page }) => {
   await signIn(page, "/atlas");
-  await expect(page.getByRole("button", { name: /^Project: ⁨atlas⁩\. / })).toBeVisible();
+  await current(page, "atlas");
   await page.goto("/-/usage"); // a fresh load: not the project the service started first
-  await expect(page.getByRole("button", { name: /^Project: ⁨atlas⁩\. / })).toBeVisible();
+  await current(page, "atlas");
   await page.goto("/harbour");
-  await expect(page.getByRole("button", { name: /^Project: ⁨harbour⁩\. / })).toBeVisible();
+  await current(page, "harbour");
   await page.goto("/-/users");
-  await expect(page.getByRole("button", { name: /^Project: ⁨harbour⁩\. / })).toBeVisible();
+  await current(page, "harbour");
 });
 
-test("Home groups projects by space, no space last; the filter narrows Home, Needs you and the switcher (FR-061)", async ({ page }) => {
+test("Home groups projects by space, no space last; the filter narrows Home, Needs you and the sidebar (FR-061)", async ({ page }) => {
   await signIn(page, "/");
   const headings = page.locator("section.space-group > h2");
   await expect(headings).toHaveCount(2);
@@ -162,7 +176,7 @@ test("Home groups projects by space, no space last; the filter narrows Home, Nee
   await expect(group(page, "Client work").locator("h2 .pill-attention")).toContainText(/needs? you/); // atlas's own count
   await noOverflow(page);
   await axeClean(page);
-  // One space: harbour leaves Home and Needs you; the switcher says what it shows, with a way back.
+  // One space: harbour leaves Home and Needs you; the sidebar says what it shows, with a way back.
   await page.getByRole("combobox", { name: /^Space/ }).selectOption({ label: "Client work" });
   await expect(page.locator("#project-harbour")).toHaveCount(0);
   // The queue's Needs you narrows with it: atlas's only.
@@ -170,11 +184,11 @@ test("Home groups projects by space, no space last; the filter narrows Home, Nee
   const needs = await queueNeeds(page).locator("a.queue-link").evaluateAll((links) => links.map((l) => (l as HTMLElement).dataset.project));
   expect(new Set(needs)).toEqual(new Set(["atlas"]));
   await page.goto("/#/p/atlas");
-  await page.getByRole("button", { name: /^Project: / }).click();
-  await expect(page.getByRole("link", { name: /harbour/ })).toHaveCount(0);
-  await page.getByRole("button", { name: /Showing .*Client work.* only: show every space/ }).click(); // the list stays open
-  await expect(page.getByRole("link", { name: /harbour/ })).toBeVisible();
-  await expect(page.locator(".switcher-group-title")).toHaveText(["Client work", "No space"]);
+  await sidebar(page);
+  await expect(page.locator(".side-project", { hasText: "harbour" })).toHaveCount(0);
+  await page.getByRole("button", { name: /Showing .*Client work.* only: show every space/ }).click();
+  await expect(page.locator(".side-project", { hasText: "harbour" })).toBeVisible();
+  await expect(page.locator(".side-space-title")).toHaveText(["Client work", "No space"]);
 });
 
 // What runs and what is quiet are Home too: one space shown, one space's sessions (FR-061).
@@ -276,7 +290,7 @@ test("the queue: permissions first, oldest first, each with its project; then ru
   await expect(docs.locator(".state[data-state=stopped]")).toContainText("Stopped");
   // Where its state comes from, and how old (Constitution V), to screen readers, once.
   await expect(docs).not.toHaveAttribute("title", /./); // said once, not twice
-  await expect(docs.locator(".visually-hidden")).toHaveText(/^\u2068rub command\u2069, \u2068\d+ minutes ago\u2069$/);
+  await expect(docs.locator(".queue-src")).toHaveText(/^\u2068rub command\u2069, \u2068\d+ minutes ago\u2069$/);
   // A stopped session's control says why each part cannot open.
   const docsRow = quiet.locator("li.queue-item", { has: page.locator("a.queue-link[data-thread=docs]") });
   // (A phone's row is text only: its control is in the thread it opens, 010 FR-013.)
@@ -285,7 +299,7 @@ test("the queue: permissions first, oldest first, each with its project; then ru
     await expect(part).toHaveAttribute("aria-disabled", "true");
     await expect(part).toHaveAccessibleDescription("The session isn't running.");
   }
-  await expect(appRow.locator("a.queue-link .visually-hidden")).toHaveText(/^\u2068Claude Code/);
+  await expect(appRow.locator("a.queue-link .queue-src")).toHaveText(/^\u2068Claude Code/);
   await noOverflow(page);
 });
 
@@ -348,7 +362,7 @@ test("no key answers a permission: queue shortcuts, Alt+digits, Space, y/n send 
 });
 
 test("a queue item from another project opens its own terminal, by its launch id (T027)", async ({ page }) => {
-  test.skip(!HAS_TTYD, "ttyd is not installed here");
+  test.skip(!HAS_TMUX, "tmux is not installed here");
   await signIn(page, "/#/p/harbour"); // the board is viewing harbour
   await page.goto("/#/");
   const mobile = queueItem(page, "atlas", "mobile");
@@ -362,14 +376,14 @@ test("a queue item from another project opens its own terminal, by its launch id
     await page.locator(".queue-detail").getByRole("button", { name: /^Terminal/ }).first().click();
   } else await queueRow(page, "atlas", "mobile").getByRole("button", { name: `Terminal of ${iso("mobile")}` }).click();
   await expect(page).toHaveURL(terminalAt);
-  await expect(page.locator("iframe.terminal-frame")).toHaveAttribute("src", new RegExp(`/term/${card}/`));
-  await page.getByRole("button", { name: "Close terminal" }).click();
+  await expect(page.locator(".terminal-frame")).toHaveAttribute("data-terminal", `card:${card}`);
+  await page.getByRole("button", { name: say("en", "session.conversation"), exact: true }).click();
   // And T on the focused item.
   await page.goto("/#/");
   await mobile.focus();
   await page.keyboard.press("t");
   await expect(page).toHaveURL(terminalAt);
-  await expect(page.locator("iframe.terminal-frame")).toHaveAttribute("src", new RegExp(`/term/${card}/`));
+  await expect(page.locator(".terminal-frame")).toHaveAttribute("data-terminal", `card:${card}`);
 });
 
 test("390: a permission is answered in two taps from Home (T027, SC-001)", async ({ page }, info) => {
@@ -530,7 +544,7 @@ test.describe("no project yet (012 first start)", () => {
       await expect(firstStart(page).getByText(body)).toBeVisible();
       live = false;
       for (const ws of feeds.splice(0)) await ws.close();
-      await expect(page.locator(".header").getByText(say("en", "header.reconnecting"))).toBeVisible();
+      await expect(page.locator(".banners").getByText(say("en", "header.reconnecting"))).toBeVisible();
       await expect(firstStart(page).getByText(say("en", "home.first_body_offline"))).toBeVisible();
       await expect(firstStart(page).getByText(body)).toHaveCount(0);
       await axeClean(page);
@@ -538,18 +552,18 @@ test.describe("no project yet (012 first start)", () => {
     }
   });
 
-  test("the board stands with no project: header, navigation, palette and search (FR-002)", async ({ page }) => {
+  test("the board stands with no project: sidebar, palette and search (FR-002)", async ({ page }) => {
     const errors = crashes(page);
     await signIn(page, "/");
     await expect(firstStart(page)).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Project: / })).toHaveCount(0); // no switcher: nothing to switch
+    await expect(page.locator(".side-project")).toHaveCount(0); // nothing to switch
     await page.keyboard.press("ControlOrMeta+k");
-    await expect(page.getByRole("option", { name: say("en", "home.title") })).toBeVisible();
+    await expect(page.getByRole("option", { name: new RegExp(`^${say("en", "home.title")}`) }).first()).toBeVisible();
     await page.keyboard.press("Escape");
     await page.goto("/-/search?q=anything");
-    await expect(page.locator("header.header")).toBeVisible();
+    await expect(page.locator(".sidebar, .sidebar-open").first()).toBeVisible();
     await page.goto("/-/usage");
-    await expect(page.locator("header.header")).toBeVisible();
+    await expect(page.locator(".sidebar, .sidebar-open").first()).toBeVisible();
     await page.goto("/nowhere");
     await expect(page.getByText(say("en", "home.unknown_project"))).toBeVisible();
     await noOverflow(page);
@@ -591,8 +605,9 @@ test("012: Add project from Home; archive from settings, restore from Archived",
 // before", never "trusted"; Check again asks the service again.
 test("012: Settings → Readiness shows each check and folder with its source and age, and checks again", async ({ page }) => {
   await signIn(page, "/");
+  await sidebar(page);
   await page.getByRole("button", { name: "Account and settings" }).click();
-  await page.getByRole("button", { name: say("en", "readiness.title"), exact: true }).click();
+  await page.getByRole("link", { name: say("en", "readiness.title"), exact: true }).click();
   await expect(page).toHaveURL(/\/-\/readiness$/);
   const main = page.locator("main");
   await expect(main.getByRole("heading", { level: 1, name: say("en", "readiness.title") })).toBeVisible();

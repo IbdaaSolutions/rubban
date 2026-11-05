@@ -7,15 +7,16 @@ import { Ltr, slot, withIslands } from "../components/Ltr";
 import { Modal } from "../components/Modal";
 import { sizeText } from "../components/numbers";
 import { messageTime, relativeAge } from "../components/time";
-import { PaneTerminal } from "./ContextPane";
 import { errorText } from "./ConversationList";
 import { FilesPane } from "./FilesPane";
 import { ROOM, useLive } from "./live";
+import { cardTerminal } from "./terminal/terminalRoutes";
+import { TerminalSurface } from "./terminal/TerminalSurface";
 import { ageSeconds, closeTool, PRS_POLL_MS, safeLink, type OpenTool } from "./workbench";
 
 // 007 US2 to US4 (contracts/board-ui.md, research W4 to W6, W9): a member's PRs & CI, its Memory
-// files and the owner's partner shell, each in the context pane beside a thread at wide widths
-// or over the board (a drawer from 768px, a full-screen sheet on a phone), as Files is. Each says
+// files and the owner's partner shell, each over the board (016: a drawer from 768px, a full-screen
+// sheet on a phone), as Files is. Each says
 // where what it shows came from and when it was read (Constitution V); nothing is kept from
 // before, and nothing is written anywhere.
 
@@ -473,7 +474,7 @@ export function PartnerPane({ tool, variant }: { tool: OpenTool; variant: Varian
         {withIslands(t("workbench.partner.intro", { name: slot("name") }), { name: <Ltr value={name} /> })}
       </p>
       {state.state === "open" ? (
-        <PaneTerminal cardId={state.card} title={t("workbench.partner.frame_title", { name })} onLeave={() => close.current?.focus()} />
+        <PaneTerminal cardId={state.card} title={t("workbench.partner.frame_title", { name })} leaveTo={() => close.current} />
       ) : (
         <>
           <button type="button" className="button" disabled={state.state === "opening" || !project} aria-busy={state.state === "opening"} onClick={open}>
@@ -491,9 +492,22 @@ export function PartnerPane({ tool, variant }: { tool: OpenTool; variant: Varian
   );
 }
 
+/** The partner shell's terminal, by its card. Always left to right and never translated
+ *  (Constitution XI). ``leaveTo``: where Ctrl+] takes focus. */
+function PaneTerminal({ cardId, title, leaveTo }: { cardId: string; title: string; leaveTo: () => HTMLElement | null }) {
+  const { t } = useTranslation();
+  const terminal = cardTerminal(cardId);
+  return (
+    <>
+      <p className="context-note terminal-hint">{t("terminal.leave_hint")}</p>
+      <TerminalSurface termKey={terminal.key} path={terminal.path} title={title} leaveTo={leaveTo} className="context-terminal" />
+    </>
+  );
+}
+
 // --- over the board ------------------------------------------------------------------------------
 
-/** The tool over the board (not beside a thread at wide widths): a drawer from the end side from
+/** The tool over the board: a drawer from the end side from
  *  768px, a full-screen sheet on a phone. Modal: focus stays inside, Escape closes it, and focus
  *  goes back to what opened it. */
 export function ToolDialog({ tool, phone }: { tool: OpenTool; phone: boolean }) {

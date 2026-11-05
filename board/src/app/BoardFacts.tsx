@@ -6,13 +6,12 @@ import { Ltr } from "../components/Ltr";
 import { useTicker } from "../components/ticker";
 import { relativeAge } from "../components/time";
 import { percentText, PLAN_MAX_AGE_S, planAge, planView, resetText, type PlanWindowView } from "../components/usage";
-import { openConsole, useConsoleOffered, useConsoleUnavailable } from "./consoleStore";
 import { useLive } from "./live";
-import { Icon } from "../components/Icon";
 
-// The app footer (005 FR-024): whether the board is connected, Rubban's version, and Claude
-// Code's with whether it meets the recorded minimum (the existing version check). 008 US4: the
-// account-wide plan windows, from the newest status-line sample, with source and age.
+// 016: what the footer used to carry, now in the sidebar foot's menu (the audit): whether the board
+// is connected, Rubban's version, and Claude Code's with whether it meets the recorded minimum (the
+// existing version check). 008 US4: the account-wide plan windows, from the newest status-line
+// sample, with source and age. Banners.tsx surfaces them past their thresholds (FR-032).
 export function useAbout(): About | null {
   const [about, setAbout] = useState<About | null>(null);
   useEffect(() => {
@@ -48,11 +47,9 @@ export function Connection() {
   );
 }
 
-/** The plan windows (008 US4): "5-hour 41% resets 18:47 · Week 12%". Hidden when there is no
- * reading or the newest is older than 6 h, which the board works out itself, with no new event
- * (research U6). A window whose reset time has passed shows "—": it has reset since. */
-export function PlanWindows() {
-  const { t, i18n } = useTranslation();
+/** The plan windows now: hidden (null) when there is no reading or the newest is older than 6 h,
+ * which the board works out itself, with no new event (research U6). */
+export function usePlanNow(): { view: NonNullable<ReturnType<typeof planView>>; age: number; service: number } | null {
   const { plan, serviceNow } = useLive();
   // This device's clock and the service's, read together outside render, at each tick.
   const [clock, setClock] = useState(() => ({ local: Date.now(), service: serviceNow().getTime() }));
@@ -88,6 +85,16 @@ export function PlanWindows() {
   const age = planAge(plan.value, plan.receivedAt, clock.local, service);
   const view = planView(plan.value, age, service);
   if (!view || age === null) return null;
+  return { view, age, service };
+}
+
+/** The plan windows (008 US4): "5-hour 41% resets 18:47 · Week 12%". A window whose reset time has
+ * passed shows "—": it has reset since. */
+export function PlanWindows() {
+  const { t, i18n } = useTranslation();
+  const now = usePlanNow();
+  if (!now) return null;
+  const { view, age, service } = now;
   const source = t("usage.plan.source", { age: relativeAge(age, i18n.language) });
   const locale = i18n.language;
   const one = (label: string, w: PlanWindowView) => {
@@ -130,26 +137,5 @@ export function PlanWindows() {
       {one(t("usage.plan.week"), view.week)}
       <span className="visually-hidden">{source}</span>
     </span>
-  );
-}
-
-export function AppFooter() {
-  const { t } = useTranslation();
-  const about = useAbout();
-  const offered = useConsoleOffered();
-  const missing = useConsoleUnavailable();
-  return (
-    <footer className="app-footer" aria-label={t("footer.versions")}>
-      <Connection />
-      <Versions about={about} />
-      <PlanWindows />
-      {offered && (
-        <button type="button" className="button button-quiet footer-console" onClick={() => openConsole()}>
-          <Icon name="shell" size={16} />
-          <span>{t("console.title")}</span>
-          {missing && <span className="entry-note">{t("console.unavailable_short")}</span>}
-        </button>
-      )}
-    </footer>
   );
 }

@@ -20,8 +20,10 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import shlex
 import shutil
+import signal
 import subprocess
 import time
 import uuid
@@ -112,6 +114,11 @@ def console_server() -> contextlib.AbstractContextManager[None]:
 
 def on_partner_server() -> bool:
     return _server.get() == "partner"
+
+
+def on_server(server: str) -> contextlib.AbstractContextManager[None]:
+    """Every tmux call inside goes to ``server``: "main", "partner" or "console"."""
+    return _on(server)
 
 
 def _base() -> list[str]:
@@ -319,13 +326,71 @@ def windows(session: str) -> list[Window]:
     return out
 
 
+def _end_orphan_clients() -> None:
+    """SIGTERM to control clients of this server with an orphaned viewer's session name: only those,
+    matched on the whole start of the command line this module gave them."""
+    start = " ".join([*_base(), "-C", "new-session", "-s", VIEWER_PREFIX])
+    r = _exec(["ps", "-axww", "-o", "pid=", "-o", "command="])
+    pids: list[int] = []
+    for line in r.stdout.splitlines():
+        pid, _, command = line.strip().partition(" ")
+        command = command.strip()
+        if not pid.isdigit() or not command.startswith(start):
+            continue
+        name = command.removeprefix(start.removesuffix(VIEWER_PREFIX)).partition(" ")[0]
+        if _viewer_orphaned(name):
+            pids.append(int(pid))
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(int(pid), signal.SIGTERM)
+    end = time.monotonic() + 1.0
+    while pids and time.monotonic() < end:
+        pids = [p for p in pids if _running(p)]
+        time.sleep(0.02)
+
+
+def _running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def kill_viewer(viewer: str) -> None:
+    """End one web terminal viewer's own session, after its client left. Gone already: fine."""
+    if viewer.startswith(VIEWER_PREFIX):
+        _run("kill-session", "-t", f"={viewer}", check=False)
+
+
+def kill_orphan_viewers() -> None:
+    """What a service that died without closing its viewers left, on all three servers: called at a
+    service start. A viewer whose service still runs stays. First the clients: under
+    output tmux 3.7c never finishes one whose pipes went (MEASURED: it sits idle, and a server told
+    to exit then waits for it, answering "server exited unexpectedly"; SIGTERM ends it). Then the
+    sessions: Rubban's own name, untagged, with no client."""
+    fmt = _SEP.join(["#{session_name}", "#{session_attached}", f"#{{{TAG_WS}}}"])
+    for server in ("main", "partner", "console"):
+        with _on(server):
+            _end_orphan_clients()
+            r = _run("list-sessions", "-F", fmt, check=False)
+            if r.returncode != 0:
+                continue  # no server, or unreadable: nothing to do now
+            for line in r.stdout.splitlines():
+                name, attached, tag = [*line.split(_SEP), "", ""][:3]
+                if (
+                    name.startswith(VIEWER_PREFIX)
+                    and attached == "0"
+                    and not tag
+                    and _viewer_orphaned(name)
+                ):
+                    kill_viewer(name)
+
+
 def _viewers(name: str) -> list[str]:
-    """On the partner shells' server: the untagged sessions grouped with ``name``, the web
-    terminal's viewers (``view_argv``). They share its window, so while one is left the shell
-    outlives a kill of ``name`` alone. Every session there is Rubban's (never the user's
-    server), and only those of that group are named."""
-    if _server.get() == "main":
-        return []
+    """The untagged sessions grouped with ``name``: viewers. They share its window, so while one
+    is left the program outlives a kill of ``name`` alone. On the partner and console servers every
+    session is Rubban's; on the main server, the user's own, only a web terminal viewer's name."""
+    on_main = _server.get() == "main"
     fmt = _SEP.join(["#{session_name}", "#{session_group}", f"#{{{TAG_WS}}}"])
     r = _run("list-sessions", "-F", fmt, check=False)
     if r.returncode != 0:
@@ -336,13 +401,21 @@ def _viewers(name: str) -> list[str]:
     group = next((g for n, g, _ws in rows if n == name), "")
     if not group:
         return []
-    return [n for n, g, ws in rows if g == group and n != name and not ws]
+    return [
+        n for n, g, ws in rows
+        if g == group and n != name and not ws and (not on_main or n.startswith(VIEWER_PREFIX))
+    ]  # fmt: skip
 
 
 def _kill_with_viewers(name: str) -> None:
-    for viewer in _viewers(name):
-        _run("kill-session", "-t", f"={viewer}", check=False)  # gone already: fine
+    """``name`` first, its viewers after: a viewer's bridge asks tmux whether its session is left as
+    soon as its client ends, and must hear "ended" (4404). Viewers first, about half heard it was
+    still there and retried (MEASURED 2026-11-04, tmux 3.7c, 240 viewers under a flood). No server
+    crash in either order, on 120 cycles of each."""
+    viewers = _viewers(name)  # read first: tmux finds the group by this name
     _run("kill-session", "-t", f"={name}")  # raises if tmux could not kill it
+    for viewer in viewers:
+        _run("kill-session", "-t", f"={viewer}", check=False)  # gone already: fine
 
 
 def kill_owned(workspace: str) -> list[str]:
@@ -382,6 +455,19 @@ def capture(session: str, window: str = CLAUDE_WINDOW, history: int = 200) -> st
     return r.stdout if r.returncode == 0 else None
 
 
+def read_format(target: str, fmt: str) -> str | None:
+    """One format string for ``target``, or None when tmux says no server or "can't find". tmux
+    3.7c exits 0 for many missing targets (MEASURED), with other fields or blanks, so a caller
+    checks the answer itself. TmuxError when tmux could not be read: that is unknown, never
+    "ended" (Principle V)."""
+    r = _run("display-message", "-p", "-t", target, fmt, check=False)
+    if r.returncode == 0:
+        return r.stdout
+    if _no_server(r) or "can't find" in r.stderr:
+        return None
+    raise TmuxError("tmux_failed", r.stderr.strip())
+
+
 def paste(session: str, text: str, window: str = CLAUDE_WINDOW) -> None:
     """Deliver text as one bracketed paste (research E16: a paste never answers a dialog)."""
     buf = f"rubban-{uuid.uuid4().hex}"  # unique per paste: tmux buffers are server-wide
@@ -411,22 +497,58 @@ def press_up(session: str, window: str = CLAUDE_WINDOW) -> None:
     _run("send-keys", "-t", f"={session}:={window}", "Up")
 
 
-def leave_copy_mode(session: str, workspace: str, window: str = CLAUDE_WINDOW) -> bool:
-    """Take a window of a session Rubban started for ``workspace`` out of tmux copy mode, so the
-    next key reaches the program again (010 FR-020: a wheel enters copy mode, typing returns to
-    the prompt). Only when its pane is in copy mode now (``#{pane_mode}``); a session that is not
-    Rubban's, or a pane in no mode or another mode, is left alone. ``send-keys -X`` gives copy
-    mode a command and never types into the program; out of a mode it is refused ("not in a
-    mode") and sends nothing (MEASURED, plan.md). No key binding or option is changed: tmux's
-    key tables are the whole server's, and the server is the user's own. True when it left."""
-    s = find(session)
-    if s is None or s.workspace != workspace:
-        return False
-    target = f"={session}:={window}"
-    r = _run("display-message", "-p", "-t", target, "#{pane_mode}", check=False)
-    if r.returncode != 0 or r.stdout.strip() != "copy-mode":
-        return False
-    return _run("send-keys", "-t", target, "-X", "cancel", check=False).returncode == 0
+# A web terminal viewer's own session. Untagged, so never counted as one Rubban started.
+VIEWER_PREFIX = "rubview_"
+# The most bytes one input line carries. A frame of up to 64 KiB becomes several lines, in order.
+INPUT_CHUNK = 1024
+_PANE_ID = re.compile(r"%[0-9]+")
+# ``pause-after``: seconds of output a control client may fall behind before tmux pauses that pane
+# for it alone (MEASURED 2026-11-04, 3.7c: a reader stalled 3 s under a flood gets ``%pause``, the
+# server's memory stayed under 10 MB and the program kept running).
+PAUSE_AFTER_SECONDS = 2
+
+
+def input_lines(pane: str, data: bytes) -> list[str]:
+    """What a signed-in person typed, as control-mode lines for one pane the service chose. The
+    only place a terminal's bytes become a tmux command: every byte is hex (``-H``), so nothing a
+    browser sends can be read as a command, a target or a flag (016 FR-017, FR-018). Called only
+    for a person's own frame (tests/safety/test_launch_modes.py); it presses nothing by itself."""
+    if not _PANE_ID.fullmatch(pane):
+        raise ValueError("not a pane id")
+    lines: list[str] = []
+    for start in range(0, len(data), INPUT_CHUNK):
+        hexed = data[start : start + INPUT_CHUNK].hex(" ")
+        lines.append(f"send-keys -t {pane} -H {hexed}")
+    return lines
+
+
+def viewer_name() -> str:
+    """Carries this service's pid, so another service's start knows the viewer is not an orphan."""
+    return f"{VIEWER_PREFIX}{os.getpid()}_{uuid.uuid4().hex[:12]}"
+
+
+def _viewer_orphaned(name: str) -> bool:
+    """The service that named this viewer has gone. Another Rubban on this tmux server keeps its."""
+    pid, tagged, _ = name.removeprefix(VIEWER_PREFIX).partition("_")
+    return not (tagged and pid.isdigit() and _running(int(pid)))
+
+
+def control_argv(session: str, window: str, viewer: str) -> list[str]:
+    """One viewer's control-mode client (016), on the server this thread or task is on (main,
+    partner or console), on its own untagged session ``viewer`` grouped with ``session``, so it has
+    its own current window. It starts with ``ignore-size``, and the bridge lifts that for the
+    viewer that sets the session's size.
+
+    Never ``destroy-unattached`` here: tmux 3.7c then destroys the session of a control client that
+    is still leaving, and the server dies on a null pointer when that client is lost, with every
+    session on it (MEASURED 2026-11-04, specs/016 research.md). The bridge ends the session itself
+    once the client is gone (``kill_viewer``); a service start clears what a crash left
+    (``kill_orphan_viewers``)."""
+    return [
+        *_base(), "-C", "new-session", "-s", viewer, "-t", f"={session}",
+        ";", "select-window", "-t", f":={window}",
+        ";", "refresh-client", "-f", f"ignore-size,pause-after={PAUSE_AFTER_SECONDS}",
+    ]  # fmt: skip
 
 
 def view_argv(session: str, window: str = CLAUDE_WINDOW) -> list[str]:

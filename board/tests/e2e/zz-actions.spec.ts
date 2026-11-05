@@ -3,7 +3,7 @@
 // projects run one after another, in that order), so every other test sees the seeded state.
 import { expect, test, type Page } from "@playwright/test";
 
-import { axeClean, HAS_TTYD, hook, iso, paneText, PASSWORD, prefer, rewriteCards, say, sayCount, settled, signIn } from "./demo";
+import { axeClean, HAS_TMUX, hook, iso, paneText, PASSWORD, prefer, rewriteCards, say, sayCount, settled, signIn } from "./demo";
 
 const tile = (page: Page, name: string) => page.locator("li.tile", { has: page.locator(`h3[id="tile-${name}"]`) });
 type Card = { id: string; name: string; permission: { request: string; digest: string } | null };
@@ -19,6 +19,12 @@ test.beforeEach(async ({ page }, info) => {
 // 007 K2 (T313): two notes pinned on studio's promo.png, then Send: one message in the thread lists
 // both, with their positions; nothing reaches the session before the press. Runs first here,
 // before anything restarts studio.
+/** A session's facts, from its head's menu (016). */
+async function openFacts(page: Page): Promise<void> {
+  await page.locator(".thread-head").getByRole("button", { name: say("en", "thread.more") }).click();
+  await page.getByRole("button", { name: say("en", "statusbar.label") }).click();
+}
+
 test("007 K2: two notes on the image go to studio as one message, only when Send is pressed", async ({ page }) => {
   const writes: string[] = [];
   page.on("request", (r) => {
@@ -29,7 +35,8 @@ test("007 K2: two notes on the image go to studio as one message, only when Send
   const log = page.getByRole("log", { name: `Conversation with ${iso("studio")}` });
   await expect(log).toBeVisible();
   const before = await log.locator(".message-mine").count();
-  await page.getByRole("toolbar", { name: `Tools for ${iso("studio")}` }).getByRole("button", { name: "Files", exact: true }).click();
+  await page.locator(".thread-head").getByRole("button", { name: say("en", "thread.more") }).click();
+  await page.locator(".thread-head .menu-panel").getByRole("button", { name: "Files", exact: true }).click();
   const pane = page.getByRole("region", { name: `Files · ${iso("studio")}` });
   await pane.getByRole("list", { name: "out/promo.png" }).locator("button.files-row").first().click();
   const notes = page.locator(".file-notes");
@@ -83,7 +90,8 @@ test("Show cost off in Project settings hides the cost estimate everywhere (008 
   try {
     await page.goto("/#/p/harbour/t/studio");
     await page.reload(); // a fresh live feed, so the cards carry the new setting
-    const bar = page.locator(".statusbar");
+    await openFacts(page);
+    const bar = page.locator("dialog.statusbar-sheet");
     await expect(bar.getByRole("meter", { name: "Context" })).toBeVisible();
     await expect(bar.locator("dt", { hasText: /^Claude Code's estimate$/ })).toHaveCount(0);
     await expect(bar).not.toContainText("$");
@@ -101,28 +109,24 @@ test("Show cost off in Project settings hides the cost estimate everywhere (008 
 
 // 005 T041: from each surface, one click reaches the real session.
 test("Terminal from a tile, a queue item and the context pane opens that session (T041)", async ({ page }) => {
-  test.skip(!HAS_TTYD, "ttyd is not installed here");
+  test.skip(!HAS_TMUX, "tmux is not installed here");
   await signIn(page, "/#/p/harbour");
   const ids = Object.fromEntries((await cardsOf(page, "harbour")).map((c) => [c.name, c.id]));
   await tile(page, "studio").getByRole("button", { name: `Terminal of ${iso("studio")}` }).click();
   await expect(page).toHaveURL(new RegExp(`/harbour/agents/studio/terminal\\?card=${ids.studio}$`));
-  await expect(page.locator("iframe.terminal-frame")).toBeVisible();
-  await page.getByRole("button", { name: "Close terminal" }).click();
+  await expect(page.locator(".terminal-frame")).toBeVisible();
+  await page.getByRole("button", { name: say("en", "session.conversation"), exact: true }).click();
   await page.goto("/#/");
   const infra = page.locator(".queue li.queue-item", { has: page.locator('a.queue-link[data-project="harbour"][data-thread="infra"]') });
   await infra.getByRole("button", { name: `Terminal of ${iso("infra")}` }).click();
   await expect(page).toHaveURL(new RegExp(`/harbour/agents/infra/terminal\\?card=${ids.infra}$`));
-  await expect(page.locator("iframe.terminal-frame")).toBeVisible();
-  await page.getByRole("button", { name: "Close terminal" }).click();
-  // The context pane (shown from the header) opens it in place, never by itself (research R7).
+  await expect(page.locator(".terminal-frame")).toBeVisible();
+  await page.getByRole("button", { name: say("en", "session.conversation"), exact: true }).click();
+  // The head's switch opens that session's own, in the main area, never by itself (research R7).
   await page.goto("/#/p/harbour/t/studio");
-  await page.locator(".thread-head").getByRole("button", { name: say("en", "context.open") }).click();
-  const pane = page.locator("aside.context");
-  await expect(pane.locator("iframe")).toHaveCount(0);
-  await pane.getByRole("button", { name: "Terminal", exact: true }).click();
-  await expect(pane.locator("iframe.context-terminal")).toHaveAttribute("src", `/term/${ids.studio}/`);
-  await pane.getByRole("button", { name: "Close terminal" }).click();
-  await expect(pane.locator("iframe")).toHaveCount(0);
+  await expect(page.locator(".terminal-surface")).toHaveCount(0);
+  await page.locator("#open-terminal").click();
+  await expect(page.locator(".thread-terminal .terminal-surface")).toHaveAttribute("data-terminal", `card:${ids.studio}`);
 });
 
 test("each part of the session control says why it cannot open: terminal off, no Remote Control (T041)", async ({ page }) => {
@@ -131,13 +135,8 @@ test("each part of the session control says why it cannot open: terminal off, no
     if (c.name === "studio") Object.assign(c, { terminal_state: "off", terminal_available: false, remote_control: null });
   });
   await signIn(page, "/#/p/harbour");
-  for (const [path, control, pane] of [
-    ["/#/p/harbour", () => tile(page, "studio").locator(".session-control"), false],
-    ["/#/p/harbour/t/studio", () => page.locator(".thread-head .session-control"), false],
-    ["/#/p/harbour/t/studio", () => page.locator("aside.context .session-control"), true], // shown from the header
-  ] as const) {
+  for (const [path, control] of [["/#/p/harbour", () => tile(page, "studio").locator(".session-control")]] as const) {
     await page.goto(path);
-    if (pane) await page.locator(".thread-head").getByRole("button", { name: say("en", "context.open") }).click();
     const terminal = control().getByRole("button", { name: /Terminal/ });
     await expect(terminal).toHaveAttribute("aria-disabled", "true");
     await expect(terminal).toHaveAccessibleDescription(say("en", "terminal.off"));
@@ -179,8 +178,8 @@ test("Restart asks first, and warns that a working session's turn is cut off (00
     if (c.name === "studio") Object.assign(c, { lane: "working", compact_block_reason: "working" });
   });
   await signIn(page, "/#/p/harbour/t/studio");
-  await page.locator(".session-strip > .status-fold").click(); // unfolded: Compact and Restart
-  const bar = page.locator(".session-panel");
+  await openFacts(page); // its facts: Compact and Restart
+  const bar = page.locator("dialog.statusbar-sheet");
   const compact = bar.getByRole("button", { name: "Compact", exact: true });
   await expect(compact).toHaveAttribute("aria-disabled", "true");
   await expect(compact).toHaveAccessibleDescription(say("en", "statusbar.compact_blocked.working"));
@@ -196,8 +195,8 @@ test("Restart asks first, and warns that a working session's turn is cut off (00
 
 test("Compact asks first, then says it was sent (006 US4)", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/studio"); // its turn ended: Compact may be pressed
-  await page.locator(".session-strip > .status-fold").click();
-  const bar = page.locator(".session-panel");
+  await openFacts(page);
+  const bar = page.locator("dialog.statusbar-sheet");
   await bar.getByRole("button", { name: "Compact", exact: true }).click();
   const confirm = page.getByRole("dialog", { name: "Compact" });
   await expect(confirm).toContainText(say("en", "statusbar.compact_confirm", { name: "studio", command: COMPACT }));
@@ -232,7 +231,9 @@ test("a locked conversation's message box is off, says who locked it, and Unlock
   await expect(composer.getByRole("button", { name: say("en", "attach.button") })).toHaveAttribute("aria-disabled", "true");
   await composer.getByRole("button", { name: "Unlock", exact: true }).click();
   await expect(line).toHaveCount(0, { timeout: 10_000 });
-  await expect(page.getByRole("toolbar").getByRole("button", { name: "Lock", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await page.locator(".thread-head").getByRole("button", { name: say("en", "thread.more") }).click();
+  await expect(page.locator(".thread-head .menu-panel").getByRole("button", { name: "Lock", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Escape");
 });
 
 test("Allow once answers that one request in the real session, once (FR-101, FR-102)", async ({ page }) => {
@@ -279,7 +280,7 @@ test("start after stopping the holder, stop it, and a related one for what canno
   await signIn(page, "/#/p/harbour/history/infra"); // the History view offers it too
   const [first] = await running();
   expect(first).toBeTruthy();
-  await page.getByRole("button", { name: "New conversation", exact: true }).click();
+  await page.getByRole("main").getByRole("button", { name: "New conversation", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: /New conversation with/ });
   await dialog.getByRole("button", { name: "Start", exact: true }).click();
   // 011 FR-020: infra already runs (its seeded conversation): switch it here, which stops that
@@ -418,7 +419,7 @@ test("start in its own copy beside the running one, then stop it: the copy is yo
   await signIn(page, "/#/p/harbour/history/studio");
   const main = (await items()).find((i) => i.running && i.worktree === null);
   expect(main).toBeTruthy(); // studio's own folder stays held by its running conversation
-  await page.getByRole("button", { name: "New conversation", exact: true }).click();
+  await page.getByRole("main").getByRole("button", { name: "New conversation", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: /New conversation with/ });
   await dialog.getByRole("radio", { name: /In its own copy/ }).check();
   await dialog.getByLabel("Copy name").fill("e2e-copy");
@@ -449,9 +450,9 @@ test("start in its own copy beside the running one, then stop it: the copy is yo
 // folder, and each says so in the roster and above its message box, naming the other.
 test("run an agent alongside its thread in another conversation: the shared folder is said (011)", async ({ page }) => {
   await signIn(page, "/harbour/HA-1?pane=open");
-  const roster = page.locator("nav.threads section.roster");
+  const roster = page.locator(".sidebar-scroll .side-conversation-group.is-current, .sidebar-scroll section:has(#side-agents)");
   await roster.getByRole("button", { name: "Show all agents" }).click();
-  await roster.locator("li.roster-item", { hasText: "app" }).getByRole("button", { name: `Add ${iso("app")} to this conversation` }).click();
+  await roster.locator("li.side-row", { hasText: "app" }).getByRole("button", { name: `Add ${iso("app")} to this conversation` }).click();
   const dialog = page.getByRole("dialog", { name: say("en", "choice.title", { name: "app" }) });
   await dialog.getByRole("button", { name: say("en", "choice.alongside") }).click();
   // Before it starts: the threads already there, and a confirmation (FR-023).
@@ -459,10 +460,10 @@ test("run an agent alongside its thread in another conversation: the shared fold
   await expect(shared).toContainText(say("en", "shared_start.body"));
   await shared.getByRole("button", { name: say("en", "shared_start.confirm") }).click();
   await expect(dialog).toHaveCount(0, { timeout: 20_000 });
-  const row = roster.locator("li.roster-item:not(.is-outside)", { hasText: "app" });
-  await expect(row.locator(".roster-thread bdi")).toHaveText("HA-1-app", { timeout: 15_000 });
-  await expect(row.locator(".shared-note")).toBeVisible({ timeout: 15_000 });
-  await row.locator("a.roster-row").click();
+  const row = roster.locator("li.side-row.is-sub", { hasText: "app" });
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await expect(row.locator("a.side-link")).toHaveAttribute("href", /HA-1-app/, { timeout: 15_000 });
+  await row.locator("a.side-link").click();
   const note = page.locator("form.composer .shared-full");
   await expect(note).toContainText(/HA-\d+/, { timeout: 15_000 }); // app's thread in its other conversation
   await expect(note.locator("bdi").first()).not.toHaveText("HA-1-app");
@@ -560,7 +561,7 @@ test("a lead plan with two members: each starts its own linked plan conversation
       expect(r.status(), member).toBe(202);
     }
   }
-  await page.getByRole("button", { name: "New conversation", exact: true }).click();
+  await page.getByRole("main").getByRole("button", { name: "New conversation", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New conversation with the lead" });
   await expect(dialog.getByRole("checkbox")).toHaveCount(0); // Normal: no members to name
   await dialog.getByRole("radio", { name: /Plan first/ }).check();
@@ -622,7 +623,7 @@ test("012: the danger zone deletes nothing on a wrong word or password; delete r
     expect((await answer).status()).toBe(403);
     await expect(section.getByRole("alert")).toHaveText(say("en", "errors.bad_password"));
   }
-  await expect(page.locator("header.header")).toBeVisible(); // still signed in: nothing was reset
+  await expect(page.locator(".sidebar")).toBeVisible(); // still signed in: nothing was reset
   const purge = main.getByRole("region", { name: say("en", "danger.purge.title") });
   await purge.getByLabel(say("en", "danger.password")).fill(PASSWORD);
   await purge.getByLabel(say("en", "danger.type_word", { word: say("en", "danger.confirm_word") })).fill(say("en", "danger.confirm_word"));

@@ -71,6 +71,9 @@ FILE_EXTENSIONS = {
     "lock",
 }
 ALLOW_MARKER = "private-data: allow"
+# This repository's own public URL: not a private name, whatever the local denylist holds. The
+# changelog's generated links use it. Only this exact prefix; the bare name still counts.
+OWN_PUBLIC_URL = "github.com/ibdaasolutions/rubban"  # private-data: allow
 EMPTY_DENYLIST_MARKER = "# rubban: no private names"
 DOC_NETS = [
     ipaddress.ip_network(n)
@@ -160,7 +163,7 @@ def scan_text(text: str, denylist: list[str]) -> list[str]:
             if not m.group(0).startswith("example.")
         )
         findings.extend(f"{n}: Claude Code session link" for _ in SESSION_URL.finditer(line))
-        low = line.lower()
+        low = line.lower().replace(OWN_PUBLIC_URL, "")
         findings.extend(f"{n}: denylisted private name" for name in denylist if name.lower() in low)
     return findings
 

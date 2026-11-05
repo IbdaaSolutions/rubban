@@ -176,11 +176,12 @@ export function Deck({ layout, owner }: { layout: Layout; owner: boolean }) {
     </section>
   );
 
-  // A phone shows the deck alone: the project's name is its page heading, for assistive tech
-  // (the header already shows it).
-  if (layout === "phone")
+  // A phone, or a project with no lead, shows the deck alone: the project's name is its page
+  // heading, for assistive tech (the sidebar already shows it).
+  const alone = layout === "phone" || lead?.enabled === false;
+  if (alone)
     return (
-      <div className="deck-view">
+      <div className="deck-view deck-view-alone">
         <h1 className="visually-hidden">{project ? <Ltr value={project} /> : t("deck.team")}</h1>
         {deck}
       </div>
@@ -188,11 +189,7 @@ export function Deck({ layout, owner }: { layout: Layout; owner: boolean }) {
   return (
     <div className="deck-view">
       <div className="deck-lead">
-        {lead?.enabled === false ? (
-          <p className="empty">{t("deck.lead_disabled")}</p>
-        ) : (
-          <Thread key={`${project}-room`} thread={ROOM} variant="room-column" />
-        )}
+        <Thread key={`${project}-room`} thread={ROOM} variant="room-column" />
       </div>
       {deck}
     </div>

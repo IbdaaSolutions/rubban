@@ -1,0 +1,23 @@
+/* FR-012: the symbol-font glyphs of a status line (Powerline, Octicons, some Font Awesome and
+   Material icons), in the terminal's own chunk: the file is fetched when a terminal first opens.
+   Licences and how it was made: fonts/NOTICE.md. */
+@font-face {
+  font-family: "Rubban Terminal Symbols";
+  src: url("./fonts/symbols-nerd-font-mono-subset.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+2630, U+23FB-23FE, U+2B58, U+2665, U+26A1, U+E0A0-E0A3, U+E0B0-E0D7, U+F400-F533,
+    U+F000-F0FF, U+F120, U+F121, U+F126, U+F128-F12A, U+F132, U+F13A, U+F15B, U+F17A, U+F179, U+F17C,
+    U+F1C0, U+F1D2, U+F1D3, U+F1EB, U+F1F8, U+F2DB, U+E718, U+E725-E729, U+E70F, U+E711, U+E712,
+    U+E73C, U+E7A8, U+E626, U+F02A2, U+F062C, U+F0150, U+F035B, U+F0EE0, U+F024B, U+F0079-F008E,
+    U+F0493, U+F0219, U+F09D1, U+F05A9, U+F0241, U+F0E7A, U+F0237, U+F12A4, U+F0996, U+F06A9, U+F0CA8,
+    U+F0674, U+F051F, U+F015A, U+F00E7, U+F01A7, U+F0599, U+F0425, U+F0026, U+F012C, U+F0156,
+    U+F1801, U+F0035, U+F0032, U+F0372, U+F033D, U+F08C7, U+F08DA, U+F08DB, U+F08E0, U+F08ED,
+    U+F043F, U+F0548, U+F02CA, U+F061A, U+F0954, U+F0399, U+F0320, U+F1617, U+F0868, U+F10FE,
+    U+F1062, U+F0E0F, U+F0805, U+F02AD, U+F0B37, U+F031E, U+F06E6, U+F07D3, U+F0D2D, U+F031F,
+    U+F08B1, U+F06E5, U+F0770, U+F02DC, U+F033E, U+F033F, U+F03EB, U+F062D, U+F0774, U+F04F9,
+    U+F0028, U+F05E0, U+F0159, U+F02FC, U+F02D7, U+F0450, U+F04E6, U+F005D, U+F0045, U+F0142,
+    U+F0141, U+F05AA, U+F091F, U+F0922, U+F0925, U+F0928, U+F092E, U+F00AF, U+F06A5, U+F057E,
+    U+F0581, U+F075F, U+F04C5, U+F029A, U+F0238, U+F050F, U+F13AB, U+F00ED, U+F0004, U+F0361,
+    U+F04CE, U+F02D1, U+F018D, U+F0174, U+F0214, U+F0531, U+F03D6, U+F01E7, U+F015F, U+F01BC,
+    U+F140B;
+}

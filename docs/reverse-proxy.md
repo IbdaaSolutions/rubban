@@ -54,10 +54,22 @@ sent. Rubban then reads them only from the hop it trusts.
 
 ## WebSockets
 
-Two paths upgrade to WebSocket and must not be buffered:
+Three paths upgrade to WebSocket and must not be buffered:
 
 - `/api/v1/live`: the board's live feed
-- `/term/<card>/ws`: the web terminal, when enabled
+- `/term/<card>/ws`: the web terminal, when enabled (one socket per open terminal view)
+- `/console/ws`: the rub console, when both `[console]` and `[terminal]` are enabled (owner only)
+
+These are the only terminal routes. There are no terminal pages: no `/term/<card>/` HTML, assets
+or other HTTP routes exist, so nothing but the upgrade needs a rule. Everything else is the
+board's ordinary pages and `/api/v1/...` calls (the console's own calls, `/api/v1/console`, are
+ordinary HTTP).
+
+The terminal sockets carry binary frames both ways (typed bytes up, terminal output down) plus
+small JSON text frames. Pass them untouched: no compression rewriting, no frame size limit under
+64 KiB (a larger frame from the browser makes Rubban close the socket), and no idle timeout shorter
+than a typing pause. Close codes 4401 (signed out), 4403 (forbidden) and 4404 (session ended) tell
+the board not to reconnect; the board reconnects by itself after other closes.
 
 Pass `Upgrade` and `Connection`, disable response buffering, and allow long-lived connections.
 Rubban checks `Origin` on every upgrade, so the browser must reach the board under the host your
@@ -105,14 +117,16 @@ map $http_upgrade $connection_upgrade { default upgrade; '' close; }
 
 ## The terminal
 
-The in-browser terminal (`[terminal] enabled = true`, needs ttyd) attaches to the real tmux
-session. Anyone signed in to the board can then type into your sessions and your shell. It is
-**off by default**. While it is off, every `/term/` URL answers 404 and cards offer no terminal.
+The in-browser terminal (`[terminal] enabled = true`; it needs only tmux) is the board's own
+terminal, joined to the real tmux session. Anyone signed in to the board can then type into your
+sessions and your shell. It is **off by default**. While it is off, no terminal socket is
+accepted and cards offer no terminal.
 
-When on, Rubban starts one ttyd per session on demand. ttyd listens only on a Unix socket inside
-Rubban's owner-only runtime folder, never on a TCP port. Rubban proxies to it after sign-in,
-authorisation and the `Origin` check. Terminal connections close when the sign-in ends, and idle
-ttyd processes stop after `idle_minutes`.
+When on, each terminal socket gets one tmux control-mode client in the service. No other process
+listens anywhere: there is no helper server, no Unix socket and no TCP port besides the board's.
+Every socket passes the `Origin` check, sign-in, authorisation and the access gate before it gets a
+client, and closes when the sign-in ends. The browser can send only typed bytes and a size wish,
+never a tmux command. `idle_minutes` now applies to the rub console only.
 
 ## Checking your setup
 

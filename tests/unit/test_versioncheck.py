@@ -28,19 +28,12 @@ from rubban.service import readiness as rd
         ("tmux", "tmux 3.7c", vc.Status.OK),
         ("tmux", "tmux 3.5a", vc.Status.TOO_OLD),
         ("tmux", "tmux next-3.8", vc.Status.OK),
-        ("ttyd", "ttyd version 1.7.7-unknown", vc.Status.OK),
-        ("ttyd", "ttyd version 1.6.3", vc.Status.TOO_OLD),
         ("claude", "garbage", vc.Status.UNPARSEABLE),
         ("claude", None, vc.Status.MISSING),
     ],
 )
 def test_evaluate(tool: str, output: str | None, status: vc.Status) -> None:
     assert vc.evaluate(tool, output).status is status
-
-
-def test_ttyd_is_optional() -> None:
-    assert vc.evaluate("ttyd", None).optional
-    assert not vc.evaluate("claude", None).optional
 
 
 def test_auth_status_reads_only_logged_in() -> None:
@@ -200,18 +193,6 @@ def test_readiness_tool_that_hangs_fails_or_babbles_is_unknown(
     assert agents["tmux"]["result"] == "unknown"
     (bindir / "tmux").chmod(0o644)  # on PATH but not runnable: which() skips it -> missing
     assert _checks(rd.readiness(locs, _service()), "agents")["tmux"]["result"] == "missing"
-
-
-def test_readiness_ttyd_only_when_the_terminal_is_on(locs: paths.Locations, bindir: Path) -> None:
-    _tool(bindir, "ttyd", 'echo "ttyd version 1.7.7-abc"')
-    off = rd.readiness(locs, _service())
-    assert [g["group"] for g in off["groups"]] == ["board", "agents"]
-    on = rd.readiness(locs, _service(terminal={"enabled": True}))
-    assert [g["group"] for g in on["groups"]] == ["board", "agents", "terminal"]
-    assert _checks(on, "terminal")["ttyd"]["result"] == "found"
-    (bindir / "ttyd").unlink()
-    gone = rd.readiness(locs, _service(terminal={"enabled": True}))
-    assert _checks(gone, "terminal")["ttyd"]["result"] == "missing"
 
 
 @pytest.mark.parametrize(

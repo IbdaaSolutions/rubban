@@ -214,7 +214,7 @@ def test_partner_shells_live_on_their_own_tmux_server(  # 007 review P1
         window="claude", argv=["sleep", "30"],
     )  # fmt: skip
     conn = db.connect(locs.database)
-    opened = partner.open_shell(locs, conn, ws, ws.members[0])
+    partner.open_shell(locs, conn, ws, ws.members[0])
     name = partner.session_name("demo", "api")
     main = ["tmux", "-L", tmux_socket, "-f", os.devnull]
     # What a member terminal's client could reach: only the main server's sessions.
@@ -235,14 +235,11 @@ def test_partner_shells_live_on_their_own_tmux_server(  # 007 review P1
     assert [s.name for s in tmux.list_sessions()] == ["rub_demo_api"]
     assert tmux.find(name) is None
     # The partner terminal's viewer is on the partner server; a member's on the main one.
-    from rubban.store import repo
-
-    launch = repo.get_launch(conn, opened.card)
-    assert launch is not None
-    view = partner.view_argv(launch)
+    with tmux.on_server("partner"):
+        view = tmux.control_argv(name, "sh", "rubview_x")
     assert view[view.index("-L") + 1] == tmux.partner_socket()
-    assert tmux.view_argv("rub_demo_api")[tmux.view_argv("rub_demo_api").index("-L") + 1] == (
-        tmux_socket)  # fmt: skip
+    member = tmux.control_argv("rub_demo_api", "claude", "rubview_x")
+    assert member[member.index("-L") + 1] == tmux_socket
     assert partner.open_shell(locs, conn, ws, ws.members[0]).reused  # found where it lives
     # kill_owned (project stop) covers both servers; the member's kill never the partner's.
     assert not tmux.kill_session(name, "demo")

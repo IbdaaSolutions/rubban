@@ -10,7 +10,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from rubban import paths
 from rubban.config import models as cfg
-from rubban.service.terminal import TerminalProxy
+from rubban.service.terminal import Terminals
 from tests.contract.conftest import Env, make_env
 
 BOARD = "http://testserver"  # the test client addresses WebSockets to host "testserver"
@@ -112,63 +112,68 @@ def test_terminal_is_404_for_everyone_when_disabled(env: Env) -> None:
     assert cards[0]["terminal_state"] == "off"
 
 
-def test_terminal_enabled_without_ttyd_says_missing(
-    locs: paths.Locations, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_terminal_socket_contract(locs: paths.Locations, tmp_path: Path, tmux_socket: str) -> None:
+    """016 wire contract and FR-016: the checks come first and start nothing; then image and live,
+    junk text ignored, a key reaches the real session, an oversized frame closes, and an ended
+    sign-in closes with 4401. A socket on a launch that is not there says 4404."""
     from fastapi.testclient import TestClient
 
-    from rubban.service import terminal as term_mod
+    from rubban.launch import tmux
     from rubban.service.app import create_app
+    from rubban.service.termbridge import MAX_INPUT_FRAME
 
-    monkeypatch.setattr(term_mod.shutil, "which", lambda _name: None)
+    del tmux_socket
     e = make_env(locs, tmp_path, cfg.Service.model_validate({"terminal": {"enabled": True}}))
-    e.board.terminal = TerminalProxy(locs.runtime, 15)
+    (tmp_path / "ws" / "api").mkdir(parents=True, exist_ok=True)
+    tmux.create_session(name="rub_demo_api", workspace="demo", member="api",
+                        cwd=tmp_path / "ws" / "api", window="claude", argv=["cat"])  # fmt: skip
+    e.board.terminal = Terminals()
     client = TestClient(create_app(e.board), base_url=BOARD)
-    e.login(client=client)
-    (card,) = client.get("/api/v1/cards").json()["cards"]
-    assert card["terminal_available"] is False and card["terminal_state"] == "missing"
+    url = f"/term/{e.launch_id}/ws?cols=100&rows=30"
 
-    # Opening it anyway gets a stable code, never a bare 500 (akhiq T090 cycle 4 W5).
-    def no_ttyd(*_a: object, **_k: object) -> object:
-        raise FileNotFoundError("ttyd")
+    def refused(headers: dict[str, str], where: str = url) -> int:
+        with pytest.raises(WebSocketDisconnect) as exc, client.websocket_connect(
+            where, headers=headers) as ws:  # fmt: skip
+            ws.receive_bytes()
+        return exc.value.code
 
-    monkeypatch.setattr(term_mod.subprocess, "Popen", no_ttyd)
-    r = client.get(f"/term/{e.launch_id}/")
-    assert r.status_code == 503 and r.json()["error"]["code"] == "terminal_unavailable"
-    with (
-        pytest.raises(WebSocketDisconnect) as exc,
-        client.websocket_connect(f"/term/{e.launch_id}/ws", headers={"origin": BOARD}) as ws,
-    ):
-        ws.receive_bytes()
-    assert exc.value.code == 1011
+    assert refused({"origin": "http://evil.test"}) == 4403
+    assert refused({"origin": BOARD}) == 4401
+    assert [s.name for s in tmux.list_sessions()] == ["rub_demo_api"]  # no viewer was started
+    csrf = e.login(client=client)
+    assert refused({"origin": BOARD}, "/term/nope/ws") in (4403, 4404)
+    assert client.get(f"/term/{e.launch_id}/").status_code == 404  # no pages any more
 
+    def open_view(ws: WebSocketTestSession) -> None:
+        assert ws.receive_json() == {"t": "reset"}
+        assert ws.receive_json() == {"t": "size", "cols": 100, "rows": 30, "mine": True}
+        while ws.receive().get("text") != '{"t": "live"}':
+            pass
 
-def test_terminal_requires_session_and_origin_when_enabled(
-    locs: paths.Locations, tmp_path: Path
-) -> None:
-    e = make_env(locs, tmp_path, cfg.Service.model_validate({"terminal": {"enabled": True}}))
-    e.board.terminal = TerminalProxy(locs.runtime, 15)
-    from fastapi.testclient import TestClient
-
-    from rubban.service.app import create_app
-
-    client = TestClient(create_app(e.board), base_url=BOARD)
-    assert client.get(f"/term/{e.launch_id}/").status_code == 401  # before any proxying
-    with (
-        pytest.raises(WebSocketDisconnect) as exc,
-        client.websocket_connect(
-            f"/term/{e.launch_id}/ws", headers={"origin": "http://evil.test"}
-        ) as ws,
-    ):
-        ws.receive_bytes()
-    assert exc.value.code == 4403
-    with (
-        pytest.raises(WebSocketDisconnect) as exc,
-        client.websocket_connect(f"/term/{e.launch_id}/ws", headers={"origin": BOARD}) as ws,
-    ):
-        ws.receive_bytes()
-    assert exc.value.code == 4401
-    assert e.board.terminal.procs == {}  # nothing was started for an unauthenticated request
+    with client.websocket_connect(url, headers={"origin": BOARD}) as ws:
+        open_view(ws)
+        for junk in ("not json", '{"t":"size","cols":1,"rows":5}', '{"t":"other"}', "[]",
+                     '{"t":"size","cols":true,"rows":5}'):  # fmt: skip
+            ws.send_text(junk)
+        ws.send_bytes(b"rubban-typed\r")
+        seen = b""
+        while b"rubban-typed" not in seen:  # echoed by the real session's `cat`
+            seen += ws.receive().get("bytes") or b""
+        ws.send_bytes(b"x" * (MAX_INPUT_FRAME + 1))
+        with pytest.raises(WebSocketDisconnect) as exc:
+            while True:
+                ws.receive_bytes()
+        assert exc.value.code == 1009
+    with client.websocket_connect(url, headers={"origin": BOARD}) as ws:
+        open_view(ws)
+        assert (
+            client.post("/api/v1/auth/logout", headers={"x-rubban-csrf": csrf}).status_code == 200
+        )
+        with pytest.raises(WebSocketDisconnect) as exc:
+            while True:
+                ws.receive_bytes()
+        assert exc.value.code == 4401
+    assert refused({"origin": BOARD}) == 4401
 
 
 def test_expired_session_live_socket_is_closed_by_broadcast(env: Env) -> None:
@@ -277,68 +282,3 @@ def test_a_frame_that_is_not_the_live_protocol_closes_1003(env: Env) -> None:
             while True:
                 ws.receive_json()
     assert exc.value.code == 1003
-
-
-def test_terminal_leave_scroll_cancels_only_rubbans_own_pane_in_copy_mode(
-    locs: paths.Locations, tmp_path: Path, tmux_socket: str
-) -> None:
-    """010 FR-020: after a wheel, the board's held key reaches the program because this route
-    takes the launch's pane out of tmux copy mode first. Signed in, CSRF, the terminal's own
-    authorisation; it cancels only a pane in copy mode, only in the launch's own Rubban session,
-    and never types anything into the program."""
-    import subprocess
-
-    from fastapi.testclient import TestClient
-
-    from rubban.launch import tmux
-    from rubban.service.app import create_app
-    from rubban.store import repo
-
-    e = make_env(locs, tmp_path, cfg.Service.model_validate({"terminal": {"enabled": True}}))
-    e.board.terminal = TerminalProxy(locs.runtime, 15)
-    client = TestClient(create_app(e.board), base_url=BOARD)
-    url = f"/api/v1/cards/{e.launch_id}/terminal/leave-scroll"
-    sock = ["tmux", "-L", tmux_socket, "-f", "/dev/null"]
-    cwd = tmp_path / "ws" / "api"
-    cwd.mkdir(parents=True, exist_ok=True)
-    tmux.create_session(name="rub_demo_api", workspace="demo", member="api", cwd=cwd,
-                        window="claude", argv=["cat"])  # fmt: skip
-    # The user's own session, in copy mode, which a launch row wrongly names (never touched).
-    subprocess.run([*sock, "new-session", "-d", "-s", "mine", "-n", "claude", "cat"], check=True)
-
-    def mode(session: str) -> str:
-        return subprocess.run(
-            [*sock, "display-message", "-p", "-t", f"={session}:=claude", "#{pane_in_mode}"],
-            capture_output=True, text=True, check=True,
-        ).stdout.strip()  # fmt: skip
-
-    def screen(session: str) -> str:
-        return subprocess.run([*sock, "capture-pane", "-p", "-t", f"={session}:=claude"],
-                              capture_output=True, text=True, check=True).stdout  # fmt: skip
-
-    for s in ("rub_demo_api", "mine"):
-        subprocess.run([*sock, "copy-mode", "-t", f"={s}:=claude"], check=True)
-    assert client.post(url).status_code == 401  # signed out
-    csrf = e.login("owner", client=client)
-    r = client.post(url)
-    assert r.status_code == 403 and r.json()["error"]["code"] == "csrf"
-    assert mode("rub_demo_api") == "1"  # nothing done for a refused request
-    r = client.post(url, headers={"x-rubban-csrf": csrf})
-    assert r.status_code == 200 and r.json() == {"left": True}
-    assert mode("rub_demo_api") == "0"
-    # Not in a mode: nothing to do, and nothing typed into the program.
-    before = screen("rub_demo_api")
-    r = client.post(url, headers={"x-rubban-csrf": csrf})
-    assert r.status_code == 200 and r.json() == {"left": False}
-    assert screen("rub_demo_api") == before and mode("rub_demo_api") == "0"
-    # A launch that names a session Rubban did not start: refused by the session's own tags.
-    other = repo.record_launch(
-        e.board.conn, workspace="demo", member="api", kind="member_session", tmux_session="mine",
-        tmux_window="claude", argv=["claude"], settings_path=None, cwd=str(cwd),
-    )  # fmt: skip
-    r = client.post(f"/api/v1/cards/{other}/terminal/leave-scroll", headers={"x-rubban-csrf": csrf})
-    assert r.status_code == 200 and r.json() == {"left": False}
-    assert mode("mine") == "1"
-    # An unknown card is not found.
-    r = client.post("/api/v1/cards/nope/terminal/leave-scroll", headers={"x-rubban-csrf": csrf})
-    assert r.status_code == 404

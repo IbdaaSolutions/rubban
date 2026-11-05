@@ -1,6 +1,5 @@
 """009 contracts/console-api.md: the rub console's routes and life (FR-003, FR-004, FR-010,
-SC-003, SC-006), over a real state database and a private tmux server. ttyd is not needed for
-these: only the proxy (covered by the terminal's own tests) uses it."""
+SC-003, SC-006), over a real state database and a private tmux server."""
 
 from __future__ import annotations
 
@@ -23,7 +22,7 @@ from rubban.launch import tmux
 from rubban.service import auth
 from rubban.service import console as console_mod
 from rubban.service.app import create_app
-from rubban.service.terminal import TerminalProxy
+from rubban.service.terminal import Terminals
 from tests.contract.conftest import Env, make_env
 
 BOARD = "http://testserver"
@@ -33,7 +32,7 @@ ON = {"terminal": {"enabled": True}, "console": {"enabled": True}}
 @pytest.fixture
 def on(locs: paths.Locations, tmp_path: Path, tmux_socket: str,
        monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:  # fmt: skip
-    """The console on, ttyd and tmux "installed", and a stand-in console program: ``cat``, so
+    """The console on, tmux "installed", and a stand-in console program: ``cat``, so
     nothing here depends on the real prompt (tests/unit/test_console.py covers that)."""
     del tmux_socket
     monkeypatch.setattr(console_mod, "unavailable", lambda: None)
@@ -46,7 +45,7 @@ def on(locs: paths.Locations, tmp_path: Path, tmux_socket: str,
 
     monkeypatch.setattr(tmux, "create_console", create)
     e = make_env(locs, tmp_path, cfg.Service.model_validate(ON))
-    e.board.terminal = TerminalProxy(locs.runtime, 15)
+    e.board.terminal = Terminals()
     e.board.console = console_mod.ConsoleManager(15, e.board.terminal)
     e.client = TestClient(create_app(e.board), base_url=BOARD)
     yield e
@@ -72,8 +71,7 @@ def test_off_means_404_for_everyone(
     """FR-004: off by default, or with the terminal off: every console address is unknown."""
     e = make_env(locs, tmp_path, cfg.Service.model_validate(service))
     routes = (("GET", "/api/v1/console"), ("POST", "/api/v1/console"),
-              ("DELETE", "/api/v1/console"), ("POST", "/api/v1/console/leave-scroll"),
-              ("GET", "/console/"))  # fmt: skip
+              ("DELETE", "/api/v1/console"))  # fmt: skip
     # Signed out: 401 as when it is on; signed in (owner or not): 404 as a non-owner gets when on.
     for method, path in routes:
         assert e.client.request(method, path, json={}).status_code == 401, (method, path)
@@ -99,8 +97,7 @@ def test_routes_refuse_signed_out_non_owner_csrf_and_foreign_origin(on: Env) -> 
     """FR-003, SC-003: signed out 401/4401; not the owner 404/4403 and nothing started; a change
     without the CSRF header 403; a WebSocket from a foreign page 4403."""
     for method, path in (("GET", "/api/v1/console"), ("POST", "/api/v1/console"),
-                         ("DELETE", "/api/v1/console"), ("POST", "/api/v1/console/leave-scroll"),
-                         ("GET", "/console/")):  # fmt: skip
+                         ("DELETE", "/api/v1/console")):  # fmt: skip
         assert on.client.request(method, path, json={}).status_code == 401, (method, path)
     with pytest.raises(WebSocketDisconnect) as exc, on.client.websocket_connect(
         "/console/ws", headers={"origin": BOARD}) as ws:  # fmt: skip
@@ -109,8 +106,7 @@ def test_routes_refuse_signed_out_non_owner_csrf_and_foreign_origin(on: Env) -> 
     other = TestClient(on.client.app, base_url=BOARD)
     csrf = on.login("brother", client=other)
     for method, path in (("GET", "/api/v1/console"), ("POST", "/api/v1/console"),
-                         ("DELETE", "/api/v1/console"), ("POST", "/api/v1/console/leave-scroll"),
-                         ("GET", "/console/")):  # fmt: skip
+                         ("DELETE", "/api/v1/console")):  # fmt: skip
         r = other.request(method, path, json={}, headers={"x-rubban-csrf": csrf})
         assert r.status_code == 404 and r.json()["error"]["code"] == "not_found", (method, path)
     assert "console" not in other.get("/api/v1/me").json()
@@ -245,122 +241,58 @@ def test_a_service_start_leaves_no_console_from_before(tmux_socket: str, tmp_pat
     console_mod.kill_leftovers()  # nothing left: fine
 
 
-def test_leave_scroll_reaches_only_this_consoles_pane(on: Env) -> None:
-    """010 FR-020 for the console: only a pane in copy mode, only this sign-in's console."""
-    c, h = owner_client(on)
-    assert c.post("/api/v1/console/leave-scroll", headers=h).status_code == 404  # none yet
-    c.post("/api/v1/console", json={}, headers=h)
-    assert on.board.console is not None
-    (con,) = on.board.console.consoles.values()
-    assert c.post("/api/v1/console/leave-scroll", headers=h).json() == {"left": False}
-    server = ["tmux", "-L", tmux.console_socket(), "-f", str(tmux.CONSOLE_CONF)]
-    subprocess.run([*server, "copy-mode", "-t", f"={con.name}:={tmux.CONSOLE_WINDOW}"],
-                   check=True)  # fmt: skip
-    assert c.post("/api/v1/console/leave-scroll", headers=h).json() == {"left": True}
-
-
 def test_an_open_that_cannot_start_says_why_and_a_running_console_stays_running(
     on: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """FR-012 (review E1): POST answers 503 with the reason; W7: a running console is running
     whatever the host lacks now (Principle V)."""
     c, h = owner_client(on)
-    monkeypatch.setattr(console_mod, "unavailable", lambda: "ttyd_missing")
+    monkeypatch.setattr(console_mod, "unavailable", lambda: "tmux_missing")
     r = c.post("/api/v1/console", json={}, headers=h)
     assert r.status_code == 503
-    why = {"code": "console_unavailable", "params": {"reason": "ttyd_missing"}}
+    why = {"code": "console_unavailable", "params": {"reason": "tmux_missing"}}
     assert r.json()["error"] == why
     assert c.get("/api/v1/console").json()["state"] == "unavailable"
     monkeypatch.setattr(console_mod, "unavailable", lambda: None)
     c.post("/api/v1/console", json={}, headers=h)
-    monkeypatch.setattr(console_mod, "unavailable", lambda: "ttyd_missing")
+    monkeypatch.setattr(console_mod, "unavailable", lambda: "tmux_missing")
     assert c.get("/api/v1/console").json() == {"state": "running", "reason": None, "project": None}
     assert c.post("/api/v1/console", json={}, headers=h).json()["state"] == "running"
 
 
-class StubTtyd:
-    """A stand-in for ttyd's WebSocket on a Unix socket, in a thread of its own: it echoes
-    output, so the proxy runs as it does with the real one."""
-
-    def __init__(self, path: Path) -> None:
-        import threading
-
-        import websockets
-
-        self.path = str(path)
-        self.loop = asyncio.new_event_loop()
-        ready = threading.Event()
-
-        async def echo(ws: websockets.ServerConnection) -> None:
-            async for m in ws:
-                await ws.send(m)
-
-        async def main() -> None:
-            self.server = await websockets.unix_serve(echo, self.path, subprotocols=[
-                websockets.Subprotocol("tty")])  # fmt: skip
-            ready.set()
-            await self.server.wait_closed()
-
-        self.thread = threading.Thread(target=lambda: self.loop.run_until_complete(main()),
-                                       daemon=True)  # fmt: skip
-        self.thread.start()
-        ready.wait(5)
-
-    def stop(self) -> None:
-        self.loop.call_soon_threadsafe(self.server.close)
-        self.thread.join(5)
-
-
-def test_a_signed_out_console_socket_closes_4401_within_5_s(
-    on: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """SC-006 (review W9): the socket half, through the real proxy (a stub ttyd behind it). Keys
-    count as activity; while the socket is open the ttyd's idle sweep leaves it (review E2)."""
-    from types import SimpleNamespace
-
+def test_a_console_socket_counts_keys_and_closes_4401_when_signed_out(on: Env) -> None:
+    """SC-006 (review W9), through the real bridge on the consoles' own server: a key counts as
+    activity and reaches the console's pane, a resize or a mouse report does not count, and an ended
+    sign-in closes the socket within 5 s."""
     manager = on.board.console
-    assert manager is not None and on.board.terminal is not None
-    stub = StubTtyd(Path("/tmp") / f"rubstub-{os.getpid()}.sock")
-    ttyd = SimpleNamespace(socket=stub.path, last_used=time.monotonic(),
-                           proc=SimpleNamespace(poll=lambda: None))  # fmt: skip
-
-    async def start_view(key: str, base: str, view: list[str]) -> object:
-        del base, view
-        on.board.terminal.procs[key] = ttyd  # type: ignore[assignment]
-        return ttyd
-
-    monkeypatch.setattr(on.board.terminal, "start_view", start_view)
-    killed: list[str] = []
-
-    async def kill(key: str) -> None:
-        killed.append(key)
-        on.board.terminal.procs.pop(key, None)
-
-    monkeypatch.setattr(on.board.terminal, "kill", kill)
+    assert manager is not None
     c, h = owner_client(on)
     c.post("/api/v1/console", json={}, headers=h)
     (con,) = manager.consoles.values()
-    try:
-        with c.websocket_connect("/console/ws", headers={"origin": BOARD}) as ws:
-            before = con.last_key
-            ws.send_text("1{}")  # a resize: not a key
-            assert ws.receive_bytes() == b"1{}"
-            assert con.last_key == before
-            ws.send_text("0x")  # ttyd's input frame: a key
-            assert ws.receive_bytes() == b"0x"
-            assert con.last_key > before
-            ttyd.last_used = time.monotonic() - 3600  # long silent: still busy, still kept
-            asyncio.run(on.board.terminal.stop_idle())
-            assert con.key in on.board.terminal.procs and killed == []
-            auth.revoke_user_sessions(on.board.conn, on.owner.id)
-            started = time.monotonic()
-            with pytest.raises(WebSocketDisconnect) as exc:
-                while True:
-                    ws.receive_bytes()
-            assert exc.value.code == 4401
-            assert time.monotonic() - started < 5
-    finally:
-        stub.stop()
+    with c.websocket_connect("/console/ws?cols=100&rows=30", headers={"origin": BOARD}) as ws:
+        assert ws.receive_json() == {"t": "reset"}
+        while ws.receive().get("text") != '{"t": "live"}':
+            pass
+        before = con.last_key
+        ws.send_text('{"t":"size","cols":90,"rows":25}')
+        assert con.last_key == before
+        ws.send_bytes(b"\x1b[I\x1b[<0;1;1M")  # focus and mouse reports: the terminal's own
+        time.sleep(0.2)
+        assert con.last_key == before
+        ws.send_bytes(b"console-typed\r")
+        seen = b""
+        while b"console-typed" not in seen:
+            seen += ws.receive().get("bytes") or b""
+        assert con.last_key > before
+        pane = tmux.console_pane(con.name)
+        assert pane is not None
+        auth.revoke_user_sessions(on.board.conn, on.owner.id)
+        started = time.monotonic()
+        with pytest.raises(WebSocketDisconnect) as exc:
+            while True:
+                ws.receive_bytes()
+        assert exc.value.code == 4401
+        assert time.monotonic() - started < 5
 
 
 @pytest.mark.parametrize("body", ["[]", "42", '"text"', "null", "{not json"])

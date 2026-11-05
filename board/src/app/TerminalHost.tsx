@@ -1,33 +1,34 @@
-import { useEffect, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
-import { api } from "../api";
+import type { CardData } from "../api";
 import { cardFor, ROOM, useLive } from "./live";
 import { closeTerminal } from "./router";
+import { cardTerminal } from "./terminal/terminalRoutes";
 import { TerminalSheet } from "./TerminalSheet";
 
-export {
-  applyFontSize,
-  FONT_MAX,
-  FONT_MIN,
-  leaveWithCtrlBracket,
-  sendTerminalKey,
-  storedFontSize,
-  storedPlace,
-  TERMINAL_KEYS,
-  type TerminalPlace,
-  termOf,
-} from "./TerminalSheet";
+/** Only a session's own card says the terminal is off; until the cards arrive it is opening, and a
+ *  launch not among them is not running (Principle V). From there on the terminal says its own
+ *  state, from its socket (terminal/TerminalSurface.tsx). */
+export function terminalNotice(t: TFunction, cards: readonly CardData[] | null, card: CardData | null): string | null {
+  if (card?.terminal_available) return null;
+  if (cards === null) return t("terminal.opening");
+  if (!card) return t("session.not_running");
+  return t("terminal.off");
+}
 
-// The real session's terminal, only on request (FR-092), on the shared terminal sheet
-// (TerminalSheet: a drawer, an overlay, or a full sheet on phones). The board stays live
-// underneath. The terminal's content is always left-to-right and never translated (XI).
+// 016: a session's terminal in the floating window, when its place on this device is Overlay or
+// Floating (Docked is the session's main area: Thread.tsx). The board stays live underneath. The
+// terminal's content is always left-to-right and never translated (XI).
 export function TerminalHost({
   thread,
   cardId = null,
+  onClose,
 }: {
   thread: string;
   cardId?: string | null;
+  /** How it closes when not from a thread's own address (a conversation's). */
+  onClose?: () => void;
 }) {
   const { t } = useTranslation();
   const { cards, project } = useLive();
@@ -37,48 +38,13 @@ export function TerminalHost({
     ? (cards?.find((c) => c.id === cardId) ?? null)
     : cardFor(cards, thread);
   const name = thread === ROOM ? t("room.lead") : thread;
-  const close = () => closeTerminal(project, thread);
-  const src = card ? `/term/${encodeURIComponent(card.id)}/` : null;
-  // Check the terminal answers before showing it, so a failure reads as a sentence, never as a
-  // raw error body inside the frame (akhiq T090 cycle 5).
-  const [check, setCheck] = useState<{ src: string; ok: boolean } | null>(null);
-  useEffect(() => {
-    if (!src || !card?.terminal_available) return;
-    let live = true;
-    fetch(src, { credentials: "same-origin" }).then(
-      (r) => live && setCheck({ src, ok: r.ok }),
-      () => live && setCheck({ src, ok: false }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [src, card?.terminal_available]);
-  const state = check?.src !== src ? "checking" : check.ok ? "ok" : "failed";
-  const id = card?.id;
-  // Only a session's own card says the terminal is off; until the cards arrive it is opening,
-  // and a launch not among them is not running (Principle V).
-  const notice = !card?.terminal_available
-    ? cards === null
-      ? t("terminal.opening")
-      : !card
-        ? t("session.not_running")
-        : t(`terminal.${card.terminal_state ?? "off"}`, {
-            defaultValue: t("terminal.off"),
-          })
-    : state === "failed"
-      ? t("terminal.unavailable")
-      : state === "checking"
-        ? t("terminal.opening")
-        : null;
   return (
     <TerminalSheet
       title={t("terminal.frame_title", { name })}
       label={t("terminal.title")}
-      src={src}
-      notice={notice}
-      alert={card?.terminal_available === true && state === "failed"}
-      leaveScroll={id ? () => api.leaveScroll(id) : null}
-      onClose={close}
+      terminal={card ? cardTerminal(card.id) : null}
+      notice={terminalNotice(t, cards, card)}
+      onClose={onClose ?? (() => closeTerminal(project, thread))}
     />
   );
 }

@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 // called (a project name never starts with "-"; api, term, i18n, console and assets are refused).
 //   /                                  Home: every project, and what needs you across them
 //   /<project>                         a project's home (the deck)
-//   /<project>/<REF>                   a conversation (ticket), on the thread it started on
+//   /<project>/<REF>                   a conversation (ticket), on the thread it started on;
+//                                      ?view=terminal: that thread's terminal in the main area
 //   /<project>/<REF>-<agent>[-N]       that exact thread (the thread ID shown); an agent with no
 //                                      thread there yet: /<project>/<REF>?agent=<agent>
 //   /<project>/agents/<agent>          an agent across conversations: its live session ("lead":
@@ -16,14 +17,15 @@ import { useEffect, useState } from "react";
 //   /<project>/settings                the project's settings (owner)
 //   /<project>/settings/agents         the project's agents and lead (012 US3; read-only but
 //                                      for the owner)
-//   ?pane=conversations|agents|open    the left pane's tab and depth (FR-011b): a list, or the
-//                                      conversation or agent of the path opened in it; on a phone
-//                                      the pane is then the screen shown
+//   ?pane=conversations|agents|open    from when the left pane had tabs (FR-011b); still read, so
+//                                      old links land: conversations is the open conversations'
+//                                      list in the main area; agents and open show the path's page
 //   /-/queue/<project>/<card>          Home with one queue item open (005)
 //   ?item=<card or request>            012 US9: on any page, that needs-you item open over it
 //                                      (NeedsYouOverlay); Back closes it, the page stays
 //   /-/record/<id>                     one conversation's record (its project comes with it)
-//   /-/search?q=…  /-/usage?…  /-/users  /-/spaces  /-/more
+//   /-/search?q=…  /-/usage?…  /-/users  /-/spaces
+//   /-/more                            016: gone with the phone's tabs; an old link lands on Home
 //   /-/new-project                     add a project (012 US2; owner): the setup wizard
 //   /-/readiness  /-/danger            Settings → Readiness (012 US6) and Danger zone (US8), owner
 //   /-/server                          Server settings (015 US3, US4), owner
@@ -34,16 +36,15 @@ import { useEffect, useState } from "react";
 // Old "#/…" addresses (and those from before projects) are read once and replaced by their clean
 // form (`legacy`); `/-/thread/<thread>` is a thread whose project the shell fills in.
 
-/** The left pane (FR-011b): a tab's list, or the path's conversation or agent opened in it. */
+/** What ?pane= names (FR-011b): the open conversations' list, or the path's own page. */
 export type Pane = "conversations" | "agents" | "open";
 
 export type Route =
   | { name: "home" }
   | { name: "list"; project: string; pane?: Pane | null }
   | { name: "thread"; project: string | null; thread: string; terminal: boolean; card?: string | null; pane?: Pane | null }
-  | { name: "ticket"; project: string; ref: string | null; thread: string | null; pane?: Pane | null }
+  | { name: "ticket"; project: string; ref: string | null; thread: string | null; pane?: Pane | null; terminal?: boolean }
   | { name: "queue"; project: string; card: string }
-  | { name: "more" }
   | { name: "history"; project: string | null; thread: string | null }
   | { name: "conversation"; id: string }
   | { name: "settings"; project: string }
@@ -106,7 +107,7 @@ export function parse(pathname: string, search = ""): Route {
     if (second === "readiness") return { name: "readiness" };
     if (second === "danger") return { name: "danger" };
     if (second === "server") return { name: "server" };
-    if (second === "more") return { name: "more" };
+    if (second === "more") return { name: "home" }; // 016: what More held is in the sidebar
     if (second === "thread" && third) return thread(null, third, fourth === "terminal", q, pane);
     if (second === "history") return { name: "history", project: null, thread: third ? threadOfSeg(third) : null };
     return { name: "home" };
@@ -121,7 +122,8 @@ export function parse(pathname: string, search = ""): Route {
     return thread(project, third, fourth === "terminal", q, pane);
   }
   const agent = q.get("agent");
-  return { name: "ticket", project, ref: second, thread: agent ? threadOfSeg(agent) : null, ...(pane ? { pane } : {}) };
+  const terminal = q.get("view") === "terminal";
+  return { name: "ticket", project, ref: second, thread: agent ? threadOfSeg(agent) : null, ...(pane ? { pane } : {}), ...(terminal ? { terminal } : {}) };
 }
 
 function thread(project: string | null, agent: string, terminal: boolean, q: URLSearchParams, pane: Pane | null): Route {
@@ -153,7 +155,6 @@ export function legacy(hash: string): Route {
     return { name: "ticket", project: second, ref: fourth ?? null, thread: fourth ? (fifth ?? null) : null };
   if (first === "p" && second) return inProject(second, parts.slice(2)) ?? { name: "list", project: second };
   if (first === "q" && second && third) return { name: "queue", project: second, card: third };
-  if (first === "more") return { name: "more" };
   if (first === "search") return { name: "search", query };
   if (first === "c" && second) return { name: "conversation", id: second };
   if (first === "users") return { name: "users" };
@@ -188,11 +189,10 @@ export function href(route: Route): string {
       return withQuery(`/${enc(route.project)}/${enc(route.ref)}`, {
         agent: route.thread === null ? null : agentSeg(route.thread),
         pane: route.pane,
+        view: route.terminal ? "terminal" : null,
       });
     case "queue":
       return `/${APP}/queue/${enc(route.project)}/${enc(route.card)}`;
-    case "more":
-      return `/${APP}/more`;
     case "history": {
       const base = route.project === null ? `/${APP}/history` : `/${enc(route.project)}/history`;
       return route.thread === null ? base : `${base}/${enc(agentSeg(route.thread))}`;
@@ -277,6 +277,19 @@ export function closeTerminal(project: string | null, thread: string): void {
   const state = window.history.state as { rubbanTerminal?: boolean } | null;
   if (state?.rubbanTerminal) window.history.back();
   else go({ name: "thread", project, thread, terminal: false }, true);
+}
+
+/** 016: the session head's switch, inside a conversation. The same history rules as a thread's
+ *  terminal (above), so Back returns to the conversation view and nothing reloads. */
+export function openTicketTerminal(route: Extract<Route, { name: "ticket" }>): void {
+  const overConsole = (window.history.state as { rubbanConsole?: boolean } | null)?.rubbanConsole;
+  navigate(href({ ...route, terminal: true }), overConsole === true, { rubbanTerminal: true });
+}
+
+export function closeTicketTerminal(route: Extract<Route, { name: "ticket" }>): void {
+  const state = window.history.state as { rubbanTerminal?: boolean } | null;
+  if (state?.rubbanTerminal) window.history.back();
+  else go({ ...route, terminal: false }, true);
 }
 
 /** Every place change: Back and Forward (popstate) and the board's own (navigate). */

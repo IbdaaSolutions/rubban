@@ -216,7 +216,7 @@ export function Queue({
         : t(`queue.title.${e.kind}`, { name });
     const key = `${e.project}\u0000${e.item.card}`;
     const isSelected = selected === key;
-    // Where the state came from and how old it is (Constitution V), said once to assistive tech.
+    // Where the state came from and how old it is (Constitution V).
     const cardNow = liveCard(e.project, e.item.card);
     const shown = displayState(
       {
@@ -261,7 +261,8 @@ export function Queue({
               <span className="queue-age">{ageOf(e.item.observed_at)}</span>
             </span>
             <span className="queue-title">{title}</span>
-            {seen && <span className="visually-hidden">{seen}</span>}
+            {/* FR-023: word, source and age together, on screen, never hidden text. */}
+            {seen && <span className="queue-src">{seen}</span>}
             {/* 010 FR-021: a mode beyond default or plan, from the live card or the summary. */}
             <PermissionModeBadge mode={cardNow?.permission_mode ?? e.item.permission_mode} />
             {many && (
@@ -282,7 +283,7 @@ export function Queue({
     const shown = displayState(row.lane === null ? null : { ...row, error: row.error ?? false }, row.stopped);
     const name = nameOf(row);
     const line = row.lane === "working" && row.turn_from ? t(`nav.turn.${row.turn_from.kind}`, { name: row.turn_from.name ?? "" }) : null;
-    // Where the state came from and how old it is (Constitution V), said once to assistive tech.
+    // Where the state came from and how old it is (Constitution V).
     const seen = text.observed({ ...shown, ageSeconds: null, at: row.stopped?.at ?? row.observed_at ?? null });
     const lock = row.card === null ? null : actionFacts(row, liveCard(project, row.card)).lock;
     return (
@@ -306,7 +307,7 @@ export function Queue({
             <span className="queue-line">
               <StateBadge shown={shown} />
               {line && <span className="queue-snippet">{line}</span>}
-              {seen && <span className="visually-hidden">{seen}</span>}
+              {seen && <span className="queue-src">{seen}</span>}
             </span>
             <PermissionModeBadge mode={(row.card === null ? undefined : liveCard(project, row.card)?.permission_mode) ?? row.permission_mode} />
             {many && (

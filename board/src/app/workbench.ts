@@ -4,8 +4,8 @@ import { api, TOOL_NAMES, type CardData, type FileNote, type NoteKind, type Work
 import { useLive } from "./live";
 
 // 007: the workbench tool open now (research W1, contracts/board-ui.md), one for the whole board,
-// as 004's open file: beside a thread at wide widths the context pane shows it (its tool mode);
-// elsewhere it opens over the board, a drawer from 768px and a full-screen sheet on a phone.
+// as 004's open file. 016: it opens over the board, a drawer from 768px and a full-screen sheet on a
+// phone.
 // Closing it puts focus back on what opened it. Moving to another place closes it. PRs & CI,
 // Memory and Partner are a member's (their routes name a member), so never the lead's.
 export type ToolMode = "files" | "prs" | "memory" | "partner";
@@ -58,7 +58,7 @@ export function toolOn(tools: readonly string[] | null | undefined, name: string
 
 export const ROOM_THREAD = "room"; // as live.ts's ROOM: the lead's thread, never a member
 
-/** The workbench tools a thread's toolbar (or a phone's ⋯ menu) offers, in 005's order (Files,
+/** The workbench tools a session's ⋯ menu offers, in 005's order (Files,
  *  PRs & CI, Memory, Partner): each only while it is on for the project (``tools``, the project's,
  *  so a stopped session keeps Files, PRs & CI and Memory). PRs & CI, Memory and Partner are a
  *  member's, never the lead's. Partner is the owner's alone (research W9.4) and needs the web
