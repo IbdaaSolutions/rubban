@@ -217,7 +217,7 @@ Every always-visible element. **Keep**: visible at rest. **On demand**: reached 
 | Search | Top bar | On demand | Sidebar head icon and the palette |
 | "6 need you" pill | Top bar | Remove | Sidebar's group; a badge on the phone's menu |
 | Account circle | Top bar | Keep, small | Sidebar foot (several users: who am I stays visible) |
-| Icon rail | Wide | Remove | Home, Search, Usage, Projects, Settings, Users go to the sidebar foot menu and palette |
+| Icon rail | Wide | Remove | Home goes to the sidebar's top, and its brand name links there too; Search, Usage, Projects, Settings, Users go to the sidebar foot menu and palette |
 | Left-pane tabs (Conversations, Agents) | Wide | Remove | One sidebar; Conversations behind a history control |
 | "Back to agents" and Live session block | Left pane | Remove | Sidebar selection shows it |
 | Needs-you stack with full cards | Left pane | Keep as rows | One line each in the sidebar; the full card over that session |
@@ -228,7 +228,7 @@ Every always-visible element. **Keep**: visible at rest. **On demand**: reached 
 | Info, history, new, stop, split buttons | Head | On demand | Menu and palette |
 | Tool strip: context meter, model, record, plan, files, PRs, memory, partner, lock | Main | On demand | Menu. The meter surfaces at high use; lock and non-default mode stay at rest (IV) |
 | Composer | Conversation | Keep | Named RTL path (XI); attachments and prompts inside it |
-| Footer: Board connected | All | On demand | Loud when lost (XII); a quiet mark in the sidebar foot otherwise |
+| Footer: Board connected | All | On demand | Loud when lost (XII); a quiet mark on the sidebar's Overview row otherwise |
 | Footer: Rubban and Claude Code versions | All | On demand | Settings; surfaces if below minimum |
 | Footer: usage meters | All | On demand | Sidebar foot popover and Usage; surfaces at high use and at a limit |
 | Footer: rub console | All | On demand | Menu and palette |

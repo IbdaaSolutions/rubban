@@ -23,11 +23,11 @@ import { SpaceName } from "./Spaces";
 import { agentStateKey, otherMembers, rosterOrder, threadOf, ticketCard } from "./tickets";
 import { setDrawerOpen, sidebarCollapsed } from "./viewPrefs";
 
-// 016 FR-025 to FR-031: the one permanent column (a drawer on a phone). Its head, then what needs you
-// across every project, while anything does; spaces and projects; the agents of the project shown,
+// 016 FR-025 to FR-031: the one permanent column (a drawer on a phone). Its head and Overview, then
+// what needs you across every project, while anything does; spaces and projects; the agents of the project shown,
 // the lead first and the open conversation's agents under it; a small foot. Every row says shape,
 // word and age at rest, and its state opens source and age (AgentRow, StatePress). Offline nothing
-// is counted, and the board says so (Banners and the foot): what was last known is not current (V).
+// is counted, and the board says so (Banners and the Overview row): what was last known is not current (V).
 
 /** The press that opens the sidebar where it is not on screen, with what needs you as its badge. */
 export function SidebarButton({ drawer }: { drawer: boolean }) {
@@ -76,7 +76,9 @@ export function Sidebar({
   return (
     <nav className="sidebar" aria-label={t("sidebar.label")}>
       <div className="sidebar-head">
-        <span className="wordmark">{t("app.name")}</span>
+        <a className="wordmark sidebar-home touch-target" href="/">
+          {t("app.name")}
+        </a>
         <span className="sidebar-head-end">
           <PaletteButton />
           <button
@@ -90,6 +92,13 @@ export function Sidebar({
           </button>
         </span>
       </div>
+      <div className="sidebar-top">
+        <a className="side-foot-link touch-target" href="/" aria-current={route.name === "home" || route.name === "queue" ? "page" : undefined}>
+          <Icon name="home" size={18} />
+          <span>{t("sidebar.overview")}</span>
+          <ConnectionMark />
+        </a>
+      </div>
       <div className="sidebar-scroll">
         <NeedsGroup />
         <Projects />
@@ -102,11 +111,6 @@ export function Sidebar({
         <Agents ticket={ticket} selected={openThread} open={listedConversations(conversations.items, ticket?.id ?? null)} />
       </div>
       <div className="sidebar-foot">
-        <a className="side-foot-link touch-target" href="/" aria-current={route.name === "home" || route.name === "queue" ? "page" : undefined}>
-          <Icon name="home" size={18} />
-          <span>{t("sidebar.overview")}</span>
-          <ConnectionMark />
-        </a>
         <AccountMenu route={route} />
       </div>
     </nav>

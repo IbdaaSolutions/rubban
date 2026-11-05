@@ -140,6 +140,10 @@ test("phones stack Home → project → conversation, and back (T058)", async ({
   await page.getByRole("link", { name: say("en", "sidebar.overview") }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
   await noOverflow(page);
+  await page.goBack();
+  await sidebar(page);
+  await page.locator(".sidebar-home").click(); // the brand name goes home too
+  await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
 });
 
 // 002 US7 (T087; FR-060, FR-061). The demo (board_demo.py "002 US7" block) puts atlas in the

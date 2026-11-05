@@ -63,6 +63,20 @@
   margin-inline-start: auto;
 }
 
+/* Overview stays in reach however far the rows below it scroll. */
+.sidebar-top {
+  flex: none;
+  padding: 0 var(--space-1) var(--space-1);
+}
+
+.sidebar-home {
+  border-radius: var(--radius-sm);
+}
+
+.sidebar-home:hover {
+  text-decoration: underline;
+}
+
 .sidebar-scroll {
   flex: 1;
   min-block-size: 0;
@@ -811,6 +825,7 @@
 @media (pointer: coarse), (max-width: 47.99rem) {
   .side-link,
   .side-foot-link,
+  .sidebar-home,
   .state-press,
   .view-switch-part,
   .sidebar-foot .menu > .button,
@@ -1185,6 +1200,49 @@
 
 .side-row .side-note {
   color: var(--ink);
+}
+
+/* A tree: a trunk down a conversation's agents, bending into each row at its first line (the last
+   one rounds off), mirrored by logical properties. Decoration: the list already says what nests. */
+.side-conversation-group > .side-rows {
+  --tree-trunk: 0.5rem;
+  --tree-indent: 1.25rem;
+  --tree-bend: 1rem;
+}
+
+.side-conversation-group > .side-rows > .side-row {
+  position: relative;
+  margin-inline-start: var(--tree-indent);
+}
+
+.side-conversation-group > .side-rows > .side-row::before,
+.side-conversation-group > .side-rows > .side-row:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(var(--tree-trunk) - var(--tree-indent) - var(--rule));
+  border-inline-start: 1px solid var(--line);
+  pointer-events: none;
+}
+
+.side-conversation-group > .side-rows > .side-row::before {
+  inset-block-start: 0;
+  block-size: var(--tree-bend);
+  inline-size: calc(var(--tree-indent) - var(--tree-trunk));
+  border-block-end: 1px solid var(--line);
+}
+
+.side-conversation-group > .side-rows > .side-row:last-child::before {
+  border-end-start-radius: var(--radius-sm);
+}
+
+.side-conversation-group > .side-rows > .side-row:not(:last-child)::after {
+  inset-block: var(--tree-bend) 0;
+}
+
+@media (pointer: coarse), (max-width: 47.99rem) {
+  .side-conversation-group > .side-rows {
+    --tree-bend: calc(var(--touch) / 2);
+  }
 }
 
 /* A long roster word ("Busy in another conversation") takes its own line rather than being cut. */

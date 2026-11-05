@@ -109,7 +109,7 @@ Mockups: the published proposal. Components:
 
 - `Sidebar.tsx` (replaces `Header`, `IconNav`, `AppFooter`, `BottomTabs`, the tabs in `LeftPane`): brand and search,
   Needs you group, spaces and projects, agents with the lead first and the open conversation's agents under it,
-  history control, foot menu (Overview, Usage, Spaces, Projects, Settings, Users, console, versions, connection,
+  history control, Overview under the brand name, foot menu (Usage, Spaces, Projects, Settings, Users, console, versions, connection,
   account, sign out), collapse remembered per device. On a phone it is a drawer opened from the head's menu button
   with a badge.
 - `AgentRow`: shape + word + age; the state is a button opening source and age (FR-021). Stale, unknown, missing,
