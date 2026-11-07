@@ -329,8 +329,8 @@ class ConsoleManager:
                 code = await termbridge.bridge(ws, viewer, ended=ended, on_key=key_pressed)
             except termbridge.TargetGoneError:
                 code = WS_CLOSE_NONE
-            except OSError, tmux.TmuxError:
-                code = termbridge.CLOSE_FAILED
+            except (OSError, tmux.TmuxError) as e:
+                code = termbridge.close_code_for(e)
             finally:
                 self.sockets[s.id].discard(ws)
                 if not auth.session_alive(board.conn, s.id):

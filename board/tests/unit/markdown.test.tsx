@@ -322,6 +322,7 @@ const liveAt = (now: () => Date = () => NOW): Live => ({
   threads: {},
   online: true,
   elapsed: () => 0,
+  summaryAge: () => 0,
   drafts: new Map(),
   setDraft: () => undefined,
   threadMeta: {},

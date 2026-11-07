@@ -460,7 +460,7 @@ Known limits (facts from the code and `specs/016-quiet-board-solid-terminals/res
 - **Rebuilding a view** (reload, reconnect, a viewer that fell behind) restores the screen, the
   history tmux holds (up to 5000 lines) and the input modes. Browser scrollback from before a
   reload is gone. If the program was in the alternate screen (a full-screen program), the main
-  screen behind it is restored, but a reload there was proven on one run only. Claude Code's own
+  screen behind it is restored, proven on 3 of 3 reloads with real Claude Code. Claude Code's own
   clipboard request (OSC 52) reaches the clipboard while the terminal has focus, and text you select
   is copied by the board itself, subject to the browser's permission. A slow device is resynchronised visibly, with the service's memory bounded.
 - **Side by side**: from a session's menu, up to four agents' terminals in the main area, per device (not on a phone). Ctrl+] moves on to the next pane's head, and Tab from there enters it.

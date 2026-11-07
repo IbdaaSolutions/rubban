@@ -33,6 +33,8 @@ function stateLine(state: TerminalSnapshot, t: (key: string, o?: Record<string, 
       return { text: t("terminal.state.forbidden"), alert: true };
     case "ended":
       return { text: t("terminal.state.ended"), alert: false };
+    case "too_old":
+      return { text: t("terminal.state.too_old"), alert: true };
     case "live":
       if (state.rebuilt) return { text: t("terminal.state.rebuilding"), alert: false };
       break;
@@ -47,7 +49,6 @@ export function TerminalSurface({
   path,
   title,
   leaveTo,
-  keep = false,
   className = "terminal-frame",
   notice = null,
 }: {
@@ -59,9 +60,6 @@ export function TerminalSurface({
   title: string;
   /** Where Ctrl+] takes focus (FR-015). */
   leaveTo: () => HTMLElement | null;
-  /** true: it stays connected after this surface goes (until the store's idle limit), for a place
-   *  that will show it again; false: it closes with its last surface. */
-  keep?: boolean;
   className?: string;
   /** Something else to say over a live terminal (the board's feed is down, Thread.tsx). */
   notice?: string | null;
@@ -81,10 +79,7 @@ export function TerminalSurface({
     return attachTerminal(termKey, path, el, () => leave.current()?.focus());
   }, [termKey, path]);
 
-  useEffect(() => {
-    if (keep) return;
-    return () => releaseTerminal(termKey);
-  }, [termKey, keep]);
+  useEffect(() => () => releaseTerminal(termKey), [termKey]);
 
   useEffect(() => {
     setTerminalLabel(termKey, t("terminal.input_label"));

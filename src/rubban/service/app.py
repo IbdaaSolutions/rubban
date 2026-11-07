@@ -112,6 +112,9 @@ if TYPE_CHECKING:
 log = logging.getLogger("rubban.service")
 STATIC = Path(__file__).resolve().parent / "static"
 WS_CLOSE_FORBIDDEN = 4403
+REPLIES_SHOWN = 5  # Overview shows the newest few across the projects it names
+REPLY_PROJECTS_MAX = 200  # names one request may ask about: a config read and queries for each
+REPLY_CHARS = 200  # a reply as Overview lists it: one line's worth, never the whole of it
 # 012: the word the danger zone asks the owner to type, per locale (the board's catalogue).
 DANGER_CONFIRM_KEY = "board:danger.confirm_word"
 RESET_TASKS: set[asyncio.Future[Any]] = set()  # work a reset left running past its reply
@@ -3356,6 +3359,42 @@ def create_app(board: Board) -> FastAPI:
         names = auth.display_names(board.conn)
         items = [conversation_json(board, c, s.user, pins, ws, names) for c in page.items]
         return JSONResponse({"items": items, "next_cursor": page.next_cursor})
+
+    @app.get("/api/v1/replies")
+    async def recent_replies(request: Request) -> Response:
+        """Overview's latest replies across the projects named by ``project``: the newest
+        ``REPLIES_SHOWN``, each with its conversation, cut to a line's worth. One request however
+        many projects, so a live refresh does not fan out. A name that is no project shows
+        nothing."""
+        s = guard(request, Action.BOARD_READ)
+        if isinstance(s, JSONResponse):
+            return s
+        found: list[tuple[str, repo.RoomMessage, cfg.Workspace]] = []
+        for project in list(dict.fromkeys(request.query_params.getlist("project")))[
+            :REPLY_PROJECTS_MAX
+        ]:
+            # From a query, unlike a path segment, a name could hold a "/": only a project's name
+            # ever becomes a file name.
+            ws = project_config(board, project) if cfg.SLUG_RE.fullmatch(project) else None
+            if ws is not None:
+                max_age = history(board, project)["max_age_days"]
+                found.extend(
+                    (cid, m, ws)
+                    for cid, m in repo.recent_replies(
+                        board.conn, project, limit=REPLIES_SHOWN, max_age_days=max_age
+                    )
+                )
+        found.sort(key=lambda f: f[1].created_at, reverse=True)
+        pins = repo.pinned_conversations(board.conn, s.user.id)
+        names = auth.display_names(board.conn)
+        items: list[dict[str, object]] = []
+        for cid, m, ws in found[:REPLIES_SHOWN]:
+            c = repo.get_conversation(board.conn, cid)
+            if c is not None:
+                shown = conversation_json(board, c, s.user, pins, ws, names)
+                text = tickets_mod.without_title_line(m.text)[:REPLY_CHARS]
+                items.append({**shown, "reply": {"text": text, "at": m.created_at}})
+        return JSONResponse({"items": items})
 
     @app.get("/api/v1/conversations/{conversation_id}")
     async def conversation_get(conversation_id: str, request: Request) -> Response:

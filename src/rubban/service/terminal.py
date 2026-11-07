@@ -29,18 +29,21 @@ PREFIX = "/term"
 
 @dataclass
 class Terminals:
-    """The open terminal sockets and who sets each window's size. Viewers live and die with their
-    socket's own handler, so there is nothing else to start, sweep or stop."""
+    """The open terminal sockets and who sets each window's size. A viewer lives and dies with its
+    socket's own handler; ``viewers`` is only so a stopping service can close them."""
 
     sizes: termbridge.SizeRegistry = field(default_factory=termbridge.SizeRegistry)
     sockets: dict[str, set[WebSocket]] = field(default_factory=lambda: defaultdict(set))
+    viewers: set[termbridge.TmuxViewer] = field(default_factory=lambda: set())
 
     async def stop_all(self) -> None:
-        """The service is stopping: every socket closes, and its handler ends its viewer."""
+        """The service is stopping: every terminal socket closes and its viewer ends before the loop
+        does, so none waits for the next start's sweep. Console viewers end with ``end_all``."""
         for sockets in list(self.sockets.values()):
             for ws in list(sockets):
                 with contextlib.suppress(Exception):
                     await ws.close(code=1001)
+        await asyncio.gather(*(v.close() for v in list(self.viewers)), return_exceptions=True)
 
     async def close_sessions(self, session_ids: set[str]) -> None:
         for sockets in list(self.sockets.values()):
@@ -121,6 +124,7 @@ class Terminals:
                 ws.query_params.get("cols"), ws.query_params.get("rows")
             )
             viewer = termbridge.TmuxViewer(target, ws, self.sizes, size)
+            self.viewers.add(viewer)
             code = termbridge.CLOSE_FAILED
             try:
                 await viewer.start()
@@ -146,8 +150,8 @@ class Terminals:
                 code = await termbridge.bridge(ws, viewer, ended=ended)
             except termbridge.TargetGoneError:
                 code = termbridge.CLOSE_ENDED
-            except OSError, tmux.TmuxError:  # tmux missing or failing
-                code = termbridge.CLOSE_FAILED
+            except (OSError, tmux.TmuxError) as e:  # tmux missing, too old or failing
+                code = termbridge.close_code_for(e)
             finally:
                 held = self.sockets.get(card_id)
                 if held is not None:
@@ -161,3 +165,4 @@ class Terminals:
                 with contextlib.suppress(Exception):
                     await ws.close(code=code)
                 await asyncio.shield(viewer.close())
+                self.viewers.discard(viewer)

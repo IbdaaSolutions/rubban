@@ -70,6 +70,8 @@ export function StatePress({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      // A panel opened by the pointer never takes a terminal's Escape: the program asked for that key.
+      if (e.target instanceof Element && e.target.closest(".terminal-surface")) return;
       e.preventDefault(); // handled: one Escape closes one layer, the topmost
       e.stopPropagation();
       close();
@@ -119,7 +121,7 @@ export function StatePress({
         data-state={shown.state}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        aria-label={[whole, age].filter(Boolean).join(" ")}
+        aria-label={age ? t("state.press_label", { state: said, age }) : said}
         aria-description={t("state.press_hint")}
         onClick={() => {
           hold();

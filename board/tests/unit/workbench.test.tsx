@@ -68,6 +68,7 @@ const live = (over: Partial<Live> = {}): Live => ({
   threads: {},
   online: true,
   elapsed: () => 0,
+  summaryAge: () => 0,
   drafts: new Map(),
   setDraft: () => undefined,
   threadMeta: { studio: { conversation: "c1", pruned: false } },

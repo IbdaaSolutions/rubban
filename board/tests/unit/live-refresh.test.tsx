@@ -58,6 +58,7 @@ const live = (over: Partial<Live> = {}): Live => ({
   threads: {},
   online: true,
   elapsed: () => 0,
+  summaryAge: () => 0,
   drafts: new Map(),
   setDraft: () => undefined,
   threadMeta: {},
@@ -328,6 +329,8 @@ test("routes: Home, projects, their places, legacy forms, and round trips", asyn
 // G005: a project start answers per session; what did not start is said, with its reason and,
 // for a held folder, the conversation holding it.
 test("after a project start, the sessions that did not start are listed with why", async () => {
+  vi.spyOn((await import("../../src/api")).api.tickets, "list").mockResolvedValue({ items: [] } as never); // no open conversations
+  vi.spyOn((await import("../../src/api")).api, "replies").mockResolvedValue({ items: [] });
   const { Home } = await import("../../src/app/Home");
   const fetchMock = answer(202, {
     members: { mobile: "folder_held", backend: "started" },
@@ -654,6 +657,8 @@ test("spaces: grouped in order, no space last, filters and a vanished space", as
 });
 
 test("Home groups by space with per-space counts, and the filter narrows Needs you", async () => {
+  vi.spyOn((await import("../../src/api")).api.tickets, "list").mockResolvedValue({ items: [] } as never); // no open conversations
+  vi.spyOn((await import("../../src/api")).api, "replies").mockResolvedValue({ items: [] });
   const { Home } = await import("../../src/app/Home");
   const { resetSpaces } = await import("../../src/app/spaceList");
   resetSpaces();
@@ -825,6 +830,8 @@ test("every project start outcome has its own words", async () => {
 
 // Final review (2b): stopping a project says, per copy conversation it ended, that the copy is yours.
 test("a project stop names each copy it left in place", async () => {
+  vi.spyOn((await import("../../src/api")).api.tickets, "list").mockResolvedValue({ items: [] } as never); // no open conversations
+  vi.spyOn((await import("../../src/api")).api, "replies").mockResolvedValue({ items: [] });
   const { Home } = await import("../../src/app/Home");
   const { resetSpaces } = await import("../../src/app/spaceList");
   resetSpaces();
@@ -844,6 +851,7 @@ test("a project stop names each copy it left in place", async () => {
       <Home />
     </LiveContext.Provider>,
   );
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
   fireEvent.click(screen.getByRole("button", { name: "Stop project" }));
   fireEvent.click(screen.getByRole("button", { name: "Stop project" })); // the confirmation's
   const note = await screen.findByText(/The copies are yours: Rubban never deletes, merges or cleans them/);
@@ -1441,7 +1449,7 @@ const queueAt = (n: number) => {
   const projects = [{ project: "harbour", needs_you: n, needs_you_items: needsItems(n), sessions: [] }] as unknown as NonNullable<Live["projects"]>;
   return (
     <LiveContext.Provider value={live({ projects })}>
-      <Queue entries={queueOf(projects)} shown={projects} selected={null} />
+      <Queue entries={queueOf(projects)} shown={projects} />
     </LiveContext.Provider>
   );
 };
@@ -2977,7 +2985,7 @@ test("010 permission mode: on the thread head and the queue row too", () => {
   const projects = [{ project: "harbour", needs_you: 1, needs_you_items: items, sessions: [] }] as unknown as NonNullable<Live["projects"]>;
   const q = render(
     <LiveContext.Provider value={live({ projects })}>
-      <Queue entries={queueOf(projects)} shown={projects} selected={null} />
+      <Queue entries={queueOf(projects)} shown={projects} />
     </LiveContext.Provider>,
   );
   expect(q.container.querySelector("a.queue-link .mode-flag-word")?.textContent).toBe("Auto mode");
@@ -3068,4 +3076,27 @@ test("Needs you folds once its requests are known and opens again for a new one"
   expect(localStorage.getItem("rubban.needs.collapsed")).toBeNull();
   // The chevron is drawn (mirrored when folded), never a literal arrow.
   expect(screen.getByRole("button").querySelector(".needs-chevron svg")).toBeTruthy();
+});
+
+// Constitution IV: tmux answers a program's queries, so an answer from xterm would reach the session
+// as if a person had typed it.
+test("the terminal answers none of a program's queries, though xterm would", async () => {
+  vi.useRealTimers();
+  const { Terminal } = await import("@xterm/xterm");
+  const { swallowReplies } = await import("../../src/app/terminal/engine");
+  const QUERIES = [
+    "\x1b[c", "\x1b[>c", "\x1bZ", "\x1b[5n", "\x1b[6n", "\x1b[?6n", "\x1b[2$p", "\x1b[?2$p", "\x1b[>q", "\x1b[18t",
+    "\x1bP$qm\x1b\\", "\x1b]4;1;?\x07", "\x1b]10;?\x07", "\x1b]11;?\x07", "\x1b]12;?\x07",
+  ].join("");
+  const answers = async (swallow: boolean) => {
+    const term = new Terminal({ allowProposedApi: true });
+    if (swallow) swallowReplies(term);
+    let heard = "";
+    term.onData((d) => (heard += d));
+    await new Promise<void>((done) => term.write(QUERIES, done));
+    term.dispose();
+    return heard;
+  };
+  expect(await answers(false)).not.toBe("");
+  expect(await answers(true)).toBe("");
 });

@@ -262,6 +262,9 @@ export interface FileRef {
 
 // A durable conversation (002 data-model, contracts/service-api.md "Conversations"). `running` is
 // whether a live launch is bound to it now; `state` is what Rubban recorded.
+/** A conversation with the newest thing its session said, cut to a line's worth (Overview). */
+export type LatestReply = ConversationItem & { reply: { text: string; at: string } };
+
 export interface ConversationItem {
   id: string;
   project: string;
@@ -1437,6 +1440,8 @@ export const api = {
       // Stop only: conversations in separate copies it ended. Their copies stay (FR-072).
       copies?: { conversation: string; member: string; worktree: string; copy_path: string }[];
     }>("POST", `/api/v1/projects/${encodeURIComponent(project)}/${action}`),
+  replies: (projects: readonly string[]) =>
+    call<{ items: LatestReply[] }>("GET", `/api/v1/replies?${projects.map((p) => `project=${encodeURIComponent(p)}`).join("&")}`),
   conversations: (
     project: string,
     q: { member?: string; lead?: boolean; cursor?: string | null; archived?: boolean; outcome?: TicketOutcomeValue | null },

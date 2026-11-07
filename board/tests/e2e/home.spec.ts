@@ -29,16 +29,16 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const [locale, w] of [
-  ["en", { home: "Projects", stop: "Stop project", cancel: "Cancel",
+  ["en", { stop: "Stop project", cancel: "Cancel",
     confirmStop: `Stop every session of ${iso("atlas")}? Their records stay.` }],
-  ["ar", { home: "المشاريع", stop: "أوقف المشروع", cancel: "إلغاء",
+  ["ar", { stop: "أوقف المشروع", cancel: "إلغاء",
     confirmStop: `أتريد إيقاف كل جلسات ${iso("atlas")}؟ تبقى سجلّاتها.` }],
 ] as const) {
   test(`${locale}: Home shows every project and what needs you across them (FR-020, FR-022)`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await prefer(page, locale);
     await signIn(page, "/");
-    await expect(page.getByRole("heading", { level: 1, name: w.home })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: say(locale, "sidebar.overview") })).toBeVisible();
     const truth = await summaries(page);
     expect(truth.map((s) => s.project).sort()).toEqual(["atlas", "harbour"]);
     for (const s of truth) {
@@ -57,6 +57,7 @@ for (const [locale, w] of [
     await expect(mobile.locator(".queue-project")).toHaveText("atlas");
     await expect(needs.locator("a.queue-link")).toHaveCount(truth.reduce((n, s) => n + s.needs_you_items.length, 0));
     // Stopping asks first; declining changes nothing.
+    await card(page, "atlas").getByRole("button", { name: say(locale, "thread.more") }).click();
     await card(page, "atlas").getByRole("button", { name: w.stop }).click();
     await expect(card(page, "atlas").getByText(w.confirmStop)).toBeVisible();
     await noOverflow(page);
@@ -138,12 +139,12 @@ test("phones stack Home → project → conversation, and back (T058)", async ({
   await expect(page).toHaveURL(/\/atlas$/);
   await sidebar(page);
   await page.getByRole("link", { name: say("en", "sidebar.overview") }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
   await noOverflow(page);
   await page.goBack();
   await sidebar(page);
   await page.locator(".sidebar-home").click(); // the brand name goes home too
-  await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
 });
 
 // 002 US7 (T087; FR-060, FR-061). The demo (board_demo.py "002 US7" block) puts atlas in the
@@ -195,8 +196,8 @@ test("Home groups projects by space, no space last; the filter narrows Home, Nee
   await expect(page.locator(".side-space-title")).toHaveText(["Client work", "No space"]);
 });
 
-// What runs and what is quiet are Home too: one space shown, one space's sessions (FR-061).
-test("the space filter narrows Running now and Quiet as well (FR-061)", async ({ page }) => {
+// What runs is Overview too: one space shown, one space's sessions (FR-061).
+test("the space filter narrows Running now as well (FR-061)", async ({ page }) => {
   await signIn(page, "/");
   await expect(page.locator("#queue-running")).toBeVisible();
   await page.getByRole("combobox", { name: /^Space/ }).selectOption({ label: "Client work" });
@@ -258,7 +259,7 @@ test("the owner manages spaces: create, assign, rename, order, delete keeps the 
 
 // --- 005 T027: see what needs me, across projects, first ---------------------------------------
 
-test("the queue: permissions first, oldest first, each with its project; then running and quiet (T027)", async ({ page }) => {
+test("the queue: permissions first, oldest first, each with its project; then running (T027)", async ({ page }) => {
   await signIn(page, "/");
   const truth = await summaries(page);
   const permissions = truth
@@ -276,7 +277,7 @@ test("the queue: permissions first, oldest first, each with its project; then ru
     await expect(links.nth(i).locator(".queue-title")).toHaveText(`${iso(p.name)} wants permission to use ${iso("Bash")}`);
     await expect(links.nth(i).locator(".queue-age")).toHaveText(/ago$/);
   }
-  // Stale is in Needs you, never hidden; what works is in Running now; Rubban's own stop is Quiet.
+  // Stale is in Needs you, never hidden; what works is in Running now; Rubban's own stop is not listed.
   await expect(queueItem(page, "harbour", "infra").locator(".queue-kind")).toHaveText("Stale");
   const running = page.locator(".queue section", { has: page.locator("#queue-running") });
   await expect(running.locator("a.queue-link[data-thread=app] .state[data-state=working]")).toBeVisible();
@@ -289,20 +290,7 @@ test("the queue: permissions first, oldest first, each with its project; then ru
     await expect(appTerminal).toBeVisible();
     await expect(appTerminal).not.toHaveAttribute("aria-disabled", "true");
   }
-  const quiet = page.locator(".queue section", { has: page.locator("#queue-quiet") });
-  const docs = quiet.locator("a.queue-link[data-thread=docs]");
-  await expect(docs.locator(".state[data-state=stopped]")).toContainText("Stopped");
-  // Where its state comes from, and how old (Constitution V), to screen readers, once.
-  await expect(docs).not.toHaveAttribute("title", /./); // said once, not twice
-  await expect(docs.locator(".queue-src")).toHaveText(/^\u2068rub command\u2069, \u2068\d+ minutes ago\u2069$/);
-  // A stopped session's control says why each part cannot open.
-  const docsRow = quiet.locator("li.queue-item", { has: page.locator("a.queue-link[data-thread=docs]") });
-  // (A phone's row is text only: its control is in the thread it opens, 010 FR-013.)
-  await expect(docsRow.locator(".session-control button")).toHaveCount(layoutOf(page) === "phone" ? 0 : 2);
-  for (const part of await docsRow.locator(".session-control button").all()) {
-    await expect(part).toHaveAttribute("aria-disabled", "true");
-    await expect(part).toHaveAccessibleDescription("The session isn't running.");
-  }
+  await expect(page.locator("main a.queue-link[data-thread=docs]")).toHaveCount(0);
   await expect(appRow.locator("a.queue-link .queue-src")).toHaveText(/^\u2068Claude Code/);
   await noOverflow(page);
 });
@@ -328,7 +316,7 @@ test("J and K move along the queue (T027)", async ({ page }) => {
 // none reaches the session either way. A planted key handler that answers is caught first, so
 // the spy is shown able to fail.
 test("no key answers a permission: queue shortcuts, Alt+digits, Space, y/n send nothing (T027, FR-023)", async ({ page }) => {
-  test.skip(layoutOf(page) === "phone", "the queue and the open item side by side");
+  test.skip(layoutOf(page) === "phone", "a phone has no keys to press");
   const answers: string[] = [];
   await page.route("**/api/v1/cards/*/permission", (r) => {
     answers.push(r.request().url());
@@ -340,8 +328,6 @@ test("no key answers a permission: queue shortcuts, Alt+digits, Space, y/n send 
   const open = async () => {
     await page.goto(`/#/q/harbour/${card}`);
     await expect(page.locator(".queue-detail .perm[data-form=full] .perm-allow")).toBeVisible();
-    await expect(site).toHaveAttribute("aria-current", "true"); // the permission is the selection
-    await site.focus();
   };
   // The canary: a handler that answers on "y".
   await open();
@@ -480,11 +466,11 @@ test.describe("no project yet (012 first start)", () => {
       await signIn(page, "/");
       expect((await (await page.request.get("/api/v1/projects")).json()) as unknown).toEqual({ projects: [] });
       await expect(page.locator("html")).toHaveAttribute("lang", locale);
-      await expect(page.getByRole("heading", { level: 1, name: say(locale, "home.title") })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: say(locale, "sidebar.overview") })).toBeVisible();
       await expect(firstStart(page).getByRole("heading", { level: 2, name: say(locale, "home.first_title") })).toBeVisible();
       await expect(firstStart(page).getByText(say(locale, "home.first_body_owner"))).toBeVisible();
       // Nothing can need you yet: no queue beside it, no space filter.
-      await expect(page.locator(".queue-pane")).toHaveCount(0);
+      await expect(page.locator("nav.queue")).toHaveCount(0);
       const add = firstStart(page).getByRole("link", { name: say(locale, "home.add_project") });
       await expect(add).toBeVisible();
       await expect(add).toHaveAttribute("href", "/-/new-project");
@@ -562,7 +548,7 @@ test.describe("no project yet (012 first start)", () => {
     await expect(firstStart(page)).toBeVisible();
     await expect(page.locator(".side-project")).toHaveCount(0); // nothing to switch
     await page.keyboard.press("ControlOrMeta+k");
-    await expect(page.getByRole("option", { name: new RegExp(`^${say("en", "home.title")}`) }).first()).toBeVisible();
+    await expect(page.getByRole("option", { name: new RegExp(`^${say("en", "sidebar.overview")}`) }).first()).toBeVisible();
     await page.keyboard.press("Escape");
     await page.goto("/-/search?q=anything");
     await expect(page.locator(".sidebar, .sidebar-open").first()).toBeVisible();
@@ -626,6 +612,8 @@ test("012: Settings → Readiness shows each check and folder with its source an
   await expect(main).not.toContainText(/trusted/i);
   await noOverflow(page);
   await axeClean(page);
+  // The pointer rests where the menu was, maybe on a row whose state panel then covers the button.
+  await page.mouse.move(0, 0);
   const asked = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/v1/readiness");
   await main.getByRole("button", { name: say("en", "wizard.readiness.again") }).click();
   await asked;

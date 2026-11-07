@@ -5,6 +5,9 @@ leaves the session running. Lines to tmux are fixed commands built from validate
 pane id tmux gave the service, and hex bytes. The browser never supplies a command, a target or a
 flag, and terminal output is never logged or stored.
 
+Each viewer gets ``%output`` for every pane of its grouped session and drops all but its own, so a
+member with many thread windows costs each viewer the parsing of all of them.
+
 MEASURED on tmux 3.7c, 2026-11-04 (specs/016 research.md, P1, P2, P3, P5):
 
 - A line of several commands answers one ``%begin``/``%end`` block per command, in order, with
@@ -34,7 +37,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Protocol, cast
 
-from starlette.websockets import WebSocketDisconnect
+from starlette.websockets import WebSocketDisconnect, WebSocketDisconnected
 
 from rubban import versioncheck
 from rubban.launch import tmux
@@ -53,7 +56,10 @@ SESSION_CHECK_SECONDS = 2.0
 STOP_WAIT = 1.0  # after its input closes, then SIGTERM, then SIGKILL
 CLOSE_SIGNED_OUT, CLOSE_FORBIDDEN, CLOSE_ENDED = 4401, 4403, 4404
 CLOSE_TOO_BIG, CLOSE_FAILED, CLOSE_RETRY = 1009, 1011, 1013
-_SOCKET_GONE = (WebSocketDisconnect, RuntimeError, OSError)
+CLOSE_TMUX_TOO_OLD = 4426  # a retry cannot help: the board says why
+WRITE_BACKLOG_MAX = 64 * 1024  # size wishes stop while tmux is not reading its input
+_SOCKET_GONE = (WebSocketDisconnect, WebSocketDisconnected, OSError)
+_WINDOW_ID = re.compile(r"@\d+")
 _SIZE_FRAME_MAX = 256
 _COLS, _ROWS = range(2, 501), range(2, 201)
 _OCTAL = re.compile(rb"\\([0-7]{3})")
@@ -61,6 +67,8 @@ _CURSOR_STYLE = {"block": 2, "underline": 4, "bar": 6}
 # What a terminal sends by itself: focus reports and mouse reports. They reach the program but are
 # not typing, so a hover under a program that asks for all motion never moves the size.
 _NOT_TYPING = re.compile(rb"(?:\x1b\[[IO]|\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[M[\s\S]{3})+")
+# Pointer movement alone (SGR, motion bit set): it presses nothing and comes many times a second.
+_MOTION = re.compile(rb"(?:\x1b\[<(?:3[2-9]|[45]\d|6[0-3]);\d+;\d+M)+")
 # Read in one display-message, in the same line as the capture, so all of it describes one moment.
 _STATE_FIELDS = (
     "pane_width", "pane_height", "cursor_x", "cursor_y", "cursor_flag", "alternate_on",
@@ -90,6 +98,10 @@ class TargetGoneError(Exception):
     """The session or window to view does not exist (close 4404)."""
 
 
+class ViewerClosedError(OSError):
+    """Closed while starting, because the service is stopping: the session itself is fine."""
+
+
 @dataclass(frozen=True)
 class _Found:
     pane: str
@@ -112,7 +124,12 @@ def _probe(target: Target) -> _Found | None:
     pane, window_id, clients, version, name = [*out.rstrip("\n").split(",", 4), "", "", "", ""][:5]
     if version and (not pane or name != target.window):
         return None
-    if not pane.startswith("%") or not pane[1:].isdigit() or not clients.isdigit():
+    if (
+        not pane.startswith("%")
+        or not pane[1:].isdigit()
+        or not clients.isdigit()
+        or not _WINDOW_ID.fullmatch(window_id)
+    ):
         raise tmux.TmuxError("tmux_failed", "unreadable pane")
     if versioncheck.evaluate("tmux", f"tmux {version}").status is versioncheck.Status.TOO_OLD:
         raise tmux.TmuxError("tmux_too_old", version)
@@ -297,6 +314,28 @@ class SizeRegistry:
             del self.windows[viewer.key]
 
 
+def _socket_gone(error: BaseException) -> bool:
+    """The browser's side went while sending; any other exception is a bug here. Uvicorn says it
+    with a plain RuntimeError when a close from another task got there first."""
+    return isinstance(error, _SOCKET_GONE) or (
+        isinstance(error, RuntimeError) and "after sending 'websocket.close'" in str(error)
+    )
+
+
+def is_motion(data: bytes) -> bool:
+    """A frame that is only pointer movement. ``watch`` covers it: asking the database for each
+    would block the service's loop many times a second under a program that wants all motion."""
+    return _MOTION.fullmatch(data) is not None
+
+
+def close_code_for(error: tmux.TmuxError | OSError) -> int:
+    """What a browser hears when tmux could not start this view."""
+    if isinstance(error, ViewerClosedError):
+        return CLOSE_RETRY
+    too_old = isinstance(error, tmux.TmuxError) and error.code == "tmux_too_old"
+    return CLOSE_TMUX_TOO_OLD if too_old else CLOSE_FAILED
+
+
 def is_typing(data: bytes) -> bool:
     """A frame that a person typed, not one the terminal sent by itself (``_NOT_TYPING``)."""
     return bool(data) and _NOT_TYPING.fullmatch(data) is None
@@ -352,6 +391,8 @@ class TmuxViewer:
         """Find the pane and attach. TargetGoneError when it is not there; TmuxError or OSError
         when tmux cannot do it. Nothing reaches the browser until ``run``."""
         found = await asyncio.to_thread(_probe, self.target)
+        if self._closed:
+            raise ViewerClosedError
         if found is None:
             raise TargetGoneError
         self._pane, self._window_id = found.pane, found.window_id
@@ -365,6 +406,9 @@ class TmuxViewer:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )
+        if self._closed:
+            await self.close()
+            raise ViewerClosedError
 
     def _set_output_prefixes(self) -> None:
         pane = self._pane.encode()
@@ -459,7 +503,7 @@ class TmuxViewer:
     def wish_size(self, cols: int, rows: int) -> None:
         """A browser's size. Only the holder's reaches tmux; ``%layout-change`` then reports it."""
         self._wish = (cols, rows)
-        if self._sizes.holds(self):
+        if self._sizes.holds(self) and not self._input_stalled():
             self._write_line(f"refresh-client -C {cols}x{rows}", 1)
 
     # --- the size role (SizeRegistry) ------------------------------------------------------
@@ -503,6 +547,12 @@ class TmuxViewer:
         return json.dumps({"t": "size", "cols": frame[0], "rows": frame[1], "mine": frame[2]})
 
     # --- lines to tmux ---------------------------------------------------------------------
+
+    def _input_stalled(self) -> bool:
+        proc = self._proc
+        if proc is None or proc.stdin is None:
+            return False
+        return proc.stdin.transport.get_write_buffer_size() > WRITE_BACKLOG_MAX
 
     def _write_line(self, line: str, commands: int, parts: tuple[_Part, ...] = ()) -> None:
         """One line of ``commands`` commands, the last ``len(parts)`` of them a rebuild's."""
@@ -760,18 +810,18 @@ async def bridge(
 ) -> int:
     """Run one accepted socket against its viewer until something ends it; the close code to use.
     ``ended`` answers the route's own rules (a close code, or None while allowed): it is asked on
-    every frame and every ``SESSION_CHECK_SECONDS``, so output stops when a sign-in ends even if
-    the viewer types nothing."""
+    every frame but pointer movement and every ``SESSION_CHECK_SECONDS``, so output stops when a
+    sign-in ends even if the viewer types nothing."""
 
     async def from_browser() -> int:
         while True:
             message = await ws.receive()
             if message["type"] == "websocket.disconnect":
                 return 1000
-            code = ended()
+            data, text = message.get("bytes"), message.get("text")
+            code = None if data is not None and is_motion(data) else ended()
             if code is not None:
                 return code
-            data, text = message.get("bytes"), message.get("text")
             if data is not None:
                 if len(data) > MAX_INPUT_FRAME:
                     return CLOSE_TOO_BIG
@@ -801,8 +851,9 @@ async def bridge(
             failure = None if task.cancelled() else task.exception()
             if failure is None and not task.cancelled():
                 return task.result()
-            if failure is not None and not isinstance(failure, _SOCKET_GONE):
+            if failure is not None and not _socket_gone(failure):
                 log.warning("terminal viewer failed: %s", type(failure).__name__)  # never its text
+                return CLOSE_FAILED  # a bug shows as a failure, never as a quiet reconnect
         return CLOSE_RETRY  # the socket failed mid-send: the board retries
     finally:
         for task in tasks:

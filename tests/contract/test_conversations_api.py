@@ -226,6 +226,24 @@ def test_the_live_thread_says_when_retention_shortened_it(
     assert body["pruned"] is True and body["conversation"] == cid
 
 
+def test_latest_replies_need_sign_in_skip_archived(locs: paths.Locations, tmp_path: Path) -> None:
+    e = make_env(locs, tmp_path)
+    assert e.client.get("/api/v1/replies?project=demo").status_code == 401
+    cid = _seed(e, 1)[0]
+    repo.link_launch(e.board.conn, e.launch_id, cid, "s-r")
+    add = {"workspace": "demo", "launch_id": e.launch_id, "thread": "api"}
+    repo.add_room_message(e.board.conn, author="agent", text="older", **add)
+    repo.add_room_message(e.board.conn, author="agent", text="x" * 500 + "\n[[title: Mine]]", **add)
+    repo.add_room_message(e.board.conn, author="user", text="my question", **add)
+    e.login()
+    query = "project=demo&project=nope&project=../demo"
+    items = e.client.get(f"/api/v1/replies?{query}").json()["items"]
+    assert [i["id"] for i in items] == [cid]
+    assert items[0]["reply"]["text"] == "x" * 200  # its newest reply, cut; never the user's words
+    e.board.conn.execute("UPDATE conversation SET state = 'archived' WHERE id = ?", (cid,))
+    assert e.client.get("/api/v1/replies?project=demo").json()["items"] == []
+
+
 # --- US4: rename, archive, pin, clear, timeline (T062, T064) ---
 
 

@@ -10,6 +10,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from rubban import paths
 from rubban.config import models as cfg
+from rubban.service import termbridge
 from rubban.service.terminal import Terminals
 from tests.contract.conftest import Env, make_env
 
@@ -282,3 +283,9 @@ def test_a_frame_that_is_not_the_live_protocol_closes_1003(env: Env) -> None:
             while True:
                 ws.receive_json()
     assert exc.value.code == 1003
+
+
+def test_only_pointer_movement_skips_the_per_frame_check() -> None:
+    assert termbridge.is_motion(b"\x1b[<35;10;4M\x1b[<32;11;4M")  # moved, moved while held
+    for pressed in (b"\x1b[<0;10;4M", b"\x1b[<0;10;4m", b"\x1b[<35;10;4Mx", b"y", b"\x1b[I", b""):
+        assert not termbridge.is_motion(pressed)  # a click, a key or anything else is checked

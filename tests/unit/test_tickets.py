@@ -81,6 +81,8 @@ def test_next_thread_ref() -> None:
 )
 def test_title_marker(reply: str, want: str | None) -> None:
     assert tk.title_marker(reply) == want
+    # What is ignored as a proposal stays in the text; only a real proposal comes off.
+    assert (tk.without_title_line(reply) == reply) == (want is None)
 
 
 # --- the ticket store (data-model.md) ---

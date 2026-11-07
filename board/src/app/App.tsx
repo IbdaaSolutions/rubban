@@ -294,7 +294,10 @@ function Shell({ me }: { me: Me }) {
       const to = project ? jumpTarget(e, agents) : null;
       if (!to || !project) return;
       e.preventDefault();
-      go({ name: "thread", project, thread: to, terminal: false });
+      // The row that says it has this key, which may list the agent under its conversation.
+      const row = document.querySelector<HTMLElement>(`a.side-link[aria-keyshortcuts="Alt+${e.code.slice(-1)}"]`);
+      if (row) row.click();
+      else go({ name: "thread", project, thread: to, terminal: false });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -321,7 +324,7 @@ function Shell({ me }: { me: Me }) {
         <section className="thread thread-empty">
           <p>{t("home.unknown_project")}</p>
           <a className="button" href="/">
-            {t("home.title")}
+            {t("sidebar.overview")}
           </a>
         </section>
       );

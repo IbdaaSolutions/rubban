@@ -48,7 +48,7 @@ Routes keep their paths: `/term/{card_id}/ws` and `/console/ws`. No subprotocol.
 | Service → browser | text `{"t":"resync"}` | This viewer fell behind and is being rebuilt; a `reset` follows. |
 
 Close codes: 4401 signed out (never retry), 4403 forbidden or tool off (never retry), 4404 session ended (never
-retry), 1011 failed to start, others retry with back-off.
+retry), 4426 tmux too old (never retry), 1011 failed to start, others retry with back-off.
 
 ### Bridge (`src/rubban/service/termbridge.py`)
 
@@ -87,7 +87,7 @@ terminal's availability now means tmux, so the `missing` state is removed where 
 
 - `terminalStore.ts`: one live terminal per key (card id or console), outside React: the xterm instance, a stable
   host element, the socket, reconnect state. Survives layout changes, switching to the conversation, and remounts
-  (FR-008). Dropped on close, sign-out, or after the store's idle limit while hidden.
+  (FR-008). Dropped on close, on sign-out, or a moment after its session's page is left.
 - `TerminalSurface.tsx`: attaches the host element wherever it is shown, fits, reports state.
 - Renderer: WebGL when it works, DOM on failure or lost context (a real check at device pixel ratios 1 and 2, plus
   Safari; research final.json shows both drawing at both ratios).
@@ -126,6 +126,10 @@ Mockups: the published proposal. Components:
 - Second go. Side by side (FR-036): `splitPanes.ts` holds up to three more agents per project per device, not on a phone;
   each pane is that session's own terminal and viewer; `Thread.tsx` lays them out. tmux's own splits are not used. The
   sidebar's Conversations section lists each open conversation with its agents (FR-037); Agents lists the rest.
+
+- Overview: tiles (what needs you, what runs, plan usage), the Needs you and Running now lists while they have something
+  to show, then the projects with their open conversations beside the latest replies. `GET /api/v1/replies?project=…`
+  (signed in, read only): the newest 5 replies across the named projects, each with its conversation, cut to 200 characters, inside each project's retention, from at most 20 recently active conversations per project. A project's open conversations load when its card comes into view.
 
 ## Test plan (lean)
 

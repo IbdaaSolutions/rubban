@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { CardData, TicketDetail, TicketItem } from "../api";
+import type { CardData, RosterState, TicketDetail, TicketItem } from "../api";
 import { displayState, type Shown } from "../components/displayState";
 import { Icon } from "../components/Icon";
 import { LockMark } from "../components/LockMark";
@@ -267,6 +267,8 @@ function Conversations({
   const needs = (projects?.find((p) => p.project === project)?.needs_you_items ?? []).map((i) => i.ref ?? null);
   const open = items ?? [];
   const shown = listedConversations(items, current);
+  const members = (workspace.members ?? []).map((m) => m.name);
+  const keyed = new Set<string>();
   // A session open with no conversation in the address: one row says so, where it runs first.
   const holding = current ?? (selected === null ? undefined : shown.find((c) => runningIn([c], selected).length > 0)?.id);
   return (
@@ -297,6 +299,12 @@ function Conversations({
       ) : (
         <ul className="side-rows">
           {shown.map((c) => {
+            // Someone running here is listed here and not under Agents, so the key comes with them.
+            const keyOf = (thread: string, state: RosterState) => {
+              if ((state !== "running" && state !== "starting") || keyed.has(thread)) return undefined;
+              keyed.add(thread);
+              return agentShortcut(members, thread);
+            };
             const waiting = online ? needs.filter((r) => inTicket(r, c)).length : 0;
             const here = c.id === current;
             // The open one's own record is the freshest; the list follows close behind.
@@ -336,6 +344,7 @@ function Conversations({
                         word={card ? undefined : t(agentStateKey(a))}
                         selected={selected === thread && c.id === holding}
                         sub
+                        shortcut={keyOf(thread, a.state)}
                         marks={<LockMark lock={card?.session_lock ?? null} />}
                       />
                     );
@@ -367,6 +376,12 @@ function Conversations({
 /** Every agent not running in a conversation listed above (those are under it), each with the
  *  conversations it runs in. Alt/Option+0 opens the Lead, +1 to 9 the agents in order (FR-016). Rows
  *  never move when a state changes; a filter is the deck's. */
+/** The key that reaches an agent's row: Alt+0 the lead, Alt+1 to Alt+9 the agents in config order. */
+const agentShortcut = (members: readonly string[], thread: string) => {
+  const index = members.indexOf(thread);
+  return thread === ROOM ? "Alt+0" : index >= 0 && index < 9 ? `Alt+${index + 1}` : undefined;
+};
+
 export function Agents({ ticket, selected, open = null }: { ticket: TicketDetail | null; selected: string | null; open?: TicketItem[] | null }) {
   const { t, i18n } = useTranslation();
   const { cards, workspace, project } = useLive();
@@ -374,10 +389,7 @@ export function Agents({ ticket, selected, open = null }: { ticket: TicketDetail
   const adding = useAddAgent(ticket);
   if (!project || !workspace?.workspace) return null;
   const members = (workspace.members ?? []).map((m) => m.name);
-  const shortcut = (thread: string) => {
-    const index = members.indexOf(thread);
-    return thread === ROOM ? "Alt+0" : index >= 0 && index < 9 ? `Alt+${index + 1}` : undefined;
-  };
+  const shortcut = (thread: string) => agentShortcut(members, thread);
   const plain = (thread: string, extra?: ReactNode) => {
     const card: CardData | null = cardFor(cards, thread);
     const name = thread === ROOM ? t("room.lead") : thread;

@@ -95,7 +95,7 @@
   align-items: center;
   gap: var(--space-2);
   margin: 0;
-  min-block-size: 1.75rem;
+  min-block-size: var(--control-md);
   padding-inline: var(--space-2) 0;
   font-size: var(--text-xs);
   font-weight: 600;
@@ -112,8 +112,8 @@
 }
 
 .side-heading-action {
-  min-block-size: 1.75rem;
-  min-inline-size: 1.75rem;
+  min-block-size: var(--control-md);
+  min-inline-size: var(--control-md);
   padding: 0;
 }
 
@@ -140,8 +140,8 @@
 
 .side-history {
   margin-inline-start: auto;
-  min-block-size: 1.75rem;
-  min-inline-size: 1.75rem;
+  min-block-size: var(--control-md);
+  min-inline-size: var(--control-md);
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -217,7 +217,7 @@
   gap: var(--space-2);
   flex: 1 1 5rem;
   min-inline-size: 5rem;
-  min-block-size: 2rem;
+  min-block-size: var(--control-lg);
   padding-inline-start: var(--space-1);
   color: var(--ink);
   text-decoration: none;
@@ -276,7 +276,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-block-size: 2rem;
+  min-block-size: var(--control-lg);
   padding-inline: var(--space-2);
   color: var(--ink);
   text-decoration: none;
@@ -313,7 +313,7 @@
 .sidebar-foot > .button {
   justify-content: flex-start;
   padding-inline: var(--space-2);
-  min-block-size: 2rem;
+  min-block-size: var(--control-lg);
 }
 
 .account-face {
@@ -430,10 +430,10 @@
   position: absolute;
   inset-block-start: 0;
   inset-inline-end: 0;
-  min-inline-size: 1.125rem;
-  block-size: 1.125rem;
-  padding: 0 0.1875rem;
-  font-size: 0.6875rem;
+  min-inline-size: var(--control-xs);
+  block-size: var(--control-xs);
+  padding: 0 var(--space-badge);
+  font-size: var(--text-2xs);
   line-height: 1.125rem;
 }
 
@@ -450,7 +450,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  min-block-size: 2rem;
+  min-block-size: var(--control-lg);
   padding-inline: var(--space-1);
   border: 0;
   border-radius: var(--radius-sm);
@@ -670,7 +670,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  min-block-size: 2rem;
+  min-block-size: var(--control-lg);
   padding-inline: var(--space-2);
   border: 0;
   background: none;
@@ -835,7 +835,7 @@
 }
 
 .thread .thread-head .menu > .button {
-  min-block-size: 2rem;
+  min-block-size: var(--control-lg);
 }
 
 /* --- the look (016, second go): as the approved mockup. Lines between regions are quieter than the
@@ -853,12 +853,12 @@
 
 /* A darker sidebar in dark mode; in light, the frame's own ground keeps its contrast. */
 :root[data-theme="dark"] .sidebar {
-  background: color-mix(in oklab, var(--bg) 88%, black);
+  background: color-mix(in oklab, var(--bg) 88%, var(--shade));
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .sidebar {
-    background: color-mix(in oklab, var(--bg) 88%, black);
+    background: color-mix(in oklab, var(--bg) 88%, var(--shade));
   }
 }
 
@@ -867,8 +867,26 @@
 }
 
 .sidebar .wordmark {
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+/* The sidebar is calmer than the content but never washed out: a tone of its own, full ink for
+   names and headings, and soft text kept well above AA on that tone. */
+.sidebar {
+  --sidebar-ground: color-mix(in oklab, var(--chrome) 90%, var(--ink));
+  --ink-soft: color-mix(in oklab, var(--ink) 80%, var(--sidebar-ground));
+  --hover: color-mix(in oklab, var(--ink) 9%, transparent);
+  background: var(--sidebar-ground);
+}
+
+.sidebar .side-heading {
   font-weight: 600;
+  color: var(--ink);
+}
+
+.sidebar .side-foot-link {
+  font-weight: 500;
 }
 
 .side-heading {
@@ -892,7 +910,11 @@
 }
 
 .side-row.is-selected {
-  background: var(--quiet-on);
+  background: var(--surface);
+}
+
+.side-row.is-selected .side-name {
+  font-weight: 600;
 }
 
 .side-row.is-sub {
@@ -917,10 +939,10 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  inline-size: 1.125rem;
-  block-size: 1.125rem;
-  border-radius: 0.3rem;
-  font-size: 0.6875rem;
+  inline-size: var(--control-xs);
+  block-size: var(--control-xs);
+  border-radius: var(--radius-letter);
+  font-size: var(--text-2xs);
   font-weight: 600;
   color: var(--project-letter-ink);
   background: var(--project-hue-0);
@@ -1078,7 +1100,7 @@
   align-items: center;
   gap: var(--space-2);
   flex: none;
-  min-block-size: 1.75rem;
+  min-block-size: var(--control-md);
   padding-inline: var(--space-2) var(--space-1);
   color: var(--terminal-ink);
   font-size: var(--text-xs);
@@ -1087,7 +1109,7 @@
 
 .terminal-pane-head .state-press {
   color: inherit;
-  min-block-size: 1.5rem;
+  min-block-size: var(--control-sm);
 }
 
 .terminal-pane-head .state-press-wrap {
@@ -1097,8 +1119,8 @@
 .terminal-pane-close {
   margin-inline-start: auto;
   color: inherit;
-  min-block-size: 1.5rem;
-  min-inline-size: 1.5rem;
+  min-block-size: var(--control-sm);
+  min-inline-size: var(--control-sm);
   padding: 0;
 }
 
@@ -1268,44 +1290,66 @@ main .button-quiet:hover {
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
-.history .conv-item {
-  margin-block-end: var(--space-2);
+/* All conversations: one list, not a stack of cards. A rule starts each conversation, and its agents
+   hang from it on the same tree as the sidebar's. Rows keep to a readable width. */
+.history .history-body > * {
+  max-inline-size: 64rem;
+  margin-inline: auto;
+}
+
+.history .conv-item:not([data-sub]) {
+  margin-block-start: var(--space-1);
+  padding-block-start: var(--space-1);
+  border-block-start: 1px solid var(--quiet-line);
+}
+
+.history .thread-rows > .conv-item:first-child {
+  margin-block-start: 0;
+  padding-block-start: 0;
+  border-block-start: 0;
 }
 
 .history .conv-row {
-  border: 1px solid var(--quiet-line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  padding: var(--space-2) var(--space-3);
+  gap: var(--space-2);
+  min-block-size: 0;
+  padding: var(--space-2);
+  border-inline-start: 0;
+  border-radius: var(--radius-sm);
   text-decoration: none;
 }
 
 .history .conv-row:hover {
-  border-color: var(--line-strong);
-  box-shadow: var(--card-shadow);
-}
-
-.history .conv-row:hover .conv-row-title {
-  text-decoration: underline;
+  background: var(--hover);
 }
 
 .history .conv-row-title {
   color: var(--ink);
 }
 
+.history .conv-row:hover .conv-row-title,
+.history .conv-row:hover .conv-row-agent {
+  text-decoration: underline;
+}
+
+.history .conv-row-icon {
+  display: inline-flex;
+  color: var(--ink-soft);
+}
+
+.history .conv-item[data-running] .conv-row-icon {
+  color: var(--selected-rule);
+}
+
+/* The word is plain: a running one is said in full ink, a stopped one steps back. */
 .history .thread-row-state {
-  display: inline-block;
-  padding: 0 var(--space-2);
-  border-radius: 999px;
   font-size: var(--text-xs);
-  font-weight: 600;
-  background: var(--quiet-on);
-  color: var(--ink);
+  font-weight: 500;
+  color: var(--ink-soft);
 }
 
 .history .conv-item[data-running] .thread-row-state {
-  background: var(--selected-rule);
-  color: var(--surface);
+  font-weight: 600;
+  color: var(--ink);
 }
 
 .history .conv-row-observed,
@@ -1315,8 +1359,31 @@ main .button-quiet:hover {
   color: var(--ink-soft);
 }
 
+.history .conv-tag {
+  border: 0;
+  background: var(--quiet-on);
+  color: var(--ink);
+}
+
+/* The row's menu waits quietly: a glyph, with its edge only when asked for. */
+.history .conv-item .button-quiet {
+  box-shadow: none;
+  color: var(--ink-soft);
+}
+
+.history .conv-item .button-quiet:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* Date headings stay in view through a long list. */
 .history .date-group-heading {
-  margin-block-start: var(--space-3);
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  margin-block: var(--space-3) 0;
+  padding-block: var(--space-1);
+  background: var(--bg);
   font-size: var(--text-sm);
   color: var(--ink);
 }
@@ -1329,26 +1396,356 @@ main .button-quiet:hover {
   overflow-x: hidden;
 }
 
-/* An agent's thread under its conversation: joined to it, smaller. */
+/* An agent's thread under its conversation: one line on the tree, its trunk under the conversation's
+   state mark. It wraps on a phone, where the line would not fit. */
 .history .conv-item[data-sub] {
-  margin-block-start: calc(-1 * var(--space-1));
-  margin-inline-start: var(--space-5, 1.5rem);
+  --tree-trunk: 1.0625rem;
+  --tree-indent: 2rem;
+  --tree-bend: 1.125rem;
+  position: relative;
+  margin-inline-start: var(--tree-indent);
+}
+
+.history .conv-item[data-sub]::before,
+.history .conv-item[data-sub]:has(+ [data-sub])::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(var(--tree-trunk) - var(--tree-indent));
+  border-inline-start: 1px solid var(--line);
+  pointer-events: none;
+}
+
+.history .conv-item[data-sub]::before {
+  inset-block-start: 0;
+  block-size: var(--tree-bend);
+  inline-size: calc(var(--tree-indent) - var(--tree-trunk));
+  border-block-end: 1px solid var(--line);
+}
+
+.history .conv-item[data-sub]:not(:has(+ [data-sub]))::before {
+  border-end-start-radius: var(--radius-sm);
+}
+
+.history .conv-item[data-sub]:has(+ [data-sub])::after {
+  inset-block: var(--tree-bend) 0;
 }
 
 .history .conv-item[data-sub] .conv-row {
   padding-block: var(--space-1);
 }
 
-.history .conv-item[data-sub] .conv-row-title {
-  font-weight: 400;
+.history .conv-item[data-sub] .thread-row-top {
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  row-gap: 0;
+}
+
+.history .conv-row-agent {
+  flex: none;
+  font-weight: 500;
+  font-size: var(--text-sm);
+}
+
+.history .conv-item[data-sub] .conv-row-meta {
+  flex: 1 1 12rem;
+  flex-wrap: nowrap;
+  align-items: baseline;
+}
+
+/* No room for one line: the name and time, then the state and its source in full. */
+@media (max-width: 47.99rem) {
+  .history .conv-item[data-sub] .conv-row-meta {
+    order: 1;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+  }
+
+  .history .conv-item[data-sub] .conv-row-observed {
+    white-space: normal;
+  }
+}
+
+/* Overview: tiles across the top, then the projects beside the latest replies, all on the same
+   outer edges and filling the screen up to a generous limit, centred past it. */
+.home-body {
+  padding-inline: var(--space-3);
+  container-type: inline-size;
+}
+
+.home-body > * {
+  max-inline-size: 110rem;
+  margin-inline: auto;
+}
+
+.home-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-block: var(--space-2) var(--space-4);
+}
+
+.home-tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--quiet-line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.home-tile[data-attention] {
+  border-color: var(--attention);
+  background: var(--attention-bg);
+}
+
+.home-tile-label {
+  font-size: var(--text-sm);
   color: var(--ink-soft);
 }
 
-/* Overview: the same language. Each item to open is a block; the column has no ground of its own. */
-.queue-pane {
-  background: none;
-  border-inline-end-color: var(--quiet-line);
+.home-tile-value {
+  font-size: clamp(1.5rem, 1.25rem + 0.8vw, 2.25rem);
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--ink);
 }
+
+.home-tile .ctx-meter {
+  inline-size: 100%;
+}
+
+.home-tile-sub {
+  font-size: var(--text-xs);
+  color: var(--ink-soft);
+}
+
+.home .queue {
+  padding-block: 0;
+}
+
+/* The tiles above already say it: the sections' own headings stay for screen readers. */
+.home .queue .threads-heading {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.home .queue-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+  gap: var(--space-3);
+  padding: 0;
+}
+
+.home .queue-item {
+  margin: 0;
+}
+
+.home .home-section-head .threads-heading {
+  margin: 0;
+  padding: 0;
+}
+
+.home .queue > section + section {
+  margin-block-start: var(--space-3);
+}
+
+.home .queue-keys {
+  padding-inline: 0;
+}
+
+.home-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  margin-block-start: var(--space-4);
+}
+
+.home-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-block-size: var(--head-h);
+  margin-block-end: var(--space-2);
+}
+
+.home .home-tools {
+  padding: 0;
+}
+
+.home .project-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  padding: 0;
+}
+
+.home .space-group + .space-group {
+  margin-block-start: var(--space-3);
+}
+
+.home .space-heading {
+  padding-inline: 0;
+}
+
+.home .archived-projects .threads-heading {
+  padding-inline: 0;
+}
+
+.home .thread-head {
+  padding-inline: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.home-head-tools {
+  align-items: center;
+}
+
+.home-head-tools .space-filter {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.home-replies {
+  min-inline-size: 0;
+}
+
+.home-reply-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--quiet-line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.home-reply-list > li + li {
+  border-block-start: 1px solid var(--quiet-line);
+}
+
+/* A row you can open, and it looks it: who and when, two lines of what they said, a chevron. */
+.home-reply {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+  align-items: center;
+  padding: var(--space-3) var(--space-4);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.home-reply:hover {
+  background: var(--hover);
+}
+
+.home-reply:hover .home-reply-who {
+  text-decoration: underline;
+}
+
+.home-reply-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.home-reply-who {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.home-reply-age {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--ink-soft);
+}
+
+.home-reply-text {
+  grid-column: 1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  unicode-bidi: plaintext; /* reads from its own start, whatever the page's direction */
+  color: var(--ink-soft);
+}
+
+.home-reply-go {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: inline-flex;
+  color: var(--ink-soft);
+}
+
+/* A project: its state along the top, its open conversations and their agents under it. */
+.project-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.project-head-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.project-actions {
+  flex: none;
+  align-items: center;
+  margin: 0;
+}
+
+.project-actions[hidden] {
+  display: none;
+}
+
+.project-conversations {
+  margin-block-start: var(--space-1);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--quiet-line);
+}
+
+.project-none {
+  margin: var(--space-1) 0 0;
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--quiet-line);
+  color: var(--ink-soft);
+}
+
+.project-more {
+  align-self: flex-start;
+  font-size: var(--text-sm);
+}
+
+@container (min-width: 56rem) {
+  .home-columns:has(.home-replies) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
+}
+
+@container (max-width: 40rem) {
+  .home-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 
 .queue-item {
   margin-block-end: var(--space-2);
@@ -1395,4 +1792,11 @@ main .button-quiet:hover {
   background: none;
   font-size: var(--text-xs);
   color: var(--ink-soft);
+}
+
+/* Shift and Ctrl+] mean nothing on a touch screen. */
+@media (pointer: coarse) {
+  .terminal-key-hint {
+    display: none;
+  }
 }

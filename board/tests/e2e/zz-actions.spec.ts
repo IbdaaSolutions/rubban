@@ -397,6 +397,7 @@ test("stop and start a project from Home, each asked first (FR-023)", async ({ p
   };
   await signIn(page, "/");
   const atlas = page.locator("li.project-card", { has: page.locator("#project-atlas") });
+  await atlas.getByRole("button", { name: "More actions" }).click();
   await atlas.getByRole("button", { name: "Stop project" }).click();
   await atlas.getByRole("button", { name: "Stop project" }).click(); // the confirmation's
   await expect.poll(state, { timeout: 15_000 }).toBe("stopped");

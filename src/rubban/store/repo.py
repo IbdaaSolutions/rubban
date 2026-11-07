@@ -1526,6 +1526,33 @@ def conversation_messages(
     )
 
 
+def recent_replies(
+    conn: sqlite3.Connection, workspace: str, *, limit: int, max_age_days: int | None = None
+) -> list[tuple[str, RoomMessage]]:
+    """The newest reply of each of a project's most recently active conversations, newest first,
+    as (conversation id, reply). Archived ones and replies past the project's retention are left
+    out. Read only: it runs on every live refresh, so what retention removes goes on a thread's
+    own read (R10). The conversations scanned are capped, each by its index."""
+    cutoff = None
+    if max_age_days is not None:
+        cutoff = (datetime.fromisoformat(now()) - timedelta(days=max_age_days)).isoformat()
+    found: list[tuple[str, RoomMessage]] = []
+    for c in conn.execute(
+        "SELECT id FROM conversation WHERE workspace = ? AND state != 'archived'"
+        " ORDER BY last_activity_at DESC LIMIT ?",
+        (workspace, limit * 4),
+    ).fetchall():
+        row = conn.execute(
+            "SELECT * FROM room_message WHERE conversation_id = ? AND author != 'user'"
+            " ORDER BY created_at DESC, id DESC LIMIT 1",
+            (c["id"],),
+        ).fetchone()
+        if row is not None and (cutoff is None or row["created_at"] >= cutoff):
+            found.append((c["id"], _room_message(row)))
+    found.sort(key=lambda f: f[1].created_at, reverse=True)
+    return found[:limit]
+
+
 def list_conversations(
     conn: sqlite3.Connection,
     *,

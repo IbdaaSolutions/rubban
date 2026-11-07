@@ -46,6 +46,7 @@ backoff_seconds = 30
 [terminal]
 # The web terminal gives full shell access to the host. Off unless you turn it on.
 enabled = false
+# How long the rub console below may sit with no key pressed. A terminal has no idle close.
 idle_minutes = 15
 
 [console]

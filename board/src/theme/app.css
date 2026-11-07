@@ -3217,32 +3217,11 @@ html[dir="rtl"] .icon.mirror {
   overflow-y: auto;
 }
 
-.queue-pane {
-  background: var(--surface);
-  min-block-size: 0;
-}
-
 @media (min-width: 48rem) {
   .home-queue {
     display: grid;
-    grid-template-columns: var(--rail-w) minmax(0, 1fr);
-  }
-}
-
-@media (min-width: 80rem) {
-  .home-queue {
-    grid-template-columns: var(--rail-w-wide) minmax(0, 1fr);
-  }
-}
-
-@media (min-width: 48rem) {
-  .home-queue {
+    grid-template-columns: minmax(0, 1fr);
     overflow: hidden;
-  }
-
-  .queue-pane {
-    overflow-y: auto;
-    border-inline-end: 1px solid var(--line);
   }
 
   .home-queue > .home,
@@ -3250,11 +3229,6 @@ html[dir="rtl"] .icon.mirror {
     overflow-y: auto;
     min-block-size: 0;
   }
-}
-
-/* 012 US1: no project yet. Home is the first start alone (no queue beside it), whatever the width. */
-.home-queue[data-first="true"] {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 .first-start {
@@ -3319,11 +3293,6 @@ html[dir="rtl"] .icon.mirror {
 
 .queue-item:hover {
   background: var(--raised);
-}
-
-.queue-item.is-selected {
-  background: var(--accent-soft);
-  border-inline-start-color: var(--selected-rule);
 }
 
 .queue-item .session-control {

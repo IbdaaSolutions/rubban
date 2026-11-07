@@ -3879,39 +3879,15 @@
       },
       {
         "key": "board:queue.label",
-        "ar": "ما ينتظرك في كل المشاريع",
-        "en": "What needs you, across projects",
-        "note": "New (005 board layout)."
+        "ar": "ما بانتظارك وما يعمل الآن في كل المشاريع",
+        "en": "What needs you and what is running, across projects",
+        "note": "Screen-reader name of the Overview region holding two lists, what needs the user and which sessions are running; never shown. بانتظارك as nav.needs_you. يعمل الآن is queue.running in the masculine that ما takes, as ما يعمل in the catalogue. كل المشاريع as search.all_projects. Reworded (016). Unconfirmed."
       },
       {
         "key": "board:queue.running",
         "ar": "تعمل الآن",
         "en": "Running now",
         "note": "New (005 board layout). Reuses dates.running."
-      },
-      {
-        "key": "board:queue.quiet",
-        "ar": "هادئة",
-        "en": "Quiet",
-        "note": "New (005 board layout). Sessions neither needing you nor running."
-      },
-      {
-        "key": "board:queue.empty_needs",
-        "ar": "لا شيء بانتظارك.",
-        "en": "Nothing needs you.",
-        "note": "New (005 board layout). As header.all_clear."
-      },
-      {
-        "key": "board:queue.empty_running",
-        "ar": "لا شيء يعمل.",
-        "en": "Nothing is running.",
-        "note": "New (005 board layout)."
-      },
-      {
-        "key": "board:queue.empty_quiet",
-        "ar": "لا شيء آخر.",
-        "en": "Nothing else.",
-        "note": "New (005 board layout)."
       },
       {
         "key": "board:queue.kind.permission",
@@ -13502,6 +13478,34 @@
         "ar": "انقطع اتصال اللوحة، أمّا هذه الطرفية فما زالت متصلة. وقد لا تكون الحالات الأخرى حديثة.",
         "en": "Board connection lost. This terminal is still connected; other states may be out of date.",
         "note": "Line over a terminal that still works when the board's own live feed has dropped. Concept: the terminal is live, only the rest of the page may be old; it must not read as the terminal reconnecting. انقطع الاتصال as terminal.state.reconnecting, متصلة as footer.connected, حديثة as pane.not_refreshed. أمّا … فـ carries the contrast between board and terminal, as settings.halo_note. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:home.latest_replies",
+        "ar": "آخر الردود",
+        "en": "Latest replies",
+        "note": "Overview heading above the newest thing each agent or lead session said to the user, across projects. A label, not a sentence. الردود is the catalogue's plural of الردّ (queue.kind.reply, conversation.record), آخر as conversation.last_activity. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:usage.plan.no_recent",
+        "ar": "لا قراءة حديثة",
+        "en": "No recent reading",
+        "note": "Overview tile line under an em dash, for a plan-usage window (5-hour or weekly). Concept: Rubban has no plan-usage reading from Claude Code in the last six hours, because none ever arrived or the last is too old to trust. A statement of absence that covers both cases, so it must not imply that a reading once existed. قراءة is the catalogue's term for a usage reading (usage.stale_term, usage.plan.reset_passed), the لا form as usage.missing.unknown, حديثة as terminal.feed_lost. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:state.press_label",
+        "ar": "{{state}}، {{age}}",
+        "en": "{{state}}, {{age}}",
+        "note": "Accessible name of a state press: the word and age as shown, ordered by the locale. The Arabic comma, as card.observed. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.state.too_old",
+        "ar": "تحتاج هذه الطرفية إصدارًا أحدث من tmux الذي تعمل عليه الجلسة.",
+        "en": "This terminal needs a newer tmux than the one running this session.",
+        "note": "Why a terminal will not open: the tmux server the session runs on is older than Rubban supports. Concept: the session is fine, the tool under it is too old, so retrying cannot help. tmux stays in Latin, as a program's name. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:display_short.*",
+        "note": "Why both display.* and display_short.* exist: display_short is what a sidebar row has room for and display the whole word its panel shows. 8 of 11 are the same in English on purpose; a locale may shorten any of them. Not a duplicate of the concept, one term per state."
       }
     ]
   },

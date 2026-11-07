@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { api, type ConversationItem, type TicketDetail } from "../api";
 import type { Shown } from "../components/displayState";
+import { Ltr } from "../components/Ltr";
 import { Icon } from "../components/Icon";
 import { PermissionCard } from "../components/PermissionCard";
 import { ProgressLine } from "../components/ProgressLine";
@@ -94,7 +95,7 @@ export function Thread({
 
   // 016 FR-013: Docked is this main area (a phone's only place); Overlay and Floating float over the
   // conversation (TerminalHost). The terminal attaches only once asked for (each attach is a viewer
-  // of the real session, research R7), then stays until closed.
+  // of the real session, research R7), then stays until closed or its page is left.
   const inMain = terminal && variant === "full" && (layout === "phone" || place === "docked");
   const [opened, setOpened] = useState(inMain);
   const [closing, setClosing] = useState(false); // closed from the menu: the address follows a moment later
@@ -258,7 +259,7 @@ export function Thread({
       {opened && variant === "full" && (layout === "phone" || place === "docked") && (
         <div className="thread-terminal" hidden={!inMain} data-panes={panes.length + 1}>
           <div className="terminal-pane-cell">
-            {panes.length > 0 && <PaneHead name={name} shown={shown} />}
+            {panes.length > 0 && <PaneHead thread={thread} name={name} shown={shown} />}
             {termNotice !== null || live === null ? (
               <div className="terminal-unavailable">
                 <p role="status">{termNotice}</p>
@@ -289,10 +290,10 @@ const nextPaneStop = (index: number) =>
   document.querySelectorAll<HTMLElement>(".thread-terminal:not([hidden]) .terminal-pane-close")[index] ?? document.getElementById("open-terminal");
 
 /** The thin line over a pane when several share the main area: which agent, in what state. */
-function PaneHead({ name, shown, children }: { name: string; shown: Shown; children?: ReactNode }) {
+function PaneHead({ thread, name, shown, children }: { thread: string; name: string; shown: Shown; children?: ReactNode }) {
   return (
     <div className="terminal-pane-head">
-      <strong dir="auto">{name}</strong>
+      <strong>{thread === ROOM ? name : <Ltr value={name} />}</strong>
       <StatePress shown={shown} />
       {children}
     </div>
@@ -310,7 +311,7 @@ function SplitPane({ thread, index, notice }: { thread: string; index: number; n
   const live = card ? cardTerminal(card.id) : null;
   return (
     <div className="terminal-pane-cell">
-      <PaneHead name={name} shown={shownFor(cards, workspace, thread)}>
+      <PaneHead thread={thread} name={name} shown={shownFor(cards, workspace, thread)}>
         <button
           type="button"
           className="button button-quiet icon-button terminal-pane-close touch-target"
@@ -338,7 +339,7 @@ function SplitPane({ thread, index, notice }: { thread: string; index: number; n
   );
 }
 
-/** A session's terminal in the main area. It stays connected when hidden or left (``keep``); it
+/** A session's terminal in the main area. It stays connected while hidden, and goes with the page; it
  *  takes focus when it is switched to, unless that would bring up a phone's keyboard. */
 function MainTerminal({ termKey, path, title, shown, notice }: { termKey: string; path: string; title: string; shown: boolean; notice: string | null }) {
   const state = useTerminal(termKey);
@@ -377,7 +378,7 @@ function MainTerminal({ termKey, path, title, shown, notice }: { termKey: string
   }, [shown]);
   return (
     <>
-      <TerminalSurface termKey={termKey} path={path} title={title} keep notice={notice} leaveTo={() => nextPaneStop(0)} />
+      <TerminalSurface termKey={termKey} path={path} title={title} notice={notice} leaveTo={() => nextPaneStop(0)} />
       <TerminalKeys termKey={termKey} />
     </>
   );

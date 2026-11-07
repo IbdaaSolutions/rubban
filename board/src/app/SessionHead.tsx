@@ -205,8 +205,7 @@ export function SessionHead({
   const removable = ticket !== undefined && agent !== null && !firstAgent && agent.agent !== "";
 
   // 016 FR-031: what this menu holds, also from the command palette while this session is open.
-  useEffect(() => {
-    const commands: SessionCommand[] = [
+  const commands: SessionCommand[] = [
       { id: "s-details", label: t("statusbar.label"), run: details },
       ...(terminalOn
         ? [{ id: "s-conversation", label: t("session.conversation"), run: onShowConversation }]
@@ -217,10 +216,14 @@ export function SessionHead({
       ...(project ? [{ id: "s-new", label: t("new.open"), run: () => setStarting(true) }] : []),
       ...(offerInterrupt && !interruptOff ? [{ id: "s-interrupt", label: t("thread.interrupt"), run: () => void interrupt() }] : []),
       ...shownTools.map((tool) => ({ id: `s-${tool}`, label: t(TOOL_ICONS[tool].label), run: () => openTool({ tool, project, thread }) })),
-    ];
-    setSessionCommands(variant === "full" ? commands : []);
-    return () => setSessionCommands([]);
+  ];
+  // A compact head holds no menu, and must not touch the full one's.
+  useEffect(() => {
+    if (variant === "full") setSessionCommands(commands);
   });
+  useEffect(() => {
+    if (variant === "full") return () => setSessionCommands([]);
+  }, [variant]);
 
   const rowFacts = (
     <div className="thread-sub">
@@ -481,8 +484,8 @@ export function SessionHead({
         {terminalInMain && (
           <>
             <hr className="menu-rule" />
-            <p className="menu-note">{t("terminal.leave_hint")}</p>
-            <p className="menu-note">{t("terminal.select_hint")}</p>
+            <p className="menu-note terminal-key-hint">{t("terminal.leave_hint")}</p>
+            <p className="menu-note terminal-key-hint">{t("terminal.select_hint")}</p>
             <div className="menu-row">
               <span>{t("terminal.size")}</span>
               <TerminalSizeControl />

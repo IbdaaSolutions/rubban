@@ -85,7 +85,7 @@ export function CommandPalette({ owner = false }: { owner?: boolean }) {
       });
     // What the open session's menu holds, first among what is always here: it is what is on screen.
     for (const c of session) out.push({ ...c, group: t("palette.session") });
-    out.push({ id: "home", label: t("home.title"), group: t("palette.go"), run: () => go({ name: "home" }) });
+    out.push({ id: "home", label: t("sidebar.overview"), group: t("palette.go"), run: () => go({ name: "home" }) });
     const place = (id: string, label: string, to: Route) => out.push({ id, label, group: t("palette.go"), run: () => go(to) });
     place("search-page", t("inav.search"), { name: "search", query: "" });
     place("usage", t("inav.usage"), { name: "usage", query: "" });

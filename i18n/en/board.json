@@ -142,6 +142,7 @@
       "rebuilding": "This view fell behind, so it is being redrawn from the session.",
       "forbidden": "This terminal isn't open to you, or it has been turned off.",
       "ended": "This session has ended.",
+      "too_old": "This terminal needs a newer tmux than the one running this session.",
       "other_size": "Another viewer set this session's size: {{size}}. Type here to use your size."
     },
     "key": {
@@ -660,6 +661,7 @@
     "sessions_one": "{{running}} of {{count}} session running",
     "sessions_other": "{{running}} of {{count}} sessions running",
     "no_activity": "No activity yet",
+    "latest_replies": "Latest replies",
     "not_configured": "Rubban can't read this project's configuration, so it can't be started from here.",
     "start": "Start project",
     "stop": "Stop project",
@@ -1313,12 +1315,8 @@
     "close": "Close"
   },
   "queue": {
-    "label": "What needs you, across projects",
+    "label": "What needs you and what is running, across projects",
     "running": "Running now",
-    "quiet": "Quiet",
-    "empty_needs": "Nothing needs you.",
-    "empty_running": "Nothing is running.",
-    "empty_quiet": "Nothing else.",
     "kind": {
       "permission": "Permission",
       "permission_tool": "Permission · {{tool}}",
@@ -1505,7 +1503,8 @@
       "five": "5-hour",
       "week": "Week",
       "source": "Account-wide, from Claude Code's status line, {{age}}",
-      "reset_passed": "This window has reset since Claude Code last reported it"
+      "reset_passed": "This window has reset since Claude Code last reported it",
+      "no_recent": "No recent reading"
     },
     "headline": {
       "cost": "Cost to date",
@@ -2286,6 +2285,7 @@
     "overview": "Overview"
   },
   "state": {
+    "press_label": "{{state}}, {{age}}",
     "press_hint": "Shows where this state comes from and how old it is"
   },
   "banner": {

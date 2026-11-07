@@ -9,10 +9,15 @@ export interface SessionCommand {
 }
 
 let current: readonly SessionCommand[] = [];
+const runs = new Map<string, () => void>(); // a press runs what the head last said
 const listeners = new Set<() => void>();
 
+/** Called on every render of the head: listeners hear only when the list itself changes. */
 export function setSessionCommands(commands: readonly SessionCommand[]): void {
-  current = commands;
+  runs.clear();
+  for (const c of commands) runs.set(c.id, c.run);
+  if (commands.length === current.length && commands.every((c, i) => c.id === current[i]?.id && c.label === current[i]?.label)) return;
+  current = commands.map((c) => ({ ...c, run: () => runs.get(c.id)?.() }));
   for (const l of listeners) l();
 }
 

@@ -191,7 +191,7 @@ Someone looking for usage, versions, files, plans, settings or the console finds
 - **FR-026**: The top bar, icon rail, left-pane tabs, permanent footer and bottom tabs MUST go, per the audit.
 - **FR-027**: A session MUST have one head line: name, state line, the conversation/terminal switch, a menu.
 - **FR-028**: Open tabs MUST show only when two or more are open.
-- **FR-029**: A needs-you group MUST sit first in the sidebar when non-empty, across projects.
+- **FR-029**: A needs-you group MUST sit first among the sidebar's groups when non-empty, across projects, under the Overview link.
 - **FR-030**: The lead MUST be first among agents, and the open conversation's agents grouped under it.
 - **FR-031**: Every destination that exists today MUST stay reachable within two actions (the audit's "on demand" items).
 - **FR-032**: Board connection problems, usage over a threshold, context over a threshold and versions under the minimum MUST surface with no action.
@@ -202,7 +202,7 @@ Someone looking for usage, versions, files, plans, settings or the console finds
 - **FR-034**: Every surface MUST meet WCAG 2.1 AA and work by touch from phone width to desktop. All palettes, light and dark, Comic and appearance settings from 010 and 014 MUST keep working.
 - **FR-035**: The board in the macOS app window MUST behave as in a browser.
 - **FR-036**: From tablet width up, a person MAY show other agents beside the open one, up to four terminals, per project and per device. Each is its session's own terminal; closing a pane closes only the view. A keyboard MUST be able to reach every pane.
-- **FR-037**: The sidebar MUST list each open conversation with its agents and their states. An agent running in a listed conversation is listed there only; every other agent stays under Agents, so none is left out. History MUST group an agent's thread under its conversation.
+- **FR-037**: The sidebar MUST list the first six open conversations and always the one open now, each with its agents and their states, and a link to the rest. An agent running in a listed conversation is listed there only; every other agent stays under Agents, so none is left out. History MUST group an agent's thread under its conversation.
 
 ### The audit
 
@@ -236,7 +236,8 @@ Every always-visible element. **Keep**: visible at rest. **On demand**: reached 
 | Bottom tabs | Phone | Remove | Menu button with a badge opens the sidebar |
 | Phone top bar plus thread head plus status strip | Phone | Keep one | One head line |
 | Phone key bar | Phone terminal | Keep | The keys a phone lacks (D-36) |
-| Home: Projects grid and needs list | Home | Keep as Overview | The page behind "Overview"; tiles keep word, source, age |
+| Home: Projects grid and needs list | Home | Keep as Overview | The page behind "Overview", tiles for what needs you, what runs and plan usage; Needs you and Running now lists while they have something to show; then the projects with their open conversations beside the latest replies; Stop project in each project's menu; word, source and age stay |
+| Home: queue pane and its Quiet list | Home | Remove | Idle and stopped sessions are in the sidebar and All conversations |
 | Settings, Usage, Users, Spaces, Server, Readiness, Danger zone pages | Own routes | Keep | Bodies unchanged; reached from the foot menu |
 
 ### Key Entities

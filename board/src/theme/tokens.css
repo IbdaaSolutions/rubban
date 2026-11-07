@@ -40,6 +40,7 @@
   --text-lg: 1.125rem;
   --text-xl: 1.375rem;
 
+  --space-badge: 0.1875rem; /* a count badge's side */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -48,12 +49,19 @@
   --space-6: 2rem;
 
   --radius-xs: 2px;
+  --radius-letter: 0.3rem; /* a project's letter, the same in every palette */
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
   --radius-pill: 999px;
   --rule: 3px;
   --touch: 44px;
+  /* 016: small controls and rows on desktop. */
+  --control-xs: 1.125rem;
+  --control-sm: 1.5rem;
+  --control-md: 1.75rem;
+  --control-lg: 2rem;
+  --shade: #000; /* mixed in to darken a ground */
   --thumb: 40px; /* an image chip's thumbnail: a fixed box, so nothing shifts as it loads */
   --sidebar-w: 15rem; /* 016: the one permanent column */
   --head-h: 2.75rem; /* 016: the one line over a session (44px) */
@@ -80,8 +88,6 @@
   /* pane widths (005): extra screen goes to panes, never to message text */
   --measure: 70ch;
   --settings-max: 56rem; /* a settings page's column: form fields never span a wide screen */
-  --rail-w: clamp(16rem, 28vw, 20rem); /* 768 wide keeps room for the thread */
-  --rail-w-wide: 24rem;
   --identity-size: 10px; /* identity (005 FR-013): a mark beside an agent's name, never state */
 
   /* palette swatches (010): a fixed preview of each palette (card, accent, needs you), the same

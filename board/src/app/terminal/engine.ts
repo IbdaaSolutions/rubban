@@ -21,7 +21,7 @@ const css = (name: string) => getComputedStyle(document.documentElement).getProp
 /** A program's terminal queries are answered by tmux, and the service sends xterm the same bytes,
  *  so xterm must not answer too: a second answer would reach the program as if typed (plan,
  *  Replies). These are parser handlers: they act only on the output stream, never on keys. */
-function swallowReplies(term: Terminal): void {
+export function swallowReplies(term: Terminal): void {
   const quiet = () => true;
   for (const id of [
     { final: "c" }, // DA1
@@ -31,9 +31,10 @@ function swallowReplies(term: Terminal): void {
     { intermediates: "$", final: "p" }, // DECRQM
     { prefix: "?", intermediates: "$", final: "p" }, // DECRQM, private
     { prefix: ">", final: "q" }, // XTVERSION
-    { final: "t" }, // window reports
   ])
     term.parser.registerCsiHandler(id, quiet);
+  // Window reports. Saving and restoring the title (22, 23) answer nothing: xterm's own handler.
+  term.parser.registerCsiHandler({ final: "t" }, (params) => params[0] !== 22 && params[0] !== 23);
   term.parser.registerDcsHandler({ intermediates: "$", final: "q" }, quiet); // DECRQSS
   term.parser.registerEscHandler({ final: "Z" }, quiet); // DECID, another way to ask DA1
   // Colour queries end in "?"; setting a colour goes on to xterm's own handler.
@@ -68,7 +69,7 @@ async function startWebgl(term: Terminal, gone: () => boolean): Promise<void> {
   }
 }
 
-const isMac = () => /mac|iphone|ipad/i.test(navigator.platform);
+const isMac = () => /mac|iphone|ipad/i.test(navigator.userAgent);
 
 /** Build one terminal inside ``host`` (which is on the page). */
 export async function createEngine(host: HTMLElement, fontSize: number, events: EngineEvents): Promise<TerminalEngine> {
@@ -116,8 +117,8 @@ export async function createEngine(host: HTMLElement, fontSize: number, events: 
   term.open(host);
   term.loadAddon(new UnicodeGraphemesAddon());
   term.unicode.activeVersion = "15-graphemes";
-  // Terminal text is for tests to read: WebGL leaves nothing in the DOM.
-  (host as HTMLElement & { rubbanTerm?: Terminal }).rubbanTerm = term;
+  // Terminal text is for tests to read, under automation only: WebGL leaves nothing in the DOM.
+  if (navigator.webdriver) (host as HTMLElement & { rubbanTerm?: Terminal }).rubbanTerm = term;
 
   let disposed = false;
   const ac = new AbortController();

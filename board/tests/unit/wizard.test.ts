@@ -510,6 +510,7 @@ const live = (projects: ProjectSummary[] = []): Live =>
     threads: {},
     online: true,
     elapsed: () => 0,
+    summaryAge: () => 0,
     drafts: new Map(),
     setDraft: () => undefined,
     threadMeta: {},

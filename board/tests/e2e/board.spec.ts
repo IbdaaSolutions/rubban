@@ -888,7 +888,7 @@ test("removing a user asks first", async ({ page }, info) => {
 test("a malformed address never blanks the board", async ({ page }) => {
   await signIn(page, "/#/p/harbour/t/%E0%A4%A");
   // An address that cannot be read is just an unknown place: Home, never a blank board.
-  await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
 });
 
 test("a session waiting on you: the action card names the tool and offers the answers (FR-100)", async ({ page }) => {
@@ -1229,10 +1229,12 @@ test("Alt+1 opens the first agent and Alt+0 the Lead; in the message box it does
   await signIn(page, "/#/p/harbour/t/studio");
   await expect(page.getByRole("heading", { level: 1, name: "studio" })).toBeVisible();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  // The row that holds the key: the fixture's app runs in HA-2 and its lead in HA-3, and an agent is
+  // listed under its conversation (no sidebar on a phone: its own page).
   await page.keyboard.press("Alt+Digit1");
-  await expect(page).toHaveURL(/\/harbour\/agents\/app$/);
+  await expect(page).toHaveURL(/\/harbour\/(agents\/app|HA-2)$/);
   await page.keyboard.press("Alt+Digit0");
-  await expect(page).toHaveURL(/\/harbour\/agents\/lead$/);
+  await expect(page).toHaveURL(/\/harbour\/(agents\/lead|HA-3)$/);
   await page.goto("/#/p/harbour/t/studio");
   const box = page.getByPlaceholder(`Message ${iso("studio")}`);
   await box.fill("draft");
@@ -2558,6 +2560,8 @@ test("SC-011: a request approved from Needs you leaves the same page and draft; 
   await expect.poll(() => rq.decided).toEqual([{ decision: "approve", choice: "start" }]);
   await expect(overlay).toHaveCount(0);
   const next = page.getByRole("dialog");
+  // The next item opens a moment after this one closes: wait until it has, or the address says none.
+  await expect.poll(async () => (await next.count()) > 0 || !page.url().includes("?item=")).toBe(true);
   if (await next.count()) {
     await expect(next.locator(".needs-overlay-head .queue-position")).toBeVisible(); // the next one, "1 of N" (FR-044)
     await page.keyboard.press("Escape");

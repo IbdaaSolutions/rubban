@@ -5,7 +5,7 @@ import { api, ApiError } from "../../api";
 // 016: one live terminal per key (a card, or a console opening), outside React: the xterm instance,
 // a stable host element, the socket and its reconnect state. A surface only lends the host a place
 // on the page, so moving it, remounting it or hiding it never touches the socket (FR-008). It goes
-// on close, on sign-out, or after HIDDEN_LIMIT_MS on no surface. Wire contract: plan.md.
+// on close, on sign-out, or RELEASE_GRACE_MS after its last surface goes. Wire contract: plan.md.
 //
 // Nothing typed is ever kept for later (FR-007): a key with no live socket is dropped, there is no
 // queue anywhere in this file, and a new socket starts with nothing to send but its size wish.
@@ -14,7 +14,6 @@ export const RETRY_MIN_MS = 250;
 export const RETRY_MAX_MS = 2000; // back within 3 s when the browser sends no "online" (SC-006)
 const REFUSED_BEFORE_FAILED = 3; // upgrades refused in a row before the state says it cannot start
 const RELEASE_GRACE_MS = 1000; // a surface given up and not taken again in this time was closed
-const HIDDEN_LIMIT_MS = 30 * 60 * 1000;
 export const PENDING_LIMIT = 8 * 1024 * 1024; // xterm's unparsed bytes; past it, rebuild from the service
 const FRAME_MAX = 64 * 1024; // the service closes a socket on a bigger input frame
 const WISH_MS = 100; // a window being dragged sends at most this often
@@ -34,7 +33,8 @@ export type TerminalStatus =
   | "failed" // the service could not start it: still retrying
   | "signed_out" // never retries
   | "forbidden" // never retries
-  | "ended"; // never retries
+  | "ended" // never retries
+  | "too_old"; // never retries: this tmux cannot serve the terminal
 
 export type TerminalSize = { cols: number; rows: number; mine: boolean };
 
@@ -103,7 +103,6 @@ type Live = {
   attempt: number;
   refused: number;
   retryTimer: number | undefined;
-  idleTimer: number | undefined;
   wishTimer: number | undefined;
   copyTimer: number | undefined;
   rebuiltTimer: number | undefined;
@@ -149,7 +148,6 @@ function make(key: string, path: string): Live {
     attempt: 0,
     refused: 0,
     retryTimer: undefined,
-    idleTimer: undefined,
     wishTimer: undefined,
     copyTimer: undefined,
     rebuiltTimer: undefined,
@@ -363,8 +361,11 @@ function onClosed(live: Live, code: number): void {
   }
   if (code === 4403) return stopTrying(live, "forbidden");
   if (code === 4404) return stopTrying(live, "ended");
+  if (code === 4426) return stopTrying(live, "too_old");
   if (!opened) live.refused += 1;
-  set(live, { status: code === 1011 ? "failed" : live.snapshot.status === "opening" && !opened ? "opening" : "reconnecting" });
+  // A terminal that could not start stays said so while it retries, never flipping between the two.
+  const failed = code === 1011 || (!opened && live.snapshot.status === "failed");
+  set(live, { status: failed ? "failed" : live.snapshot.status === "opening" && !opened ? "opening" : "reconnecting" });
   retryLater(live);
   // A refused upgrade reaches the browser as 1006, not 4401: ask the API before going on, so an
   // expired sign-in says so instead of retrying for ever (as the live feed does, api.ts).
@@ -451,15 +452,13 @@ async function start(live: Live): Promise<void> {
 export function attachTerminal(key: string, path: string, owner: HTMLElement, leave: () => void = () => undefined): () => void {
   let live = terminals.get(key);
   let held: Live["places"] = []; // surfaces still on the page keep their place on the new one
-  if (live && (live.snapshot.status === "ended" || live.snapshot.status === "forbidden" || live.snapshot.status === "signed_out")) {
+  if (live && (live.snapshot.status === "ended" || live.snapshot.status === "too_old" || live.snapshot.status === "forbidden" || live.snapshot.status === "signed_out")) {
     held = live.places;
     dispose(live);
     live = undefined;
   }
   const here = live ?? make(key, path);
   if (held.length > 0) here.places = held;
-  window.clearTimeout(here.idleTimer);
-  here.idleTimer = undefined;
   here.owner = owner;
   here.places = [...here.places.filter((p) => p.place !== owner), { place: owner, leave }];
   owner.append(here.host);
@@ -487,7 +486,6 @@ export function attachTerminal(key: string, path: string, owner: HTMLElement, le
     now.refocus = now.engine?.focused() ?? false;
     now.owner = null;
     now.host.remove();
-    now.idleTimer = window.setTimeout(() => dispose(now), HIDDEN_LIMIT_MS);
   };
 }
 
@@ -511,7 +509,7 @@ function dispose(live: Live): void {
   if (live.disposed) return;
   live.disposed = true;
   live.generation++;
-  for (const timer of [live.retryTimer, live.idleTimer, live.wishTimer, live.copyTimer, live.rebuiltTimer]) window.clearTimeout(timer);
+  for (const timer of [live.retryTimer, live.wishTimer, live.copyTimer, live.rebuiltTimer]) window.clearTimeout(timer);
   live.socket?.close();
   live.socket = null;
   live.engine?.dispose();
