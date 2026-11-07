@@ -136,12 +136,6 @@ def windows(launch: repo.Launch) -> list[tmux.Window]:
         return tmux.windows(launch.tmux_session)
 
 
-def view_argv(launch: repo.Launch) -> list[str]:
-    """The web terminal's viewer of a partner launch, a client of the partner server only."""
-    with tmux.partner_server():
-        return tmux.view_argv(launch.tmux_session, launch.tmux_window)
-
-
 def gone(launch: repo.Launch, windows: list[tmux.Window]) -> bool:
     """Its shell is no longer there: the session or window is gone, or the shell exited."""
     w = next((w for w in windows if w.name == launch.tmux_window), None)

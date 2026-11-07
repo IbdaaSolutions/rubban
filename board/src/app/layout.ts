@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
 
-// The board's three layouts (005 FR-001 to FR-003): a phone shows one screen at a time with
-// bottom tabs; from 768px the rail sits beside the main pane (the context pane is a drawer); from
-// 1280px the thread gets its context pane, the icon navigation, tabs and the footer. The same
-// widths are in app.css (48rem, 80rem), where the layout itself is drawn.
+// The board's three layouts (016 FR-025): a phone has the sidebar as a drawer and one screen at a
+// time; from 768px the sidebar is a column beside the main pane; from 1280px a session's head also
+// has room for its source and age, and open tabs show. The same widths are in the theme's CSS
+// (48rem, 80rem), where the layout itself is drawn.
 export type Layout = "phone" | "split" | "wide";
 
 const SPLIT = "(min-width: 48rem)";
@@ -28,15 +28,13 @@ export function useLayout(): Layout {
   return useSyncExternalStore(subscribe, current, () => "wide");
 }
 
-// 010 FR-017: the compact thread chrome (the folded status line, the one-row message box, the
-// header and tabs stepping aside for the keyboard) applies on a phone, wherever the primary
+// 010 FR-017: the compact thread chrome (the one-row message box) applies on a phone, wherever the primary
 // pointer is coarse (touch, at any width: an unfolded foldable, a tablet), and wherever the screen
 // is shorter than 50rem. A desktop with a fine pointer and enough height keeps the full status
 // bar and box. The same conditions are phone.css's media queries.
 export const COMPACT_QUERY = "(pointer: coarse), (max-height: 50rem)";
-// The thread head folds further (its subtitle and ⋯ into a sheet, the toolbar into ⋯) on a phone
-// and on a very short screen (a phone in landscape, 844 × 390, is "split" by width). The footer
-// steps aside there too (app.css, the same query).
+// The sidebar becomes a drawer and a session's ⋯ a sheet on a phone and on a very short screen (a
+// phone in landscape, 844 × 390, is "split" by width).
 export const FOLDED_HEAD_QUERY = "(max-height: 30rem)";
 
 function matches(query: string): boolean {
@@ -63,7 +61,7 @@ export function useCompactThread(): boolean {
   return layout === "phone" || compact;
 }
 
-/** Whether a thread's head folds its subtitle and actions into ⋯ (FR-007). */
+/** Whether the sidebar is a drawer and a session's ⋯ a sheet (a phone, or a very short screen). */
 export function useFoldedHead(): boolean {
   const layout = useLayout();
   const short = useQuery(FOLDED_HEAD_QUERY);

@@ -12,9 +12,12 @@ import { axeClean, compose, iso, layoutOf, noOverflow, paneText, prefer, PYTHON,
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 
 async function useLanguage(page: Page, code: string) {
+  const drawer = layoutOf(page) === "phone";
+  if (drawer) await page.locator(".sidebar-open").click();
   await page.getByRole("button", { name: /Account and settings|الحساب والإعدادات/ }).click();
   await page.locator("#lang").selectOption(code);
   await page.keyboard.press("Escape");
+  if (drawer) await page.keyboard.press("Escape");
   await expect(page.locator("html")).toHaveAttribute("lang", code);
 }
 
@@ -43,16 +46,16 @@ test("Arabic mirrors the layout; English does not", async ({ page }) => {
     return fromEnd <= 32; // the log's padding and its scroll bar
   };
   if (rail) {
-    await page.goto("/harbour/agents/lead?pane=agents"); // the Agents tab's list beside the Lead
-    expect((await box("nav.threads")).x).toBeLessThan((await box("main.main")).x);
+    await page.goto("/harbour/agents/lead");
+    expect((await box("nav.sidebar")).x).toBeLessThan((await box("main.main")).x);
     expect(await atEnd(false)).toBe(true);
   }
   await useLanguage(page, "ar");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   if (rail) {
-    expect((await box("nav.threads")).x).toBeGreaterThan((await box("main.main")).x); // the rail at the start edge
+    expect((await box("nav.sidebar")).x).toBeGreaterThan((await box("main.main")).x); // the sidebar at the start edge
     expect(await atEnd(true)).toBe(true);
-    await expect(page.locator("a.agent-row bdi[dir='ltr']").first()).toBeVisible();
+    await expect(page.locator("a.side-link bdi[dir='ltr']").first()).toBeVisible();
   }
   await page.goto("/#/p/harbour");
   await expect(page.locator("li.tile").first()).toBeVisible();
@@ -105,6 +108,7 @@ test("a locale folder added at runtime appears after a restart, with no rebuild 
       .poll(async () => (await fetch(`${base}/api/v1/auth/methods`).then((r) => r.status).catch(() => 0)), { timeout: 20_000 })
       .toBe(200);
     await signIn(page, `${base}/#/p/harbour`);
+    if (layoutOf(page) === "phone") await page.locator(".sidebar-open").click();
     await page.getByRole("button", { name: "Account and settings" }).click();
     await expect(page.locator("#lang option", { hasText: "Test locale" })).toHaveCount(1);
     await page.locator("#lang").selectOption("xx");
@@ -138,24 +142,15 @@ test("the back arrow is mirrored once, by the text itself (akhiq T090 cycle 5)",
   await expect(arrow).toHaveText("\u2039");
 });
 
-// The rail's key hints ("Alt+1", "⌥1") are a key name and a digit: they stay left to right in
-// Arabic, never "1+Alt" (XI). The row's link names its shortcut for assistive technology.
-test("Arabic: the rail's key hints stay left to right (XI)", async ({ page }, info) => {
-  test.skip(info.project.name !== "wide", "the hints show in the wide layout");
-  await prefer(page, "ar");
-  await signIn(page, "/harbour/agents/studio?pane=agents"); // the Agents tab's list (FR-011b)
-  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  const hints = page.locator(".threads kbd.key-hint");
-  await expect(hints.first()).toBeVisible();
-  for (const hint of await hints.all()) {
-    await expect(hint).toHaveCSS("direction", "ltr");
-    await expect(hint).toHaveCSS("unicode-bidi", "isolate");
-  }
-  await expect(page.locator(".threads-lead a.agent-row")).toHaveAttribute("aria-keyshortcuts", "Alt+0");
+// The keys that open the agents stay on their rows for assistive technology (016: no hint drawn).
+test("the sidebar's rows keep Alt+0 to Alt+9 (FR-016)", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "a keyboard, once");
+  await signIn(page, "/harbour/agents/lead");
+  await expect(page.locator('a.side-link[aria-keyshortcuts="Alt+0"]')).toHaveCount(1);
 });
 
-// 005 T054: the queue, the deck, a thread and the bottom tabs, right to left at 390.
-test("Arabic at 390: queue, deck, thread and bottom tabs right to left, with no sideways scroll (T054)", async ({ page }, info) => {
+// 005 T054: the queue, the deck, a thread and the drawer, right to left at 390.
+test("Arabic at 390: queue, deck, thread and drawer right to left, with no sideways scroll (T054)", async ({ page }, info) => {
   test.skip(info.project.name !== "phone-390", "the 390 phone");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await prefer(page, "ar");
@@ -172,13 +167,16 @@ test("Arabic at 390: queue, deck, thread and bottom tabs right to left, with no 
   await expect(page.locator("a.queue-link .queue-project bdi[dir=ltr]").first()).toBeVisible();
   await noOverflow(page);
   await axeClean(page);
-  // The bottom tabs run from the right: Needs you first.
-  const tabs = page.getByRole("navigation", { name: say("ar", "bottom.label") }).getByRole("link");
-  await expect(tabs.first()).toContainText(say("ar", "nav.needs_you"));
-  expect((await tabs.first().boundingBox())?.x ?? 0).toBeGreaterThan((await tabs.last().boundingBox())?.x ?? 0);
+  // The drawer opens from the start (right) side: Needs you first.
+  await page.locator(".sidebar-open").click();
+  const drawer = page.locator("dialog.sidebar-drawer");
+  await expect(drawer.locator("#needs-you")).toContainText(say("ar", "nav.needs_you"));
+  const room = await drawer.boundingBox();
+  expect((room?.x ?? 0) + (room?.width ?? 0)).toBeGreaterThanOrEqual(389);
+  await noOverflow(page);
+  await page.keyboard.press("Escape");
   // The deck.
-  await tabs.nth(1).click();
-  await expect(page).toHaveURL(/\/harbour$/);
+  await page.goto("/harbour");
   await expect(page.locator(".deck-grid li.tile")).toHaveCount(6);
   expect((await box("li.tile .tile-state .state svg")).x).toBeGreaterThan((await box("li.tile .tile-state .state-word")).x);
   await noOverflow(page);
@@ -189,16 +187,13 @@ test("Arabic at 390: queue, deck, thread and bottom tabs right to left, with no 
   const command = page.locator(".perm pre.action-command");
   await expect(command).toHaveAttribute("dir", "ltr");
   await expect(command).toHaveCSS("direction", "ltr");
-  await expect(page.locator(".thread-head .thread-back svg.icon")).toHaveCSS("transform", "matrix(-1, 0, 0, 1, 0, 0)");
-  const control = page.locator(".thread-head .session-control");
-  await expect(control.locator(".session-part").first().locator("svg")).toHaveCSS("transform", "none"); // the terminal
-  await expect(control.locator(".session-part").nth(1).locator("svg")).toHaveCSS("transform", "matrix(-1, 0, 0, 1, 0, 0)");
+  await expect(page.locator(".thread-head .sidebar-open svg.icon")).toHaveCSS("transform", "matrix(-1, 0, 0, 1, 0, 0)");
+  await expect(page.locator("#open-terminal svg")).toHaveCSS("transform", "none"); // the terminal
   await noOverflow(page);
   await axeClean(page);
-  // The Lead's thread, with the team above it.
-  await tabs.nth(2).click();
-  await expect(page).toHaveURL(/\/harbour\/agents\/lead$/);
-  await expect(page.locator(".team-strip")).toBeVisible();
+  // The Lead's thread.
+  await page.goto("/harbour/agents/lead");
+  await expect(page.locator("#thread-title")).toBeVisible();
   await noOverflow(page);
 });
 
@@ -275,10 +270,10 @@ test("Arabic: the usage page right to left at 1440 and 390, figures as LTR islan
   // studio's status bar in Arabic: the cost fact keeps its label, the figure an LTR island in the
   // locale's own digits.
   await page.goto("/#/p/harbour/t/studio");
-  // The facts unfold under the session strip, or on a phone open as its sheet (010 FR-006).
-  const phone = info.project.name === "phone-390";
-  await page.locator(".statusbar-fold > .status-fold").click();
-  const bar = page.locator(phone ? "dialog.statusbar-sheet" : ".session-panel");
+  // The facts: its menu's sheet (016).
+  await page.getByRole("button", { name: say("ar", "thread.more") }).click();
+  await page.getByRole("button", { name: say("ar", "statusbar.label") }).click();
+  const bar = page.locator("dialog.statusbar-sheet");
   const cost = bar.locator(".statusbar-facts > div", { has: page.locator("dt", { hasText: say("ar", "usage.estimate") }) });
   await expect(cost.locator("dd bdi[dir=ltr]").first()).toHaveText(/\S/);
   await expect(bar.getByRole("meter", { name: say("ar", "usage.context") })).toHaveAttribute("aria-valuenow", "61");

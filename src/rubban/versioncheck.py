@@ -17,9 +17,7 @@ from enum import StrEnum
 MINIMUMS: dict[str, tuple[int, ...]] = {
     "claude": (2, 1, 303),
     "tmux": (3, 6),  # 015: re-measured on Ubuntu 26.04 (tmux 3.6), full suite (research D13)
-    "ttyd": (1, 7, 7),
 }
-OPTIONAL = frozenset({"ttyd"})  # without it the web terminal is unavailable, nothing else
 
 # Claude Code capabilities 002 relies on, each with the version it was measured on (research
 # "Spike outcomes", 2026-10-20). An action needing one refuses on an older CLI (FR-083); `rub up`
@@ -64,10 +62,6 @@ class ToolCheck:
     found: tuple[int, ...] | None
     required: tuple[int, ...]
 
-    @property
-    def optional(self) -> bool:
-        return self.tool in OPTIONAL
-
 
 def parse_version(text: str) -> tuple[int, ...] | None:
     m = _VERSION.search(text)
@@ -97,7 +91,6 @@ def evaluate(tool: str, version_output: str | None) -> ToolCheck:
 VERSION_ARGS: dict[str, tuple[str, ...]] = {
     "claude": ("--version",),
     "tmux": ("-V",),
-    "ttyd": ("--version",),
 }
 
 

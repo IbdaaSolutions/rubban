@@ -78,8 +78,8 @@ export function TabStrip({ current }: { current: string }) {
     const next = left.at(-1);
     go(next ? { name: "thread", project, thread: next, terminal: false } : { name: "list", project });
   };
-  if (!project) return null;
-
+  // 016 FR-028: on demand, only with two or more open; the list keeps counting beneath.
+  if (!project || shown.length < 2) return null; // FR-028: only with two or more open
   return (
     <nav className="tabstrip" aria-label={t("tabs.label")} ref={strip} onKeyDown={onKey}>
       <ul>

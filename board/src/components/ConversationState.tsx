@@ -31,19 +31,16 @@ function StateIcon({ state }: { state: ShownState }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       {state === "running" && (
-        // A lit beacon: a filled light inside its ring.
-        <>
-          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2" />
-          <circle cx="12" cy="12" r="4.5" fill="currentColor" />
-        </>
+        // A lit beacon: only the light, so no one takes it for a radio button.
+        <circle cx="12" cy="12" r="5" fill="currentColor" />
       )}
       {state === "starting" && (
         // A beacon not yet lit: its ring, dashed, and no light inside.
         <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" />
       )}
       {state === "stopped" && (
-        // A moored square: the stop mark.
-        <rect x="6" y="6" width="12" height="12" rx="1.5" fill="none" stroke="currentColor" strokeWidth="2" />
+        // A short bar, open on every side: nothing here looks like a box to tick.
+        <path d="M8 12 H16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
       )}
       {state === "archived" && (
         // A chest with its lid.

@@ -121,14 +121,30 @@
   },
   "terminal": {
     "window_move": "Move or resize the window: arrow keys move it, Shift with arrow keys resizes it",
-    "back": "Back to the board",
     "frame_title": "Terminal of {{name}}",
     "off": "The web terminal is off. Use the Claude app link, or turn it on in Rubban's settings.",
-    "missing": "The web terminal is turned on, but ttyd isn't installed on the host. Install ttyd, or use the Claude app link.",
     "title": "Terminal",
     "close": "Close terminal",
     "keys": "Terminal keys",
     "leave_hint": "Ctrl+] leaves the terminal",
+    "split": "Show another agent beside this one",
+    "split_close": "Close {{name}}'s pane",
+    "split_full": "This view is full: close a pane first.",
+    "split_none": "No other agent has a terminal to show.",
+    "select_hint": "Drag to copy. If a program uses the mouse, hold Shift.",
+    "input_label": "Terminal input",
+    "select": "Select",
+    "copy": "Copy",
+    "copied": "Copied to the clipboard.",
+    "copy_failed": "This browser didn't allow the copy.",
+    "state": {
+      "reconnecting": "Connection lost. Reconnecting. Nothing you type now is sent.",
+      "rebuilding": "This view fell behind, so it is being redrawn from the session.",
+      "forbidden": "This terminal isn't open to you, or it has been turned off.",
+      "ended": "This session has ended.",
+      "too_old": "This terminal needs a newer tmux than the one running this session.",
+      "other_size": "Another viewer set this session's size: {{size}}. Type here to use your size."
+    },
     "key": {
       "esc": "Esc",
       "tab": "Tab",
@@ -142,6 +158,7 @@
     },
     "unavailable": "The terminal could not start on the host. Try again, or use the Claude app link or rub attach.",
     "opening": "Opening the terminal…",
+    "feed_lost": "Board connection lost. This terminal is still connected; other states may be out of date.",
     "size": "Text size",
     "size_down": "Smaller text",
     "size_up": "Larger text",
@@ -409,11 +426,8 @@
   "nav": {
     "threads": "Conversations",
     "needs_you": "Needs you",
-    "lead": "Lead",
     "agents": "Agents",
-    "filter": "Show agents",
     "not_running": "Not running",
-    "unread": "New",
     "wants_tool": "Wants permission to use {{tool}}",
     "failed": "Last turn failed ({{code}})",
     "skip_to_message": "Skip to the message box",
@@ -647,6 +661,7 @@
     "sessions_one": "{{running}} of {{count}} session running",
     "sessions_other": "{{running}} of {{count}} sessions running",
     "no_activity": "No activity yet",
+    "latest_replies": "Latest replies",
     "not_configured": "Rubban can't read this project's configuration, so it can't be started from here.",
     "start": "Start project",
     "stop": "Stop project",
@@ -697,8 +712,7 @@
       "again": "Check again",
       "group": {
         "board": "The board",
-        "agents": "Tools agents need",
-        "terminal": "The terminal on the board"
+        "agents": "Tools agents need"
       },
       "check": {
         "listen": "Board address"
@@ -895,12 +909,6 @@
     "options": "How its sessions start",
     "rc_project": "As the project"
   },
-  "switcher": {
-    "label": "Project: {{name}}. Switch project",
-    "label_none": "Switch project",
-    "label_needs_one": "Project: {{name}}. {{count}} session needs you outside this project. Switch project",
-    "label_needs_other": "Project: {{name}}. {{count}} sessions need you outside this project. Switch project"
-  },
   "organise": {
     "menu": "Organise “{{title}}”",
     "rename": "Rename",
@@ -994,7 +1002,8 @@
     "open_needs": "{{name}} in {{project}}",
     "none": "No command matches.",
     "open_request": "The Lead wants {{agent}} in {{ref}} ({{project}})",
-    "open_ref": "Open {{ref}}"
+    "open_ref": "Open {{ref}}",
+    "session": "This session"
   },
   "presets": {
     "title": "Launch presets",
@@ -1042,7 +1051,7 @@
     "member_rc_off": "Off",
     "show_cost": "Cost estimate",
     "show_cost_label": "Show Claude Code's cost estimate for this project's sessions",
-    "show_cost_note": "Off unless you turn it on. The figure is Claude Code's own estimate at list price, not a bill. It shows in the status bar and on the Usage page.",
+    "show_cost_note": "Off unless you turn it on. The figure is Claude Code's own estimate at list price, not a bill. It shows in Session facts and on the Usage page.",
     "tools": "Tools",
     "tools_note": "Each tool is off until you turn it on, for this project only.",
     "tool": {
@@ -1245,6 +1254,19 @@
     "create_and_start": "Let Claude Code create it and start",
     "stopped_yours": "These conversations ran in their own copies. The copies are yours: Rubban never deletes, merges or cleans them. Keep them or remove them yourself."
   },
+  "display_short": {
+    "working": "Working",
+    "waiting_on_me": "Waiting",
+    "ready_to_review": "Ready",
+    "idle": "Idle",
+    "stopped": "Stopped",
+    "offline": "Offline",
+    "stale": "Stale",
+    "unknown": "Unknown",
+    "starting": "Starting",
+    "rate_limited": "Limited",
+    "failed": "Failed"
+  },
   "display": {
     "working": "Working",
     "waiting_on_me": "Waiting on me",
@@ -1273,7 +1295,9 @@
     "app_named": "Open {{name}} in the Claude app",
     "no_app": "No Claude app link: Remote Control is off for this session.",
     "not_running": "The session isn't running.",
-    "claude_app": "Claude app"
+    "claude_app": "Claude app",
+    "view": "Show this session as",
+    "conversation": "Conversation"
   },
   "perm": {
     "in_folder": "in {{folder}}",
@@ -1282,25 +1306,17 @@
     "command_label": "Command {{name}} wants to run"
   },
   "context": {
-    "title": "Live session · {{name}}",
-    "title_lead": "Live session · Lead",
     "turn": "This turn",
     "started": "Started",
     "session": "Session",
     "path": "Path",
     "unknown": "—",
     "no_turn": "No turn running",
-    "open": "Live session",
-    "close": "Close",
-    "hide": "Hide the live session"
+    "close": "Close"
   },
   "queue": {
-    "label": "What needs you, across projects",
+    "label": "What needs you and what is running, across projects",
     "running": "Running now",
-    "quiet": "Quiet",
-    "empty_needs": "Nothing needs you.",
-    "empty_running": "Nothing is running.",
-    "empty_quiet": "Nothing else.",
     "kind": {
       "permission": "Permission",
       "permission_tool": "Permission · {{tool}}",
@@ -1337,7 +1353,6 @@
     },
     "empty_title": "This project has no members yet.",
     "empty_body": "Add members in the project's settings, or in its configuration file on the host.",
-    "lead_disabled": "This project has no lead.",
     "roster_one": "{{count}} idle · waiting for its first instruction",
     "roster_other": "{{count}} idle · waiting for their first instruction",
     "archived_tag": "Archived"
@@ -1349,8 +1364,6 @@
     "tab_locked": "{{name}}, {{state}}, locked"
   },
   "toolbar": {
-    "label": "Tools for {{name}}",
-    "record": "Record",
     "files": "Files",
     "prs": "PRs & CI",
     "memory": "Memory",
@@ -1405,24 +1418,10 @@
     "versions": "Versions"
   },
   "inav": {
-    "label": "Main",
-    "home": "Home",
     "search": "Search",
     "projects": "Projects and spaces",
     "settings": "Settings",
-    "users": "Users",
     "usage": "Usage"
-  },
-  "bottom": {
-    "label": "Sections",
-    "lead": "Lead"
-  },
-  "more": {
-    "title": "More"
-  },
-  "keys": {
-    "alt": "Alt+{{n}}",
-    "option": "⌥{{n}}"
   },
   "lock": {
     "mark": "Locked",
@@ -1504,7 +1503,8 @@
       "five": "5-hour",
       "week": "Week",
       "source": "Account-wide, from Claude Code's status line, {{age}}",
-      "reset_passed": "This window has reset since Claude Code last reported it"
+      "reset_passed": "This window has reset since Claude Code last reported it",
+      "no_recent": "No recent reading"
     },
     "headline": {
       "cost": "Cost to date",
@@ -1586,7 +1586,6 @@
     "new_tab": "Open in new tab",
     "open_local": "Open on this computer",
     "opened_local": "Opened on this computer.",
-    "close_pane": "Back to live session",
     "no_preview": "This file can't be shown here. Download it or open it in a new tab.",
     "pdf_hint": "PDFs open in a new tab.",
     "truncated": "Only the start of this file is shown.",
@@ -1765,7 +1764,6 @@
     "failed": "The console could not start on the host. Try again.",
     "open_again": "Open again",
     "end": "End console",
-    "unavailable_ttyd": "The rub console needs ttyd on the host, and it isn't installed.",
     "unavailable_tmux": "The rub console needs tmux on the host, and it isn't installed.",
     "unavailable_short": "unavailable here"
   },
@@ -1790,10 +1788,8 @@
     "remove_refused": {
       "starting_agent": "This conversation started with {{name}}, so it stays in it."
     },
-    "row_menu": "Actions for {{name}}",
     "started_here": "Started here",
     "thread_id": "Thread",
-    "no_thread": "No thread yet",
     "not_in": "{{name}} is not in conversation {{ref}}. Opening it here starts nothing; adding it starts its thread for this conversation.",
     "lead_not_in": "The Lead is not in conversation {{ref}}. Opening it here starts nothing, and it cannot be added from here.",
     "not_found": "There is no conversation {{ref}} in this project.",
@@ -1827,8 +1823,7 @@
     "ticket_state": {
       "closed": "Closed",
       "archived": "Archived"
-    },
-    "note_toggle": "What these threads are"
+    }
   },
   "choice": {
     "title": "{{name}} is busy",
@@ -1902,21 +1897,16 @@
     "state_off": "Now: the Lead asks you first (set for this conversation)"
   },
   "pane": {
-    "label": "Conversations and agents",
     "open_conversations": "Open conversations",
     "not_loaded": "The conversations could not be loaded. Check the connection.",
     "not_refreshed": "Couldn't refresh: what is shown may be out of date.",
     "none_open": "No open conversations. Start one from the Lead.",
     "needs_count_one": "{{count}} needs you",
     "needs_count_other": "{{count}} need you",
-    "back_conversations": "Back to conversations",
-    "back_agents": "Back to agents",
-    "agent_note": "{{name}}'s threads in the open conversations, and its live session.",
+    "agent_note": "{{name}}'s threads in the open conversations.",
     "agent_none": "{{name}} has no thread in an open conversation.",
     "needs_show": "Show",
-    "needs_hide": "Collapse",
-    "rail_hide": "Hide conversations and agents",
-    "rail_show": "Show conversations and agents"
+    "needs_hide": "Collapse"
   },
   "shared_start": {
     "title": "Start {{name}} beside other threads?",
@@ -2285,5 +2275,22 @@
       "inactive": "No activity",
       "not_recorded": "Not recorded"
     }
+  },
+  "sidebar": {
+    "label": "Spaces and agents",
+    "open": "Open the sidebar",
+    "close": "Close the sidebar",
+    "collapse": "Collapse the sidebar",
+    "spaces": "Spaces",
+    "overview": "Overview"
+  },
+  "state": {
+    "press_label": "{{state}}, {{age}}",
+    "press_hint": "Shows where this state comes from and how old it is"
+  },
+  "banner": {
+    "usage_high": "{{window}} usage is at {{pct}}. {{source}}",
+    "usage_limit": "{{window}} usage is at its limit ({{pct}}). {{source}}",
+    "dismiss": "Set aside for now"
   }
 }

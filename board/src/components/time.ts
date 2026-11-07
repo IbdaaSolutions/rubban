@@ -11,6 +11,14 @@ export function relativeAge(seconds: number | null, locale: string): string | nu
   return rtf.format(-Math.round(s / 86400), "day");
 }
 
+/** An age with nothing around it, for a row: 20s, 3m, 2h (the state's panel has the whole words). */
+export function relativeAgeTiny(seconds: number | null, locale: string): string | null {
+  if (seconds === null) return null;
+  const s = Math.max(0, Math.round(seconds));
+  const [n, unit] = s < 60 ? [s, "second"] : s < 3600 ? [s / 60, "minute"] : s < 86400 ? [s / 3600, "hour"] : [s / 86400, "day"];
+  return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "narrow", maximumFractionDigits: 0 }).format(n);
+}
+
 /** A message time: the clock time today, the date and time on other days (FR-097). */
 export function messageTime(iso: string, locale: string): string {
   const at = new Date(iso);

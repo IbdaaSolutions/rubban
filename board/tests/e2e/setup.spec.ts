@@ -298,7 +298,7 @@ for (const [slot, locale] of [
         ["alpha", "Front end"],
         ["beta", ""],
       ]);
-      await page.getByRole("link", { name: say(locale, "home.title") }).last().click();
+      await page.getByRole("link", { name: say(locale, "sidebar.overview") }).last().click();
       await expect(page.locator("li.project-card .status")).toContainText(say(locale, "home.state.stopped"));
 
       // --- the used link: refused, says how to get a new one, creates nothing (US2 scenario 2).

@@ -2,7 +2,7 @@ import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type CardData, type ThreadMeta } from "../api";
-import { ContextMeter, Cost, Fact, UsageFacts, useUsageAge } from "../components/ContextMeter";
+import { ContextMeter, Fact, UsageFacts, useUsageAge } from "../components/ContextMeter";
 import { Icon } from "../components/Icon";
 import { useLockLine } from "../components/LockMark";
 import { Ltr } from "../components/Ltr";
@@ -11,36 +11,37 @@ import { showWhy } from "../components/WhyNote";
 import { duration, messageTime } from "../components/time";
 import { Confirm, refusalText } from "./ConversationActions";
 import { errorText } from "./ConversationList";
-import { SessionFacts } from "./ContextPane";
 import { useLive } from "./live";
 
-// A session's facts (005 FR-019): its model and how long this conversation has run, each with
-// where it comes from and since when. A value Rubban does not know is a dash with the reason.
-// 008: effort, context, lines changed and (where the project shows it) cost, from Claude Code's
-// status-line input (UsageFacts), each with its source and age. 006 US4: Compact and Restart, each after a confirm,
-// for a session with a conversation; the result of a press is said here, from the catalogue.
+// 016: a session's facts on demand, from its head's menu (what the status strip and the live session
+// pane held). 005 FR-019: its model and how long this conversation has run, each with where it comes
+// from and since when. A value Rubban does not know is a dash with the reason. 008: effort, context,
+// lines changed and (where the project shows it) cost, from Claude Code's status-line input
+// (UsageFacts), each with its source and age on screen. 006 US4: Compact and Restart, each after a
+// confirm, for a session with a conversation; the result of a press is said here, from the catalogue.
 const COMPACT = "/compact"; // Claude Code's own command: a code island in every sentence
 
-export function StatusBar({
+export function SessionDetails({
   card,
   meta,
   name,
-  sheet,
-  tools,
+  head,
+  children,
+  onClose,
+  returnFocus,
 }: {
   card: CardData | null;
   meta: ThreadMeta | undefined;
   name: string;
-  /** A phone (or a folded head): every reading opens as a sheet; elsewhere they unfold in place. */
-  sheet: boolean;
-  /** The session's tools, at the strip's end where they fit (not on a phone: they are in ⋯). */
-  tools?: ReactNode;
+  /** What comes first: which conversation, its state's sentences, Remote Control, the lock. */
+  head?: ReactNode;
+  /** What comes last: the agent's threads across the open conversations. */
+  children?: ReactNode;
+  onClose: () => void;
+  returnFocus: RefObject<HTMLButtonElement | null>;
 }) {
   const { t, i18n } = useTranslation();
   const { serviceNow } = useLive();
-  const [open, setOpen] = useState(false);
-  const fold = useRef<HTMLButtonElement>(null);
-  const panel = useId();
   const started = meta?.started_at ? Date.parse(meta.started_at) : NaN;
   const age = Number.isNaN(started) ? null : duration((serviceNow().getTime() - started) / 1000, i18n.language);
   // The model Claude Code reports (its status line, with the sample's age) wins over the one the
@@ -59,92 +60,67 @@ export function StatusBar({
     meta?.started_at && age
       ? t("statusbar.conversation_source", { time: messageTime(meta.started_at, i18n.language) })
       : t("statusbar.conversation_unknown");
-  const facts = (shown: boolean) => (
-    <dl className="statusbar-facts" aria-label={t("statusbar.label")}>
-      <Fact term={t("statusbar.model")} why={modelWhy} stale={reported !== null && card?.usage?.stale === true} shown={shown}>
-        {model ? <Ltr value={model} /> : t("context.unknown")}
-      </Fact>
-      {card && <UsageFacts card={card} shown={shown} />}
-      <Fact term={t("statusbar.conversation")} why={ageWhy} stale={false} shown={shown}>
-        {age ?? t("context.unknown")}
-      </Fact>
+  return (
+    <Modal variant="sheet" title={t("statusbar.label")} className="statusbar-sheet" onClose={onClose} returnFocus={returnFocus}>
+      {head}
+      <dl className="statusbar-facts" aria-label={t("statusbar.label")}>
+        <Fact term={t("statusbar.model")} why={modelWhy} stale={reported !== null && card?.usage?.stale === true} shown>
+          {model ? <Ltr value={model} /> : t("context.unknown")}
+        </Fact>
+        {card && <UsageFacts card={card} shown />}
+        <Fact term={t("statusbar.conversation")} why={ageWhy} stale={false} shown>
+          {age ?? t("context.unknown")}
+        </Fact>
+      </dl>
+      <SessionFacts card={card} />
+      <SessionActions card={card} name={name} />
+      {children}
+    </Modal>
+  );
+}
+
+/** The session's own facts (005 FR-008): what this turn answers, when it began, the session's
+ *  name and folder. Every fact is observed or configured; one not known is a dash. */
+export function SessionFacts({ card }: { card: CardData | null }) {
+  const { t, i18n } = useTranslation();
+  const turn = card?.turn_from
+    ? t(`nav.turn.${card.turn_from.kind}`, { name: card.turn_from.name ?? "" })
+    : null;
+  const dash = t("context.unknown");
+  return (
+    <dl className="facts">
+      <div>
+        <dt>{t("context.turn")}</dt>
+        {/* "No turn running" only when the session was seen to finish its turn (idle, ready
+            to review, or a failed turn); otherwise what it answers is not known: a dash. */}
+        <dd>{turn ?? (card && (card.lane === "idle" || card.lane === "ready_to_review" || card.error) && !card.turn_started_at ? t("context.no_turn") : dash)}</dd>
+      </div>
+      <div>
+        <dt>{t("context.started")}</dt>
+        <dd>{card?.turn_started_at ? messageTime(card.turn_started_at, i18n.language) : dash}</dd>
+      </div>
+      <div>
+        <dt>{t("context.session")}</dt>
+        <dd className="mono">{card?.session ? <Ltr value={card.session} /> : dash}</dd>
+      </div>
+      <div>
+        <dt>{t("context.path")}</dt>
+        <dd className="mono">{card?.path ? <Ltr value={card.path} /> : dash}</dd>
+      </div>
     </dl>
   );
-  // 010 FR-006: one line under the thread's name, at every size (the context meter, the model,
-  // and a stale or unknown flag: never hidden by the fold, Constitution V). A press shows every
-  // reading, each with its source and age on screen, the session's own facts (what the live
-  // session pane held), and Compact and Restart: in place beside the thread, a sheet on a phone.
+}
+
+/** The context meter in a session's head, once its share is at CONTEXT_HIGH_PCT (the audit): the
+ *  head stays quiet below it, and the details keep it always. */
+export const CONTEXT_HIGH_PCT = 80;
+export function ContextHigh({ card }: { card: CardData | null }) {
   const usage = card?.usage ?? null;
-  const effort = card?.effort ?? usage?.effort ?? null;
-  const flag = usage?.stale ? "stale" : usage === null || usage.context_pct === null ? "unknown" : null;
+  if (usage === null || usage.context_pct === null || usage.context_pct < CONTEXT_HIGH_PCT) return null;
   return (
-    <div className={sheet ? "statusbar statusbar-fold" : "statusbar statusbar-fold session-strip"}>
-      <button
-        ref={fold}
-        type="button"
-        className="status-fold touch-target"
-        aria-haspopup={sheet ? "dialog" : undefined}
-        aria-expanded={open}
-        aria-controls={sheet ? undefined : panel}
-        onClick={() => setOpen(sheet ? true : !open)}
-      >
-        {sheet && <span className="visually-hidden">{t("statusbar.label")}</span>}
-        <ContextMeter usage={usage} missing={card?.usage_missing ?? null} compact />
-        <span className="status-fold-model">{model ? <Ltr value={model} /> : t("context.unknown")}</span>
-        {/* Beside a pane the line has room for the rest of the pulse: effort, cost where the
-            project shows it, and the conversation's age; their sources are in the unfolded facts. */}
-        {!sheet && effort && (
-          <span className="status-fold-extra">
-            <span className="visually-hidden">{t("usage.effort")} </span>
-            {effort}
-          </span>
-        )}
-        {!sheet && card?.cost_shown === true && usage?.cost_usd != null && (
-          <span className="status-fold-extra">
-            <span className="visually-hidden">{t("usage.estimate")} </span>
-            <Cost usd={usage.cost_usd} />
-          </span>
-        )}
-        {!sheet && age && (
-          <span className="status-fold-extra">
-            <span className="visually-hidden">{t("statusbar.conversation")} </span>
-            {age}
-          </span>
-        )}
-        {flag && (
-          <span className={`status-fold-flag is-${flag}`}>
-            <Icon name={flag === "stale" ? "check_pending" : "check_unknown"} size={14} />
-            <span>{t(`display.${flag}`)}</span>
-          </span>
-        )}
-        {/* Beside a pane the press is said in words at the line's end, where the eye looks for
-            more; a phone's whole line is one press, its ⋯ enough. */}
-        {sheet ? (
-          <span className="status-fold-more" aria-hidden="true">
-            <Icon name="more" size={16} />
-          </span>
-        ) : (
-          <span className="status-fold-more status-fold-open">
-            <span className="status-fold-label">{t("statusbar.label")}</span>
-            <Icon name="expand" size={16} />
-          </span>
-        )}
-      </button>
-      {!sheet && tools}
-      {!sheet && open && (
-        <div id={panel} className="session-panel" role="region" aria-label={t("statusbar.label")}>
-          {facts(true)}
-          <SessionFacts card={card} />
-          <SessionActions card={card} name={name} />
-        </div>
-      )}
-      {sheet && open && (
-        <Modal variant="sheet" title={t("statusbar.label")} className="statusbar-sheet" onClose={() => setOpen(false)} returnFocus={fold}>
-          {facts(true)}
-          <SessionActions card={card} name={name} />
-        </Modal>
-      )}
-    </div>
+    <span className="head-context">
+      <ContextMeter usage={usage} missing={card?.usage_missing ?? null} labelled compact />
+    </span>
   );
 }
 

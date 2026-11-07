@@ -1,5 +1,9 @@
 # Directions
 
+> **Superseded for chrome by 016 (2026-11-04, [D-43](../decisions.md#2026-11-04)).** The icon rail,
+> context pane, team strip, bottom tabs and live-session block described here were removed in
+> favour of one sidebar and one thin session head. This file is the 005 history.
+
 Three layouts for the same board. Each one is drawn at 1440 and 2000 wide, then as four phone screens (390) in English and Arabic, under the components with the matching group name. Each covers the same four scenes: the project view with a working agent, the Lead thread, a permission question, and a reply with a video open in a side panel.
 
 The invented project is **harbour**, with the agents `api`, `web`, `studio`, `app`, `infra` and `docs` plus the Lead. A second project, `lighthouse`, has one session waiting. Nothing comes from a real workspace.

@@ -12,16 +12,12 @@ import { useStateText } from "../components/stateText";
 import { useLive } from "./live";
 import { useLiveRefresh } from "./refresh";
 import { RosterBadge, rosterShown } from "./Roster";
-import { href, ticketHref, type Pane } from "./router";
+import { ticketHref } from "./router";
 import { active, agentOf, rosterOrder, threadOf, ticketCard } from "./tickets";
 
-// 011 FR-011b: the left pane's two tabs, Conversations and Agents, each a list that opens one
-// conversation (its agents) or one agent (its threads across conversations), with a way back.
-// Which tab and depth show comes from the address (router.ts `pane`), never from earlier clicks,
-// so a pasted link or a reload shows the same. The tabs open pages, so they are links (the current
-// one marked), not ARIA tabs. FR-018a: Needs you stays pinned below either tab, collapsible.
-
-export type PaneState = { tab: "conversations" | "agents"; open: boolean };
+// 016: what the left pane's tabs held, now elsewhere: the open conversations as a page of the main
+// area (the sidebar's history control), an agent's threads across them in its session details, and
+// FR-018a's collapsible Needs you group at the head of the sidebar.
 
 /** The project's open conversations, refreshed as the live feed moves (throttled). */
 export function useOpenTickets(project: string | null): { items: TicketItem[] | null; failed: boolean } {
@@ -40,39 +36,6 @@ export function useOpenTickets(project: string | null): { items: TicketItem[] | 
   useEffect(load, [load]);
   useLiveRefresh(load);
   return state.project === project ? { items: state.items, failed: state.failed } : { items: null, failed: false };
-}
-
-/** The two tabs, each with its icon and its name (an icon never stands alone). */
-export function PaneTabs({ tab, hrefOf }: { tab: PaneState["tab"] | null; hrefOf: (pane: Pane) => string }) {
-  const { t } = useTranslation();
-  const item = (key: "conversations" | "agents", icon: "lead" | "team") => (
-    <li>
-      <a className={`pane-tab touch-target${tab === key ? " is-current" : ""}`} href={hrefOf(key)} aria-current={tab === key ? "page" : undefined}>
-        <Icon name={icon} size={16} />
-        <span>{t(key === "conversations" ? "nav.threads" : "nav.agents")}</span>
-      </a>
-    </li>
-  );
-  return (
-    <nav className="pane-tabs" aria-label={t("pane.label")}>
-      <ul>
-        {item("conversations", "lead")}
-        {item("agents", "team")}
-      </ul>
-    </nav>
-  );
-}
-
-/** ← back to a tab's list, from a conversation or an agent opened in it. */
-export function PaneBack({ to, label }: { to: string; label: string }) {
-  return (
-    <a className="button button-quiet pane-back touch-target" href={to}>
-      <span className="pane-back-arrow" aria-hidden="true">
-        <Icon name="back" size={16} />
-      </span>
-      <span>{label}</span>
-    </a>
-  );
 }
 
 /** Which open conversation a needs-you item's thread belongs to (its ref begins with it). */
@@ -171,7 +134,7 @@ export function runningIn(items: TicketItem[] | null, thread: string): string[] 
   );
 }
 
-/** One agent opened: its threads across the open conversations, and its live session. */
+/** One agent: its threads across the open conversations. */
 export function AgentThreads({
   project,
   thread,
@@ -197,15 +160,6 @@ export function AgentThreads({
       </h2>
       <p className="roster-note">{t("pane.agent_note", { name })}</p>
       <ul className="thread-rows">
-        <li>
-          <a className="thread-row agent-live" href={href({ name: "thread", project, thread, terminal: false })}>
-            <span className="thread-row-main">
-              <span className="thread-row-top">
-                <strong className="thread-row-name">{t("context.open")}</strong>
-              </span>
-            </span>
-          </a>
-        </li>
         {items === null ? (
           <li className="empty">{t("board.loading")}</li>
         ) : rows.length === 0 ? (
@@ -292,14 +246,14 @@ export function useNeedsCollapsed(waiting: string[] | null): [boolean, (on: bool
 /** Whether folded Needs you opens again: a permission request is waiting that was not then. */
 export const reopens = (seen: readonly string[], waiting: readonly string[]): boolean => waiting.some((k) => !seen.includes(k));
 
-/** Needs you, pinned below either tab: the rows, or folded to one line with its count. */
+/** Needs you, first in the sidebar: the rows, or folded to one line with its count. */
 export function NeedsPinned({ count, waiting, children }: { count: number; waiting: string[] | null; children: ReactNode }) {
   const { t, i18n } = useTranslation();
   const [collapsed, setCollapsed] = useNeedsCollapsed(waiting);
   if (count === 0) return null;
   return (
-    <section aria-labelledby="needs-you" className="needs-pinned">
-      <h2 className="threads-heading rail-heading needs-head" id="needs-you">
+    <section aria-labelledby="needs-you" className="side-section needs-pinned">
+      <h2 className="side-heading needs-head" id="needs-you">
         <button
           type="button"
           className="needs-toggle touch-target"
@@ -308,7 +262,6 @@ export function NeedsPinned({ count, waiting, children }: { count: number; waiti
           disabled={waiting === null}
           onClick={() => setCollapsed(!collapsed)}
         >
-          <Icon name="flag" size={16} />
           <span>{t("nav.needs_you")}</span>
           <span className="count count-attention">{formatCount(count, i18n.language)}</span>
           <span className="visually-hidden">{t(collapsed ? "pane.needs_show" : "pane.needs_hide")}</span>
@@ -319,7 +272,7 @@ export function NeedsPinned({ count, waiting, children }: { count: number; waiti
         </button>
       </h2>
       {!collapsed && (
-        <ul className="thread-rows" id="needs-rows">
+        <ul className="side-rows" id="needs-rows">
           {children}
         </ul>
       )}

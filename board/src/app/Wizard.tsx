@@ -1158,7 +1158,7 @@ function Done({ name, heading }: { name: string; heading: RefObject<HTMLHeadingE
           {t("wizard.done.open")}
         </a>
         <a className="button button-quiet" href={homeHref}>
-          {t("home.title")}
+          {t("sidebar.overview")}
         </a>
       </div>
       {busy && (

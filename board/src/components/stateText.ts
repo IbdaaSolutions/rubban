@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useLive } from "../app/live";
 import { sourceText } from "./ConversationState";
 import type { Shown } from "./displayState";
-import { duration, relativeAge } from "./time";
+import { duration, relativeAge, relativeAgeTiny } from "./time";
 import { resetText } from "./usage";
 
 /** Seconds since a shown state was observed, on the service's clock (Constitution V). */
@@ -37,6 +37,7 @@ export function useStateText() {
     [ageOf, t, i18n.language],
   );
   const age = useCallback((shown: Shown) => relativeAge(ageOf(shown), i18n.language), [ageOf, i18n.language]);
+  const ageTiny = useCallback((shown: Pick<Shown, "ageSeconds" | "at">) => relativeAgeTiny(ageOf(shown), i18n.language), [ageOf, i18n.language]);
   const detail = useCallback(
     (shown: Shown): string | null => {
       if (shown.state === "stale") {
@@ -66,5 +67,5 @@ export function useStateText() {
     },
     [t, i18n.language, serviceNow],
   );
-  return { observed, age, detail, resets };
+  return { observed, age, ageTiny, detail, resets };
 }

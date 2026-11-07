@@ -18,8 +18,8 @@ import { useLayout } from "./layout";
 import { ROOM, useLive } from "./live";
 import { href, openTerminal, threadHref } from "./router";
 
-// Home's queue across projects (005 FR-006, US1): what needs you first, then what is running,
-// then what is quiet. Needs you is exactly the service's needs-you rule (the header's count), so
+// Overview's queue across projects (005 FR-006, US1): what needs you, then what is running, each
+// only while there is something to show; what is idle or gone is in the sidebar and All conversations. Needs you is exactly the service's needs-you rule (the header's count), so
 // the two never disagree: permission questions oldest first, then everything else that needs
 // you, oldest first. J and K move, Enter opens, T opens that item's own terminal. No key answers
 // anything (FR-023): answers are buttons in the item, pressed on purpose.
@@ -89,15 +89,12 @@ export function queueOf(projects: ProjectSummary[]): QueueEntry[] {
   ];
 }
 
-/** Sessions that run and need nothing (Running now), and the rest (Quiet). */
-function restOf(projects: ProjectSummary[]): { running: { project: string; row: SessionRow }[]; quiet: { project: string; row: SessionRow }[] } {
+/** Sessions that run and need nothing (Running now). */
+function runningOf(projects: ProjectSummary[]): { project: string; row: SessionRow }[] {
   const needs = new Set(projects.flatMap((p) => p.needs_you_items.filter(isCardItem).map((i) => `${p.project}\u0000${i.card}`)));
-  const rows = projects.flatMap((p) => (p.sessions ?? []).map((row) => ({ project: p.project, row })));
-  const free = rows.filter(({ project, row }) => row.card === null || !needs.has(`${project}\u0000${row.card}`));
-  return {
-    running: free.filter(({ row }) => row.lane === "working"),
-    quiet: free.filter(({ row }) => row.lane !== "working"),
-  };
+  return projects
+    .flatMap((p) => (p.sessions ?? []).map((row) => ({ project: p.project, row })))
+    .filter(({ project, row }) => row.lane === "working" && (row.card === null || !needs.has(`${project}\u0000${row.card}`)));
 }
 
 /** A row's lock and Retry state (006): the summary's own, or the live card's for the project shown. */
@@ -131,12 +128,10 @@ export function targetOf(project: string, row: NeedsYouItem | SessionRow, name: 
 export function Queue({
   entries,
   shown,
-  selected,
 }: {
   entries: QueueEntry[];
   /** The projects in the space filter: Running now and Quiet narrow with it, as Needs you does. */
   shown: ProjectSummary[];
-  selected: string | null;
 }) {
   const { t, i18n } = useTranslation();
   const { projects, serviceNow, online, cards, project: viewed } = useLive();
@@ -146,7 +141,7 @@ export function Queue({
   const list = useRef<HTMLDivElement>(null);
   const text = useStateText();
   const many = (projects?.length ?? 0) > 1; // one project: no project labels (spec edge case)
-  const rest = restOf(shown);
+  const running = runningOf(shown);
   const ageOf = (iso: string | null | undefined) => {
     const ms = at(iso);
     return Number.isNaN(ms) ? null : relativeAge(Math.max(0, (serviceNow().getTime() - ms) / 1000), i18n.language);
@@ -156,7 +151,7 @@ export function Queue({
   // J/K move focus between the queue's own links; T opens the focused item's terminal. Matched
   // by the physical key, so any keyboard layout has them. Never while typing, never with a
   // modifier, and never an answer (FR-023). Focus on a row's session control counts as that row.
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+  const onKey = (e: KeyboardEvent<HTMLElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing || typing(e.target)) return;
     const links = Array.from(list.current?.querySelectorAll<HTMLAnchorElement>("a.queue-link") ?? []);
     const here = document.activeElement?.closest("li.queue-item") ?? null;
@@ -177,10 +172,9 @@ export function Queue({
   // 011: the Lead asks to bring an agent into a conversation; deciding is in the opened item.
   const requestRow = (e: Extract<QueueEntry, { kind: "agent_request" }>) => {
     const key = `${e.project}\u0000${e.item.request}`;
-    const isSelected = selected === key;
     return (
-      <li key={key} className={`queue-item is-attention${isSelected ? " is-selected" : ""}`}>
-        <a className="queue-link" href={queueHref(e)} aria-current={isSelected ? "true" : undefined} data-project={e.project}>
+      <li key={key} className="queue-item is-attention">
+        <a className="queue-link" href={queueHref(e)} data-project={e.project}>
           <span className={`queue-glyph state ${stateClass(e.state)}`} aria-hidden="true">
             <StateIcon state={e.state} />
           </span>
@@ -215,8 +209,7 @@ export function Queue({
           : t("queue.title.permission_any", { name })
         : t(`queue.title.${e.kind}`, { name });
     const key = `${e.project}\u0000${e.item.card}`;
-    const isSelected = selected === key;
-    // Where the state came from and how old it is (Constitution V), said once to assistive tech.
+    // Where the state came from and how old it is (Constitution V).
     const cardNow = liveCard(e.project, e.item.card);
     const shown = displayState(
       {
@@ -235,11 +228,10 @@ export function Queue({
     // Retry only where the card says it may be pressed now; never guessed when it is not said.
     const retry = e.kind === "rate_limited" && facts.retryBlock === null;
     return (
-      <li key={key} className={`queue-item${isSelected ? " is-selected" : ""}${e.kind === "permission" ? " is-attention" : ""}${retry ? " has-retry" : ""}`}>
+      <li key={key} className={`queue-item${e.kind === "permission" ? " is-attention" : ""}${retry ? " has-retry" : ""}`}>
         <a
           className="queue-link"
           href={queueHref(e)}
-          aria-current={isSelected ? "true" : undefined}
           data-project={e.project}
           data-thread={threadOf(e.item)}
           data-card={e.item.card}
@@ -261,7 +253,8 @@ export function Queue({
               <span className="queue-age">{ageOf(e.item.observed_at)}</span>
             </span>
             <span className="queue-title">{title}</span>
-            {seen && <span className="visually-hidden">{seen}</span>}
+            {/* FR-023: word, source and age together, on screen, never hidden text. */}
+            {seen && <span className="queue-src">{seen}</span>}
             {/* 010 FR-021: a mode beyond default or plan, from the live card or the summary. */}
             <PermissionModeBadge mode={cardNow?.permission_mode ?? e.item.permission_mode} />
             {many && (
@@ -282,7 +275,7 @@ export function Queue({
     const shown = displayState(row.lane === null ? null : { ...row, error: row.error ?? false }, row.stopped);
     const name = nameOf(row);
     const line = row.lane === "working" && row.turn_from ? t(`nav.turn.${row.turn_from.kind}`, { name: row.turn_from.name ?? "" }) : null;
-    // Where the state came from and how old it is (Constitution V), said once to assistive tech.
+    // Where the state came from and how old it is (Constitution V).
     const seen = text.observed({ ...shown, ageSeconds: null, at: row.stopped?.at ?? row.observed_at ?? null });
     const lock = row.card === null ? null : actionFacts(row, liveCard(project, row.card)).lock;
     return (
@@ -306,7 +299,7 @@ export function Queue({
             <span className="queue-line">
               <StateBadge shown={shown} />
               {line && <span className="queue-snippet">{line}</span>}
-              {seen && <span className="visually-hidden">{seen}</span>}
+              {seen && <span className="queue-src">{seen}</span>}
             </span>
             <PermissionModeBadge mode={(row.card === null ? undefined : liveCard(project, row.card)?.permission_mode) ?? row.permission_mode} />
             {many && (
@@ -321,57 +314,41 @@ export function Queue({
     );
   };
 
+  const hasNeeds = online && entries.length > 0;
+  const hasRunning = online && running.length > 0;
+  // An empty section says nothing at all; offline, Overview's own answer says so (V).
+  if (!hasNeeds && !hasRunning) return null;
   return (
-    <div className="queue" ref={list} onKeyDown={onKey}>
-      <section aria-labelledby="queue-needs">
-        <h2 className="threads-heading queue-heading" id="queue-needs">
-          <span>{t("nav.needs_you")}</span>
-          {online && entries.length > 0 && (
+    <nav className="queue" ref={list} onKeyDown={onKey} aria-label={t("queue.label")}>
+      {hasNeeds && (
+        <section aria-labelledby="queue-needs">
+          <h2 className="threads-heading queue-heading" id="queue-needs">
+            <span>{t("nav.needs_you")}</span>
             <span className="count count-attention">{formatCount(entries.length, i18n.language)}</span>
-          )}
-        </h2>
-        {!online ? (
-          <p className="empty">{t("header.reconnecting")}</p>
-        ) : entries.length === 0 ? (
-          <p className="empty">{t("queue.empty_needs")}</p>
-        ) : (
+          </h2>
           <ol className="queue-list">{entries.map(entryRow)}</ol>
-        )}
-      </section>
-      {online && (
-        <>
-          <section aria-labelledby="queue-running">
-            <h2 className="threads-heading" id="queue-running">
-              {t("queue.running")}
-            </h2>
-            {rest.running.length === 0 ? (
-              <p className="empty">{t("queue.empty_running")}</p>
-            ) : (
-              <ul className="queue-list">{rest.running.map(sessionRow)}</ul>
-            )}
-          </section>
-          <section aria-labelledby="queue-quiet">
-            <h2 className="threads-heading" id="queue-quiet">
-              {t("queue.quiet")}
-            </h2>
-            {rest.quiet.length === 0 ? (
-              <p className="empty">{t("queue.empty_quiet")}</p>
-            ) : (
-              <ul className="queue-list">{rest.quiet.map(sessionRow)}</ul>
-            )}
-          </section>
-        </>
+        </section>
+      )}
+      {hasRunning && (
+        <section aria-labelledby="queue-running">
+          <h2 className="threads-heading" id="queue-running">
+            {t("queue.running")}
+          </h2>
+          <ul className="queue-list">{running.map(sessionRow)}</ul>
+        </section>
       )}
       {/* No keyboard on a phone: only that no key answers is said there. */}
-      <p className="queue-keys">
-        {layout !== "phone" && (
-          <>
-            {t("queue.keys")}
-            <br />
-          </>
-        )}
-        {t("queue.no_key")}
-      </p>
-    </div>
+      {(hasNeeds || hasRunning) && (
+        <p className="queue-keys">
+          {layout !== "phone" && (
+            <>
+              {t("queue.keys")}
+              <br />
+            </>
+          )}
+          {t("queue.no_key")}
+        </p>
+      )}
+    </nav>
   );
 }

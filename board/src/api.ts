@@ -30,7 +30,7 @@ export interface CardData {
   // The session's own claude.ai link while its latest hook says Remote Control is on, else null.
   remote_control: { url: string; kind: "session" } | null;
   terminal_available: boolean;
-  terminal_state: "ready" | "off" | "missing";
+  terminal_state: "ready" | "off";
   composer_available: boolean;
   composer_block_reason: string | null;
   // Why Interrupt (one Escape, stopping the current turn) is unavailable, or null when it is not.
@@ -262,6 +262,9 @@ export interface FileRef {
 
 // A durable conversation (002 data-model, contracts/service-api.md "Conversations"). `running` is
 // whether a live launch is bound to it now; `state` is what Rubban recorded.
+/** A conversation with the newest thing its session said, cut to a line's worth (Overview). */
+export type LatestReply = ConversationItem & { reply: { text: string; at: string } };
+
 export interface ConversationItem {
   id: string;
   project: string;
@@ -574,14 +577,14 @@ export interface Me {
   // "Open on this computer" on. Absent from a service without 004: not offered.
   local?: boolean;
   // 009: the rub console, for the owner only: on, off (the service's switches), or unavailable
-  // (ttyd or tmux missing on the host). Absent for everyone else: no console entry is shown.
+  // (tmux missing on the host). Absent for everyone else: no console entry is shown.
   console?: "on" | "off" | "unavailable";
 }
 
 // 009 contracts/console-api.md: this sign-in's rub console.
 export interface ConsoleState {
   state: "none" | "running" | "unavailable";
-  reason: "ttyd_missing" | "tmux_missing" | null;
+  reason: "tmux_missing" | null;
   project: string | null;
 }
 
@@ -855,7 +858,7 @@ export interface InheritedFile {
 export type ReadinessResult = "found" | "too_old" | "missing" | "unknown";
 
 export interface ReadinessCheck {
-  id: string; // "listen", "claude", "tmux", "ttyd"
+  id: string; // "listen", "claude", "tmux"
   result: ReadinessResult;
   found?: string;
   needed?: string;
@@ -1353,15 +1356,10 @@ export const api = {
     call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/permission`, { request, digest, decision }),
   interrupt: (id: string) =>
     call<{ outcome: string }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/interrupt`),
-  // 009: the rub console of this sign-in: its state, open (reuses a running one), end, and the
-  // 010 scroll gate for its pane.
+  // 009: the rub console of this sign-in: its state, open (reuses a running one), end.
   console: () => call<ConsoleState>("GET", "/api/v1/console"),
   openConsole: (project: string | null) => call<ConsoleState>("POST", "/api/v1/console", { project }),
   endConsole: () => call<{ ok: boolean }>("DELETE", "/api/v1/console"),
-  consoleLeaveScroll: () => call<{ left: boolean }>("POST", "/api/v1/console/leave-scroll"),
-  // 010 FR-020: take this session's terminal pane out of tmux copy mode (only if it is in it).
-  leaveScroll: (id: string) =>
-    call<{ left: boolean }>("POST", `/api/v1/cards/${encodeURIComponent(id)}/terminal/leave-scroll`),
   // "requested", or "confirm_in_session": Claude Code asks once, and that is answered in the session.
   // name titles the session on claude.ai and in the Claude app.
   remoteControlOn: (id: string, name: string) =>
@@ -1442,6 +1440,8 @@ export const api = {
       // Stop only: conversations in separate copies it ended. Their copies stay (FR-072).
       copies?: { conversation: string; member: string; worktree: string; copy_path: string }[];
     }>("POST", `/api/v1/projects/${encodeURIComponent(project)}/${action}`),
+  replies: (projects: readonly string[]) =>
+    call<{ items: LatestReply[] }>("GET", `/api/v1/replies?${projects.map((p) => `project=${encodeURIComponent(p)}`).join("&")}`),
   conversations: (
     project: string,
     q: { member?: string; lead?: boolean; cursor?: string | null; archived?: boolean; outcome?: TicketOutcomeValue | null },
@@ -1808,8 +1808,10 @@ export function connectLive(
   let retry = 1000;
   let timer: number | undefined;
 
+  const connected = () => socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING;
   const retryLater = () => {
-    if (stopped) return;
+    if (stopped || connected()) return;
+    window.clearTimeout(timer);
     timer = window.setTimeout(open, retry);
     retry = Math.min(retry * 2, 15000);
   };
@@ -1846,11 +1848,20 @@ export function connectLive(
   const send = (message: Record<string, unknown>) => {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   };
+  // A terminal has just got through: the service is there, so a waiting retry goes now, and "Reconnecting"
+  // ends with the feed really back rather than up to 15 s later.
+  const reached = () => {
+    if (stopped || connected()) return;
+    window.clearTimeout(timer);
+    open();
+  };
+  window.addEventListener("rubban:service-reached", reached);
   open();
   return {
     send,
     stop: () => {
       stopped = true;
+      window.removeEventListener("rubban:service-reached", reached);
       if (timer !== undefined) window.clearTimeout(timer);
       socket?.close();
     },

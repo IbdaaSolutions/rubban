@@ -56,9 +56,7 @@ export function SessionControl({
     ? t("session.not_running")
     : target.terminal_state === "off"
       ? t("terminal.off")
-      : target.terminal_state === "missing"
-        ? t("terminal.missing")
-        : null;
+      : null;
   const appWhy = !running ? t("session.not_running") : target.remote_control_url ? null : t("session.no_app");
   const icon = variant === "icon";
   // An unavailable part stays focusable with its reason (aria-disabled + description), so

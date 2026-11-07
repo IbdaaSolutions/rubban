@@ -1,5 +1,5 @@
 {
-  "_doc": "Arabic review list (Constitution XI-b). Lists every Arabic term and key that is composed in Arabic from the concept but NOT yet confirmed by a native reader, across features (001, 002, 003 Remote Control, 004, 005, 006, 007, 008, 009 and their review fixes); only the maintainer can confirm. 'terms' fixes one Arabic term per concept for the whole catalogue. 'areas' groups the keys by feature, with the current Arabic, the English source and a note where relevant. 'open_questions' are term choices still to decide. 'fixes_t092' and 'fixes_review_006' record wording fixed after review. 'carried_from_001' lists keys unchanged since 001 that are still unconfirmed. To confirm an entry, delete it from this file.",
+  "_doc": "Arabic review list (Constitution XI-b). Lists every Arabic term and key that is composed in Arabic from the concept but NOT yet confirmed by a native reader, across features (001, 002, 003 Remote Control, 004, 005, 006, 007, 008, 009, later features to 016 and their review fixes); only the maintainer can confirm. 'terms' fixes one Arabic term per concept for the whole catalogue. 'areas' groups the keys by feature, with the current Arabic, the English source and a note where relevant. 'open_questions' are term choices still to decide. 'fixes_t092' and 'fixes_review_006' record wording fixed after review. 'carried_from_001' lists keys unchanged since 001 that are still unconfirmed. To confirm an entry, delete it from this file.",
   "status": "unconfirmed: nothing in this file has been confirmed by the maintainer (T092 2026-10-20; whole-branch review of 006, 2026-10-21).",
   "terms": {
     "_doc": "One concept, one term (XI-b), across the whole catalogue. Reuse these when adding keys. Entries marked open are listed under open_questions.",
@@ -63,7 +63,7 @@
     "file / download / open in new tab (004 file viewer)": "ملف / نزّل / افتح في علامة تبويب جديدة",
     "this computer (004: the machine running Rubban, seen from a browser on it)": "هذا الجهاز",
     "tool (Claude Code tool)": "أداة / أدوات",
-    "live session (context pane)": "الجلسة الحيّة",
+    "live session (016 removed its pane)": "الجلسة الحيّة",
     "file version (007 workbench)": "الإصدار {{n}} من {{of}} (open: same word as a Claude Code version; never نسخة, which is the worktree copy)",
     "note (007, pinned on a file version)": "ملاحظة / الملاحظات; its marker is العلامة (not ثبّت, which is pinning a conversation)",
     "Approved / Needs changes (007 marks)": "معتمد / يحتاج تعديلات (masculine, agreeing with الإصدار); the GitHub review decision uses the same معتمد and طُلبت تعديلات (never تمّت الموافقة or تغييرات)",
@@ -100,7 +100,14 @@
     "start-up file (015, launchd/systemd file)": "ملف بدء التشغيل",
     "Reset network settings (015)": "أعد تعيين إعدادات الشبكة (menu item; quoted verbatim on the board)",
     "log / log folder (015)": "سجلّ الخدمة / مجلد السجلات (open, see open_questions 'log vs record')",
-    "Rubban app / menu bar / tray (015)": "تطبيق ربّان / شريط القوائم / علبة النظام"
+    "Rubban app / menu bar / tray (015)": "تطبيق ربّان / شريط القوائم / علبة النظام",
+    "sidebar (016)": "الشريط الجانبي (open: first use)",
+    "overview (016 page)": "نظرة عامة (open: first use)",
+    "clipboard (016)": "الحافظة (first use; the button stays انسخ)",
+    "viewer of a terminal (016)": "مشاهد (open: first use)",
+    "mouse (016)": "الفأرة",
+    "banner (016)": "تنبيه (open: first use)",
+    "pane of a split terminal view (016)": "طرفية {{name}} / إحدى الطرفيات, named by what it shows (open: first use; never لوحة, which is the board)"
   },
   "open_questions": [
     {
@@ -1047,16 +1054,6 @@
         "key": "board:home.not_started",
         "ar": "لم تبدأ هذه الجلسات:",
         "en": "These did not start:"
-      },
-      {
-        "key": "board:switcher.label",
-        "ar": "المشروع: {{name}}. بدّل المشروع",
-        "en": "Project: {{name}}. Switch project"
-      },
-      {
-        "key": "board:switcher.label_none",
-        "ar": "بدّل المشروع",
-        "en": "Switch project"
       },
       {
         "key": "board:presets.title",
@@ -3845,18 +3842,6 @@
         "note": "New (005 board layout). Masculine verb for {{name}}, as action_card.wants."
       },
       {
-        "key": "board:context.title",
-        "ar": "الجلسة الحيّة · {{name}}",
-        "en": "Live session · {{name}}",
-        "note": "New (005 board layout). جلسة حيّة as in conversation.state_note.not_live."
-      },
-      {
-        "key": "board:context.title_lead",
-        "ar": "الجلسة الحيّة · القائدة",
-        "en": "Live session · Lead",
-        "note": "New (005 board layout)."
-      },
-      {
         "key": "board:context.turn",
         "ar": "هذه الجولة",
         "en": "This turn",
@@ -3894,39 +3879,15 @@
       },
       {
         "key": "board:queue.label",
-        "ar": "ما ينتظرك في كل المشاريع",
-        "en": "What needs you, across projects",
-        "note": "New (005 board layout)."
+        "ar": "ما بانتظارك وما يعمل الآن في كل المشاريع",
+        "en": "What needs you and what is running, across projects",
+        "note": "Screen-reader name of the Overview region holding two lists, what needs the user and which sessions are running; never shown. بانتظارك as nav.needs_you. يعمل الآن is queue.running in the masculine that ما takes, as ما يعمل in the catalogue. كل المشاريع as search.all_projects. Reworded (016). Unconfirmed."
       },
       {
         "key": "board:queue.running",
         "ar": "تعمل الآن",
         "en": "Running now",
         "note": "New (005 board layout). Reuses dates.running."
-      },
-      {
-        "key": "board:queue.quiet",
-        "ar": "هادئة",
-        "en": "Quiet",
-        "note": "New (005 board layout). Sessions neither needing you nor running."
-      },
-      {
-        "key": "board:queue.empty_needs",
-        "ar": "لا شيء بانتظارك.",
-        "en": "Nothing needs you.",
-        "note": "New (005 board layout). As header.all_clear."
-      },
-      {
-        "key": "board:queue.empty_running",
-        "ar": "لا شيء يعمل.",
-        "en": "Nothing is running.",
-        "note": "New (005 board layout)."
-      },
-      {
-        "key": "board:queue.empty_quiet",
-        "ar": "لا شيء آخر.",
-        "en": "Nothing else.",
-        "note": "New (005 board layout)."
       },
       {
         "key": "board:queue.kind.permission",
@@ -4085,12 +4046,6 @@
         "note": "New (005 board layout)."
       },
       {
-        "key": "board:deck.lead_disabled",
-        "ar": "لا قائدة لهذا المشروع.",
-        "en": "This project has no lead.",
-        "note": "New (005 board layout)."
-      },
-      {
         "key": "board:tabs.label",
         "ar": "المحادثات المفتوحة",
         "en": "Open conversations",
@@ -4101,18 +4056,6 @@
         "ar": "أغلق {{name}}",
         "en": "Close {{name}}",
         "note": "New (005 board layout)."
-      },
-      {
-        "key": "board:toolbar.label",
-        "ar": "أدوات {{name}}",
-        "en": "Tools for {{name}}",
-        "note": "New (005 board layout)."
-      },
-      {
-        "key": "board:toolbar.record",
-        "ar": "السجلّ",
-        "en": "Record",
-        "note": "New (005 board layout). Opens this thread's conversations (history.open: سجلّ المحادثات). See open question record vs history."
       },
       {
         "key": "board:statusbar.label",
@@ -4193,18 +4136,6 @@
         "note": "New (005 board layout)."
       },
       {
-        "key": "board:inav.label",
-        "ar": "التنقّل الرئيسي",
-        "en": "Main",
-        "note": "New (005 board layout)."
-      },
-      {
-        "key": "board:inav.home",
-        "ar": "الرئيسية",
-        "en": "Home",
-        "note": "New (005 board layout)."
-      },
-      {
         "key": "board:inav.search",
         "ar": "البحث",
         "en": "Search",
@@ -4221,48 +4152,6 @@
         "ar": "الإعدادات",
         "en": "Settings",
         "note": "New (005 board layout)."
-      },
-      {
-        "key": "board:inav.users",
-        "ar": "المستخدمون",
-        "en": "Users",
-        "note": "New (005 board layout). As users.title."
-      },
-      {
-        "key": "board:bottom.label",
-        "ar": "الأقسام",
-        "en": "Sections",
-        "note": "New (005 board layout)."
-      },
-      {
-        "key": "board:bottom.lead",
-        "ar": "القائدة",
-        "en": "Lead",
-        "note": "New (005 board layout)."
-      },
-      {
-        "key": "board:more.title",
-        "ar": "المزيد",
-        "en": "More",
-        "note": "New (005 board layout). Since the 005 review (E-01) also the bottom tab (merged bottom.more)."
-      },
-      {
-        "key": "board:keys.alt",
-        "ar": "Alt+{{n}}",
-        "en": "Alt+{{n}}",
-        "note": "New (005 board layout). Key name as printed on the keyboard; identical in every locale."
-      },
-      {
-        "key": "board:keys.option",
-        "ar": "⌥{{n}}",
-        "en": "⌥{{n}}",
-        "note": "New (005 board layout). Key symbol; identical in every locale."
-      },
-      {
-        "key": "board:context.open",
-        "ar": "الجلسة الحيّة",
-        "en": "Live session",
-        "note": "New (005 board layout). Header button that opens the live-session pane as a drawer; same words as context.title."
       },
       {
         "key": "board:context.close",
@@ -4287,12 +4176,6 @@
         "ar": "{{name}} يطلب إذنًا لاستخدام {{tool}}",
         "en": "{{name}} wants permission to use {{tool}}",
         "note": "Since the 005 review (E-01) also the queue item's title (merged queue.title.permission, whose English was '{{name}} asks to use {{tool}}'; the Arabic was already this)."
-      },
-      {
-        "key": "board:context.hide",
-        "ar": "أخفِ الجلسة الحيّة",
-        "en": "Hide the live session",
-        "note": "Hides the wide layout's live-session pane (maintainer request during the 005 review). Unconfirmed."
       }
     ],
     "saved_prompts_and_attachments_006": [
@@ -5480,9 +5363,9 @@
       },
       {
         "key": "board:settings_project.show_cost_note",
-        "ar": "معطّل ما لم تفعّله. الرقم تقدير Claude Code نفسه بسعر القائمة، وليس فاتورة. يظهر في شريط الحالة وفي صفحة الاستخدام.",
-        "en": "Off unless you turn it on. The figure is Claude Code's own estimate at list price, not a bill. It shows in the status bar and on the Usage page.",
-        "note": "New (008 usage and status). Composed in Arabic; unconfirmed."
+        "ar": "معطّل ما لم تفعّله. الرقم تقدير Claude Code نفسه بسعر القائمة، وليس فاتورة. يظهر في معلومات الجلسة وفي صفحة الاستخدام.",
+        "en": "Off unless you turn it on. The figure is Claude Code's own estimate at list price, not a bill. It shows in Session facts and on the Usage page.",
+        "note": "New (008 usage and status). Composed in Arabic; unconfirmed. Changed in 016: the status bar became the session's details, so it now names معلومات الجلسة (statusbar.label)."
       },
       {
         "key": "cli:status.status_line.none",
@@ -5738,12 +5621,6 @@
         "key": "board:file.opened_local",
         "ar": "فُتح الملف على هذا الجهاز.",
         "en": "Opened on this computer.",
-        "note": "New (004). Composed in Arabic; unconfirmed."
-      },
-      {
-        "key": "board:file.close_pane",
-        "ar": "عُد إلى الجلسة الحيّة",
-        "en": "Back to live session",
         "note": "New (004). Composed in Arabic; unconfirmed."
       },
       {
@@ -6788,7 +6665,7 @@
         "key": "board:terminal.place_docked",
         "ar": "ثابتة",
         "en": "Docked",
-        "note": "New (010 FR-019). Button in that group: the terminal in its fixed place (the pane beside the thread, or the box over the board). Feminine, agreeing with الطرفية under the group label; ثابتة/عائمة is the fixed/floating pair. Changed in the 010 i18n review from مثبّتة, which the catalogue already uses for pinned conversations (المثبّتة) and for installed software. Unconfirmed."
+        "note": "New (010 FR-019). Button in that group: the terminal in its fixed place (the pane beside the thread, or the box over the board). Feminine, agreeing with الطرفية under the group label; ثابتة/عائمة is the fixed/floating pair. Changed in the 010 i18n review from مثبّتة, which the catalogue already uses for pinned conversations (المثبّتة) and for installed software. Unconfirmed. 016 FR-013: Docked is now the session's main area; the word still fits."
       },
       {
         "key": "board:terminal.place_overlay",
@@ -7195,22 +7072,16 @@
         "note": "New (009 rub console, board). Button: ends the console now; أنهِ pairs with انتهت in console.ended. Unconfirmed."
       },
       {
-        "key": "board:console.unavailable_ttyd",
-        "ar": "تحتاج وحدة تحكم rub إلى ttyd على الجهاز المضيف، وهو غير مثبّت.",
-        "en": "The rub console needs ttyd on the host, and it isn't installed.",
-        "note": "New (009 rub console, board). ttyd غير مثبّت as in board:terminal.missing. Unconfirmed."
-      },
-      {
         "key": "board:console.unavailable_tmux",
         "ar": "تحتاج وحدة تحكم rub إلى tmux على الجهاز المضيف، وهو غير مثبّت.",
         "en": "The rub console needs tmux on the host, and it isn't installed.",
-        "note": "New (009 rub console, board). As unavailable_ttyd. Unconfirmed."
+        "note": "New (009 rub console, board). Says the missing tool and that it isn't installed. Unconfirmed."
       },
       {
         "key": "board:console.unavailable_short",
         "ar": "غير متاحة هنا",
         "en": "unavailable here",
-        "note": "New (009 rub console, board). Short note beside the وحدة تحكم rub entry (footer, More row, account menu) when ttyd or tmux is missing on the host; feminine, agreeing with وحدة التحكم. متاحة (available) for the short form; the full reason (unavailable_ttyd/_tmux) says غير مثبّت. Unconfirmed."
+        "note": "New (009 rub console, board). Short note beside the وحدة تحكم rub entry in the account menu when tmux is missing on the host; feminine, agreeing with وحدة التحكم. متاحة (available) for the short form; the full reason (unavailable_tmux) says غير مثبّت. Unconfirmed."
       },
       {
         "key": "cli:console.refused.group_args",
@@ -7993,12 +7864,6 @@
         "ar": "أدوات يحتاجها الوكلاء",
         "en": "Tools agents need",
         "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed."
-      },
-      {
-        "key": "board:wizard.readiness.group.terminal",
-        "ar": "الطرفية في المتصفح",
-        "en": "The terminal on the board",
-        "note": "New (012 T019 setup page and project wizard). Composed in Arabic, unconfirmed. Reuses الطرفية في المتصفح (the web terminal, terminal.missing and tool_help.partner)."
       },
       {
         "key": "board:wizard.readiness.check.listen",
@@ -9300,12 +9165,6 @@
         "key": "cli:doctor.group.agents",
         "ar": "تشغيل الأعضاء والقائدة",
         "en": "Starting members and the lead",
-        "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
-      },
-      {
-        "key": "cli:doctor.group.terminal",
-        "ar": "الطرفية في المتصفح",
-        "en": "Web terminal",
         "note": "New (012 T037/T039/T040 CLI: rub doctor, rub purge-removed, rub reset). Composed in Arabic, unconfirmed."
       },
       {
@@ -10999,24 +10858,6 @@
         "ar": "تنتظر {{count}} طلبات أخرى: افتحها",
         "en": "{{count}} more waiting: open",
         "note": "New (FR-040 button under the first inline request; opens the overlay at the next). Six plural forms composed in Arabic; says requests waiting, not a word-for-word copy. Unconfirmed."
-      },
-      {
-        "key": "board:pane.rail_hide",
-        "ar": "أخفِ قائمة المحادثات والوكلاء",
-        "en": "Hide conversations and agents",
-        "note": "New (header button; hides the left pane on this device). قائمة, not لوحة: اللوحة is the board. Unconfirmed."
-      },
-      {
-        "key": "board:pane.rail_show",
-        "ar": "اعرض قائمة المحادثات والوكلاء",
-        "en": "Show conversations and agents",
-        "note": "New (the same button when the pane is hidden). Unconfirmed."
-      },
-      {
-        "key": "board:roster.note_toggle",
-        "ar": "ما هذه الخيوط",
-        "en": "What these threads are",
-        "note": "New (ⓘ beside In this conversation; shows roster.linked_note). خيوط as in roster.linked_note. Unconfirmed."
       },
       {
         "key": "board:errors.folder_held",
@@ -13396,6 +13237,276 @@
         "en": "Every address that has connected since the server last started, up to {{max}}. Kept in memory only.",
         "note": "Changed: {{max}} replaces the hard-coded 100; no counted noun after the number. New (015 review). Unconfirmed."
       }
+    ],
+    "quiet_board_016": [
+      {
+        "key": "board:terminal.select_hint",
+        "ar": "اسحب للنسخ. وإن كان البرنامج يستخدم الفأرة، فاسحب مع الضغط على Shift.",
+        "en": "Drag to copy. If a program uses the mouse, hold Shift.",
+        "note": "Head hint and terminal menu note. Concept: drag copies; with a program that takes the mouse, hold Shift while dragging. Shift stays in Latin as on the keyboard (terminal.window_move). الفأرة is a first use in the catalogue. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.input_label",
+        "ar": "خانة إدخال الطرفية",
+        "en": "Terminal input",
+        "note": "Screen-reader label of the terminal's input. خانة الإدخال is the catalogue's input box. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.select",
+        "ar": "حدّد",
+        "en": "Select",
+        "note": "Phone key bar toggle for selection mode. Imperative like the catalogue's buttons; short for the key bar. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.copy",
+        "ar": "انسخ",
+        "en": "Copy",
+        "note": "Key bar button. Same word as message.copy. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.copied",
+        "ar": "نُسخ النص إلى الحافظة.",
+        "en": "Copied to the clipboard.",
+        "note": "State line after a copy. Patterned on message.copied (which names what was copied). الحافظة is a first use in the catalogue. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.copy_failed",
+        "ar": "لم يسمح هذا المتصفح بالنسخ.",
+        "en": "This browser didn't allow the copy.",
+        "note": "State line: the browser refused. Says who refused, so not تعذّر النسخ of message.copy_failed. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.state.reconnecting",
+        "ar": "انقطع الاتصال. جارٍ إعادة الاتصال، ولن يُرسل ما تكتبه الآن.",
+        "en": "Connection lost. Reconnecting. Nothing you type now is sent.",
+        "note": "State line. جارٍ إعادة الاتصال as header.reconnecting; nothing typed is queued (Constitution VI). New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.state.rebuilding",
+        "ar": "تأخّر هذا العرض عن الجلسة، فيُعاد رسمه منها الآن.",
+        "en": "This view fell behind, so it is being redrawn from the session.",
+        "note": "State line: this viewer fell behind and the view is redrawn from the session. Please check that رسم reads naturally for a screen view. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.state.forbidden",
+        "ar": "هذه الطرفية غير متاحة لك، أو أنها عُطّلت.",
+        "en": "This terminal isn't open to you, or it has been turned off.",
+        "note": "State line: not open to this person, or turned off. Same verb as terminal.off (معطّلة). New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.state.ended",
+        "ar": "انتهت هذه الجلسة.",
+        "en": "This session has ended.",
+        "note": "State line. Same verb as reasons.session_ended. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.state.other_size",
+        "ar": "ضبط مشاهد آخر حجم هذه الجلسة على {{size}}. اكتب هنا ليُعتمد حجم عرضك.",
+        "en": "Another viewer set this session's size: {{size}}. Type here to use your size.",
+        "note": "Size note. {{size}} is an LTR island such as 80×24 (the board wraps it in Ltr). مشاهد for viewer and حجم عرضك for 'your size' are first uses: please check them. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:sidebar.label",
+        "ar": "المساحات والوكلاء",
+        "en": "Spaces and agents",
+        "note": "Navigation label naming the sidebar, by what it holds. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:sidebar.open",
+        "ar": "افتح الشريط الجانبي",
+        "en": "Open the sidebar",
+        "note": "Menu button. الشريط الجانبي is a first use in the catalogue. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:sidebar.close",
+        "ar": "أغلق الشريط الجانبي",
+        "en": "Close the sidebar",
+        "note": "Closes the sidebar drawer on narrow screens. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:sidebar.collapse",
+        "ar": "اطوِ الشريط الجانبي",
+        "en": "Collapse the sidebar",
+        "note": "Collapses the sidebar on wide screens. اطوِ as pane.needs_hide. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:sidebar.spaces",
+        "ar": "المساحات",
+        "en": "Spaces",
+        "note": "Sidebar heading for spaces and projects. Same word as spaces.title. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:sidebar.overview",
+        "ar": "نظرة عامة",
+        "en": "Overview",
+        "note": "Sidebar link to the overview page. First use in the catalogue. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:state.press_hint",
+        "ar": "يعرض مصدر هذه الحالة وكم مضى على رصدها",
+        "en": "Shows where this state comes from and how old it is",
+        "note": "Description of the state button: its source and age. رصد as timeline.empty. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:session.view",
+        "ar": "طريقة عرض هذه الجلسة",
+        "en": "Show this session as",
+        "note": "Group label of the conversation/terminal switch, worded as a name since Arabic cannot end on an open 'as'. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:session.conversation",
+        "ar": "المحادثة",
+        "en": "Conversation",
+        "note": "Conversation view in the switch and the palette. Same word as statusbar.conversation. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:banner.usage_high",
+        "ar": "بلغ استخدام الاشتراك {{pct}} خلال {{window}}. {{source}}",
+        "en": "{{window}} usage is at {{pct}}. {{source}}",
+        "note": "Banner past the threshold. {{window}} is usage.plan.five or usage.plan.week; {{source}} is usage.plan.source. Plan usage is استخدام الاشتراك (glossary). Word order is the Arabic's own: the figure first, the period after. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:banner.usage_limit",
+        "ar": "بلغ استخدام الاشتراك حدّه ({{pct}}) خلال {{window}}. {{source}}",
+        "en": "{{window}} usage is at its limit ({{pct}}). {{source}}",
+        "note": "Banner at the limit. Same shape as banner.usage_high; حدّ as usage limit in the glossary. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:banner.dismiss",
+        "ar": "أخفِ هذا التنبيه الآن",
+        "en": "Set aside for now",
+        "note": "Accessible name of the banner's close button: sets it aside for this page's life. Worded as hide, not a calque of 'set aside'. أخفِ as elsewhere; تنبيه for banner is a first use. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:palette.session",
+        "ar": "هذه الجلسة",
+        "en": "This session",
+        "note": "Palette group for the open session's commands. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:display_short.working",
+        "ar": "قيد العمل",
+        "en": "Working",
+        "note": "Sidebar row, beside an age; the whole word appears when pressed. Already short, so the same words as display.working; the press panel shows the same. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:display_short.waiting_on_me",
+        "ar": "بانتظاري",
+        "en": "Waiting",
+        "note": "Sidebar row, beside an age; the whole word appears when pressed. Already short, so the same words as display.waiting_on_me; the press panel shows the same. One word, so no need to drop the \"on me\" that the English short form drops. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:display_short.ready_to_review",
+        "ar": "جاهزة",
+        "en": "Ready",
+        "note": "Sidebar row, beside an age; the whole word appears when pressed. Short form of display.ready_to_review: its first word, feminine like its siblings. Please check: alone it could read as ready for work rather than ready for review. The alternative is للمراجعة. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:display_short.idle",
+        "ar": "خاملة",
+        "en": "Idle",
+        "note": "Sidebar row, beside an age; the whole word appears when pressed. Already short, so the same words as display.idle; the press panel shows the same. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:display_short.stopped",
+        "ar": "متوقفة",
+        "en": "Stopped",
+        "note": "Sidebar row, beside an age; the whole word appears when pressed. Already short, so the same words as display.stopped; the press panel shows the same. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:display_short.offline",
+        "ar": "غير متصلة",
+        "en": "Offline",
+        "note": "Sidebar row, beside an age; the whole word appears when pressed. Already short, so the same words as display.offline; the press panel shows the same. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:display_short.stale",
+        "ar": "لا إشارة",
+        "en": "Stale",
+        "note": "Sidebar row, beside an age; the whole word appears when pressed. Short form of display.stale (لا إشارة حديثة, glossary), the same opening as display.stale_since. An age sits beside it on the row, which carries the \"recent\". New (016). Unconfirmed."
+      },
+      {
+        "key": "board:display_short.unknown",
+        "ar": "غير معروفة",
+        "en": "Unknown",
+        "note": "Sidebar row, beside an age; the whole word appears when pressed. Already short, so the same words as display.unknown; the press panel shows the same. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:display_short.starting",
+        "ar": "قيد البدء",
+        "en": "Starting",
+        "note": "Sidebar row, beside an age; the whole word appears when pressed. Already short, so the same words as display.starting; the press panel shows the same. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:display_short.rate_limited",
+        "ar": "بلغت الحدّ",
+        "en": "Limited",
+        "note": "Sidebar row, beside an age; the whole word appears when pressed. Short form of display.rate_limited (بلغت حدّ الاستخدام, glossary): keeps the verb and حدّ. Never محدودة, a calque of \"Limited\". Please check it reads as a state with no noun for the limit. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:display_short.failed",
+        "ar": "فشلت",
+        "en": "Failed",
+        "note": "Sidebar row, beside an age; the whole word appears when pressed. Already short, so the same words as display.failed; the press panel shows the same. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.split",
+        "ar": "اعرض طرفية وكيل آخر بجانب هذه الطرفية",
+        "en": "Show another agent beside this one",
+        "note": "Menu button and its accessible name. Concept: show another agent's terminal next to this one. اعرض as pane.needs_show; بجانب as agent_editor.windows_note. The menu also offers the lead, whom Arabic does not call وكيل; the English says agent too. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.split_close",
+        "ar": "أغلق طرفية {{name}}",
+        "en": "Close {{name}}'s pane",
+        "note": "Close button of a split pane. Says terminal, not pane: طرفية {{name}} as terminal.frame_title, أغلق as terminal.close. لوحة is the board, and جزء reads as a part of something. {{name}} is a member name or room.lead. Closes only this view; the session runs on. Please check it does not suggest the session stops. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.split_full",
+        "ar": "امتلأ هذا العرض، فأغلق إحدى الطرفيات أولًا.",
+        "en": "This view is full: close a pane first.",
+        "note": "Menu note when no more panes fit. هذا العرض as terminal.state.rebuilding. The plural طرفيات is a first use. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.split_none",
+        "ar": "ليس لدى أي وكيل آخر طرفية يمكن عرضها.",
+        "en": "No other agent has a terminal to show.",
+        "note": "Menu note when nobody else can be offered. Same wording of وكيل as terminal.split. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.feed_lost",
+        "ar": "انقطع اتصال اللوحة، أمّا هذه الطرفية فما زالت متصلة. وقد لا تكون الحالات الأخرى حديثة.",
+        "en": "Board connection lost. This terminal is still connected; other states may be out of date.",
+        "note": "Line over a terminal that still works when the board's own live feed has dropped. Concept: the terminal is live, only the rest of the page may be old; it must not read as the terminal reconnecting. انقطع الاتصال as terminal.state.reconnecting, متصلة as footer.connected, حديثة as pane.not_refreshed. أمّا … فـ carries the contrast between board and terminal, as settings.halo_note. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:home.latest_replies",
+        "ar": "آخر الردود",
+        "en": "Latest replies",
+        "note": "Overview heading above the newest thing each agent or lead session said to the user, across projects. A label, not a sentence. الردود is the catalogue's plural of الردّ (queue.kind.reply, conversation.record), آخر as conversation.last_activity. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:usage.plan.no_recent",
+        "ar": "لا قراءة حديثة",
+        "en": "No recent reading",
+        "note": "Overview tile line under an em dash, for a plan-usage window (5-hour or weekly). Concept: Rubban has no plan-usage reading from Claude Code in the last six hours, because none ever arrived or the last is too old to trust. A statement of absence that covers both cases, so it must not imply that a reading once existed. قراءة is the catalogue's term for a usage reading (usage.stale_term, usage.plan.reset_passed), the لا form as usage.missing.unknown, حديثة as terminal.feed_lost. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:state.press_label",
+        "ar": "{{state}}، {{age}}",
+        "en": "{{state}}, {{age}}",
+        "note": "Accessible name of a state press: the word and age as shown, ordered by the locale. The Arabic comma, as card.observed. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:terminal.state.too_old",
+        "ar": "تحتاج هذه الطرفية إصدارًا أحدث من tmux الذي تعمل عليه الجلسة.",
+        "en": "This terminal needs a newer tmux than the one running this session.",
+        "note": "Why a terminal will not open: the tmux server the session runs on is older than Rubban supports. Concept: the session is fine, the tool under it is too old, so retrying cannot help. tmux stays in Latin, as a program's name. New (016). Unconfirmed."
+      },
+      {
+        "key": "board:display_short.*",
+        "note": "Why both display.* and display_short.* exist: display_short is what a sidebar row has room for and display the whole word its panel shows. 8 of 11 are the same in English on purpose; a locale may shorten any of them. Not a duplicate of the concept, one term per state."
+      }
     ]
   },
   "carried_from_001": {
@@ -13504,13 +13615,10 @@
       "board:header.title_count",
       "board:nav.agents",
       "board:nav.failed",
-      "board:nav.filter",
-      "board:nav.lead",
       "board:nav.needs_you",
       "board:nav.not_running",
       "board:nav.skip_to_message",
       "board:nav.threads",
-      "board:nav.unread",
       "board:nav.wants_tool",
       "board:reasons.agent_needs_input",
       "board:reasons.clear",
@@ -13551,7 +13659,6 @@
       "board:source.pane_text",
       "board:source.rubban",
       "board:source.tmux",
-      "board:terminal.back",
       "board:terminal.close",
       "board:terminal.frame_title",
       "board:terminal.key.ctrl_c",
@@ -13562,7 +13669,6 @@
       "board:terminal.key.up",
       "board:terminal.keys",
       "board:terminal.leave_hint",
-      "board:terminal.missing",
       "board:terminal.off",
       "board:terminal.opening",
       "board:terminal.title",
@@ -13779,7 +13885,6 @@
       "cli:up.tool_missing",
       "cli:up.tool_too_old",
       "cli:up.tool_unparseable",
-      "cli:up.ttyd_unavailable",
       "cli:user.added",
       "cli:user.added_owner",
       "cli:user.cannot_remove_owner",
@@ -13856,7 +13961,7 @@
     {
       "key": "board:markdown.back_to_reference",
       "kind": "inconsistent term",
-      "change": "ارجع -> عُد, like file.close_pane and workbench.memory.back"
+      "change": "ارجع -> عُد, like workbench.memory.back"
     },
     {
       "key": "board:prompts.editor.text_hint",

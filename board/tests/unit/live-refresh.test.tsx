@@ -22,11 +22,11 @@ import { Messages } from "../../src/app/Messages";
 import { PromptEditor } from "../../src/app/PromptEditor";
 import { PermissionCard } from "../../src/components/PermissionCard";
 import { Thread } from "../../src/app/Thread";
-import { ThreadList } from "../../src/app/ThreadList";
+import { Agents, SidebarButton } from "../../src/app/Sidebar";
 import { NeedsPinned } from "../../src/app/LeftPane";
 import { NotInTicket } from "../../src/app/Roster";
 import { TicketDialog } from "../../src/app/TicketActions";
-import { PlanWindows } from "../../src/app/AppFooter";
+import { PlanWindows } from "../../src/app/BoardFacts";
 import { AgentTile } from "../../src/components/AgentTile";
 import { ContextMeter } from "../../src/components/ContextMeter";
 import { knownSum } from "../../src/components/usage";
@@ -58,6 +58,7 @@ const live = (over: Partial<Live> = {}): Live => ({
   threads: {},
   online: true,
   elapsed: () => 0,
+  summaryAge: () => 0,
   drafts: new Map(),
   setDraft: () => undefined,
   threadMeta: {},
@@ -83,11 +84,14 @@ const threadAt = (c: CardData, thread = "app") => (
 
 /** Unfold the session strip under the thread's name: every reading with its source on screen. */
 const openFacts = () => {
-  const strip = document.querySelector(".session-strip > .status-fold");
-  if (strip?.getAttribute("aria-expanded") === "false") fireEvent.click(strip);
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
+  if (document.querySelector("dialog.statusbar-sheet")) return;
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+  fireEvent.click(screen.getByRole("button", { name: "Session facts" }));
 };
 
-/** A reading's source and age, as the unfolded strip says it. */
+/** A reading's source and age, as the session's facts say it. */
 const whyOf = (fact: Element | null | undefined) => fact?.querySelector(".fact-why")?.textContent;
 
 /** Open the box's saved prompts (a sheet at every size, 010 FR-008) and press the one labelled so. */
@@ -325,6 +329,8 @@ test("routes: Home, projects, their places, legacy forms, and round trips", asyn
 // G005: a project start answers per session; what did not start is said, with its reason and,
 // for a held folder, the conversation holding it.
 test("after a project start, the sessions that did not start are listed with why", async () => {
+  vi.spyOn((await import("../../src/api")).api.tickets, "list").mockResolvedValue({ items: [] } as never); // no open conversations
+  vi.spyOn((await import("../../src/api")).api, "replies").mockResolvedValue({ items: [] });
   const { Home } = await import("../../src/app/Home");
   const fetchMock = answer(202, {
     members: { mobile: "folder_held", backend: "started" },
@@ -651,6 +657,8 @@ test("spaces: grouped in order, no space last, filters and a vanished space", as
 });
 
 test("Home groups by space with per-space counts, and the filter narrows Needs you", async () => {
+  vi.spyOn((await import("../../src/api")).api.tickets, "list").mockResolvedValue({ items: [] } as never); // no open conversations
+  vi.spyOn((await import("../../src/api")).api, "replies").mockResolvedValue({ items: [] });
   const { Home } = await import("../../src/app/Home");
   const { resetSpaces } = await import("../../src/app/spaceList");
   resetSpaces();
@@ -822,6 +830,8 @@ test("every project start outcome has its own words", async () => {
 
 // Final review (2b): stopping a project says, per copy conversation it ended, that the copy is yours.
 test("a project stop names each copy it left in place", async () => {
+  vi.spyOn((await import("../../src/api")).api.tickets, "list").mockResolvedValue({ items: [] } as never); // no open conversations
+  vi.spyOn((await import("../../src/api")).api, "replies").mockResolvedValue({ items: [] });
   const { Home } = await import("../../src/app/Home");
   const { resetSpaces } = await import("../../src/app/spaceList");
   resetSpaces();
@@ -841,6 +851,7 @@ test("a project stop names each copy it left in place", async () => {
       <Home />
     </LiveContext.Provider>,
   );
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
   fireEvent.click(screen.getByRole("button", { name: "Stop project" }));
   fireEvent.click(screen.getByRole("button", { name: "Stop project" })); // the confirmation's
   const note = await screen.findByText(/The copies are yours: Rubban never deletes, merges or cleans them/);
@@ -870,6 +881,7 @@ test("an empty conversation says so, and how to start: write below, or how writi
   // The record's notice is behind the head's ⓘ on every layout (010 FR-017), and says it there.
   expect(screen.queryByText(/as Claude Code reports them/)).toBeNull();
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+  fireEvent.click(screen.getByRole("button", MORE));
   fireEvent.click(screen.getByRole("button", { name: i18next.t("thread.about") }));
   expect(screen.getByText(/as Claude Code reports them/)).toBeTruthy();
   fireEvent.keyDown(document.querySelector("dialog.bottom-sheet") as HTMLDialogElement, { key: "Escape" });
@@ -942,6 +954,7 @@ test("a working agent says whom it works for, can be interrupted, and opens in t
   expect(screen.getByText("⁨app⁩ is working on a request from the lead…")).toBeTruthy();
   expect(screen.queryByText("Write below to start.")).toBeNull(); // the box would refuse it now
   expect(screen.getByText(/Its reply will appear here when it finishes/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", MORE));
   const open = screen.getByRole("link", { name: /Open in Claude app/ });
   expect(open.getAttribute("href")).toBe("https://claude.ai/code/session_demo0001");
   expect(open.getAttribute("target")).toBe("_blank");
@@ -968,13 +981,12 @@ test("replies name whom they answer, and the list says whom a working agent work
       threads: { app: [reply("r1", "message:lead"), reply("r2", "message:web"), reply("r3", "message:")] },
     })}>
       <Thread thread="app" />
-      <ThreadList selected="app" />
     </LiveContext.Provider>,
   );
   expect(screen.getByText("Reply to the lead")).toBeTruthy();
   expect(screen.getByText("Reply to ⁨web⁩")).toBeTruthy();
   expect(screen.getByText("Reply to a message from another session")).toBeTruthy(); // unnamed
-  expect(screen.getByText("on a request from ⁨web⁩")).toBeTruthy();
+  expect(document.querySelector(".thread-activity")?.textContent).toContain("⁨web⁩");
 });
 
 // Maintainer (2026-10-20): "per conversation is needed too", then "after turning it on, should be
@@ -1038,7 +1050,8 @@ test("Remote Control on: the header says so with its name, source and age; off f
   const rcSaid = "\u2068Claude Code (UserPromptSubmit)\u2069, \u20688 seconds ago\u2069";
   const rcSeen = screen.getByText(rcSaid);
   expect(rcSeen.className).toContain("thread-rc-age");
-  // 005: said to assistive technology; the header's one line keeps only the "on" mark visible.
+  // 005: said to assistive technology; the head's one line keeps only the "on" mark visible, and
+  // the session's facts say it on screen.
   expect(rcSeen.className).toContain("visually-hidden");
   // What the name is, in words (not only a tooltip), whole however short the line is shown.
   const named = "Remote Control on. Its name on claude.ai and in the Claude app: ⁨Reel review⁩";
@@ -1240,23 +1253,28 @@ test("interrupt: one request per tap, what was sent, and no stale notice after a
   vi.stubGlobal("fetch", fetchMock);
   const working = card({ lane: "working", composer_available: false, composer_block_reason: "working", interrupt_block_reason: null });
   const { rerender } = render(threadAt(working));
-  const button = screen.getByRole("button", { name: "Interrupt" }) as HTMLButtonElement;
-  fireEvent.click(button);
-  fireEvent.click(button);
+  const item = () => screen.getByRole("button", { name: "Interrupt" }) as HTMLButtonElement;
+  fireEvent.click(screen.getByRole("button", MORE));
+  fireEvent.click(item());
   // POSTs only: the composer also reads the project's saved prompts (006).
   await waitFor(() => expect(posts(fetchMock)).toHaveLength(1));
-  expect(button.disabled).toBe(true);
+  // While it is under way, reopened from the menu: off, so a second tap sends nothing.
+  fireEvent.click(screen.getByRole("button", MORE));
+  expect(item().disabled).toBe(true);
+  fireEvent.click(item());
   await act(async () => release(new Response(JSON.stringify({ outcome: "interrupted" }), { status: 202 })));
   expect(await screen.findByText(INTERRUPT_SENT)).toBeTruthy();
   expect(fetchMock).toHaveBeenCalledWith("/api/v1/cards/k1/interrupt", expect.objectContaining({ method: "POST" }));
   expect(posts(fetchMock)).toHaveLength(1);
-  expect(button.disabled).toBe(false);
+  expect(item().disabled).toBe(false);
+  fireEvent.click(screen.getByRole("button", MORE));
   // Waiting on you: the notice gives way to the card, and does not return when the wait ends.
   rerender(threadAt({ ...working, lane: "waiting_on_me", interrupt_block_reason: "waiting_on_me" }));
   rerender(threadAt(working));
   expect(screen.queryByText(INTERRUPT_SENT)).toBeNull();
   // The service could not confirm the session stopped: said plainly, never "stopped".
-  fireEvent.click(screen.getByRole("button", { name: "Interrupt" }));
+  fireEvent.click(screen.getByRole("button", MORE));
+  fireEvent.click(item());
   await act(async () => release(new Response(JSON.stringify({ outcome: "uncertain" }), { status: 202 })));
   expect(await screen.findByText(/Esc was sent to ⁨app⁩'s session, but Rubban couldn't confirm that it stopped/)).toBeTruthy();
 });
@@ -1318,16 +1336,15 @@ test("closing the open tab removes it, and nothing stops", () => {
       <TabStrip current="app" />
     </LiveContext.Provider>,
   );
-  const tabs = () => screen.getByRole("navigation", { name: "Open conversations" }).querySelectorAll("a.tab-link");
+  const tabs = () => document.querySelectorAll("a.tab-link");
   expect(tabs()).toHaveLength(2);
   fireEvent.click(screen.getByRole("button", { name: /Close \p{Cf}*app/u }));
-  expect(tabs()).toHaveLength(1);
+  expect(tabs()).toHaveLength(0); // 016 FR-028: the strip shows only with two or more open
   rerender(
     <LiveContext.Provider value={value}>
       <TabStrip current="room" />
     </LiveContext.Provider>,
   );
-  expect([...tabs()].map((t) => t.textContent)).toEqual([expect.stringContaining("Lead")]);
   expect(JSON.parse(sessionStorage.getItem("rubban.tabs.harbour") ?? "[]")).toEqual(["room"]);
 });
 
@@ -1419,7 +1436,6 @@ test("the terminal says off only from its card: opening while cards load, not ru
 // too; no key help on a phone; each needs-you row says where its state was observed.
 import { Queue, queueOf } from "../../src/app/Queue";
 import { Deck } from "../../src/app/Deck";
-import { leaveWithCtrlBracket } from "../../src/app/TerminalHost";
 
 const phone = () =>
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener: () => undefined, removeEventListener: () => undefined }));
@@ -1433,7 +1449,7 @@ const queueAt = (n: number) => {
   const projects = [{ project: "harbour", needs_you: n, needs_you_items: needsItems(n), sessions: [] }] as unknown as NonNullable<Live["projects"]>;
   return (
     <LiveContext.Provider value={live({ projects })}>
-      <Queue entries={queueOf(projects)} shown={projects} selected={null} />
+      <Queue entries={queueOf(projects)} shown={projects} />
     </LiveContext.Provider>
   );
 };
@@ -1467,8 +1483,8 @@ test("queue keys: J and K by physical key, relative to the row whose control has
 test("each needs-you row says where its state was observed; the key help only where there is a keyboard", () => {
   const { container, unmount } = render(queueAt(1));
   const link = container.querySelector<HTMLAnchorElement>("a.queue-link");
-  // Said once to assistive tech: the hidden text, not a title as well (005 review pass 2, I4).
-  expect(link?.querySelector(".visually-hidden")?.textContent).toMatch(/^⁨Claude Code \(Stop\)⁩, ⁨.+ ago⁩$/);
+  // On screen, not hidden text (016 FR-023, FR-024), and not a title as well (005 review pass 2, I4).
+  expect(link?.querySelector(".queue-src")?.textContent).toMatch(/^⁨Claude Code \(Stop\)⁩, ⁨.+ ago⁩$/);
   expect(link?.hasAttribute("title")).toBe(false);
   expect(screen.getByText(/J \/ K move/)).toBeTruthy();
   unmount();
@@ -1489,10 +1505,10 @@ test("counts and positions use the locale's digits; a phone's deck has its page 
     const value = live({ workspace: { workspace: "harbour", members } });
     const { unmount } = render(
       <LiveContext.Provider value={value}>
-        <ThreadList selected={null} />
+        <Agents ticket={null} selected={null} />
       </LiveContext.Provider>,
     );
-    expect(screen.getByRole("heading", { name: /Agents/ }).textContent).toContain("١٢");
+    expect(screen.getByRole("heading", { name: /Agents/ }).textContent).toContain("١٣");
     unmount();
     phone();
     const deck = render(
@@ -1540,18 +1556,6 @@ test("phone: the ⋯ menu's Interrupt is off while the session asks, and says wh
   expect(item.closest(".thread-sheet-menu")?.contains(why)).toBe(true);
   expect(item.closest("dialog.bottom-sheet")).toBeTruthy();
   vi.unstubAllGlobals();
-});
-
-// 005 review (INFO): a terminal frame that loads again never gets Ctrl+] twice.
-test("Ctrl+] is hooked once per terminal document, however often it loads", () => {
-  const frame = document.createElement("iframe");
-  document.body.appendChild(frame);
-  const leave = vi.fn();
-  leaveWithCtrlBracket(frame, leave);
-  leaveWithCtrlBracket(frame, leave); // a second load event on the same document
-  frame.contentDocument?.dispatchEvent(new KeyboardEvent("keydown", { ctrlKey: true, code: "BracketRight", key: "]", bubbles: true }));
-  expect(leave).toHaveBeenCalledTimes(1);
-  frame.remove();
 });
 
 // 005 review pass 2 (Principle V): a queue permission whose card could not be fetched is not
@@ -1810,7 +1814,7 @@ const describedText = (el: Element) =>
     .map((id) => document.getElementById(id)?.textContent ?? "")
     .join(" ");
 
-test("locked: box, Send, Attach and prompts are off with the lock line; Unlock is offered; the toolbar's Lock is pressed", async () => {
+test("locked: box, Send, Attach and prompts are off with the lock line; Unlock is offered; the menu's Lock is pressed", async () => {
   const fetchMock = vi.fn(async (url: string) =>
     url.endsWith("/prompts") ? new Response(JSON.stringify({ prompts: [] })) : new Response(JSON.stringify({ session_lock: null })),
   );
@@ -1829,9 +1833,10 @@ test("locked: box, Send, Attach and prompts are off with the lock line; Unlock i
     // The user's name is an LTR island inside the sentence; the header says it too.
     const lines = screen.getAllByText((_, el) => el?.tagName === "SPAN" && LOCK_LINE.test(el.textContent ?? "") && el.querySelector("bdi[dir='ltr']") !== null);
     expect(lines.length).toBeGreaterThanOrEqual(2);
-    const lockTool = screen.getByRole("button", { name: "Lock" });
-    expect(lockTool.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
+    fireEvent.click(screen.getByRole("button", MORE));
+    const [lockItem] = screen.getAllByRole("button", { name: "Unlock" }).filter((b) => b.classList.contains("menu-item"));
+    expect(lockItem?.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(lockItem as HTMLElement);
     await waitFor(() => expect(posts(fetchMock).map(([u]) => u)).toEqual(["/api/v1/cards/k1/unlock"]));
   } finally {
     vi.unstubAllGlobals();
@@ -1843,9 +1848,11 @@ test("locked: Interrupt and Remote Control are off with the lock line; Allow and
   try {
     const working = card({ lane: "working", session_lock: LOCK, composer_available: false, composer_block_reason: "locked", interrupt_block_reason: "locked" });
     const { rerender } = render(threadAt(working));
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     const interrupt = screen.getByRole("button", { name: "Interrupt" }) as HTMLButtonElement;
     expect(interrupt.disabled).toBe(true);
     expect(describedText(interrupt)).toMatch(LOCK_LINE);
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     rerender(threadAt(card({ session_lock: LOCK, composer_available: false, composer_block_reason: "locked", remote_control: null, remote_control_state: "off", remote_control_on_block_reason: "locked" })));
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     const rcOn = screen.getByRole("button", { name: "Turn on Remote Control" }) as HTMLButtonElement;
@@ -1994,23 +2001,16 @@ test("rate-limited: Retry with its note, one request per press, and its result; 
   }
 });
 
-test("the rail offers a compact Retry beside a rate-limited agent, outside its link, and marks a locked one", () => {
+// 016: Retry is on the tile, the queue row and the opened item (the audit keeps a row one line).
+test("a sidebar row marks a locked agent; a rate-limited row has its word and nothing to press but its state", () => {
   render(
     <LiveContext.Provider value={live({ cards: [card({ error: true, reason: "rate_limit", session_lock: LOCK, retry_block_reason: "locked" })] })}>
-      <ThreadList selected={null} />
+      <Agents ticket={null} selected={null} />
     </LiveContext.Provider>,
   );
-  expect(screen.queryByRole("button", { name: `Retry ${"⁨app⁩"}` })).toBeNull(); // the card says no (null reason only)
   expect(screen.getAllByText("Locked").length).toBeGreaterThan(0);
-  cleanup();
-  render(
-    <LiveContext.Provider value={live({ cards: [card({ error: true, reason: "rate_limit" })] })}>
-      <ThreadList selected={null} />
-    </LiveContext.Provider>,
-  );
-  const compact = screen.getAllByRole("button", { name: `Retry ${"⁨app⁩"}` });
-  expect(compact.length).toBeGreaterThan(0);
-  for (const b of compact) expect(b.closest("a")).toBeNull();
+  expect(screen.getAllByText("Limited").length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: `Retry ${"⁨app⁩"}` })).toBeNull();
 });
 
 test("a Retry message shows the Retry tag, never the word it typed", () => {
@@ -2192,21 +2192,21 @@ test("Rate-limited says when it resets, only for a time still ahead", () => {
   const ahead = new Date(Date.now() + 2 * 3600_000).toISOString();
   const { rerender } = render(
     <LiveContext.Provider value={live({ cards: [card({ error: true, reason: "rate_limit", rate_limit_resets_at: ahead })] })}>
-      <ThreadList selected={null} />
+      <Thread thread="app" />
     </LiveContext.Provider>,
   );
   expect(screen.getAllByText(/usage limit · resets /).length).toBeGreaterThan(0);
   const past = new Date(Date.now() - 60_000).toISOString();
   rerender(
     <LiveContext.Provider value={live({ cards: [card({ error: true, reason: "rate_limit", rate_limit_resets_at: past })] })}>
-      <ThreadList selected={null} />
+      <Thread thread="app" />
     </LiveContext.Provider>,
   );
   expect(screen.queryByText(/resets/)).toBeNull();
   expect(screen.getAllByText("Claude Code reported a usage limit").length).toBeGreaterThan(0);
 });
 
-test("footer plan windows: shown with their meters, a passed reset as a dash, hidden after 6 h with no new message", () => {
+test("plan windows: shown with their meters, a passed reset as a dash, hidden after 6 h with no new message", () => {
   vi.useFakeTimers();
   const start = Date.parse("2026-10-20T10:00:00Z");
   vi.setSystemTime(start);
@@ -2269,7 +2269,8 @@ test("a new conversation in the thread starts the box and status bar afresh; the
     fireEvent.change(screen.getByLabelText(`Message to ${"⁨app⁩"}`), { target: { value: "next" } });
     rerender(at("c2"));
     expect(document.querySelector(".composer-status")?.textContent).not.toBe(failed);
-    expect(document.querySelector(".statusbar-result")?.textContent ?? "").toBe(""); // afresh: folded, nothing said
+    // Afresh: another conversation's facts start with nothing said (their sheet is opened anew).
+    expect(document.querySelector("dialog.statusbar-sheet .statusbar-result")?.textContent ?? "").toBe("");
     expect((screen.getByLabelText(`Message to ${"⁨app⁩"}`) as HTMLTextAreaElement).value).toBe("next"); // FR-091
   } finally {
     vi.unstubAllGlobals();
@@ -2325,10 +2326,11 @@ test("Modal: portalled to the body, labelled and modal, focus in, Tab trapped, E
 
 // 010: the phone board (spec US3 to US5). ``phone()`` makes every media query false: a phone.
 import { clampBox, storedBox } from "../../src/app/terminalWindow";
-import { applyFontSize, FONT_MAX, sendTerminalKey, storedFontSize, storedPlace, TERMINAL_KEYS, termOf } from "../../src/app/TerminalHost";
+import { TERMINAL_KEYS } from "../../src/app/TerminalControls";
+import { storedPlace } from "../../src/app/terminalPlace";
+import { attachTerminal, closeAllTerminals, PENDING_LIMIT, RETRY_MAX_MS, setEngineLoader, storedFontSize, terminalInput, type EngineEvents, type TerminalEngine } from "../../src/app/terminal/terminalStore";
 import { keyboardOpen, useKeyboardAside } from "../../src/app/keyboard";
 import { needsYouCount } from "../../src/app/needsCount";
-import { BottomTabs } from "../../src/app/BottomTabs";
 import { hideWhy, WhyNote } from "../../src/components/WhyNote";
 import { SessionControl, cardTarget } from "../../src/components/SessionControl";
 import { useRef } from "react";
@@ -2338,24 +2340,14 @@ const sheetStub = () => {
   HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
 };
 
-test("phone: the status line folds to one line that shows a stale or unknown reading (Constitution V)", () => {
+test("phone: the session's facts open as a sheet: every reading with its source and age on screen, Close back (Constitution V)", () => {
   phone();
   sheetStub();
   try {
-    const { rerender } = render(threadAt(card({ usage: { ...USAGE, stale: true }, usage_missing: null })));
-    const fold = document.querySelector<HTMLButtonElement>(".status-fold");
-    expect(fold).toBeTruthy();
-    expect(document.querySelector(".statusbar-facts")).toBeNull(); // folded: no full list on the page
-    expect(fold?.querySelector(".status-fold-flag")?.textContent).toBe(i18next.t("display.stale"));
-    expect(fold?.textContent).toContain("claude-opus-4");
-    // No reading at all: said as unknown on the line, never a bare meter.
-    rerender(threadAt(card({ usage: null, usage_missing: null })));
-    expect(document.querySelector(".status-fold-flag")?.textContent).toBe(i18next.t("display.unknown"));
-    // A fresh reading: no flag.
-    rerender(threadAt(card({ usage: USAGE, usage_missing: null })));
-    expect(document.querySelector(".status-fold-flag")).toBeNull();
-    // Pressed: a sheet with every reading, each with its source and age on screen, and the actions.
-    fireEvent.click(document.querySelector(".status-fold") as HTMLButtonElement);
+    render(threadAt(card({ usage: USAGE, usage_missing: null })));
+    expect(document.querySelector(".statusbar-facts")).toBeNull(); // on demand: no list on the page
+    fireEvent.click(screen.getByRole("button", MORE));
+    fireEvent.click(screen.getByRole("button", { name: i18next.t("statusbar.label") }));
     const sheet = document.querySelector("dialog.statusbar-sheet") as HTMLDialogElement;
     expect(sheet.getAttribute("aria-labelledby")).toBeTruthy();
     const whys = Array.from(sheet.querySelectorAll(".fact-why")).map((e) => e.textContent ?? "");
@@ -2369,22 +2361,22 @@ test("phone: the status line folds to one line that shows a stale or unknown rea
   }
 });
 
-test("phone: the head shows the name and state only; ⋯ and ⓘ open sheets with the rest", () => {
+test("phone: the head shows the name, word and age; a press says the source; ⋯ opens a sheet with the rest", () => {
   phone();
   sheetStub();
   try {
     render(threadAt(card({ lane: "idle" })));
-    expect(document.querySelector(".thread-sub")).toBeNull();
-    expect(document.querySelector(".thread-record-note")).toBeNull(); // folded into ⓘ
-    fireEvent.click(screen.getByRole("button", { name: i18next.t("thread.about") }));
-    const about = document.querySelector("dialog.bottom-sheet") as HTMLDialogElement;
-    expect(about.textContent).toContain("as Claude Code reports them");
-    fireEvent.keyDown(about, { key: "Escape" });
+    const press = document.querySelector(".head-state .state-press") as HTMLButtonElement;
+    expect(press.textContent).toMatch(/Idle/);
+    expect(press.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(press);
+    expect(press.getAttribute("aria-expanded")).toBe("true");
+    // Where the state came from and how old it is, on screen (V).
+    expect(document.querySelector(".state-panel")?.textContent).toMatch(/Claude Code \(Stop\).*ago/);
     fireEvent.click(screen.getByRole("button", MORE));
     const more = document.querySelector("dialog.thread-sheet") as HTMLDialogElement;
-    // The subtitle's items: where the state came from and how old it is (V).
-    expect(more.querySelector(".thread-sheet-facts")?.textContent).toMatch(/Claude Code \(Stop\)/);
-    expect(more.querySelector(".thread-sheet-facts")?.textContent).toMatch(/ago/);
+    fireEvent.click(within(more).getByRole("button", { name: i18next.t("thread.about") }));
+    expect((document.querySelector("dialog.bottom-sheet") as HTMLDialogElement).textContent).toContain("as Claude Code reports them");
   } finally {
     vi.unstubAllGlobals();
   }
@@ -2435,30 +2427,186 @@ test("phone: an unavailable Terminal says why on a press, not only in a title (F
   act(() => hideWhy());
 });
 
-test("terminal keys: each press sends exactly its one sequence into this terminal, and nothing without xterm", () => {
+// 016: the store around xterm. A fake engine and a fake socket: what matters here is what goes out
+// on which socket, and when it tries again.
+class FakeSocket {
+  static all: FakeSocket[] = [];
+  static OPEN = 1;
+  readyState = 0;
+  binaryType = "";
+  sent: (string | Uint8Array)[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((e: { data: string | ArrayBuffer }) => void) | null = null;
+  onclose: ((e: { code: number }) => void) | null = null;
+  constructor(public url: string) {
+    FakeSocket.all.push(this);
+  }
+  send(data: string | Uint8Array) {
+    this.sent.push(data);
+  }
+  close() {
+    this.readyState = 3;
+  }
+  open() {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  frame(data: object) {
+    this.onmessage?.({ data: JSON.stringify(data) });
+  }
+  drop(code: number) {
+    this.readyState = 3;
+    this.onclose?.({ code });
+  }
+  typed() {
+    return this.sent.filter((d): d is Uint8Array => typeof d !== "string").map((d) => new TextDecoder().decode(d));
+  }
+}
+
+async function liveTerminal() {
+  vi.useFakeTimers();
+  FakeSocket.all = [];
+  vi.stubGlobal("WebSocket", FakeSocket);
+  let events: EngineEvents | null = null;
+  const writes: (() => void)[] = [];
+  const engine: TerminalEngine = {
+    write: (_d, done) => void (done && writes.push(done)),
+    reset: () => undefined,
+    input: (d) => events?.onData(d),
+    setInputEnabled: () => undefined,
+    focus: () => undefined,
+    focused: () => false,
+    size: () => ({ cols: 80, rows: 24 }),
+    propose: () => ({ cols: 80, rows: 24 }),
+    resize: () => undefined,
+    setFontSize: () => undefined,
+    setBackground: () => undefined,
+    setLabel: () => undefined,
+    setSelecting: () => undefined,
+    selection: () => "",
+    refresh: () => undefined,
+    dispose: () => undefined,
+  };
+  setEngineLoader((_host, _font, e) => {
+    events = e;
+    return Promise.resolve(engine);
+  });
+  const place = document.createElement("div");
+  document.body.append(place);
+  attachTerminal("card:t", "/term/t/ws", place);
+  await vi.advanceTimersByTimeAsync(0);
+  const socket = () => {
+    const last = FakeSocket.all.at(-1);
+    if (!last) throw new Error("no socket");
+    return last;
+  };
+  const end = () => {
+    closeAllTerminals();
+    setEngineLoader(null);
+    place.remove();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  };
+  return { socket, writes, end, type: (d: string) => terminalInput("card:t", d) };
+}
+
+test("016 FR-007: a reconnect never replays what was typed while disconnected, and a key goes once", async () => {
+  const t = await liveTerminal();
+  try {
+    const first = t.socket();
+    first.open();
+    first.frame({ t: "live" });
+    t.type("a");
+    expect(first.typed()).toEqual(["a"]);
+    first.drop(1006);
+    t.type("LOST");
+    await vi.advanceTimersByTimeAsync(RETRY_MAX_MS);
+    const second = t.socket();
+    expect(second).not.toBe(first);
+    second.open();
+    t.type("EARLY"); // connected, but its screen image is not complete: the person cannot see it
+    second.frame({ t: "reset" });
+    second.frame({ t: "live" });
+    t.type("b");
+    expect(second.typed()).toEqual(["b"]);
+    expect(first.typed()).toEqual(["a"]);
+  } finally {
+    t.end();
+  }
+});
+
+test("016: 4403 and 4404 never retry, others back off to the limit, and a stuck xterm rebuilds on a new socket", async () => {
+  const api401 = vi.spyOn(client, "me").mockResolvedValue({} as never);
+  const t = await liveTerminal();
+  try {
+    t.socket().open();
+    t.socket().frame({ t: "live" });
+    const stuck = t.socket();
+    stuck.onmessage?.({ data: new Uint8Array(PENDING_LIMIT + 1).buffer });
+    expect(stuck.readyState).toBe(3);
+    t.writes.forEach((done) => done()); // xterm catches up
+    expect(t.socket()).not.toBe(stuck);
+    t.socket().open();
+    t.socket().drop(1006);
+    await vi.advanceTimersByTimeAsync(249);
+    const before = FakeSocket.all.length;
+    await vi.advanceTimersByTimeAsync(1);
+    expect(FakeSocket.all.length).toBe(before + 1);
+    for (const code of [4403, 4404]) {
+      closeAllTerminals();
+      const place = document.createElement("div");
+      document.body.append(place);
+      attachTerminal("card:t", "/term/t/ws", place);
+      await vi.advanceTimersByTimeAsync(0);
+      const count = FakeSocket.all.length;
+      t.socket().open();
+      t.socket().drop(code);
+      await vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 3);
+      expect(FakeSocket.all.length).toBe(count);
+      place.remove();
+    }
+  } finally {
+    t.end();
+    api401.mockRestore();
+  }
+});
+
+test("016: a sheet over a docked terminal gives it back on closing, and a sign-in that ends drops the terminal", async () => {
+  const t = await liveTerminal();
+  try {
+    const docked = document.querySelector<HTMLElement>(".terminal-host")?.parentElement;
+    const sheet = document.createElement("div");
+    document.body.append(sheet);
+    const close = attachTerminal("card:t", "/term/t/ws", sheet);
+    expect(sheet.querySelector(".terminal-host")).not.toBeNull();
+    const socket = t.socket();
+    close();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(docked?.querySelector(".terminal-host")).not.toBeNull();
+    expect(t.socket()).toBe(socket); // the same connection, not a new one
+    sheet.remove();
+    socket.open();
+    socket.frame({ t: "live" });
+    socket.drop(4401);
+    expect(document.querySelector(".terminal-host")).toBeNull(); // nothing of it stays on the page
+    const count = FakeSocket.all.length;
+    await vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 3);
+    expect(FakeSocket.all.length).toBe(count);
+  } finally {
+    t.end();
+  }
+});
+
+test("terminal keys: the phone's keys, each with its one sequence, and a text size that storage can refuse", () => {
   // The plan's key map (T020): Esc, Tab, Shift+Tab (014), arrows, Ctrl-C and Enter, in that order.
   expect(TERMINAL_KEYS.map(([k, d]) => [k, d])).toEqual([
     ["esc", "\x1b"], ["tab", "\t"], ["shift_tab", "\x1b[Z"], ["left", "\x1b[D"], ["up", "\x1b[A"], ["down", "\x1b[B"], ["right", "\x1b[C"], ["ctrl_c", "\x03"], ["enter", "\r"],
   ]);
-  const input = vi.fn();
-  const win = { term: { input, focus: vi.fn(), options: { fontSize: 14 } }, dispatchEvent: vi.fn() } as unknown as Window;
-  expect(sendTerminalKey(win, "\x1b[A")).toBe(true);
-  expect(input).toHaveBeenCalledTimes(1);
-  expect(input).toHaveBeenCalledWith("\x1b[A", true);
-  // Another ttyd build without ``term``: nothing is sent, and the bars are not offered.
-  expect(termOf({} as Window)).toBeNull();
-  expect(sendTerminalKey({} as Window, "\r")).toBe(false);
-  // Text size: xterm's option, then a resize so ttyd refits the terminal.
-  expect(applyFontSize(win, FONT_MAX)).toBe(true);
-  expect((win as unknown as { term: { options: { fontSize: number } } }).term.options.fontSize).toBe(FONT_MAX);
-  expect((win.dispatchEvent as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]?.type).toBe("resize");
-  // Remembered per device; storage that throws (a private window) is no size, never an error.
   vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied"); });
   expect(storedFontSize()).toBeNull();
   vi.restoreAllMocks();
 });
 
-// The floating window's box: a bad stored value is none; any box is kept fully on screen.
 test("terminal window: a bad stored box is the default; a box larger than the screen is clamped onto it", () => {
   for (const bad of ['{"x":"1","y":0,"w":400,"h":300}', '{"x":NaN}', "not json", "[]"]) {
     localStorage.setItem("rubban.terminal.window", bad);
@@ -2528,10 +2676,10 @@ test("the header and the Needs you tab count the same set (FR-014)", () => {
     expect(needsYouCount(projects, false)).toBeNull(); // offline: nothing counted (V)
     render(
       <LiveContext.Provider value={live({ projects, cards: [waiting] })}>
-        <BottomTabs route={{ name: "home" } as Parameters<typeof BottomTabs>[0]["route"]} />
+        <SidebarButton drawer />
       </LiveContext.Provider>,
     );
-    expect(document.querySelector(".bottom-tab .count")?.textContent).toBe("6");
+    expect(document.querySelector(".sidebar-badge")?.textContent).toBe("6");
   } finally {
     vi.unstubAllGlobals();
   }
@@ -2568,7 +2716,7 @@ test("Modal sheet: a Close button, the title names it, a press on the backdrop c
   expect(onClose).toHaveBeenCalledTimes(2);
 });
 
-test("touch at a split width: the status line and the box are compact, the head keeps its actions (010 FR-017)", () => {
+test("touch at a split width: the box is compact, the head one line with its switch (010 FR-017, 016 FR-027)", () => {
   // A coarse pointer (an unfolded foldable, a tablet), 768 px and up: split, but touch.
   vi.stubGlobal("matchMedia", (q: string) => ({
     matches: q.includes("pointer: coarse") || q === "(min-width: 48rem)",
@@ -2577,20 +2725,8 @@ test("touch at a split width: the status line and the box are compact, the head 
   sheetStub();
   try {
     render(threadAt(card({ usage: USAGE, usage_missing: null })));
-    expect(document.querySelector(".session-strip > .status-fold")).toBeTruthy();
     expect(document.querySelector("form.composer.is-one-row")).toBeTruthy();
-    expect(document.querySelector(".thread-sub")).toBeTruthy(); // not a phone: the subtitle stays
-    expect(screen.getByRole("toolbar", { name: /Tools for/ }).closest(".session-strip")).not.toBeNull(); // on the strip
-  } finally {
-    vi.unstubAllGlobals();
-  }
-  // A desktop with a fine pointer and enough height: the same strip and one-row box (the room is the conversation's).
-  cleanup();
-  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("min-width"), media: q, addEventListener: () => undefined, removeEventListener: () => undefined }));
-  try {
-    render(threadAt(card({ usage: USAGE, usage_missing: null })));
-    expect(document.querySelector(".session-strip > .status-fold")).toBeTruthy(); // the same strip and box
-    expect(document.querySelector("form.composer.is-one-row")).toBeTruthy();
+    expect(screen.getByRole("group", { name: i18next.t("session.view") })).toBeTruthy();
   } finally {
     vi.unstubAllGlobals();
   }
@@ -2849,149 +2985,10 @@ test("010 permission mode: on the thread head and the queue row too", () => {
   const projects = [{ project: "harbour", needs_you: 1, needs_you_items: items, sessions: [] }] as unknown as NonNullable<Live["projects"]>;
   const q = render(
     <LiveContext.Provider value={live({ projects })}>
-      <Queue entries={queueOf(projects)} shown={projects} selected={null} />
+      <Queue entries={queueOf(projects)} shown={projects} />
     </LiveContext.Provider>,
   );
   expect(q.container.querySelector("a.queue-link .mode-flag-word")?.textContent).toBe("Auto mode");
-});
-
-// 010 FR-020: the first key after a scroll waits for the pane to leave tmux copy mode, then the
-// very same key (and only it) is typed; keys without a scroll go straight through.
-import { installScrollGate, keyData, LEAVE_KEYS, scrollGate } from "../../src/app/scrollKeys";
-
-const keyEv = (key: string, over: Partial<KeyboardEventInit> & { keyCode?: number } = {}) => {
-  const { keyCode, ...init } = over;
-  const ev = new KeyboardEvent("keydown", { key, cancelable: true, ...init });
-  if (keyCode !== undefined) Object.defineProperty(ev, "keyCode", { value: keyCode });
-  return ev;
-};
-
-test("010 scroll gate: after a scroll the pressed key is held, the pane leaves copy mode, then that key is typed", async () => {
-  const typed: string[] = [];
-  let answer: () => void = () => undefined;
-  const leave = vi.fn(() => new Promise<void>((resolve) => (answer = resolve)));
-  const gate = scrollGate({ input: (d) => typed.push(d) }, leave);
-  // No scroll: xterm handles the key itself, nothing is asked.
-  expect(gate.onKey(keyEv("a"))).toBe(true);
-  expect(leave).not.toHaveBeenCalled();
-  gate.scrolled();
-  expect(gate.onKey(keyEv("Shift"))).toBe(true); // a modifier alone is not a key press
-  const x = keyEv("x");
-  expect(gate.onKey(x)).toBe(false); // held: xterm does nothing with it
-  expect(x.defaultPrevented).toBe(true); // and no keypress or text input follows
-  expect(gate.onKey(keyEv("Enter"))).toBe(false); // typed while waiting: kept in order
-  expect(leave).toHaveBeenCalledTimes(1);
-  expect(typed).toEqual([]); // nothing reaches the session before the pane left copy mode
-  answer();
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(typed).toEqual(["x", "\r"]); // exactly what was pressed, once
-  // Disarmed again: the next key is xterm's own.
-  expect(gate.onKey(keyEv("y"))).toBe(true);
-  expect(leave).toHaveBeenCalledTimes(1);
-});
-
-test("010 scroll gate: a failed request still types the held key; an unreproducible key is never guessed", async () => {
-  const typed: string[] = [];
-  const leave = vi.fn(() => Promise.reject(new Error("offline")));
-  const gate = scrollGate({ input: (d) => typed.push(d) }, leave);
-  gate.scrolled();
-  expect(gate.onKey(keyEv("q"))).toBe(false);
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(typed).toEqual(["q"]);
-  gate.scrolled();
-  // An input method's key (229) or a dead key: passed on as pressed, never re-made here.
-  expect(gate.onKey(keyEv("Unidentified", { keyCode: 229 }))).toBe(true);
-  expect(leave).toHaveBeenCalledTimes(2); // the pane is still taken out of copy mode
-  await Promise.resolve();
-  expect(typed).toEqual(["q"]);
-  // The key bar goes through the gate too.
-  gate.scrolled();
-  gate.send("\x1b");
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(typed).toEqual(["q", "\x1b"]);
-  gate.send("\t"); // not armed: straight in
-  expect(typed).toEqual(["q", "\x1b", "\t"]);
-});
-
-test("010 scroll gate: key bytes are xterm's own for the keys it reproduces, none for the rest", () => {
-  expect(keyData(keyEv("a"))).toBe("a");
-  expect(keyData(keyEv("A", { shiftKey: true }))).toBe("A");
-  expect(keyData(keyEv("ب"))).toBe("ب"); // any script, as the layout produced it
-  expect(keyData(keyEv(" "))).toBe(" ");
-  expect(keyData(keyEv("Enter"))).toBe("\r");
-  expect(keyData(keyEv("Backspace"))).toBe("\x7f");
-  expect(keyData(keyEv("Tab"))).toBe("\t");
-  expect(keyData(keyEv("Tab", { shiftKey: true }))).toBe("\x1b[Z");
-  expect(keyData(keyEv("Escape"))).toBe("\x1b");
-  expect(keyData(keyEv("ArrowUp"))).toBe("\x1b[A");
-  expect(keyData(keyEv("ArrowUp"), true)).toBe("\x1bOA");
-  expect(keyData(keyEv("c", { ctrlKey: true }))).toBe("\x03");
-  for (const ev of [keyEv("a", { altKey: true }), keyEv("a", { metaKey: true }), keyEv("Dead"), keyEv("F5"), keyEv("Unidentified", { keyCode: 229 }), keyEv("]", { ctrlKey: true })])
-    expect(keyData(ev)).toBeNull();
-});
-
-test("010 scroll gate: when the pane did leave copy mode, Enter, Escape, q and Ctrl-C are dropped, as copy mode would", async () => {
-  const flush = async () => {
-    for (let i = 0; i < 4; i++) await Promise.resolve();
-  };
-  expect([...LEAVE_KEYS].sort()).toEqual(["\x03", "\x1b", "\r", "q"].sort());
-  const cases: [KeyboardEvent, string][] = [
-    [keyEv("Enter"), "\r"],
-    [keyEv("Escape"), "\x1b"],
-    [keyEv("q"), "q"],
-    [keyEv("c", { ctrlKey: true }), "\x03"],
-  ];
-  for (const [ev, data] of cases) {
-    for (const left of [true, false]) {
-      const typed: string[] = [];
-      const gate = scrollGate({ input: (d) => typed.push(d) }, () => Promise.resolve({ left }));
-      gate.scrolled();
-      expect(gate.onKey(ev)).toBe(false);
-      gate.onKey(keyEv("x")); // an ordinary key behind it
-      await flush();
-      expect(typed).toEqual(left ? ["x"] : [data, "x"]);
-      // The key bar, the same way.
-      const bar: string[] = [];
-      const g2 = scrollGate({ input: (d) => bar.push(d) }, () => Promise.resolve({ left }));
-      g2.scrolled();
-      g2.send(data);
-      await flush();
-      expect(bar).toEqual(left ? [] : [data]);
-    }
-  }
-});
-
-// 014: xterm drops touch while tmux has the mouse, so a swipe is sent as wheel steps (one per
-// five rows of travel, finger down = back), and only while the mouse is reported.
-test("010 scroll: a swipe is wheel steps while tmux has the mouse, and nothing otherwise", () => {
-  const frame = document.createElement("iframe");
-  document.body.append(frame);
-  const doc = frame.contentDocument;
-  if (!doc) throw new Error("no frame document");
-  doc.body.innerHTML = '<div class="xterm-screen"></div>';
-  const term = { modes: { mouseTrackingMode: "any" } };
-  (frame.contentWindow as unknown as { term: unknown }).term = term;
-  const wheels: number[] = [];
-  doc.querySelector(".xterm-screen")?.addEventListener("wheel", (e) => wheels.push((e as WheelEvent).deltaY));
-  const stopLooking = installScrollGate(frame, () => Promise.resolve());
-  const touch = (type: string, y: number) =>
-    doc.dispatchEvent(
-      Object.assign(new Event(type, { cancelable: true }), { touches: [{ clientX: 10, clientY: y }] }),
-    );
-  touch("touchstart", 0);
-  touch("touchmove", 17 * 5 * 2 + 3); // two steps' worth, down: back through output
-  expect(wheels).toEqual([-1, -1]);
-  touch("touchmove", 0); // all the way up again: two steps forward
-  expect(wheels).toEqual([-1, -1, 1, 1]);
-  term.modes.mouseTrackingMode = "none"; // xterm scrolls touch itself then
-  touch("touchstart", 0);
-  touch("touchmove", 400);
-  expect(wheels).toHaveLength(4);
-  stopLooking(); // as the components do on unmount: its retry must not outlive the test
-  frame.remove();
 });
 
 // 011 review: a conversation's main pane for an agent not in it. The Lead (thread "room") is
@@ -3079,4 +3076,27 @@ test("Needs you folds once its requests are known and opens again for a new one"
   expect(localStorage.getItem("rubban.needs.collapsed")).toBeNull();
   // The chevron is drawn (mirrored when folded), never a literal arrow.
   expect(screen.getByRole("button").querySelector(".needs-chevron svg")).toBeTruthy();
+});
+
+// Constitution IV: tmux answers a program's queries, so an answer from xterm would reach the session
+// as if a person had typed it.
+test("the terminal answers none of a program's queries, though xterm would", async () => {
+  vi.useRealTimers();
+  const { Terminal } = await import("@xterm/xterm");
+  const { swallowReplies } = await import("../../src/app/terminal/engine");
+  const QUERIES = [
+    "\x1b[c", "\x1b[>c", "\x1bZ", "\x1b[5n", "\x1b[6n", "\x1b[?6n", "\x1b[2$p", "\x1b[?2$p", "\x1b[>q", "\x1b[18t",
+    "\x1bP$qm\x1b\\", "\x1b]4;1;?\x07", "\x1b]10;?\x07", "\x1b]11;?\x07", "\x1b]12;?\x07",
+  ].join("");
+  const answers = async (swallow: boolean) => {
+    const term = new Terminal({ allowProposedApi: true });
+    if (swallow) swallowReplies(term);
+    let heard = "";
+    term.onData((d) => (heard += d));
+    await new Promise<void>((done) => term.write(QUERIES, done));
+    term.dispose();
+    return heard;
+  };
+  expect(await answers(false)).not.toBe("");
+  expect(await answers(true)).toBe("");
 });

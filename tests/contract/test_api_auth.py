@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 
 import pytest
@@ -146,14 +145,12 @@ def test_csrf_required_on_every_state_change(env: Env) -> None:
 
 
 def test_bad_credentials_and_unknown_user_look_the_same(env: Env) -> None:
-    t0 = time.perf_counter()
+    """The same answer. That it also takes the same work is the deterministic check below: a clock
+    here cannot tell one 20 ms verification from none, on a machine busy enough to matter."""
     a = env.client.post("/api/v1/auth/login", json={"username": "owner", "password": "wrong"})
-    t1 = time.perf_counter()
     b = env.client.post("/api/v1/auth/login", json={"username": "nobody", "password": "wrong"})
-    t2 = time.perf_counter()
     assert a.status_code == b.status_code == 401
     assert a.json() == b.json()
-    assert abs((t1 - t0) - (t2 - t1)) < 0.25  # both pay for one Argon2 verification
 
 
 def test_an_unknown_user_pays_for_one_verification_too(
@@ -269,13 +266,13 @@ def test_denying_authorize_double_gives_403_everywhere(
     from rubban.service import console as console_mod
     from rubban.service import terminal as term_mod
     from rubban.service.app import create_app
-    from rubban.service.terminal import TerminalProxy
+    from rubban.service.terminal import Terminals
 
     service = cfg.Service.model_validate(
         {"terminal": {"enabled": True}, "console": {"enabled": True}}
     )
     e = make_env(locs, tmp_path, service)
-    e.board.terminal = TerminalProxy(locs.runtime, 15)
+    e.board.terminal = Terminals()
     e.board.console = console_mod.ConsoleManager(15, e.board.terminal)
     client = TestClient(create_app(e.board), base_url="http://testserver")
     csrf = e.login("owner", client=client)
@@ -301,7 +298,7 @@ def test_denying_authorize_double_gives_403_everywhere(
             assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden", (method, path)
         assert len(calls) == 1, (method, path, calls)
         checked += 1
-    assert checked >= 10 and consoles == 5
+    assert checked >= 10 and consoles == 3
     for ws_path in ("/api/v1/live", f"/term/{e.launch_id}/ws", "/console/ws"):
         calls.clear()
         with (
@@ -310,7 +307,7 @@ def test_denying_authorize_double_gives_403_everywhere(
         ):
             ws.receive_bytes()
         assert exc.value.code == 4403 and len(calls) == 1, (ws_path, calls)
-    assert e.board.terminal.procs == {}  # nothing started for a refused request
+    assert not any(e.board.terminal.sockets.values())  # nothing opened for a refused request
     assert e.board.console.consoles == {}
 
 

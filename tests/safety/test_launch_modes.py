@@ -77,15 +77,47 @@ def test_presets_cannot_express_a_mode_or_bypass() -> None:
 KEYS_ALLOWED = {"send-keys", "-t", "Enter", "Escape"}  # the guarded answer's two keys only
 
 
+_IN_STRING = re.compile(
+    rb"send-keys|(?:^|;\s*|\btmux\s+)send\s|\bsend\s+-"
+    # What else puts bytes into a pane or runs something: a paste, a shell, a buffer filled for one.
+    rb"|paste-buffer|\bpasteb\b|run-shell|pipe-pane|respawn-pane|load-buffer|set-buffer"
+)
+
+
+def _docstrings(tree: ast.AST) -> set[int]:
+    bodies = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+    return {
+        id(n.body[0].value) for n in ast.walk(tree)
+        if isinstance(n, bodies) and n.body and isinstance(n.body[0], ast.Expr)
+    }  # fmt: skip
+
+
+def sends_in_strings(tree: ast.AST) -> list[str]:
+    """A tmux send, or another command in ``_IN_STRING``, spelled in a string, bytes or f-string
+    part, anywhere but a docstring. A bare send is the call scan's own (``send-keys outside a
+    call``)."""
+    docs = _docstrings(tree)
+    out: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant) or id(node) in docs:
+            continue
+        value = node.value
+        raw = value.encode() if isinstance(value, str) else value
+        if isinstance(raw, bytes) and value not in SEND and _IN_STRING.search(raw):
+            out.append(f"in a string: {value!r}")
+    return out
+
+
 def key_sends(source: str) -> list[str]:
     """Every ``send-keys`` call whose keys are anything but one literal Enter or Escape: a
     BTab (shift+tab cycles the permission mode), a digit (picks a dialog option), literal text
     (``-l``) or a key chosen at run time. Also ``send-keys`` (or its alias ``send``) anywhere but
-    as a call's own argument (a list built to be passed on), and ``_run(*args)``, whose keys
-    cannot be read (akhiq review round 3, W3)."""
+    as a call's own argument (a list built to be passed on), ``_run(*args)``, whose keys
+    cannot be read (akhiq review round 3, W3), and either word inside any other string or f-string,
+    since a control-mode line is only text (016)."""
     tree = ast.parse(source)
     direct = direct_args(tree)
-    out: list[str] = []
+    out = sends_in_strings(tree)
     for node in ast.walk(tree):
         if text(node) in SEND and id(node) not in direct:
             out.append("send-keys outside a call")
@@ -113,10 +145,34 @@ def test_key_scanner_catches_known_bad() -> None:
         '_run("send-keys", "-t", t, "-l", "yes")',
         '_run("send-keys", "-t", t, key)',
         '_run("send-keys", "-t", t, *keys)',
+        'write(f"send-keys -t {pane} {keys}")',
+        'write("select-window ; send -t %0 BTab")',
+        'write(b"send-keys -t %0 2")',
+        '_run("paste-buffer", "-t", t)',
+        'write("select-window ; pasteb -t %0")',
+        '_run("run-shell", cmd)',
+        'write(f"pipe-pane -t {pane} {cmd}")',
+        '_run("respawn-pane", "-t", t)',
+        '_exec(["load-buffer", "-"], text)',
+        'write(b"set-buffer yes")',
     ]
     for source in bad:
         assert key_sends(source), source
     assert key_sends('_run("send-keys", "-t", f"={s}:={w}", "Enter")') == []
+    assert key_sends('write("pasteboard")') == []  # the macOS word, not tmux's alias
+    paste = (
+        "def paste(s, text):\n"
+        '    _exec([*_base(), "load-buffer", "-b", buf, "-"], text)\n'
+        '    _run("paste-buffer", "-p", "-d", "-b", buf, "-t", s)\n'
+    )
+    assert unexpected_sends(UP_DEFINED_IN, paste) == []  # tmux.paste's own form, in the driver only
+    assert unexpected_sends(Path("service/terminal.py"), paste)
+    for planted in (
+        paste.replace('"-p", ', ""),  # a bare paste could answer a dialog
+        paste.replace("def paste", "def other"),
+        paste + 'def more(s):\n    _run("paste-buffer", "-p", "-d", "-b", b, "-t", s)\n',
+    ):
+        assert unexpected_sends(UP_DEFINED_IN, planted), planted
 
 
 # One narrow exception (002 research F-rc): Up, defined once in the tmux driver as ``press_up``,
@@ -214,36 +270,114 @@ def test_key_scanner_catches_aliased_sends(source: str) -> None:
     assert key_sends(source), source
 
 
-# A second narrow exception (010 FR-020): ``leave_copy_mode`` in the tmux driver gives tmux copy
-# mode its own ``cancel`` command (``send-keys -X cancel``), only while the pane is in copy mode
-# (``#{pane_mode}``). ``-X`` is a copy-mode command, never a key typed into the program, and out
-# of a mode tmux refuses it and sends nothing (MEASURED, specs/010-palettes-and-phone/plan.md).
-# Exactly that form, in that file: any other ``-X`` command, or a key beside it, is still refused.
-COPY_CANCEL = "send-keys -t -X cancel"
+# A second narrow exception (016 FR-017, FR-018): the web terminal's one input line, an f-string
+# in ``tmux.input_lines``: only hex bytes, to a pane id it checks. It is reached from one bridge
+# method, and that method only from a browser frame that passed the route's checks, so the path
+# carries only what a signed-in person pressed (Constitution IV). Exactly that form, once, there.
+INPUT_FORM = "in a string: 'send-keys -t '"
+INPUT_BUILDER = "input_lines"
+INPUT_METHOD = "type_bytes"
+BRIDGE = Path("service/termbridge.py")
 
 
 def unexpected_sends(rel: Path, source: str) -> list[str]:
     found = key_sends(source)
     if rel == UP_DEFINED_IN:
-        # press_up's own definition, and leave_copy_mode's cancel.
-        found = [x for x in found if x not in ("send-keys -t Up", COPY_CANCEL)]
+        found = [x for x in found if x != "send-keys -t Up"]  # press_up's own definition
+        if INPUT_FORM in found and _input_form_is_exact(source):
+            found.remove(INPUT_FORM)
+        if _paste_forms_are_exact(source):
+            found = [x for x in found if x not in PASTE_FORMS]
     return [f"{rel}: {x}" for x in found]
 
 
-def test_copy_cancel_exemption_is_exactly_one_form_in_one_file() -> None:
-    cancel = '_run("send-keys", "-t", target, "-X", "cancel")\n'
-    assert unexpected_sends(UP_DEFINED_IN, cancel) == []
-    assert unexpected_sends(Path("service/terminal.py"), cancel)  # anywhere else: refused
+def _input_form_is_exact(source: str) -> bool:
+    """The f-string's literal parts are exactly the fixed form, and it sits in the one builder."""
+    builders = [
+        n for fn in _outer_functions(ast.parse(source)) if fn.name == INPUT_BUILDER
+        for n in ast.walk(fn) if isinstance(n, ast.JoinedStr)
+    ]  # fmt: skip
+    return len(builders) == 1 and [
+        v.value for v in builders[0].values if isinstance(v, ast.Constant)
+    ] == ["send-keys -t ", " -H "]
+
+
+# A third (research E16): ``tmux.paste``, the composer's one bracketed paste of a board message.
+# Exactly these literals, once each, in that function: ``test_pastes_are_always_bracketed`` holds
+# the ``-p``, and the composer's guards decide when it is called.
+PASTE_FN = "paste"
+PASTE_LITERALS = (["load-buffer", "-b", "-"], ["paste-buffer", "-p", "-d", "-b", "-t"])
+PASTE_FORMS = {f"in a string: {forms[0]!r}" for forms in PASTE_LITERALS}
+
+
+def _paste_forms_are_exact(source: str) -> bool:
+    tree = ast.parse(source)
+    words = {forms[0] for forms in PASTE_LITERALS}
+    everywhere = [n for n in ast.walk(tree) if isinstance(n, ast.Constant) and n.value in words]
+    fns = [fn for fn in _outer_functions(tree) if fn.name == PASTE_FN]
+    if len(fns) != 1 or len(everywhere) != len(words):
+        return False
+    held: list[list[object]] = []
+    for n in ast.walk(fns[0]):
+        items = n.args if isinstance(n, ast.Call) else n.elts if isinstance(n, ast.List) else []
+        values = [a.value for a in items if isinstance(a, ast.Constant)]
+        if values and values[0] in words:
+            held.append(values)
+    return len(held) == len(words) and all(forms in held for forms in PASTE_LITERALS)
+
+
+def references(source: str, name: str) -> list[str]:
+    """The outer functions that name ``name``, by attribute, name or string; "<module>" if outside
+    any function. Enough to hold the builder and the bridge's method to their one caller."""
+
+    def uses(tree: ast.AST) -> int:
+        return sum(
+            (isinstance(n, ast.Attribute) and n.attr == name)
+            or (isinstance(n, ast.Name) and n.id == name)
+            or text(n) == name
+            or (isinstance(n, ast.ImportFrom) and name in [a.name for a in n.names])
+            for n in ast.walk(tree)
+        )
+
+    tree = ast.parse(source)
+    out = [fn.name for fn in _outer_functions(tree) for _ in range(uses(fn))]
+    if uses(tree) > len(out):
+        out.append("<module>")
+    return out
+
+
+def test_input_exemption_is_exactly_one_form_in_one_file() -> None:
+    good = 'def input_lines(pane, data):\n    return [f"send-keys -t {pane} -H {data.hex()}"]\n'
+    assert unexpected_sends(UP_DEFINED_IN, good) == []
+    assert unexpected_sends(Path("service/terminal.py"), good)  # anywhere else: refused
     for planted in [
-        '_run("send-keys", "-t", target, "-X", "copy-pipe-and-cancel")\n',
-        '_run("send-keys", "-t", target, "-X", "send-keys")\n',
-        '_run("send-keys", "-t", target, "-X", "cancel", "Enter")\n',
-        '_run("send-keys", "-t", target, "-X", "cancel", "2")\n',
-        '_run("send-keys", "-t", target, "-X", "Enter")\n',
-        '_run("send-keys", "-t", target, "-X", cmd)\n',
-        '_run("send-keys", "-t", target, "BTab")\n',
+        'def input_lines(pane, keys):\n    return [f"send-keys -t {pane} {keys}"]\n',
+        'def input_lines(p, k):\n    return [f"send-keys -t {p} -H {k}", f"send-keys -t {k} -H"]\n',
+        'def other(pane, k):\n    return f"send-keys -t {pane} -H {k}"\n',
+        good + 'def more(p, k):\n    return f"send-keys -t {p} -H {k}"\n',
     ]:
         assert unexpected_sends(UP_DEFINED_IN, planted), planted
+
+
+def test_input_line_carries_only_hex_for_a_checked_pane() -> None:
+    from rubban.launch import tmux
+
+    for line in tmux.input_lines("%12", bytes(range(256)) * 9 + b"; kill-server\n"):
+        assert re.fullmatch(r"send-keys -t %12 -H [0-9a-f]{2}( [0-9a-f]{2})*", line), line
+    for target in ("=a:=b", "%1 ; kill-server", "%1\n", ""):
+        with pytest.raises(ValueError, match="pane"):
+            tmux.input_lines(target, b"x")
+
+
+def test_terminal_input_comes_only_from_a_persons_frame() -> None:
+    """Nothing but the bridge's method builds an input line, and nothing but the socket's own
+    frame handler (``bridge``) calls that method: no timer, hook, reconnect or service path."""
+    builder = [(f.relative_to(SRC), fn) for f in sources()
+               for fn in references(f.read_text("utf-8"), INPUT_BUILDER)]  # fmt: skip
+    assert builder == [(BRIDGE, INPUT_METHOD)]
+    method = [(f.relative_to(SRC), fn) for f in sources()
+              for fn in references(f.read_text("utf-8"), INPUT_METHOD)]  # fmt: skip
+    assert method == [(BRIDGE, "bridge")]
 
 
 def test_no_code_sends_a_mode_switch_or_an_option_key() -> None:

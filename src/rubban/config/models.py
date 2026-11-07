@@ -436,7 +436,7 @@ class AuthCfg(_Strict):
 
 class TerminalCfg(_Strict):
     enabled: bool = False  # FR-068: off unless the operator turns it on
-    idle_minutes: int = Field(default=15, ge=1, le=24 * 60)
+    idle_minutes: int = Field(default=15, ge=1, le=24 * 60)  # the rub console only (016)
 
 
 class ConsoleCfg(_Strict):

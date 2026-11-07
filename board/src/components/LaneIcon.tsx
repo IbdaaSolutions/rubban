@@ -13,7 +13,7 @@ const PATHS: Record<Lane, string> = {
   // Idle: still water.
   idle: "M3 10 Q7.5 7 12 10 T21 10 M3 15 Q7.5 12 12 15 T21 15",
   // Offline: a can with a cross, like a port buoy that went dark.
-  offline: "M5 5 H19 V19 H5 Z M8 8 L16 16 M16 8 L8 16",
+  offline: "M12 3 A9 9 0 1 1 11.99 3 Z M5.6 5.6 L18.4 18.4", // a ring struck through; never a box, which reads as a tick box
   // Unknown: a question within a dashed circle.
   unknown: "M9.5 9.5 A2.5 2.5 0 1 1 12 12 V14 M12 17 V17.5",
 };

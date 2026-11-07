@@ -61,6 +61,9 @@ class AppWindow:
         self.window: Any = webview.create_window(
             self.t("desktop.name"), html=self._page("desktop.status_working"),
             width=1280, height=860, min_size=(420, 560), hidden=hidden,
+            # pywebview turns text selection off for the whole page unless asked (MEASURED): a
+            # reply could not be selected and copied in the app, as it can in a browser (FR-035).
+            text_select=True,
         )  # fmt: skip
         self.window.events.closing += self._closing
         self._hook_app()

@@ -85,7 +85,7 @@ profile's Domains globs pick the owner. Only when a task names no path, fall bac
 
 | Keywords in Task Description | Domain → Agent |
 |------------------------------|----------------|
-| `CLI`, `rub <command>`, `Typer`, `service`, `FastAPI`, `endpoint`, `WebSocket`, `auth`, `sqlite`, `store`, `launch`, `session`, `tmux`, `ttyd`, `Claude Code hook`, `pyproject` | python → **python-engineer** |
+| `CLI`, `rub <command>`, `Typer`, `service`, `FastAPI`, `endpoint`, `WebSocket`, `auth`, `sqlite`, `store`, `launch`, `session`, `tmux`, `Claude Code hook`, `pyproject` | python → **python-engineer** |
 | `board`, `card`, `lane`, `component`, `page`, `view`, `React hook`, `composer`, `theme`, `token`, `RTL layout`, `Vitest`, `Playwright`, `package.json` | board → **board-engineer** |
 | `catalogue`, `locale`, `translation`, `i18n`, `key` | i18n → **i18n-specialist** |
 | `docs/`, `documentation`, `guide`, `README`, `CHANGELOG`, `example config` | docs → **docs-engineer** |

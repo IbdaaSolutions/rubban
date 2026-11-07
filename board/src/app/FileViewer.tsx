@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiError, fileStatus, fileUrl, type FileKind, type FileRef } from "../api";
@@ -12,7 +12,7 @@ import { FileNotes } from "./FileNotes";
 import { pinKind } from "./workbench";
 
 // Files an agent named in a reply (004 US4, research P3 and P5): chips under the reply, and the
-// file itself in the live session pane, a drawer or a phone sheet. Every look at a file asks the
+// file itself in a drawer or a phone sheet. Every look at a file asks the
 // service again: a file that is gone says so, never a copy from before. Video, audio, an image
 // and plain text show here; a PDF and anything else open in a new tab or download (embedding a
 // PDF would need a looser CSP). Open on this computer only when the service says this browser is
@@ -68,10 +68,9 @@ type Loaded =
   | { state: "failed"; message: string };
 
 /** The open file: its name and actions, then the file itself where the board can show it. */
-export function FileViewer({ open, local, variant }: { open: OpenFile; local: boolean; variant: "pane" | "sheet" }) {
+export function FileViewer({ open, local }: { open: OpenFile; local: boolean }) {
   const { t, i18n } = useTranslation();
   const titleId = useId();
-  const title = useRef<HTMLHeadingElement>(null);
   const { conversation, file } = open;
   const version = open.version ?? null;
   const v = version?.v ?? null;
@@ -106,11 +105,6 @@ export function FileViewer({ open, local, variant }: { open: OpenFile; local: bo
     };
   }, [key, kind, conversation, file.rel, v, t]);
 
-  // Opened beside the thread: focus comes to the file's name, so the reader hears what opened.
-  useEffect(() => {
-    if (variant === "pane") title.current?.focus();
-  }, [key, variant]);
-
   const value: Loaded = loaded?.key === key ? loaded.value : { state: "loading" };
   const gone = value.state === "gone" || value.state === "stale";
   const src = fileUrl(conversation, file.rel, false, v);
@@ -137,9 +131,9 @@ export function FileViewer({ open, local, variant }: { open: OpenFile; local: bo
   };
 
   return (
-    <div className={`file-viewer file-viewer-${variant}`} aria-labelledby={titleId} role="region">
+    <div className="file-viewer" aria-labelledby={titleId} role="region">
       <header className="file-head">
-        <h2 id={titleId} ref={title} className="file-title" tabIndex={-1} title={file.rel}>
+        <h2 id={titleId} className="file-title" tabIndex={-1} title={file.rel}>
           <Icon name={ICONS[kind]} size={18} />
           <span className="file-title-name">
             <Ltr value={name} />
@@ -147,7 +141,7 @@ export function FileViewer({ open, local, variant }: { open: OpenFile; local: bo
         </h2>
         <button type="button" className="button button-quiet file-close" onClick={() => closeFile()}>
           <Icon name="close" size={18} />
-          <span>{t(variant === "pane" ? "file.close_pane" : "context.close")}</span>
+          <span>{t("context.close")}</span>
         </button>
       </header>
       <p className="file-facts">
@@ -245,7 +239,7 @@ export function FileDialog({ open, local, phone }: { open: OpenFile; local: bool
       returnFocus={false}
       backdropClose
     >
-      <FileViewer open={open} local={local} variant="sheet" />
+      <FileViewer open={open} local={local} />
     </Modal>
   );
 }

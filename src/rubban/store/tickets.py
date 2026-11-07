@@ -77,6 +77,14 @@ def next_thread_ref(existing: Collection[str], agent: str, *, first_agent: str) 
     return f"{name}-{n}"
 
 
+def without_title_line(reply: str) -> str:
+    """A reply without a title proposal on its last non-empty line: the proposal is not its text
+    (the thread shows it apart, Messages.tsx)."""
+    if title_marker(reply) is None:  # ignored as a proposal, so it is ordinary text
+        return reply
+    return "\n".join(reply.rstrip().splitlines()[:-1]).rstrip()
+
+
 def title_marker(reply: str) -> str | None:
     """The title a reply proposes on its last non-empty line, kept exactly as written (FR-034).
     None when there is none, or when it is over the limit or holds a control character: such a

@@ -48,13 +48,16 @@ The same conversation on a phone.
   `tmux attach` also works, because these are ordinary tmux sessions.
 - **The board** opens on what needs you across every project (permission questions first, then
   what is running, then what is quiet). A project is a deck of its agents beside the lead's room;
-  a conversation sits between a rail of the team and a pane with its live session. Phones get one
-  screen at a time with Needs you · Team · Lead · More tabs. Write to one session, or to the lead
+  a conversation takes most of the screen beside one collapsible sidebar (needs you, spaces and
+  projects, agents with the lead first), under one thin session head. Phones get one screen at a
+  time, with the sidebar as a drawer behind the head's menu button and a badge when something needs
+  you. Usage, versions, settings and the rub console are one menu or the command palette away.
+  Write to one session, or to the lead
   with `@member` / `@all` mentions; each session's final replies are kept in its thread. A
   session's state (Working, Waiting on me, Ready to review, Idle, Stopped, Offline, Stale,
   Rate-limited, Unknown, Starting) comes from Claude Code hooks, liveness checks and Rubban's own
   record of what it stopped, always with where it came from and how old it is. The real session
-  opens on request: its terminal (if you turn it on) over the board, or, while the session's
+  opens on request: its terminal (if you turn it on), one switch from the conversation, or, while the session's
   latest hook says Claude Code's Remote Control is connected, its Claude app link. Remote Control
   is off unless you turn it on, per project, member or conversation, or from the board in a
   running conversation.
@@ -192,7 +195,7 @@ wizard scans for candidate agents. Rubban reads only what your own user can read
 credential folders.
 
 **Readiness.** `rub doctor [-w <project>] [--json]` (and Settings) reports which tools are found,
-too old or missing, grouped by what needs them (the board, starting agents, the web terminal),
+too old or missing, grouped by what needs them (the board, starting agents),
 the board's listening address, and per folder whether Claude Code **has run there before** (seen
 before / not yet / unknown, with its source and when it was checked). It reports; it never
 blocks.
@@ -272,7 +275,7 @@ pull requests, memory files and a partner shell), opt-in per project through the
 table in the project's config.
 
 Each tool is off by default. The project owner turns it on, per project, in **Project settings →
-Tools**, and every change is recorded. A tool that is off is absent from the toolbar.
+Tools**, and every change is recorded. A tool that is off is absent from the session head's menu.
 
 **Files.** The files an agent named, with their versions. Rubban never copies a file, so only the
 current version opens; older ones are shown as missing.
@@ -296,7 +299,7 @@ folder, on a separate tmux server: "Your shell, not the agent's". Rubban never t
 Browser preview and Ask Rubban are waiting for a maintainer decision.
 
 **rub console.** Owner only, and needs both `[console] enabled` and `[terminal] enabled` in the
-service config. The footer (on a phone, More; between phone and wide, the account menu; anywhere, the command
+service config. The sidebar's foot menu (or, anywhere, the command
 palette) opens a terminal at a `rub>` prompt for the project
 you are viewing: type rub commands without `rub` (`status`, `member set web --brief on`), with
 Tab completion and `help`. It is not a shell: pipes, `;`, `$`, globs and anything that is not a rub
@@ -309,7 +312,8 @@ you sign out, when the service stops or restarts, or with `exit`.
 (Added by the 008 branch. Platform facts, each labelled MEASURED / INFERRED / GUESSED:
 [specs/008-usage-status/research.md](specs/008-usage-status/research.md).)
 
-The status bar, the agent tiles, the footer and the **Usage** page show, per session: context
+The session head's menu, the agent tiles, the sidebar's foot popover and the **Usage** page show,
+per session: context
 used, lines added and removed, Claude Code's own cost estimate, the model and effort, the 5-hour
 and weekly plan windows with their reset times, and the reset time of a Rate-limited session.
 The cost estimate is **off by default** per project; turn it on with **Show cost** in the
@@ -360,7 +364,7 @@ checksums: see [docs/releasing.md](docs/releasing.md).
 - Node.js with npm, to build the board once after cloning (the build output is not in the repo)
 - Claude Code ≥ 2.1.303, signed in by you (needed when you start a project's agents, not to start
   the board)
-- Optional: ttyd ≥ 1.7.7 for the in-browser terminal
+- Nothing else for the in-browser terminal: it is part of the board and uses tmux
 
 ## Install
 
@@ -422,8 +426,9 @@ Never expose it to the public internet.
 
 Rubban turns on `allow-passthrough` for its own Claude Code windows only, so Claude Code's
 notifications and progress bar reach your terminal when you `rub attach`. It never changes tmux
-settings that affect your other sessions. For Shift+Enter to insert a new line inside tmux (rather
-than send), add Claude Code's recommended lines to `~/.tmux.conf` yourself, then run
+settings that affect your other sessions. The board's own terminal already sends Shift+Enter as a
+new line, whatever your tmux says. For Shift+Enter to insert a new line when you `rub attach` from
+your own terminal (rather than send), add Claude Code's recommended lines to `~/.tmux.conf` yourself, then run
 `tmux source-file ~/.tmux.conf`
 ([Claude Code: configure tmux](https://code.claude.com/docs/en/terminal-config#configure-tmux)):
 
@@ -436,6 +441,31 @@ Ctrl+J, or `\` then Enter, inserts a new line everywhere, including the board's 
 Rubban's sessions always use Claude Code's classic renderer, even if your own settings choose
 fullscreen: Rubban reads the pane's scrollback, which fullscreen replaces. Your other Claude Code
 sessions keep your choice.
+
+### The board's terminal
+
+Off unless `[terminal] enabled`. It is the board's own terminal (xterm.js) in the page, joined to
+the session's tmux pane by the service: one tmux control-mode client per open view, which ends with
+the view and never ends the session. Nothing extra to install. It keeps its connection and
+history when the window changes size, and when you switch to the conversation and back; it
+reconnects by itself after a drop and never sends what was typed while disconnected.
+
+Known limits (facts from the code and `specs/016-quiet-board-solid-terminals/research.md`, 2026-11-04):
+
+- **One size for a session.** With several viewers, the one that typed last sets the size; the
+  others see it scaled or letterboxed and are told.
+- **A window you split by hand** (tmux `split-window`) shows its active pane only (by design of the bridge, which follows one pane).
+- **Option on macOS types characters** (for example `å`) and does not act as Meta. (INFERRED: the
+  board does not turn on xterm's Option-as-Meta setting; not checked on every keyboard layout.)
+- **Rebuilding a view** (reload, reconnect, a viewer that fell behind) restores the screen, the
+  history tmux holds (up to 5000 lines) and the input modes. Browser scrollback from before a
+  reload is gone. If the program was in the alternate screen (a full-screen program), the main
+  screen behind it is restored, proven on 3 of 3 reloads with real Claude Code. Claude Code's own
+  clipboard request (OSC 52) reaches the clipboard while the terminal has focus, and text you select
+  is copied by the board itself, subject to the browser's permission. A slow device is resynchronised visibly, with the service's memory bounded.
+- **Side by side**: from a session's menu, up to four agents' terminals in the main area, per device (not on a phone). Ctrl+] moves on to the next pane's head, and Tab from there enters it.
+- **Arabic**: the terminal stays left-to-right and unshaped; the message box is the way to write
+  right-to-left.
 
 Next steps:
 - [specs/001-rub-mvp/quickstart.md](specs/001-rub-mvp/quickstart.md): a full end-to-end walk-through.

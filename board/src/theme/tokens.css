@@ -40,6 +40,7 @@
   --text-lg: 1.125rem;
   --text-xl: 1.375rem;
 
+  --space-badge: 0.1875rem; /* a count badge's side */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -48,21 +49,36 @@
   --space-6: 2rem;
 
   --radius-xs: 2px;
+  --radius-letter: 0.3rem; /* a project's letter, the same in every palette */
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
   --radius-pill: 999px;
   --rule: 3px;
   --touch: 44px;
+  /* 016: small controls and rows on desktop. */
+  --control-xs: 1.125rem;
+  --control-sm: 1.5rem;
+  --control-md: 1.75rem;
+  --control-lg: 2rem;
+  --shade: #000; /* mixed in to darken a ground */
   --thumb: 40px; /* an image chip's thumbnail: a fixed box, so nothing shifts as it loads */
-  --header-h: 3.5rem;
-  --list-w: clamp(15rem, 32vw, 19rem);
+  --sidebar-w: 15rem; /* 016: the one permanent column */
+  --head-h: 2.75rem; /* 016: the one line over a session (44px) */
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --fast: 120ms;
   --slow: 180ms;
   --terminal-bg: #0b1218; /* terminals stay dark in both themes and every palette */
   --terminal-ink: #d9e4ea;
-  --terminal-cursor: #5cc3be; /* ttyd draws these three itself: service/terminal.py, tested */
+  /* A project's letter square, by its name: the same in every palette, only to tell them apart. */
+  --project-letter-ink: #111;
+  --project-hue-0: #8fb9a8;
+  --project-hue-1: #d9a679;
+  --project-hue-2: #9db4e0;
+  --project-hue-3: #d3a0c4;
+  --project-hue-4: #c4c07d;
+  --project-hue-5: #8fc4cf;
+  --terminal-cursor: #5cc3be; /* xterm is given these three (terminal/engine.ts), and --terminal-dim for its selection and scrollbar */
   --backdrop: rgb(5 7 10 / 0.6);
   --terminal-dim: #8fa3ae; /* secondary text on terminal-bg: the folder under a command (7:1) */
   /* --terminal-ground (014, in every palette block): the Floating terminal's own ground, a very
@@ -72,11 +88,6 @@
   /* pane widths (005): extra screen goes to panes, never to message text */
   --measure: 70ch;
   --settings-max: 56rem; /* a settings page's column: form fields never span a wide screen */
-  --rail-w: clamp(16rem, 28vw, 20rem); /* 768 wide keeps room for the thread */
-  --rail-w-wide: 24rem;
-  --context-w: 26rem;
-  --context-w-wide: max(44rem, 36vw); /* ≥700px from 1800 wide (005 FR-004) */
-  --inav-w: 4.5rem;
   --identity-size: 10px; /* identity (005 FR-013): a mark beside an agent's name, never state */
 
   /* palette swatches (010): a fixed preview of each palette (card, accent, needs you), the same

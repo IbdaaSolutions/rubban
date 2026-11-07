@@ -2,9 +2,10 @@
 
 One console per board sign-in: a ``rub console`` program in a session on the consoles' own tmux
 server (``tmux.console_server``: Rubban's configuration, no key that reaches a shell), viewed
-through ttyd on an owner-only Unix socket behind the board's sign-in, owner only. Mounted only
-while ``[console] enabled`` and ``[terminal] enabled``; otherwise every console address is
-unknown (404), to the owner too.
+through the terminal's bridge (``termbridge``) behind the board's sign-in, owner only. A control
+client ignores key tables, so the configuration does not bound it: the bridge's fixed commands
+do, and they send only hex bytes to this console's pane. Mounted only while ``[console] enabled``
+and ``[terminal] enabled``; otherwise every console address is unknown (404), to the owner too.
 
 A console ends when its program exits, when it has been idle (no key through the board and no
 output) for the terminal's idle limit, when its sign-in ends, and when the service stops or
@@ -27,26 +28,22 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-import httpx
-import websockets
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import JSONResponse, Response
-from starlette.websockets import WebSocketDisconnect
 
 from rubban.config import models as cfg
 from rubban.launch import tmux
-from rubban.service import auth, proxyheaders
+from rubban.service import auth, proxyheaders, termbridge
 from rubban.service.authz import Action, authorize
-from rubban.service.terminal import SESSION_CHECK_SECONDS, TerminalProxy
+from rubban.service.terminal import Terminals
 
 if TYPE_CHECKING:
     from rubban.service.app import Board
 
 PREFIX = "/console"
 API = "/api/v1/console"
-KEY = "console:"  # its ttyd's key in the terminal proxy, beside launch ids
 STOP_WAIT = 2.0  # SIGTERM, then SIGKILL after this many seconds (research C15)
 WS_CLOSE_NONE = 4404  # no console for this sign-in
 WS_CLOSE_SIGNED_OUT = 4401
@@ -64,15 +61,9 @@ class Console:
     def name(self) -> str:
         return f"rubcon_{self.token}"
 
-    @property
-    def key(self) -> str:
-        return KEY + self.token
-
 
 def unavailable() -> str | None:
     """Why no console can start here, or None."""
-    if shutil.which("ttyd") is None:
-        return "ttyd_missing"
     if shutil.which("tmux") is None:
         return "tmux_missing"
     return None
@@ -110,20 +101,10 @@ def kill_leftovers() -> None:
             stop_program(name)
 
 
-def _view(name: str) -> list[str]:
-    with tmux.console_server():
-        return tmux.view_argv(name, tmux.CONSOLE_WINDOW)
-
-
-def _leave_scroll(name: str) -> bool:
-    with tmux.console_server():
-        return tmux.leave_copy_mode(name, tmux.CONSOLE_TAG, tmux.CONSOLE_WINDOW)
-
-
 @dataclass
 class ConsoleManager:
     idle_minutes: int
-    terminal: TerminalProxy
+    terminal: Terminals
     consoles: dict[str, Console] = field(default_factory=dict[str, Console])  # by sign-in id
     locks: defaultdict[str, asyncio.Lock] = field(default_factory=lambda: defaultdict(asyncio.Lock))
     sockets: defaultdict[str, set[WebSocket]] = field(
@@ -180,7 +161,6 @@ class ConsoleManager:
         self.consoles.pop(session_id, None)
         await self._close_sockets(session_id, code)
         self.sockets.pop(session_id, None)
-        await self.terminal.kill(c.key)
         if not await asyncio.to_thread(stop_program, c.name):
             self.stopping.add(c.name)
 
@@ -301,21 +281,6 @@ class ConsoleManager:
             await self.end(s.id)
             return JSONResponse({"ok": True})
 
-        @app.post(API + "/leave-scroll")
-        async def console_leave_scroll(request: Request) -> Response:
-            """010 FR-020 for the console's pane (only this sign-in's console)."""
-            s = allowed(request, write=True)
-            if isinstance(s, JSONResponse):
-                return s
-            c = self.get(s.id)
-            if c is None:
-                return error(404, "not_found")
-            try:
-                left = await asyncio.to_thread(_leave_scroll, c.name)
-            except OSError, tmux.TmuxError:
-                return error(503, "terminal_unavailable")
-            return JSONResponse({"left": left})
-
         @app.websocket(PREFIX + "/ws")
         async def console_ws(ws: WebSocket) -> None:
             headers = {k.lower(): v for k, v in ws.headers.items()}
@@ -329,6 +294,8 @@ class ConsoleManager:
             ):
                 await ws.close(code=4403)
                 return
+            # Accepted first: a browser reads a close code only on an accepted socket.
+            await ws.accept()
             s = owner(ws.cookies.get(COOKIE))
             if isinstance(s, str):
                 await ws.close(code=4401 if s == "signed_out" else 4403)
@@ -337,81 +304,37 @@ class ConsoleManager:
             if c is None:
                 await ws.close(code=WS_CLOSE_NONE)
                 return
+            target = termbridge.Target("console", c.name, tmux.CONSOLE_WINDOW)
+            size = termbridge.size_from_query(
+                ws.query_params.get("cols"), ws.query_params.get("rows")
+            )
+            viewer = termbridge.TmuxViewer(target, ws, self.terminal.sizes, size)
+            code = termbridge.CLOSE_FAILED
             try:
-                t = await self.terminal.start_view(c.key, PREFIX, await asyncio.to_thread(
-                    _view, c.name))  # fmt: skip
-            except OSError, tmux.TmuxError:
-                await ws.close(code=1011)
-                return
-            if self.get(s.id) is not c:  # it ended meanwhile: no ttyd left for a dead console
-                await self.terminal.kill(c.key)
-                await ws.close(code=WS_CLOSE_NONE)
-                return
-            await ws.accept(subprotocol="tty")
-            self.sockets[s.id].add(ws)
-            self.terminal.sockets[c.key].add(ws)  # busy: the ttyd's idle sweep leaves it
-            try:
-                async with websockets.unix_connect(
-                    t.socket, uri=f"ws://ttyd{PREFIX}/ws",
-                    subprotocols=[websockets.Subprotocol("tty")],
-                ) as up:  # fmt: skip
+                await viewer.start()
+                if self.get(s.id) is not c:  # it ended meanwhile: nothing left to view
+                    code = WS_CLOSE_NONE
+                    return
+                self.sockets[s.id].add(ws)
 
-                    async def down_to_up() -> None:
-                        while True:
-                            m = await ws.receive()
-                            if m["type"] == "websocket.disconnect":
-                                return
-                            if not auth.session_alive(board.conn, s.id):
-                                return
-                            data: Any = m.get("bytes") if m.get("bytes") is not None else m.get(
-                                "text", "")  # fmt: skip
-                            if data[:1] in (b"0", "0"):  # ttyd's input frame: a key (FR-010)
-                                c.last_key = time.time()
-                            t.last_used = time.monotonic()
-                            await up.send(data)
+                def ended() -> int | None:
+                    if not auth.session_alive(board.conn, s.id):
+                        return WS_CLOSE_SIGNED_OUT
+                    return None if self.get(s.id) is c else WS_CLOSE_NONE
 
-                    async def up_to_down() -> None:
-                        async for m in up:
-                            t.last_used = time.monotonic()  # output keeps its ttyd too
-                            await ws.send_bytes(m if isinstance(m, bytes) else m.encode())
+                # FR-010: typing counts as activity; a resize, focus or mouse report does not.
+                def key_pressed() -> None:
+                    c.last_key = time.time()
 
-                    async def watch_session() -> None:
-                        while auth.session_alive(board.conn, s.id) and self.get(s.id) is c:
-                            await asyncio.sleep(SESSION_CHECK_SECONDS)
-
-                    tasks = [asyncio.create_task(down_to_up()), asyncio.create_task(up_to_down()),
-                             asyncio.create_task(watch_session())]  # fmt: skip
-                    _done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-                    for p in pending:
-                        p.cancel()
-            except OSError, websockets.WebSocketException, WebSocketDisconnect:
-                pass
+                code = await termbridge.bridge(ws, viewer, ended=ended, on_key=key_pressed)
+            except termbridge.TargetGoneError:
+                code = WS_CLOSE_NONE
+            except (OSError, tmux.TmuxError) as e:
+                code = termbridge.close_code_for(e)
             finally:
                 self.sockets[s.id].discard(ws)
-                self.terminal.sockets[c.key].discard(ws)
-                ended = not auth.session_alive(board.conn, s.id)
+                if not auth.session_alive(board.conn, s.id):
+                    code = WS_CLOSE_SIGNED_OUT
                 with contextlib.suppress(Exception):
-                    await ws.close(code=4401 if ended else 1000)
-
-        @app.get(PREFIX + "/{rest:path}")
-        async def console_http(rest: str, request: Request) -> Response:
-            s = allowed(request)
-            if isinstance(s, JSONResponse):
-                return s
-            c = self.get(s.id)
-            if c is None:
-                return error(404, "not_found")
-            try:
-                t = await self.terminal.start_view(c.key, PREFIX, await asyncio.to_thread(
-                    _view, c.name))  # fmt: skip
-                if self.get(s.id) is not c:  # it ended meanwhile
-                    await self.terminal.kill(c.key)
-                    return error(404, "not_found")
-                transport = httpx.AsyncHTTPTransport(uds=t.socket)
-                async with httpx.AsyncClient(transport=transport, base_url="http://ttyd") as client:
-                    r = await client.get(f"{PREFIX}/{rest}", params=dict(request.query_params))
-            except OSError, tmux.TmuxError, httpx.HTTPError:
-                return error(503, "terminal_unavailable")
-            return Response(
-                r.content, status_code=r.status_code, media_type=r.headers.get("content-type")
-            )
+                    await ws.close(code=code)
+                await asyncio.shield(viewer.close())

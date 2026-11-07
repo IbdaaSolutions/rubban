@@ -6,7 +6,6 @@ with no project at all (a board-only start): the project list is a parameter.
 - **board**: the board's address and listening mode, from ``[listen]`` or, when the service is
   running, from the addresses it recorded binding.
 - **agents**: ``claude`` and tmux found, with their version against the measured minimum.
-- **terminal**: ttyd, only when ``[terminal] enabled``.
 - **folders**: per active agent and the lead, whether the folder is present, missing, unreadable
   or refused by the system, and whether Claude Code has run there before.
 
@@ -238,7 +237,5 @@ def readiness(
         {"group": "board", "checks": [board_check(locs, service, clock)]},
         {"group": "agents", "checks": [tool_check("claude", clock), tool_check("tmux", clock)]},
     ]
-    if service.terminal.enabled:
-        groups.append({"group": "terminal", "checks": [tool_check("ttyd", clock)]})
     folders = [folder_line(f, claude_dir, clock) for f in project_folders(locs, projects)]
     return {"checked_at": checked_at, "groups": groups, "folders": folders}

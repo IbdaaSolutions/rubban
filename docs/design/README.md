@@ -5,6 +5,17 @@ The layout chosen is the mix recommended in [directions.md](directions.md): **A'
 for threads, B's deck as the project view, C's cross-project queue as Home and the phone's
 first tab.**
 
+> **Superseded for chrome by 016 (2026-11-04, [D-43](../decisions.md#2026-11-04)).** The board
+> now has one collapsible sidebar and one thin session head. The top bar, icon navigation, footer,
+> left-pane tabs, bottom tabs, tool strip, context pane and More screen described below and drawn
+> in `screens/` and `reference/` no longer exist; their items live in the sidebar's foot menu, the
+> session head's menu and the command palette (audit table in
+> `specs/016-quiet-board-solid-terminals/spec.md`). The terminal is no longer ttyd in a drawer: it
+> is the board's own xterm.js in the session's main area ([D-42](../decisions.md#2026-11-04)).
+> Tokens, palettes, states and product rules below still hold. Where a sentence below names a
+> removed element it is history of 005 and 010. The screens and reference renderer have not been
+> redrawn.
+
 - [`tokens.json`](tokens.json): the 005 reference tokens, the board's `board/src/theme/tokens.css`
   values of that time plus three proposed terminal colours. Superseded for colour by `tokens.css`
   (spec 010, see **Palettes**), which stays the source the board reads.
@@ -111,7 +122,8 @@ Floating share one opacity setting (Appearance › Terminal window, per device, 
 reduced motion) and is not drawn under `prefers-contrast: more` or forced colours.
 The halo never carries meaning alone: the flag and the words still say what needs you.
 
-Planes form one ladder, from the frame in: `chrome` (header, icon navigation, footer, tabs) <
+Planes form one ladder, from the frame in: `chrome` (the sidebar and session head since 016;
+before it, header, icon navigation, footer, tabs) <
 `bg` (reading canvas) < `rail` (rail and side pane) < `surface` (cards) < `raised` (raised
 controls). `panel` (the message box) and `strip` (the tool strip under it) sit beside the ladder.
 The contrast rules (spec FR-002): each plane step is at least 1.12:1, `line` is at least 1.6:1 on
@@ -131,35 +143,40 @@ mode. `prefers-contrast: more` raises `line` to `line-strong` in every palette.
   shows a permission-mode badge never folds.
 - Each tile is one link to its thread. The terminal and app icons sit outside the link, so a tile
   holds no nested interactive element.
-- The header's needs-you count now counts every project's needs-you items, the same set as the
-  bottom tab's badge. This changes 005's per-project count.
+- The needs-you count counts every project's needs-you items (010; since 016 it is the sidebar's
+  needs-you group, and a badge on the phone's menu button).
 - The permission-mode badge (FR-021, `PermissionModeBadge`) shows any mode other than `default`
   or `plan`, with its source and age. It is display only: nothing in Rubban reads it to press a
   key or switch a mode.
-- The terminal has a Docked/Overlay switch (FR-019) on split and wide layouts. Overlay floats the
-  terminal over the thread and context pane on a background about 92% opaque with a slight blur,
+- The terminal has a Docked/Overlay switch (010 FR-019) on split and wide layouts. Since 016,
+  **Docked means the session's main area** (one switch from the conversation), not a drawer column.
+  Overlay floats the terminal over the session on a background about 92% opaque with a slight blur,
   while the text stays opaque. The choice is per device; the phone is unchanged.
-- The wheel, trackpad or a swipe scrolls the terminal back through its output (FR-020); details in
-  `specs/010-palettes-and-phone/plan.md`.
+- The wheel, trackpad or a swipe scrolls the terminal's own scrollback directly (016 FR-003; it was
+  tmux copy mode in 010 FR-020); the program gets the wheel when it asks for the mouse.
 
 ## Phone and touch (010)
 
 The compact thread (`useCompactThread`) is on for the phone layout, for a coarse pointer at any
 width, and for a short viewport. The styling uses media queries and the structure uses the hook.
 
-- The status bar folds to one line (context meter, model, a stale or unknown flag). A press opens a
-  sheet with every reading, its source and age, and Compact and Restart.
+- (010, before 016) The status bar folded to one line. Since 016 the session head is that line and
+  the readings, Compact and Restart are in its menu; the context meter surfaces at high use.
 - The record notice sits behind an ⓘ button on every layout.
 - The composer is one row: saved prompts, attach, an auto-growing box, Send. The reason line shows
   only when there is one.
-- The header and bottom tabs step aside while the box has focus and the keyboard is open
-  (`visualViewport` height well below the window's).
+- (010, before 016) The header and bottom tabs stepped aside while the box had focus and the
+  keyboard was open. Both are gone; the one thin session head remains.
 - The ⋯ menu and the account menu are bottom sheets (`Modal` `variant="sheet"`).
-- The terminal gets a key bar (Esc, Tab, arrows, Ctrl-C, Enter) pinned above the keyboard and a
-  text size control (A−, A+). Each key sends one sequence into the terminal the user opened.
+- The terminal gets a key bar (every key from D-36, including ⇧Tab; 016 kept them all) pinned above the keyboard and a
+  text size control (A−, A+). Each key is sent as input through the board's xterm to the terminal the user opened.
 - `WhyNote`: on `(hover: none)`, a press on an `aria-disabled` control shows its reason on screen.
-- The terminal renders with ttyd's DOM renderer, because the default WebGL one drew no text at
-  device pixel ratio 2 (MEASURED 2026-10-21, ttyd 1.7.7; see `specs/010-palettes-and-phone/plan.md`, T033).
+- Renderer: the board's xterm uses WebGL when it works and falls back to the DOM renderer. History:
+  with ttyd 1.7.7's bundled xterm the default WebGL renderer drew no text at device pixel ratio 2, so
+  010 used its DOM renderer (MEASURED 2026-10-21; `specs/010-palettes-and-phone/plan.md`, T033).
+  The 016 plan (`specs/016-quiet-board-solid-terminals/plan.md`) asks for a real check at ratios 1
+  and 2 and in Safari before the renderer is relied on (not recorded here as done). The
+  terminal also ships a symbols font subset so a status line's glyphs draw (016 FR-012).
 
 ## Type
 
@@ -171,7 +188,7 @@ width, and for a short viewport. The styling uses media queries and the structur
 ## Shape, space, depth
 
 - Use spacing `space-1` to `space-6` (4–32px). Radii: `radius-sm` for controls and rows, `radius-md` for cards, messages and the message box, `radius-lg` for sheets, `radius-pill` for counts and team chips.
-- Panes are separated by `line` hairlines. Only floating things (sheets, the terminal drawer, menus) get the `shadow` token.
+- Panes are separated by `line` hairlines. Only floating things (sheets, the sidebar drawer on a phone, the Overlay terminal, menus) get the `shadow` token.
 - Mark selection with `accent-soft` plus a `rule`-wide inline-start mark. Never use a coloured left border on a card.
 
 ## State glyphs
@@ -195,7 +212,8 @@ Use `fast` (120ms) for hover and press and `slow` (180ms) for sheets and drawers
 Spec `005-board-layout` built the chosen layout: the cross-project queue as Home, the deck as the
 project view, three-pane threads, the state glyphs (Stopped, Stale and Rate-limited added), the
 session control on every surface, tabs, the toolbar and status bar frames, the footer, the icon
-navigation and the phone's bottom tabs and More screen. What another spec owns is absent from the
+navigation and the phone's bottom tabs and More screen (all of these chrome pieces were removed
+by 016, see the note at the top). What another spec owns is absent from the
 board, not drawn as a placeholder: the 004 data slots (progress line, file chips and viewer,
 Markdown, "From the lead"), 003's project setup, 006's actions (saved prompts, attach, Retry,
 Compact, Restart, Lock), 007's panes, 008's usage figures and 009's console.

@@ -31,6 +31,8 @@ export interface Live {
   online: boolean;
   /** Seconds since the last cards snapshot: ages come from the service clock plus this. */
   elapsed: () => number;
+  /** Seconds since the last project summary arrived: how old Overview's counts are. */
+  summaryAge: () => number;
   /** Drafts per thread survive navigation (FR-091). */
   drafts: Map<string, { text: string; mentions: string[] }>;
   /** Put text in a thread's message box of a named project, unsent (FR-044): the box opens with it. */
@@ -88,6 +90,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   // Stable, so views can depend on it without reloading on every update.
   const serviceNow = useCallback(() => new Date(Date.now() + clockOffset.current), []);
   const receivedAt = useRef(0);
+  const summaryAt = useRef(0);
   // Drafts survive navigation (FR-091), per project: two projects may have a member of one name.
   const [draftsByProject] = useState(() => new Map<string, Map<string, { text: string; mentions: string[] }>>());
   useTicker(15_000); // ages move on: the shared clock redraws the board's ages
@@ -113,6 +116,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         }
         if (m.type === "summary") {
           setProjects(m.projects);
+          summaryAt.current = Date.now();
           setSpacesRevision(m.spaces_revision ?? null);
           setReset(m.reset ?? null);
           setSummaryRevision((n) => n + 1);
@@ -205,6 +209,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       threads,
       online,
       elapsed: () => Math.max(0, (Date.now() - receivedAt.current) / 1000),
+      summaryAge: () => Math.max(0, (Date.now() - summaryAt.current) / 1000),
       drafts,
       setDraft,
       threadMeta,

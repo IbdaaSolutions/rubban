@@ -58,9 +58,6 @@ def _check_tools() -> None:
                 found=".".join(map(str, c.found or ())) or "-",
                 required=".".join(map(str, c.required)),
             )
-    ttyd = versioncheck.check_tool("ttyd")
-    if ttyd.status is not versioncheck.Status.OK:
-        warn("cli:up.ttyd_unavailable")
     sign_in = versioncheck.check_sign_in()
     if sign_in is versioncheck.SignIn.SIGNED_OUT:
         fail(Exit.PRECONDITION, "cli:up.signed_out")

@@ -16,7 +16,7 @@ export function Menu({
   children,
   align = "end",
   triggerRef,
-  openOn,
+  placement = "down",
 }: {
   label: string;
   button: ReactNode;
@@ -24,8 +24,8 @@ export function Menu({
   align?: "start" | "end";
   // The menu's button, for a dialog opened from the menu to return focus to when it closes.
   triggerRef?: RefObject<HTMLButtonElement | null>;
-  /** A window event that opens it from elsewhere (the icon navigation's Settings, 005). */
-  openOn?: string;
+  /** "up": it opens above its button (the sidebar foot). */
+  placement?: "down" | "up";
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -44,7 +44,8 @@ export function Menu({
     const fit = () => {
       const vv = window.visualViewport; // the visible part, in the same coordinates as the rect
       const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
-      el.style.maxBlockSize = `${Math.max(160, bottom - el.getBoundingClientRect().top - 8)}px`;
+      const rect = el.getBoundingClientRect();
+      el.style.maxBlockSize = `${Math.max(160, placement === "up" ? rect.bottom - 8 : bottom - rect.top - 8)}px`;
     };
     fit();
     window.addEventListener("resize", fit);
@@ -55,17 +56,7 @@ export function Menu({
       window.visualViewport?.removeEventListener("resize", fit);
       window.visualViewport?.removeEventListener("scroll", fit);
     };
-  }, [open]);
-
-  useEffect(() => {
-    if (!openOn) return;
-    const open = () => {
-      setOpen(true);
-      trigger.current?.focus();
-    };
-    window.addEventListener(openOn, open);
-    return () => window.removeEventListener(openOn, open);
-  }, [openOn, trigger]);
+  }, [open, placement]);
 
   // Focus returns to the button whenever the menu closes.
   useEffect(() => {
@@ -110,7 +101,7 @@ export function Menu({
         <div
           ref={panel}
           id={id}
-          className={`menu-panel menu-${align}`}
+          className={`menu-panel menu-${align}${placement === "up" ? " menu-up" : ""}`}
           role="group"
           aria-label={label}
         >

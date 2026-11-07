@@ -92,7 +92,7 @@ test("Arabic at every width: the plan panel in catalogue words, nothing overflow
   await axeClean(page);
   // Starting a lead plan offers the members to plan with (FR-041); looked at, never started here.
   await page.goto("/#/p/harbour/history/room");
-  await page.getByRole("button", { name: ar.new.open, exact: true }).click();
+  await page.getByRole("main").getByRole("button", { name: ar.new.open, exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("radio", { name: new RegExp(ar.new.mode_plan) }).check();
   const picker = dialog.getByRole("group", { name: ar.new.with_legend });

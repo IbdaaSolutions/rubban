@@ -6,11 +6,13 @@ import { openAppearance } from "./appearanceStore";
 import { openConsole, useConsoleOffered } from "./consoleStore";
 import { ROOM, useLive } from "./live";
 import { NewConversationDialog } from "./NewConversation";
-import { go, navigate, openItem, openProjectHref } from "./router";
+import { useSessionCommands } from "./sessionCommands";
+import { go, navigate, openItem, openProjectHref, type Route } from "./router";
 import { parseRef } from "./tickets";
 
-// The command palette (002 US4, FR-037): ⌘K or Ctrl+K, or the header's button on touch screens.
-// Search, switch project, start a new conversation, open what needs you. A combobox over a
+// The command palette (002 US4, FR-037; 016 FR-031): ⌘K or Ctrl+K, or the sidebar's button on touch
+// screens. Search, every place the board has, switch project, start a new conversation, open what
+// needs you, and what the open session's menu holds. A combobox over a
 // listbox: arrow keys move, Enter runs, Escape closes, and the screen reader hears the active
 // option. Every action here is also reachable by touch elsewhere on the board.
 
@@ -27,9 +29,10 @@ interface Command {
   run: () => void;
 }
 
-export function CommandPalette() {
+export function CommandPalette({ owner = false }: { owner?: boolean }) {
   const { t, i18n } = useTranslation();
   const { projects, project, workspace, online } = useLive();
+  const session = useSessionCommands();
   const consoleOffered = useConsoleOffered();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -80,7 +83,23 @@ export function CommandPalette() {
         group: t("search.title"),
         run: () => go({ name: "search", query: new URLSearchParams({ q: text }).toString() }),
       });
-    out.push({ id: "home", label: t("home.title"), group: t("palette.go"), run: () => go({ name: "home" }) });
+    // What the open session's menu holds, first among what is always here: it is what is on screen.
+    for (const c of session) out.push({ ...c, group: t("palette.session") });
+    out.push({ id: "home", label: t("sidebar.overview"), group: t("palette.go"), run: () => go({ name: "home" }) });
+    const place = (id: string, label: string, to: Route) => out.push({ id, label, group: t("palette.go"), run: () => go(to) });
+    place("search-page", t("inav.search"), { name: "search", query: "" });
+    place("usage", t("inav.usage"), { name: "usage", query: "" });
+    if (project) place("agents", t("agents.title"), { name: "manage_agents", project });
+    if (project) place("history", t("history.title_all"), { name: "history", project, thread: null });
+    if (owner) {
+      place("spaces", t("inav.projects"), { name: "spaces" });
+      place("new-project", t("home.add_project"), { name: "new_project" });
+      place("users", t("users.title"), { name: "users" });
+      place("readiness", t("readiness.title"), { name: "readiness" });
+      place("server", t("server.title"), { name: "server" });
+      place("danger", t("danger.title"), { name: "danger" });
+      if (project) place("project-settings", t("settings_project.title"), { name: "settings", project });
+    }
     // 009: the owner's rub console (opened after the palette has closed and given focus back).
     if (consoleOffered)
       out.push({ id: "console", label: t("console.open"), group: t("palette.go"), run: () => window.setTimeout(() => openConsole(), 0) });
@@ -123,8 +142,8 @@ export function CommandPalette() {
             run: () => openItem(item.kind === "agent_request" ? item.request : item.card), // 012 US9: over the page
           });
     const needle = text.toLocaleLowerCase(i18n.language);
-    return out.filter((c) => c.id === "search" || c.id === "ref" || !needle || c.label.toLocaleLowerCase(i18n.language).includes(needle)).slice(0, 40);
-  }, [q, projects, project, workspace, online, consoleOffered, t, i18n.language]);
+    return out.filter((c) => c.id === "search" || c.id === "ref" || !needle || c.label.toLocaleLowerCase(i18n.language).includes(needle)).slice(0, 60);
+  }, [q, projects, project, workspace, online, consoleOffered, owner, session, t, i18n.language]);
 
   const pick = (c: Command | undefined) => {
     if (!c) return;
@@ -201,13 +220,13 @@ export function CommandPalette() {
   );
 }
 
-/** The palette's touch button, for the header. */
+/** The palette's touch button, for the sidebar's head (search on demand, the audit). */
 export function PaletteButton() {
   const { t } = useTranslation();
   return (
     <button
       type="button"
-      className="button button-quiet palette-button"
+      className="button button-quiet icon-button palette-button touch-target"
       aria-label={t("palette.open")}
       onClick={() => window.dispatchEvent(new Event(OPEN_PALETTE))}
     >

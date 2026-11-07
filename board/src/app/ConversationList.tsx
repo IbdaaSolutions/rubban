@@ -62,6 +62,45 @@ export function NotRefreshed({ since }: { since: Date | null }) {
   );
 }
 
+/** A row of the project's list: an agent's thread sits under its conversation, in that conversation's
+ *  place, so one line of work reads as one block. What it shows is still its own. */
+type Together = ConversationItem & { own?: Pick<ConversationItem, "last_activity_at" | "running" | "pinned"> };
+
+/** "TA-12-app" is an agent's thread of TA-12; "TA-12" is the conversation's own. */
+const isAgentThread = (c: ConversationItem) => !!c.ticket && !!c.ref && !/^[^-]+-\d+$/.test(c.ref);
+const ownRunning = (c: Together) => (c.own ?? c).running;
+/** Listed under its conversation in the project's list. Elsewhere an agent's thread stands alone. */
+const isNested = (c: Together) => isAgentThread(c) && c.own !== undefined;
+/** What tells an agent's thread apart under its conversation: "TA-12-app-2" reads "app-2". */
+const threadName = (c: ConversationItem) => (c.ref ?? "").replace(/^[^-]+-\d+-/, "");
+
+function together(items: readonly ConversationItem[]): Together[] {
+  // Only a conversation that is itself on the list can hold its threads; an agent's thread whose
+  // conversation is not loaded (paging, a filter, just archived) stands alone, title and all.
+  const parents = new Set(items.filter((c) => c.ticket && !isAgentThread(c)).map((c) => c.ticket));
+  const latest = new Map<string, { at: string; running: boolean; pinned: boolean }>();
+  for (const c of items) {
+    if (!c.ticket || !parents.has(c.ticket)) continue;
+    const held = latest.get(c.ticket);
+    latest.set(c.ticket, {
+      at: !held || c.last_activity_at > held.at ? c.last_activity_at : held.at,
+      running: (held?.running ?? false) || c.running,
+      pinned: (held?.pinned ?? false) || c.pinned,
+    });
+  }
+  // One conversation's rows side by side, its own first: the date groups keep this order among
+  // equal times, and every row of a conversation has the same time.
+  const block = (c: ConversationItem) => c.ticket ?? c.id;
+  return [...items]
+    .sort((a, b) => block(a).localeCompare(block(b)) || Number(isAgentThread(a)) - Number(isAgentThread(b)))
+    .map((c) => {
+      const held = c.ticket ? latest.get(c.ticket) : undefined;
+      return held
+        ? { ...c, last_activity_at: held.at, running: held.running, pinned: held.pinned, own: { last_activity_at: c.last_activity_at, running: c.running, pinned: c.pinned } }
+        : c;
+    });
+}
+
 export function ConversationList({ thread }: { thread: string | null }) {
   const { t, i18n } = useTranslation();
   const { workspace, online, serviceNow, changed } = useLive();
@@ -171,45 +210,73 @@ export function ConversationList({ thread }: { thread: string | null }) {
         ? t("history.title_room")
         : t("history.title_agent", { name: thread });
 
-  const row = (c: ConversationItem) => (
-    <li key={c.id} className="conv-item">
-      <a className="thread-row conv-row" href={recordHref(c.id)}>
-        <span className="conv-row-icon" aria-hidden="true">
-          <ConversationState conversation={c} compact />
-        </span>
-        <span className="thread-row-main">
-          <span className="thread-row-top">
-            {/* 011 T031: its thread's reference in its conversation, when it has one. */}
-            {c.ref && (
-              <span className="conv-row-ref">
-                <Ltr value={c.ref} />
-              </span>
-            )}
-            <strong className="thread-row-name conv-row-title" dir="auto">
-              {c.title || t("history.untitled")}
-            </strong>
-            <time className="thread-row-age" dateTime={c.last_activity_at} title={fullTime(c.last_activity_at, i18n.language)}>
-              {activityTime(c.last_activity_at, i18n.language, now)}
-            </time>
-          </span>
-          <span className="thread-row-activity conv-row-meta">
-            <span className="thread-row-state">{stateWord(t, shownState(c))}</span>
-            <span className="conv-row-observed">{stateObserved(t, c, i18n.language, now)}</span>
-            {thread === null && (
-              <span className="conv-row-with">
-                <With member={c.member} />
-              </span>
-            )}
-            <CopyTag worktree={c.worktree} />
-            {c.former_member && <span className="conv-tag">{t("history.former_member")}</span>}
-            {/* 013 FR-030: how its conversation ended, while closed or archived. */}
-            {c.ticket_outcome && <span className="conv-tag conv-outcome">{t(...outcomeKey({ value: c.ticket_outcome, days: c.ticket_outcome_days ?? null }))}</span>}
-          </span>
-        </span>
-      </a>
-      <ConversationMenu conversation={c} onChanged={replace} quiet />
-    </li>
+  const age = (c: Together) => (
+    <time className="thread-row-age" dateTime={(c.own ?? c).last_activity_at} title={fullTime((c.own ?? c).last_activity_at, i18n.language)}>
+      {activityTime((c.own ?? c).last_activity_at, i18n.language, now)}
+    </time>
   );
+
+  const row = (c: Together) => {
+    const nested = isNested(c);
+    return (
+      <li key={c.id} className="conv-item" data-running={ownRunning(c) || undefined} data-sub={nested || undefined}>
+        <a className="thread-row conv-row" href={recordHref(c.id)}>
+          <span className="conv-row-icon" aria-hidden="true">
+            <ConversationState conversation={c} compact />
+          </span>
+          <span className="thread-row-main">
+            {nested ? (
+              // Its conversation is the row above: the agent's name stands for the title and the
+              // reference, which a screen reader still hears.
+              <span className="thread-row-top">
+                <strong className="thread-row-name conv-row-agent">
+                  <Ltr value={threadName(c)} />
+                </strong>
+                <span className="visually-hidden" dir="auto">
+                  {c.title || t("history.untitled")}
+                </span>
+                <span className="thread-row-activity conv-row-meta">
+                  <span className="thread-row-state">{stateWord(t, shownState(c))}</span>
+                  <span className="conv-row-observed">{stateObserved(t, c, i18n.language, now)}</span>
+                  <CopyTag worktree={c.worktree} />
+                </span>
+                {age(c)}
+              </span>
+            ) : (
+              <>
+                <span className="thread-row-top">
+                  {/* 011 T031: its thread's reference in its conversation, when it has one. */}
+                  {c.ref && (
+                    <span className="conv-row-ref">
+                      <Ltr value={c.ref} />
+                    </span>
+                  )}
+                  <strong className="thread-row-name conv-row-title" dir="auto">
+                    {c.title || t("history.untitled")}
+                  </strong>
+                  {age(c)}
+                </span>
+                <span className="thread-row-activity conv-row-meta">
+                  <span className="thread-row-state">{stateWord(t, shownState(c))}</span>
+                  <span className="conv-row-observed">{stateObserved(t, c, i18n.language, now)}</span>
+                  {thread === null && (
+                    <span className="conv-row-with">
+                      <With member={c.member} />
+                    </span>
+                  )}
+                  <CopyTag worktree={c.worktree} />
+                  {c.former_member && <span className="conv-tag">{t("history.former_member")}</span>}
+                  {/* 013 FR-030: how its conversation ended, while closed or archived. */}
+                  {c.ticket_outcome && <span className="conv-tag conv-outcome">{t(...outcomeKey({ value: c.ticket_outcome, days: c.ticket_outcome_days ?? null }))}</span>}
+                </span>
+              </>
+            )}
+          </span>
+        </a>
+        <ConversationMenu conversation={c.own ? { ...c, ...c.own } : c} onChanged={replace} quiet />
+      </li>
+    );
+  };
 
   // In the project view a removed member's conversations are listed apart, never dropped.
   const current = thread === null ? (items ?? []).filter((c) => !c.former_member) : (items ?? []);
@@ -272,7 +339,7 @@ export function ConversationList({ thread }: { thread: string | null }) {
           <p className="empty">{t("history.empty")}</p>
         ) : (
           <>
-            <DateGroups items={current} now={now} idPrefix="history" renderItem={row} />
+            <DateGroups items={thread === null ? together(current) : current} now={now} idPrefix="history" renderItem={row} />
             {removed.length > 0 && (
               <section className="date-group" aria-labelledby="history-former">
                 <h2 className="threads-heading date-group-heading" id="history-former">

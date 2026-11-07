@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, type AgentRequestItem, type NeedsYouItem } from "../api";
+import type { AgentRequestItem, NeedsYouItem } from "../api";
 import { Icon } from "../components/Icon";
 import { Ltr } from "../components/Ltr";
 import { Modal } from "../components/Modal";
@@ -14,6 +14,7 @@ import { useLayout } from "./layout";
 import { entryId, kindKey, queueOf, type QueueEntry } from "./Queue";
 import { QueueDetail } from "./QueueDetail";
 import { closeItem, openItem, useItem } from "./router";
+import { cardTerminal } from "./terminal/terminalRoutes";
 import { TerminalSheet } from "./TerminalSheet";
 import { active, agentOf } from "./tickets";
 
@@ -212,37 +213,13 @@ function ItemTerminal({
 }) {
   const { t } = useTranslation();
   const ready = item.terminal_state === "ready";
-  const src = `/term/${encodeURIComponent(item.card)}/`;
-  // Checked before it is shown, so a failure reads as a sentence (as TerminalHost does).
-  const [check, setCheck] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (!ready) return;
-    let live = true;
-    fetch(src, { credentials: "same-origin" }).then(
-      (r) => live && setCheck(r.ok),
-      () => live && setCheck(false),
-    );
-    return () => {
-      live = false;
-    };
-  }, [src, ready]);
-  const notice = !ready
-    ? t(`terminal.${item.terminal_state ?? "off"}`, {
-        defaultValue: t("terminal.off"),
-      })
-    : check === false
-      ? t("terminal.unavailable")
-      : check === null
-        ? t("terminal.opening")
-        : null;
+  const notice = !ready ? t("terminal.off") : null;
   return (
     <TerminalSheet
       title={t("terminal.frame_title", { name })}
       label={t("terminal.title")}
-      src={src}
+      terminal={cardTerminal(item.card)}
       notice={notice}
-      alert={ready && check === false}
-      leaveScroll={() => api.leaveScroll(item.card)}
       onClose={onClose}
     />
   );

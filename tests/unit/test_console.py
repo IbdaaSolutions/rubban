@@ -510,8 +510,8 @@ def test_the_lockdown_check_fails_without_the_lockdown(
             if select.select([fd], [], [], 0.1)[0]:
                 os.read(fd, 4096)
     os.kill(pid, signal.SIGKILL)
+    os.close(fd)  # first: a killed child can wait on its terminal's unread output
     os.waitpid(pid, 0)
-    os.close(fd)
     assert marker.exists()
 
 

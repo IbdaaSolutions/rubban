@@ -27,10 +27,23 @@
   font-weight: 700;
 }
 
-/* --- frame: the header, a strong ink rule under it -------------------------------------------- */
+/* --- frame: the sidebar and the session's head, a strong ink rule beside and under them ----- */
 
-:root[data-comic] .header {
+:root[data-comic] .sidebar {
+  border-inline-end: var(--comic-edge);
+}
+
+:root[data-comic] .page-bar {
   border-block-end: var(--comic-edge);
+}
+
+:root[data-comic] .thread .thread-head {
+  box-shadow: inset 0 -2px 0 var(--ink);
+}
+
+:root[data-comic] .state-panel {
+  border: var(--comic-edge);
+  box-shadow: var(--card-shadow);
 }
 
 /* --- controls ------------------------------------------------------------------------------- */
@@ -79,6 +92,15 @@
 
 :root[data-comic] :is(.message-body, .tile, .deck-roster, .band-item a) {
   border: var(--comic-edge);
+}
+
+:root[data-comic] .side-row.is-selected {
+  box-shadow: inset 0 0 0 2px var(--ink), 2px 2px 0 var(--comic-shadow-color);
+}
+
+:root[data-comic] :is(.project-card > section, .queue-item, .home-tile, .home-reply-list) {
+  border: var(--comic-edge);
+  box-shadow: var(--card-shadow);
 }
 
 :root[data-comic] :is(.menu-panel, .picker, .sheet, .bottom-sheet) {

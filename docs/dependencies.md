@@ -78,6 +78,21 @@ Python files in the app's `site-packages`; you can substitute your own version o
 | remark-gfm | 4.0.1 | MIT (tables and task lists for react-markdown) |
 | @fontsource/ibm-plex-sans | 5.3.0 | OFL-1.1 (font files) |
 | @fontsource/ibm-plex-sans-arabic | 5.3.0 | OFL-1.1 (font files) |
+| @xterm/xterm | 6.0.0 | MIT (the board's terminal, 016; loaded only when a terminal opens) |
+| @xterm/addon-fit | 0.11.0 | MIT |
+| @xterm/addon-webgl | 0.19.0 | MIT |
+| @xterm/addon-unicode-graphemes | 0.4.0 | MIT |
+| Symbols Nerd Font Mono, a subset (a file in the repository, not a package) | Nerd Fonts 3.5.1 | MIT file from the release, glyphs by source: MIT, CC BY 4.0 (Font Awesome), Apache-2.0 (Material Design Icons), Powerline's free licence; see below |
+
+The xterm versions are the latest on npm's `latest` tag and their licences were read from the
+installed packages on 2026-11-04. Only betas are newer.
+
+**The symbols font.** `board/src/app/terminal/fonts/symbols-nerd-font-mono-subset.woff2`: 772 code
+points, 85 KB, fetched when a terminal first opens (FR-012). The release archive's
+`LICENSE` file, MIT, sits beside it. Upstream's `license-audit.md` gives each glyph source its own
+licence, so `fonts/NOTICE.md` there lists the sources this subset uses. Font Awesome's CC BY 4.0
+requires attribution and Material Design Icons' Apache-2.0 requires its notice, so both belong in
+the third-party notices due with the licence choice (D-02).
 
 The OFL-1.1 fonts ship inside the built board, so a release must include their licence text in
 the repository's third-party notices (see [design/README.md](design/README.md)). There is no

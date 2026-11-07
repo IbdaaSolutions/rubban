@@ -128,12 +128,9 @@ def launch_path(board: Board, launch: repo.Launch, ws: cfg.Workspace | None) -> 
 
 def session_control(board: Board, launch: repo.Launch, card: Card) -> tuple[str, str | None]:
     """The session control a surface offers (Principle VI): the web terminal's state (``off`` by
-    configuration, ``missing`` when enabled but ttyd is not installed: FR-050, FR-068) and the
-    session's own Remote Control link while its latest hook says it is on. Never a command."""
-    terminal_state = (
-        "ready" if board.terminal and board.terminal.available
-        else "missing" if board.terminal else "off"
-    )  # fmt: skip
+    configuration: FR-050, FR-068) and the session's own Remote Control link while its latest hook
+    says it is on. Never a command."""
+    terminal_state = "ready" if board.terminal else "off"
     rc = board.remote.state(launch.id)
     on = card.lane.value != "offline" and rc.state == "on" and rc.url is not None
     return terminal_state, rc.url if on else None
@@ -209,9 +206,10 @@ def card_json(
         not waiting and repo.pending_request(board.conn, launch.id) is not None
     )
     version = board.claude_version()
-    terminal_ok = bool(board.terminal and board.terminal.available)
-    # "off" by configuration, "missing" when enabled but ttyd is not installed (FR-050, FR-068).
-    terminal_state = "ready" if terminal_ok else ("missing" if board.terminal else "off")
+    terminal_ok = board.terminal is not None
+    # "off" by configuration (FR-050, FR-068). A tmux that cannot be reached is the socket's own
+    # answer when it is opened (1011), so a card never says "ready" from a guess about the host.
+    terminal_state = "ready" if terminal_ok else "off"
     return {
         "id": launch.id,
         "name": launch.name,
