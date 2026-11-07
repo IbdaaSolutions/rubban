@@ -163,7 +163,8 @@ def last_resumable(
     claude_version: tuple[int, ...] | None,
 ) -> str | None:
     """The member's (None: the lead's) most recently active stopped conversation in its own
-    folder that ``resumable.check`` reports as available; None when there is none."""
+    folder, in an open ticket, that ``resumable.check`` reports as available; None when there
+    is none. A closed or archived ticket's thread is never resumed by a start."""
     page = repo.list_conversations(
         conn, workspaces=[ws.name], member=member, lead_only=member is None, states=["stopped"]
     )
@@ -175,6 +176,9 @@ def last_resumable(
         )  # fmt: skip
         items += page.items
     for c in sorted(items, key=lambda c: (c.last_activity_at, c.id), reverse=True):
+        t = repo.get_ticket(conn, c.ticket_id) if c.ticket_id else None
+        if t is not None and t.state != "open":
+            continue
         if c.worktree is None and resumable.check(c, claude_version).value == "available":
             return c.id
     return None

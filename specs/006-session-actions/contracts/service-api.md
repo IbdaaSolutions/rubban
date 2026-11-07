@@ -85,7 +85,8 @@ result codes; success is 202 `{outcome: "sent"}`). `/compact` with anything else
 - 202 `{outcome: "restarted", card: <new launch id>}`.
 - 409 `waiting_on_me`, `not_running`, `not_resumable` (`reason`), `launch_busy`, and any
   resume preflight code (`board_start_disabled`, `unknown_member`, `missing_path`,
-  `worktrees_not_enabled`, `unsupported`, `archived`); nothing is stopped for any of these.
+  `worktrees_not_enabled`, `unsupported`, `archived`, `ticket_closed`); nothing is stopped
+  for any of these.
 - 409 `restart_failed` (`code`): stopped, but the relaunch failed; the conversation is
   resumable.
 - 400 `bad_request`.

@@ -428,6 +428,8 @@ def ticket_request_agent(
         return
     if member is None or ws.member(member) is None:
         _refuse("unknown_member", Exit.USAGE)
+    if t.state != "open":  # nothing joins a closed conversation, so nothing is asked
+        _refuse("ticket_closed", Exit.CONFLICT)
     address = _address_of(conn, t, member)
     if address is not None:
         _line("joined", address)

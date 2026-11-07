@@ -21,6 +21,7 @@ from rubban.cli import app
 from rubban.cli import conversation as cli_conv
 from rubban.config import models as cfg
 from rubban.launch import conversation as conv
+from rubban.launch import project as project_mod
 from rubban.launch import resumable, tmux
 from rubban.messages import msg
 from rubban.service import runner
@@ -630,6 +631,31 @@ def test_request_agent_is_for_the_lead_and_waits_for_the_user(
     member = next(lch for lch in repo.active_launches(conn, "demo") if lch.member == "api")
     assert as_session(_as_session(member.id), "request-agent", "web")[0] == 3
     assert as_session(_as_session(member.id), "roster")[0] == 3
+
+
+def test_a_closed_conversation_is_never_resumed_and_takes_no_requests(
+    locs: paths.Locations, ws: cfg.Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Closing ends the lead's pending requests; a start never resumes the closed thread and a
+    resume is refused, so the lead never goes on asking for agents that nothing can start."""
+    assert ticket("new")[0] == 0
+    conn = db.connect(locs.database)
+    lead = next(lch for lch in repo.active_launches(conn, "demo") if lch.kind == "lead_session")
+    env = _as_session(lead.id)
+    code, out = as_session(env, "request-agent", "api", "--wait", "0")
+    assert code == 0 and out.startswith("pending "), out
+    request = out.split()[1]
+    current = repo.current_session(conn, lead.id)
+    assert current is not None
+    assert ticket("close", "1", "--yes")[0] == 0
+    assert repo.get_agent_request(conn, request).state == "expired"  # type: ignore[union-attr]
+    assert request not in ticket("requests")[1]
+    assert repo.get_conversation(conn, current[0]).state == "stopped"  # type: ignore[union-attr]
+    monkeypatch.setattr(resumable, "check", lambda c, v: resumable.Resumable("available", None))
+    assert project_mod.last_resumable(conn, ws, None, None) != current[0]
+    with pytest.raises(conv.LaunchRefusedError) as refused:
+        conv.resume(locs, conn, ws, current[0], origin="cli")
+    assert refused.value.code == "ticket_closed"
 
 
 def test_013_suggest_close_is_the_leads_and_closes_nothing(

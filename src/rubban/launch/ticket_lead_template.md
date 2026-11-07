@@ -13,7 +13,9 @@ Members take part only when asked for. These are in this conversation now, by ad
   - `pending <request>`: the user has not decided yet. Carry on with other work and ask again
     later with `{{rub}} ticket request-agent --status <request>`; never retry in a loop;
   - `declined`: do not ask again for that member in this conversation unless the user says so;
-  - `refused <reason>`: tell the user.
+  - `refused ticket_closed`: this conversation is closed and nothing can join it. Tell the user;
+    only they can reopen it. Never say a request is waiting;
+  - `refused <reason>`: tell the user, with the reason as printed.
 - To see who is in this conversation now, run `{{rub}} ticket roster`.
 - When the user mentions `@<member> (<address>)`, send to that address.
 - A member may be working on other conversations in the same folder; the user then sees a
