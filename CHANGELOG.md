@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.1](https://github.com/IbdaaSolutions/rubban/compare/v0.1.0...v0.1.1) (2026-11-07)
+
+
+### Features
+
+* **board:** Overview at the sidebar's top, tree lines for nested agents ([a11fa7b](https://github.com/IbdaaSolutions/rubban/commit/a11fa7b542ccc834bce2bb85f0ee3807ad735824))
+* **board:** quiet layout and solid terminals ([3e51cc7](https://github.com/IbdaaSolutions/rubban/commit/3e51cc7e44a49822d4a386244f8bfd874d8a8c7d))
+* **board:** quiet layout and solid terminals ([7a3dbdf](https://github.com/IbdaaSolutions/rubban/commit/7a3dbdf5538808e09cb75338bb399e2e2ea37da6))
+* **board:** richer Overview, clearer conversation states, lifted sidebar ([c205c2d](https://github.com/IbdaaSolutions/rubban/commit/c205c2da2468b409ed77ee07636d72a1c578f4fc))
+
 ## [0.1.0](https://github.com/IbdaaSolutions/rubban/compare/v0.1.0...v0.1.0) (2026-11-04)
 
 
