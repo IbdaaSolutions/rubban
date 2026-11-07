@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.2](https://github.com/IbdaaSolutions/rubban/compare/v0.1.1...v0.1.2) (2026-11-07)
+
+
+### Bug fixes
+
+* never resume or bring agents into a closed conversation ([59cff8b](https://github.com/IbdaaSolutions/rubban/commit/59cff8bbc001ad3fe310b51a2d92b77339dcf19e))
+* never resume or bring agents into a closed conversation ([165aa11](https://github.com/IbdaaSolutions/rubban/commit/165aa11abf888c56e645dd7f5bf119e225585113))
+
+
+### Documentation
+
+* screenshots of the quiet board ([8a22174](https://github.com/IbdaaSolutions/rubban/commit/8a221744cbd34af260ac20ba0fbfd81f5effa15c))
+* screenshots of the quiet board ([d00cea6](https://github.com/IbdaaSolutions/rubban/commit/d00cea65b9a5cf1aba3315f2dcac412b8c2530d8))
+
 ## [0.1.1](https://github.com/IbdaaSolutions/rubban/compare/v0.1.0...v0.1.1) (2026-11-07)
 
 
