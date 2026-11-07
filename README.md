@@ -512,4 +512,5 @@ See [CLAUDE.md](CLAUDE.md) for contributor rules.
 
 ## Licence
 
-Not yet chosen. Until a licence file is added, no licence is granted.
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Copyright 2026 Ibdaa Solutions; <!-- private-data: allow -->
+created by Abdulkareem H. Ali.
