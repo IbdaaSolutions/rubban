@@ -4,7 +4,7 @@ Constitution X: every dependency must be licence-compatible with open-source pub
 its licence recorded. This file is that record. Change it in the same change as
 `pyproject.toml` or `board/package.json`.
 
-Rubban's own licence is not chosen yet (D-02, `TODO(LICENSE)`).
+Rubban's own licence is Apache-2.0 (D-02, [LICENSE](../LICENSE), [NOTICE](../NOTICE)).
 
 **How these were read:** MEASURED on 2026-10-20 from the installed packages' own metadata.
 Python packages: `License-Expression`, `License` or their licence classifiers, read with
@@ -96,7 +96,7 @@ the third-party notices due with the licence choice (D-02).
 
 The OFL-1.1 fonts ship inside the built board, so a release must include their licence text in
 the repository's third-party notices (see [design/README.md](design/README.md)). There is no
-notices file yet. It is due with the licence choice (D-02).
+notices file yet. It is now due, before the first public release (D-02).
 
 ## Board: development only
 

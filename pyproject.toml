@@ -4,7 +4,7 @@ version = "0.1.1"
 description = "Coordinate several Claude Code sessions, one per repo, from one lead conversation and a live board."
 readme = "README.md"
 requires-python = ">=3.14"
-# License: TODO(LICENSE) — permissive, no-warranty licence to be chosen before publishing.
+license = "Apache-2.0"
 dependencies = [
     "typer==0.27.3",
     "rich==15.0.0",
