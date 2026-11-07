@@ -3745,6 +3745,7 @@ def set_ticket_state(
         if t.state == "open":
             dismiss_suggestion(conn, ticket_id, reason="taken" if suggestion_taken else "closed",
                                source=source, user_id=user_id)  # fmt: skip
+            _end_agent_requests(conn, ticket_id, at, source, user_id)  # nothing can join it now
             if t.outcome is None and not outcome_follows:
                 conn.execute(
                     "UPDATE ticket SET outcome = 'not_recorded', outcome_source = ?,"
@@ -4108,6 +4109,21 @@ def pending_agent_requests(conn: sqlite3.Connection, workspace: str) -> list[Age
         (workspace,),
     ).fetchall()
     return [_request(r) for r in rows]
+
+
+def _end_agent_requests(
+    conn: sqlite3.Connection, ticket_id: str, at: str, source: str, user_id: str | None
+) -> None:
+    """A ticket leaving ``open`` ends its pending requests: approving one could start nothing."""
+    rows = conn.execute(
+        "UPDATE agent_request SET state = 'expired', decided_at = ? WHERE ticket_id = ?"
+        " AND state = 'pending' RETURNING id, agent",
+        (at, ticket_id),
+    ).fetchall()
+    for r in rows:
+        add_ticket_event(conn, ticket_id, "request_expired", source, agent=r["agent"],
+                         user_id=user_id, detail={"request": r["id"], "reason": "closed"},
+                         at=at)  # fmt: skip
 
 
 def expire_agent_requests(conn: sqlite3.Connection, at: str | None = None) -> int:

@@ -307,6 +307,8 @@
     "bad_outcome": "Choose how it ended: Done, Dropped or Replaced by.",
     "note_too_long": "A note may be at most 500 characters.",
     "replaced_by_invalid": "Choose another conversation of this project: a conversation cannot be replaced by itself or by one in another project.",
+    "request_not_pending": "This request has already been answered, or it has ended.",
+    "ticket_closed": "This conversation is closed. Reopen it from All conversations first.",
     "not_closed": "This conversation is open. How it ended can be set once it is closed."
   },
   "composer": {

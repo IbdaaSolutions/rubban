@@ -10892,6 +10892,18 @@
         "note": "Changed (013 review): replaced by worded as حلّت محلّها (استُبدلت بـ reads the reverse). Unconfirmed."
       },
       {
+        "key": "board:errors.request_not_pending",
+        "ar": "أُجيب عن هذا الطلب من قبل، أو انتهى.",
+        "en": "This request has already been answered, or it has ended.",
+        "note": "Card of the Lead's request to bring an agent in, on Approve or Decline when the request was already decided elsewhere, expired after 30 minutes, or ended because its conversation was closed. الطلب as in request.* and queue.title.agent_request; first clause reuses the wording of answer.result.already_answered (أُجيب عن هذا الطلب من قبل). انتهى agrees with الطلب. New (closed-conversation fixes). Unconfirmed."
+      },
+      {
+        "key": "board:errors.ticket_closed",
+        "ar": "هذه المحادثة مغلقة. أعد فتحها أولًا من «كل المحادثات».",
+        "en": "This conversation is closed. Reopen it from All conversations first.",
+        "note": "Shown when an action (approving the Lead's request to bring an agent in, resuming a thread) is refused because the conversation is closed. Same tone and terms as cli:conv.refused.ticket_closed, pointing to the board page history.title_all (كل المحادثات) in guillemets like other UI names. New (closed-conversation fixes). Unconfirmed."
+      },
+      {
         "key": "board:errors.not_closed",
         "ar": "هذه المحادثة مفتوحة. يمكن تحديد كيف انتهت بعد إغلاقها.",
         "en": "This conversation is open. How it ended can be set once it is closed.",

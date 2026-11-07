@@ -1232,6 +1232,9 @@ def resume_preflight(
         raise LaunchRefusedError("running")
     if c.state == "archived":
         raise LaunchRefusedError("archived")
+    t = repo.get_ticket(conn, c.ticket_id) if c.ticket_id else None
+    if t is not None and t.state != "open":  # a closed conversation is reopened first
+        raise LaunchRefusedError("ticket_closed")
     _check_resumable(c, allow_unknown)
     if c.member is not None:  # the lead's folder is Rubban's own, made at launch
         member = _member(ws, c.member)
