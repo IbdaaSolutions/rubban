@@ -13,14 +13,15 @@ Rubban is a personal, local-first tool. It does not replace Claude Code. It star
 These are taken from the demo service (`tests/fixtures/board_demo.py`), whose sessions are
 stand-ins that give canned replies.
 
-![A conversation on the board](docs/screenshots/conversation.png)
+![A project on the board](docs/screenshots/project.png)
 
-A conversation (HA-3): the lead's thread, the agents taking part, and what needs you.
+A project (harbour): the lead's conversation beside what needs you and the team's cards, with
+the sidebar of what needs you, spaces, conversations and their agents.
 
-![The open conversations, dark theme](docs/screenshots/conversations-dark.png)
+![A conversation, dark theme](docs/screenshots/conversation-dark.png)
 
-The open conversations beside the lead's thread, in the dark theme with the Pop palette and
-Comic style.
+A conversation (HA-3) with the lead, in the dark theme: one thin session head, the conversation
+and terminal switch, and the request from site that needs you.
 
 ![The rub console docked in the board](docs/screenshots/console-browser.png)
 
