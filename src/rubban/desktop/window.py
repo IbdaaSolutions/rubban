@@ -49,6 +49,37 @@ WEBVIEW_WORDS: dict[str, str] = {
     "cocoa.menu.selectAll": "select_all",
 }
 START_WAIT = 30.0  # seconds to wait for a starting server to record its address
+# Right-click items that would take the window off the board, or open the inspector. pywebview
+# removes every item instead, so a reply could be selected but not copied from the menu
+# (MEASURED, pywebview 6.2.1: only macOS's own Services entry was left). Names from WebKit's
+# WKMenuItemIdentifier strings in macOS 27.
+_MENU_DROP = frozenset(
+    f"WKMenuItemIdentifier{name}"
+    for name in (
+        "GoBack", "GoForward", "Reload", "InspectElement", "OpenLink", "OpenLinkInNewWindow",
+        "OpenImageInNewWindow", "OpenFrameInNewWindow", "OpenMediaInNewWindow",
+        "DownloadImage", "DownloadLinkedFile", "DownloadMedia",
+    )
+)  # fmt: skip
+
+
+def _tidy_menu(menu: Any) -> None:
+    """Drop the items above, then any separator left leading, trailing or doubled."""
+    for i in reversed(range(menu.numberOfItems())):
+        if menu.itemAtIndex_(i).identifier() in _MENU_DROP:
+            menu.removeItemAtIndex_(i)
+    drop: list[int] = []
+    last_kept_separator = True  # a separator at the top goes too
+    for i in range(menu.numberOfItems()):
+        separator = bool(menu.itemAtIndex_(i).isSeparatorItem())
+        if separator and last_kept_separator:
+            drop.append(i)
+        else:
+            last_kept_separator = separator
+    if last_kept_separator and menu.numberOfItems() > len(drop):
+        drop.append(max(set(range(menu.numberOfItems())) - set(drop)))  # the trailing one
+    for i in sorted(drop, reverse=True):
+        menu.removeItemAtIndex_(i)
 
 
 class AppWindow:
@@ -172,7 +203,8 @@ class AppWindow:
     # --- the application -----------------------------------------------------------------------
 
     def _hook_app(self) -> None:
-        """⌘Q quits instead of hiding; opening the app again (Finder, Dock) shows the window."""
+        """⌘Q quits instead of hiding; opening the app again (Finder, Dock) shows the window; a
+        right-click keeps Copy and the like (``_MENU_DROP``)."""
         delegate = cocoa.BrowserView.AppDelegate
         should_terminate = delegate.applicationShouldTerminate_
         me = self
@@ -185,6 +217,10 @@ class AppWindow:
             threading.Thread(target=me.show_board, daemon=True).start()
             return True
 
+        def willOpenMenu_withEvent_(self: Any, menu: Any, event: Any) -> None:
+            _tidy_menu(menu)  # Copy, Look Up and the rest stay (see _MENU_DROP)
+
+        cocoa.BrowserView.WebKitHost.willOpenMenu_withEvent_ = willOpenMenu_withEvent_
         delegate.applicationShouldTerminate_ = applicationShouldTerminate_
         delegate.applicationShouldHandleReopen_hasVisibleWindows_ = (
             applicationShouldHandleReopen_hasVisibleWindows_
