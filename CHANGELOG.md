@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.3](https://github.com/IbdaaSolutions/rubban/compare/v0.1.2...v0.1.3) (2026-11-15)
+
+
+### Bug fixes
+
+* keep Copy in the desktop right-click menu and stop the board scrolling off ([206fcd8](https://github.com/IbdaaSolutions/rubban/commit/206fcd83ad504b5cf48bef3b9055dfa461f0abc0))
+* keep Copy in the desktop right-click menu and stop the board scrolling off ([964a371](https://github.com/IbdaaSolutions/rubban/commit/964a371f52076b04d283a6eb0d9afa4e9691d620))
+
 ## [0.1.2](https://github.com/IbdaaSolutions/rubban/compare/v0.1.1...v0.1.2) (2026-11-07)
 
 
