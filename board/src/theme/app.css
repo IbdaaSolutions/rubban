@@ -327,7 +327,7 @@ textarea {
 
 .shell {
   block-size: 100dvh;
-  overflow: hidden; /* panes scroll on their own; the page never does */
+  overflow: clip; /* panes scroll on their own; the page never does, not even by a selection */
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
@@ -1152,7 +1152,7 @@ html[dir="rtl"] .ext {
 
 .messages-wrap {
   flex: 1;
-  min-block-size: 0;
+  min-block-size: min(12rem, 40%);
   position: relative;
 }
 
@@ -4005,9 +4005,18 @@ html[dir="rtl"] .drawer[open] {
   }
 }
 
-/* what is too tall scrolls inside the main area */
+/* What is too tall scrolls inside the main area. Clipped, never hidden: a hidden box still scrolls
+   for a text selection dragged past its edge, a focus or a scrollIntoView, and then the head goes
+   off the top with a blank band under the message box (MEASURED: 44 px, the head's height). */
 .workspace > .main {
-  overflow: hidden;
+  overflow: clip;
+}
+
+/* A conversation whose blocks above the record (actions, the plan, the timeline) are taller than
+   the screen scrolls in its own right, and the record keeps a share: without them the record was
+   squeezed to nothing and only a focus, by scrolling the main area, could reach what lay below. */
+.workspace > .main > .thread {
+  overflow-y: auto;
 }
 
 /* phones: a waiting permission card scrolls within its share of the screen, so the record and
