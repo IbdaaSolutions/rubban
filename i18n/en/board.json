@@ -1586,6 +1586,7 @@
     },
     "download": "Download",
     "new_tab": "Open in new tab",
+    "expand": "Expand",
     "open_local": "Open on this computer",
     "opened_local": "Opened on this computer.",
     "no_preview": "This file can't be shown here. Download it or open it in a new tab.",
