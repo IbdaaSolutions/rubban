@@ -38,7 +38,10 @@ from rubban.hookfwd import BRIDGE_ENV
 TAG_WS = "@rubban_workspace"
 TAG_MEMBER = "@rubban_member"
 CLAUDE_WINDOW = "claude"
-_SEP = "\x1f"  # unit separator: safe delimiter for tmux format output
+# Between fields of tmux format output. Printable on purpose: tmux 3.7 prints every control
+# character in a format (the unit separator, a tab) as "_", which ran all the fields together.
+# No session, window or tag value Rubban sets can hold it (slugs, numbers, ``TA-16``-style names).
+_SEP = "|~|"
 PARTNER_SOCKET = "rubban-partner"  # the partner shells' own server (``tmux -L``)
 CONSOLE_SOCKET = "rubban-console"  # the rub consoles' own server (009)
 CONSOLE_WINDOW = "console"

@@ -9,7 +9,7 @@ import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
 import { fireEvent, waitFor } from "@testing-library/react";
 
-import { ApiError, setCsrf, uploadAttachment, type CardData, type TicketDetail, type UsageReport, type ConversationItem, type Prompt, type RoomMessage } from "../../src/api";
+import { ApiError, connectLive, LIVE_SILENCE_MS, setCsrf, uploadAttachment, type CardData, type TicketDetail, type UsageReport, type ConversationItem, type Prompt, type RoomMessage } from "../../src/api";
 import { MAX_ATTACHMENTS, planChips, readyIds, sendState, type Chip } from "../../src/app/Attachments";
 import { insertAtCaret, orderPrompts } from "../../src/app/SavedPrompts";
 import { ConversationActions, destination, followWhenRunning } from "../../src/app/ConversationActions";
@@ -3099,4 +3099,58 @@ test("the terminal answers none of a program's queries, though xterm would", asy
   };
   expect(await answers(false)).not.toBe("");
   expect(await answers(true)).toBe("");
+});
+
+test("a live feed that goes quiet is replaced, so a dead connection never leaves the board stale", () => {
+  vi.useFakeTimers();
+  class FakeSocket {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static made: FakeSocket[] = [];
+    readyState = 0;
+    onopen: (() => void) | null = null;
+    onmessage: ((e: { data: string }) => void) | null = null;
+    onclose: ((e: { code: number }) => void) | null = null;
+    constructor() {
+      FakeSocket.made.push(this);
+    }
+    up() {
+      this.readyState = 1;
+      this.onopen?.();
+    }
+    say() {
+      this.onmessage?.({ data: JSON.stringify({ type: "unchanged" }) });
+    }
+    send() {}
+    close() {
+      this.readyState = 3;
+    }
+  }
+  vi.stubGlobal("WebSocket", FakeSocket);
+  const socket = (i: number): FakeSocket => {
+    const found = FakeSocket.made[i];
+    if (!found) throw new Error(`no socket ${i}`);
+    return found;
+  };
+  const states: boolean[] = [];
+  const live = connectLive(() => undefined, (up) => states.push(up));
+  try {
+    socket(0).up();
+    for (let i = 0; i < 6; i++) {
+      vi.advanceTimersByTime(10_000);
+      socket(0).say(); // the service's regular messages keep it
+    }
+    expect(FakeSocket.made).toHaveLength(1);
+    vi.advanceTimersByTime(LIVE_SILENCE_MS + 5_000); // silence: the connection died unseen
+    expect(FakeSocket.made).toHaveLength(2);
+    expect(states).toEqual([true, false]); // said offline, and a fresh feed is on its way
+    socket(1).up();
+    vi.advanceTimersByTime(16_000);
+    window.dispatchEvent(new Event("rubban:service-reached")); // a terminal got through: checked now
+    expect(FakeSocket.made).toHaveLength(3);
+  } finally {
+    live.stop();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });

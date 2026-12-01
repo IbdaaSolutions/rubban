@@ -1798,6 +1798,15 @@ export interface LiveConnection {
 
 /** Live feed with reconnect. Never queues actions: while disconnected the UI says so (XII).
  *  onOpen runs on every (re)connect, so the viewer can say again which project it views. */
+/** Both services send the live feed something at least every 10 s. A socket that has said nothing
+ *  for this long is dead even if the browser still calls it open: after a sleep, a network change
+ *  or a dropped remote link, TCP can lose the connection without telling either end, and the board
+ *  would sit "online" while every update after that is lost. */
+export const LIVE_SILENCE_MS = 35_000;
+/** Back in view, back online, or a terminal just reached the service: a feed quiet this long is
+ *  replaced at once rather than after the full silence. */
+export const LIVE_STALE_ON_RETURN_MS = 15_000;
+
 export function connectLive(
   onMessage: (m: LiveMessage) => void,
   onState: (online: boolean) => void,
@@ -1807,6 +1816,7 @@ export function connectLive(
   let stopped = false;
   let retry = 1000;
   let timer: number | undefined;
+  let heard = 0; // when the current socket last said anything (or began to connect)
 
   const connected = () => socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING;
   const retryLater = () => {
@@ -1819,12 +1829,17 @@ export function connectLive(
     if (stopped) return;
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     socket = new WebSocket(`${proto}//${location.host}/api/v1/live`);
+    heard = Date.now();
     socket.onopen = () => {
       retry = 1000;
+      heard = Date.now();
       onState(true);
       onOpen(send);
     };
-    socket.onmessage = (e) => onMessage(JSON.parse(String(e.data)) as LiveMessage);
+    socket.onmessage = (e) => {
+      heard = Date.now();
+      onMessage(JSON.parse(String(e.data)) as LiveMessage);
+    };
     socket.onclose = (e) => {
       onState(false);
       if (stopped) return;
@@ -1848,10 +1863,37 @@ export function connectLive(
   const send = (message: Record<string, unknown>) => {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   };
+  // A silent socket (open or still connecting) is dropped without waiting for its close, which a
+  // dead connection may never deliver, and a new one opened: its snapshot brings the board up to date.
+  const replaceIfSilent = (limit: number) => {
+    if (stopped || !connected() || Date.now() - heard <= limit) return;
+    const old = socket;
+    socket = null;
+    if (old) {
+      old.onopen = old.onmessage = old.onclose = null;
+      try {
+        old.close();
+      } catch {
+        // already closing
+      }
+    }
+    onState(false);
+    window.clearTimeout(timer);
+    open();
+  };
+  const watchdog = window.setInterval(() => replaceIfSilent(LIVE_SILENCE_MS), 5000);
+  const returned = () => {
+    if (document.visibilityState !== "hidden") replaceIfSilent(LIVE_STALE_ON_RETURN_MS);
+  };
+  window.addEventListener("focus", returned);
+  window.addEventListener("online", returned);
+  document.addEventListener("visibilitychange", returned);
   // A terminal has just got through: the service is there, so a waiting retry goes now, and "Reconnecting"
-  // ends with the feed really back rather than up to 15 s later.
+  // ends with the feed really back rather than up to 15 s later. A feed that claims to be open but
+  // has gone quiet is replaced: the terminal working while the conversation stays still was that.
   const reached = () => {
-    if (stopped || connected()) return;
+    if (stopped) return;
+    if (connected()) return replaceIfSilent(LIVE_STALE_ON_RETURN_MS); // open, but maybe dead
     window.clearTimeout(timer);
     open();
   };
@@ -1862,6 +1904,10 @@ export function connectLive(
     stop: () => {
       stopped = true;
       window.removeEventListener("rubban:service-reached", reached);
+      window.removeEventListener("focus", returned);
+      window.removeEventListener("online", returned);
+      document.removeEventListener("visibilitychange", returned);
+      window.clearInterval(watchdog);
       if (timer !== undefined) window.clearTimeout(timer);
       socket?.close();
     },
