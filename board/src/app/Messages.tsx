@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
@@ -33,18 +33,35 @@ export function Messages({
   const list = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const [unseen, setUnseen] = useState(0);
-  const last = messages.at(-1)?.id;
+  const newest = messages.at(-1);
+  const last = newest?.id;
+  const lastMine = newest?.mine === true;
+  const first = useRef(true);
 
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
-    if (atBottom.current) el.scrollTop = el.scrollHeight;
-    else setUnseen((n) => n + 1);
-  }, [last]);
+    // What you just sent is always shown, wherever the view was.
+    if (atBottom.current || first.current || lastMine) {
+      atBottom.current = true;
+      el.scrollTop = el.scrollHeight;
+      setUnseen(0);
+    } else setUnseen((n) => n + 1);
+    first.current = false;
+  }, [last, lastMine]);
 
+  // Content that settles later (formatted replies, file chips, images) or a message box that
+  // changes height moves the end: a view that was at the bottom stays there.
   useEffect(() => {
-    const el = list.current; // a new conversation opens at its newest message
-    if (el) el.scrollTop = el.scrollHeight;
+    const el = list.current;
+    const inner = el?.firstElementChild;
+    if (!el || !inner || typeof ResizeObserver === "undefined") return;
+    const pin = new ResizeObserver(() => {
+      if (atBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    pin.observe(el);
+    pin.observe(inner);
+    return () => pin.disconnect();
   }, []);
 
   const onScroll = () => {
@@ -166,7 +183,9 @@ export function titleProposal(text: string): { before: string; line: string; tit
   return { before: lines.slice(0, i).join("\n"), line, title: m[1] };
 }
 
-function ReplyText({ text }: { text: string }) {
+// Memoised on the text: every live update hands the thread a fresh array, and parsing every
+// reply's Markdown again on each one made long conversations stutter.
+const ReplyText = memo(function ReplyText({ text }: { text: string }) {
   const { t } = useTranslation();
   const proposal = titleProposal(text);
   if (!proposal)
@@ -188,7 +207,7 @@ function ReplyText({ text }: { text: string }) {
       </p>
     </div>
   );
-}
+});
 
 /** The clipboard API exists only in a secure context (https or localhost), so a board opened
  *  over plain http from another device copies through a selected, off-screen text box. */
@@ -212,7 +231,7 @@ function copyBySelection(text: string, back: HTMLElement): boolean {
 }
 
 /** Copies the reply exactly as stored (004 US5): never the rendered text. */
-function CopyReply({ text }: { text: string }) {
+const CopyReply = memo(function CopyReply({ text }: { text: string }) {
   const { t } = useTranslation();
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   useEffect(() => {
@@ -241,7 +260,7 @@ function CopyReply({ text }: { text: string }) {
       </span>
     </p>
   );
-}
+});
 
 /** Whom a reply answers (005 FR-005): you, the lead, a member Rubban can name, or another
  *  session; nothing when the turn's origin was not observed. */

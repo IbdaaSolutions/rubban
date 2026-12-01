@@ -1014,6 +1014,15 @@
     "start_failed": "The server did not start. Open the log folder from the menu-bar icon to see why.",
     "start_failed_here": "The server did not start. Run rub server show for its settings, and see the service log: {{log}}",
     "quit": "Quit Rubban (the server keeps running)",
-    "no_tray": "No menu-bar or tray icon can be shown here, so the board opens instead. Use rub server and rub autostart for the rest."
+    "no_tray": "No menu-bar or tray icon can be shown here, so the board opens instead. Use rub server and rub autostart for the rest.",
+    "remote_connect": "Connect to another computer…",
+    "remote_this": "This computer",
+    "remote_machines": "Computers",
+    "remote_forget": "Forget {{address}}",
+    "remote_prompt": "Address of the Rubban board on the other computer",
+    "remote_button": "Connect",
+    "remote_invalid": "Enter an address that starts with http:// or https://.",
+    "remote_unreachable": "Rubban cannot reach {{address}}. Check that the other computer is on and its server is running, then choose it again in the Computers menu.",
+    "remote_not_saved": "The address could not be saved ({{file}})."
   }
 }

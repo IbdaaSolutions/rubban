@@ -261,26 +261,32 @@ test("sidebar rows: shape, word and age at rest; touch, keyboard and hover open 
   }
 });
 
-test("split: another agent's terminal beside this one, its own session; closing it leaves the rest (016)", async ({ page }, info) => {
-  test.skip(!["desktop", "wide"].includes(info.project.name), "the head's Split: one wide width");
-  await page.addInitScript(() => localStorage.removeItem("rubban.split.harbour"));
+test("panes: another agent's terminal beside this one, its own session; closing it leaves the rest (016)", async ({ page }, info) => {
+  test.skip(!["desktop", "wide"].includes(info.project.name), "the panes' chooser: one wide width");
+  // Every user's layout on this browser, and the first form's, so the area starts as one pane.
+  await page.addInitScript(() => {
+    for (const key of Object.keys(localStorage)) if (key.startsWith("rubban.panes.") || key.startsWith("rubban.split.")) localStorage.removeItem(key);
+  });
   await signIn(page, "/harbour/agents/app/terminal");
-  const cells = page.locator(".thread-terminal .terminal-pane-cell");
-  await expect(cells).toHaveCount(1);
-  await page.getByRole("button", { name: say("en", "terminal.split") }).click();
+  const panes = page.locator(".thread-terminal .terminal-pane");
+  await expect(panes).toHaveCount(1);
+  // This service offers no pane shells (its hello names no "shells"), so the split button itself
+  // opens the chooser of sessions, even with the partner tool on.
+  await panes.first().getByRole("button", { name: say("en", "terminal.split_beside", { name: "app" }) }).click();
   await page.getByRole("button", { name: "studio", exact: true }).click();
-  await expect(cells).toHaveCount(2);
-  const pane = cells.filter({ hasText: "studio" });
+  await expect(panes).toHaveCount(2);
+  const pane = panes.filter({ hasText: "studio" });
   await expect(pane.locator(".terminal-state")).toHaveCount(0);
   // Two terminals, each the width of its half, and two different sessions.
   const keys = await page.locator(".thread-terminal [data-terminal]").evaluateAll((els) => els.map((el) => el.getAttribute("data-terminal")));
   expect(new Set(keys).size).toBe(2);
   await noOverflow(page);
   await axeClean(page);
-  // Closing the pane closes only it.
+  // Closing the pane closes only it, and the keyboard is left on the open session's pane.
   await pane.getByRole("button", { name: say("en", "terminal.split_close", { name: "studio" }) }).click();
-  await expect(cells).toHaveCount(1);
+  await expect(panes).toHaveCount(1);
   await expect(page.locator(".thread-terminal [data-terminal]")).toHaveCount(1);
+  await expect(panes.first().locator(".terminal-pane-tools button").first()).toBeFocused();
 });
 
 test("a state's age moves on with no new event (FR-021)", async ({ page }, info) => {

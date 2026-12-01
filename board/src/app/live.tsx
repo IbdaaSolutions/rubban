@@ -1,11 +1,15 @@
+import { flushSync } from "react-dom";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
+  appendThread,
   connectLive,
+  liveOrder,
   planOf,
   type CardData,
   type ConversationItem,
   type LiveConnection,
+  type LiveMessage,
   type PlanUsage,
   type ProjectSummary,
   type RoomMessage,
@@ -65,12 +69,46 @@ export interface Live {
   /** 008: the account-wide plan windows as last sent (null: none), and when this device got them
    *  (Date.now()), so their age moves on with no new message (research U6). */
   plan: { value: PlanUsage; receivedAt: number } | null;
+  /** What this service offers beyond the shared contract, from its hello ("shells": a pane's own
+   *  shell). Empty until the hello arrives, and on a service that names none. */
+  features?: readonly string[];
   /** 012 US8: Rubban is being reset (the phase the service last sent); null when it is not, or
    *  before the first summary says. */
   reset?: { phase: string } | null;
 }
 
 export const LiveContext = createContext<Live | null>(null);
+
+/** One live update arrives as several messages (summary, workspace, cards, threads), each its own
+ *  task, so applying them as they come drew the whole board once per message. They are queued and
+ *  applied together before the next frame (or after 100 ms, when frames do not run). */
+export function batchByFrame<T>(handle: (m: T) => void): {
+  push: (m: T) => void;
+  flush: () => void;
+  stop: () => void;
+  pending: () => boolean;
+} {
+  const queue: T[] = [];
+  let frame: number | undefined;
+  let timer: number | undefined;
+  const cancel = () => {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    if (timer !== undefined) window.clearTimeout(timer);
+    frame = timer = undefined;
+  };
+  const flush = () => {
+    cancel();
+    for (const m of queue.splice(0)) handle(m);
+  };
+  const push = (m: T) => {
+    queue.push(m);
+    if (timer !== undefined) return;
+    if (typeof requestAnimationFrame === "function") frame = requestAnimationFrame(flush);
+    timer = window.setTimeout(flush, 100);
+  };
+  return { push, flush, stop: () => { cancel(); queue.length = 0; }, pending: () => queue.length > 0 };
+}
+
 
 export function LiveProvider({ children }: { children: ReactNode }) {
   const [cards, setCards] = useState<CardData[] | null>(null);
@@ -86,6 +124,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [reset, setReset] = useState<{ phase: string } | null>(null);
   const [plan, setPlan] = useState<Live["plan"]>(null);
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
+  const [features, setFeatures] = useState<readonly string[]>([]);
   const clockOffset = useRef(0); // service clock minus this device's, from hello
   // Stable, so views can depend on it without reloading on every update.
   const serviceNow = useCallback(() => new Date(Date.now() + clockOffset.current), []);
@@ -108,11 +147,11 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     // taken for the wanted one's.
     const mine = (project: string | null | undefined) =>
       wanted.current === null || project === undefined || project === wanted.current;
-    connection.current = connectLive(
-      (m) => {
+    const batch = batchByFrame((m: LiveMessage) => {
         if (m.type === "hello") {
           const server = Date.parse(m.server_time);
           if (!Number.isNaN(server)) clockOffset.current = server - Date.now();
+          setFeatures(Array.isArray(m.features) ? m.features.filter((f): f is string => typeof f === "string") : []);
         }
         if (m.type === "summary") {
           setProjects(m.projects);
@@ -120,6 +159,12 @@ export function LiveProvider({ children }: { children: ReactNode }) {
           setSpacesRevision(m.spaces_revision ?? null);
           setReset(m.reset ?? null);
           setSummaryRevision((n) => n + 1);
+        }
+        if (m.type === "unchanged") {
+          // Checked now; cards and summary are as drawn. After a change they do not show (a
+          // ticket renamed), views that load their own data read again; an idle tick redraws nothing.
+          summaryAt.current = Date.now();
+          if (m.refresh !== false) setRevision((n) => n + 1);
         }
         if (m.type === "plan_usage") {
           const value = planOf(m);
@@ -141,12 +186,25 @@ export function LiveProvider({ children }: { children: ReactNode }) {
           setTicket(m.ticket);
         }
         if (m.type === "threads" && mine(m.project) && ticketSynced.current) {
-          setThreads((old) => ({ ...old, ...m.threads }));
+          const append = m.append;
+          setThreads((old) => {
+            const next = { ...old, ...m.threads };
+            for (const [name, add] of Object.entries(append ?? {})) next[name] = appendThread(old[name] ?? [], add);
+            return next;
+          });
           if (m.meta) setThreadMeta((old) => ({ ...old, ...m.meta }));
           setRevision((n) => n + 1);
         }
-      },
+      });
+    // Drawn at once, not just queued for React: views compare an answer with the messages they
+    // last drew (a thread's notice gives way to newer messages only).
+    liveOrder.flush = () => {
+      if (batch.pending()) flushSync(batch.flush);
+    };
+    connection.current = connectLive(
+      batch.push,
       (up) => {
+        batch.flush(); // what arrived before the drop is applied first
         setOnline(up);
         if (up) setRevision((n) => n + 1); // back online: what was loaded may be out of date
       },
@@ -157,6 +215,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     );
     return () => {
       connection.current?.stop();
+      batch.stop();
+      liveOrder.flush = () => undefined;
     };
   }, []);
 
@@ -224,8 +284,9 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       plan,
       ticket,
       reset,
+      features,
     }),
-    [cards, workspace, threads, online, drafts, setDraft, threadMeta, revision, serviceNow, projects, spacesRevision, project, view, changed, summaryRevision, plan, ticket, reset],
+    [cards, workspace, threads, online, drafts, setDraft, threadMeta, revision, serviceNow, projects, spacesRevision, project, view, changed, summaryRevision, plan, ticket, reset, features],
   );
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
 }

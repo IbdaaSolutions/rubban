@@ -1061,36 +1061,59 @@
   overflow-y: auto;
 }
 
-/* --- split: agents side by side in the main area. Each cell is one terminal. --------------------- */
-
-.thread-terminal[data-panes="2"],
-.thread-terminal[data-panes="3"],
-.thread-terminal[data-panes="4"] {
-  display: grid;
-  gap: 1px;
-  background: var(--quiet-line);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: minmax(0, 1fr);
-}
-
-.thread-terminal[data-panes="3"] > :first-child {
-  grid-column: 1 / -1;
-}
+/* --- panes: terminals side by side or stacked in the main area (TerminalPanes.tsx), Herdr's way:
+   one dark ground, a hairline between panes, a thin head on each with small controls. ------------ */
 
 .thread-terminal[hidden] {
   display: none !important;
 }
 
-.terminal-pane-cell {
+.term-panes {
+  position: relative;
+  flex: 1;
+  min-block-size: 0;
+  background: var(--terminal-bg);
+}
+
+.terminal-pane {
+  position: absolute;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  flex: 1;
   min-block-size: 0;
   min-inline-size: 0;
   background: var(--terminal-bg);
 }
 
-.terminal-pane-cell > .terminal-surface {
+.terminal-pane[data-start-edge] {
+  border-inline-start: 1px solid color-mix(in oklab, var(--terminal-ink) 16%, transparent);
+}
+
+.terminal-pane[data-top-edge] {
+  border-block-start: 1px solid color-mix(in oklab, var(--terminal-ink) 16%, transparent);
+}
+
+/* Zoomed: the others stay mounted, streaming, behind it. */
+.terminal-pane[data-behind] {
+  visibility: hidden;
+}
+
+.term-panes[data-zoomed] .terminal-pane:not([data-behind]) {
+  z-index: 1;
+  border: 0;
+}
+
+/* The pane with the keyboard lies over the panes after it; one with an open chooser over the
+   borders too, so no strip of its menu starts a drag. */
+.terminal-pane:focus-within {
+  z-index: 2;
+}
+
+.terminal-pane:has(.menu-panel) {
+  z-index: 4;
+}
+
+.terminal-pane > .terminal-surface {
   flex: 1;
   min-block-size: 0;
 }
@@ -1100,11 +1123,28 @@
   align-items: center;
   gap: var(--space-2);
   flex: none;
-  min-block-size: var(--control-md);
+  min-block-size: var(--control-sm);
   padding-inline: var(--space-2) var(--space-1);
-  color: var(--terminal-ink);
+  color: color-mix(in oklab, var(--terminal-ink) 72%, transparent);
   font-size: var(--text-xs);
-  box-shadow: inset 0 -1px 0 color-mix(in oklab, currentColor 18%, transparent);
+  box-shadow: inset 0 -1px 0 color-mix(in oklab, var(--terminal-ink) 10%, transparent);
+}
+
+.terminal-pane-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--terminal-ink);
+}
+
+.terminal-pane-head .ticket-ref {
+  color: inherit;
+  font-weight: 500;
 }
 
 .terminal-pane-head .state-press {
@@ -1114,34 +1154,109 @@
 
 .terminal-pane-head .state-press-wrap {
   margin-inline-start: 0;
+  min-inline-size: 0;
 }
 
-.terminal-pane-close {
+.terminal-pane-tools {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex: none;
   margin-inline-start: auto;
+}
+
+.terminal-pane-tools .button,
+.terminal-pane-tool.button {
   color: inherit;
   min-block-size: var(--control-sm);
   min-inline-size: var(--control-sm);
   padding: 0;
+  opacity: 0.75;
+}
+
+.terminal-pane-tools .button:hover,
+.terminal-pane-tools .button:focus-visible,
+.terminal-pane-tools .button[aria-expanded="true"],
+.terminal-pane-tools .button[aria-pressed="true"] {
+  opacity: 1;
+}
+
+.terminal-pane-tools .menu-panel {
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+/* Placed over the screen by Menu.tsx (below or above its button, kept on screen), never clipped
+   by a small pane. */
+.menu-panel.menu-float {
+  position: fixed;
+  inset: auto;
+  max-inline-size: calc(100vw - 16px);
 }
 
 @media (pointer: coarse) {
   .terminal-pane-head .state-press,
-  .terminal-pane-close {
+  .terminal-pane-tools .button,
+  .terminal-pane-tool.button {
     min-block-size: var(--touch);
-  }
-
-  .terminal-pane-close {
     min-inline-size: var(--touch);
   }
 }
 
 /* Which pane has the keyboard: a line, not colour on the text. */
-.terminal-pane-cell:focus-within > .terminal-pane-head {
+.terminal-pane:focus-within > .terminal-pane-head {
   box-shadow: inset 0 -2px 0 var(--terminal-cursor);
 }
 
-.head-split {
-  flex: none;
+/* The border between two panes: a hit area over the hairline, seen on hover, focus and drag. */
+.term-border {
+  position: absolute;
+  z-index: 3;
+  touch-action: none;
+}
+
+.term-border[data-dir="row"] {
+  cursor: col-resize;
+}
+
+.term-border[data-dir="column"] {
+  cursor: row-resize;
+}
+
+.term-border::after {
+  content: "";
+  position: absolute;
+  background: transparent;
+  transition: background-color 120ms;
+}
+
+.term-border[data-dir="row"]::after {
+  inset-block: 0;
+  inset-inline-start: 2px;
+  inline-size: 2px;
+}
+
+.term-border[data-dir="column"]::after {
+  inset-inline: 0;
+  inset-block-start: 2px;
+  block-size: 2px;
+}
+
+.term-border:hover::after,
+.term-border[data-dragging]::after,
+.term-border:focus-visible::after {
+  background: var(--terminal-cursor);
+}
+
+.term-border:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .term-border::after {
+    transition: none;
+  }
 }
 
 /* The age is the word's own ink: on a selected row's ground and on a terminal's. */

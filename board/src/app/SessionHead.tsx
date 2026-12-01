@@ -21,14 +21,13 @@ import { showWhy } from "../components/WhyNote";
 import { Confirm } from "./ConversationActions";
 import { errorText } from "./ConversationList";
 import { AgentThreads, useOpenTickets } from "./LeftPane";
-import { cardFor, ROOM, useLive } from "./live";
+import { ROOM, useLive } from "./live";
 import { agentStateKey, outcomeKey } from "./tickets";
 import { useFoldedHead, useLayout } from "./layout";
 import { useLockAction } from "./LockToggle";
 import { NewConversationDialog } from "./NewConversation";
 import { RemoteControlDialog } from "./RemoteControl";
 import { historyHref, navigate } from "./router";
-import { addSplitPane, MAX_SPLIT_PANES, useSplitPanes } from "./splitPanes";
 import { setSessionCommands, type SessionCommand } from "./sessionCommands";
 import { ContextHigh, SessionDetails } from "./SessionDetails";
 import { SidebarButton } from "./Sidebar";
@@ -577,7 +576,6 @@ export function SessionHead({
         )}
         <ContextHigh card={card} />
         <div className="thread-actions">
-          {terminalInMain && !folded && project && <SplitMenu project={project} thread={thread} />}
           {variant === "full" && (
             <ViewSwitch
               terminal={terminalOn}
@@ -679,43 +677,6 @@ export function SessionHead({
 
 function rosterWord(t: (key: string) => string, agent: RosterAgent | null): string {
   return agent ? t(agentStateKey(agent)) : t("roster.outside");
-}
-
-/** Show another agent's terminal beside this one. Only those with a terminal to show are offered. */
-function SplitMenu({ project, thread }: { project: string; thread: string }) {
-  const { t } = useTranslation();
-  const { cards, workspace } = useLive();
-  const panes = useSplitPanes(project);
-  const others = [ROOM, ...(workspace?.members ?? []).map((m) => m.name)].filter(
-    (other) => other !== thread && !panes.includes(other) && cardFor(cards, other)?.terminal_available,
-  );
-  const open = panes.filter((other) => other !== thread).length;
-  return (
-    <span className="head-split">
-      <Menu label={t("terminal.split")} button={<Icon name="panel" size={18} />}>
-        {(close) =>
-          open >= MAX_SPLIT_PANES || others.length === 0 ? (
-            <p className="menu-note">{t(open >= MAX_SPLIT_PANES ? "terminal.split_full" : "terminal.split_none")}</p>
-          ) : (
-            others.map((other) => (
-              <button
-                key={other}
-                type="button"
-                className="menu-item"
-                onClick={() => {
-                  addSplitPane(project, other);
-                  close();
-                }}
-              >
-                <Icon name="terminal" size={18} />
-                <span>{other === ROOM ? t("room.lead") : <Ltr value={other} />}</span>
-              </button>
-            ))
-          )
-        }
-      </Menu>
-    </span>
-  );
 }
 
 /** FR-027, US3: conversation or terminal, one action. Two toggles, the pressed one marked by more

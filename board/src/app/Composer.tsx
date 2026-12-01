@@ -458,6 +458,10 @@ export function Composer({ thread, card, members }: { thread: string; card: Card
         <button
           type="submit"
           className="button button-primary composer-send"
+          // A press must not take focus from the text box: on a phone that closes the keyboard,
+          // the shell lays out again under the finger, and the first tap never becomes a click.
+          onPointerDown={(e) => e.preventDefault()}
+          onMouseDown={(e) => e.preventDefault()}
           disabled={blocked !== null || lockedOff || state.kind === "sending" || readiness !== "ready"}
           aria-describedby={offId ?? (readiness === "uploading" ? `${id}-status` : undefined)}
           title={phone ? undefined : t("composer.hint")}
