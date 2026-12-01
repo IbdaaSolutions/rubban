@@ -404,6 +404,7 @@ function Shell({ me }: { me: Me }) {
         <Thread
           key={`${project}-${ticket.id}-${shown}`}
           thread={shown}
+          user={user}
           owner={me.is_owner}
           ticket={ticket}
           terminal={route.terminal === true}
@@ -414,6 +415,7 @@ function Shell({ me }: { me: Me }) {
       <Thread
         key={`${project}-${shown}`}
         thread={shown}
+        user={user}
         owner={me.is_owner}
         terminal={route.name === "thread" && route.terminal}
         terminalCard={route.name === "thread" ? (route.card ?? null) : null}

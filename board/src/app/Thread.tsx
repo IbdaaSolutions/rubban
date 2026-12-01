@@ -1,13 +1,9 @@
-import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, type ConversationItem, type TicketDetail } from "../api";
-import type { Shown } from "../components/displayState";
-import { Ltr } from "../components/Ltr";
-import { Icon } from "../components/Icon";
 import { PermissionCard } from "../components/PermissionCard";
 import { ProgressLine } from "../components/ProgressLine";
-import { StatePress } from "../components/StatePress";
 import { Composer } from "./Composer";
 import { ConversationActions } from "./ConversationActions";
 import { shownState } from "../components/ConversationState";
@@ -19,13 +15,13 @@ import { useLayout } from "./layout";
 import { closeTerminal, currentRoute, openTerminal, openTicketTerminal, closeTicketTerminal, projectHref } from "./router";
 import { rosterShown } from "./Roster";
 import { SessionHead } from "./SessionHead";
-import { removeSplitPane, useSplitPanes } from "./splitPanes";
 import { OutcomeNote, SuggestionBar, TicketDialog } from "./TicketActions";
 import { terminalNotice } from "./TerminalHost";
 import { TerminalKeys } from "./TerminalControls";
 import { closeTerminal as dropTerminal, focusTerminal, useTerminal } from "./terminal/terminalStore";
 import { cardTerminal } from "./terminal/terminalRoutes";
 import { TerminalSurface } from "./terminal/TerminalSurface";
+import { paneStop, TerminalPanes } from "./TerminalPanes";
 import { useTerminalPlace } from "./terminalPlace";
 import { rosterAgent, ticketCard } from "./tickets";
 
@@ -37,6 +33,7 @@ import { rosterAgent, ticketCard } from "./tickets";
 // this conversation only, never the same member's session in another (FR-016).
 export function Thread({
   thread,
+  user = "",
   variant = "full",
   owner = false,
   ticket,
@@ -44,6 +41,8 @@ export function Thread({
   terminalCard = null,
 }: {
   thread: string;
+  /** The signed-in user (Me.id, else the username): whose terminal panes these are on this device. */
+  user?: string;
   variant?: "full" | "room-column";
   owner?: boolean;
   ticket?: TicketDetail;
@@ -65,7 +64,6 @@ export function Thread({
   const [seenAt, setSeenAt] = useState(messages.length);
   const layout = useLayout();
   const place = useTerminalPlace();
-  const splitPanes = useSplitPanes(project);
   const say = (text: string | null) => {
     setNotice(text);
     setSeenAt(messages.length);
@@ -157,8 +155,20 @@ export function Thread({
           : t("thread.working", { name })
         : null;
 
-  // 016: other agents' terminals beside this one, where there is room (never on a phone).
-  const panes = layout === "phone" ? [] : splitPanes.filter((other) => other !== thread);
+  const selfTerminal =
+    termNotice !== null || live === null ? (
+      <div className="terminal-unavailable">
+        <p role="status">{termNotice}</p>
+      </div>
+    ) : (
+      <MainTerminal
+        termKey={live.key}
+        path={live.path}
+        title={t("terminal.frame_title", { name })}
+        shown={inMain}
+        notice={online ? null : t("terminal.feed_lost")}
+      />
+    );
 
   return (
     <section className={`thread thread-${variant}`} data-view={inMain ? "terminal" : "conversation"} aria-labelledby="thread-title">
@@ -257,85 +267,25 @@ export function Thread({
       </div>
       {/* Floating, the window holds it: one surface at a time. */}
       {opened && variant === "full" && (layout === "phone" || place === "docked") && (
-        <div className="thread-terminal" hidden={!inMain} data-panes={panes.length + 1}>
-          <div className="terminal-pane-cell">
-            {panes.length > 0 && <PaneHead thread={thread} name={name} shown={shown} />}
-            {termNotice !== null || live === null ? (
-              <div className="terminal-unavailable">
-                <p role="status">{termNotice}</p>
-              </div>
-            ) : (
-              <MainTerminal
-                termKey={live.key}
-                path={live.path}
-                title={t("terminal.frame_title", { name })}
-                shown={inMain}
-                notice={online ? null : t("terminal.feed_lost")}
-              />
-            )}
-          </div>
-          {panes.map((other, index) => (
-            <SplitPane key={other} thread={other} index={index} notice={online ? null : t("terminal.feed_lost")} />
-          ))}
+        <div className="thread-terminal" hidden={!inMain}>
+          {layout === "phone" || !project ? (
+            selfTerminal
+          ) : (
+            // 016: other sessions' terminals beside this one, in panes (never on a phone).
+            <TerminalPanes
+              user={user}
+              project={project}
+              owner={owner}
+              hidden={!inMain}
+              notice={online ? null : t("terminal.feed_lost")}
+              self={{ thread, name, shown, ticket: ticket ? { id: ticket.id, ref: ticket.ref } : null, card: sessionCard?.id ?? null }}
+            >
+              {selfTerminal}
+            </TerminalPanes>
+          )}
         </div>
       )}
     </section>
-  );
-}
-
-/** Where Ctrl+] goes from a terminal in the main area: the next pane's head, from which Tab enters
- *  that pane; after the last, the session head's switch (FR-015). A terminal keeps Tab for itself,
- *  so this is how a keyboard goes round the panes. */
-const nextPaneStop = (index: number) =>
-  document.querySelectorAll<HTMLElement>(".thread-terminal:not([hidden]) .terminal-pane-close")[index] ?? document.getElementById("open-terminal");
-
-/** The thin line over a pane when several share the main area: which agent, in what state. */
-function PaneHead({ thread, name, shown, children }: { thread: string; name: string; shown: Shown; children?: ReactNode }) {
-  return (
-    <div className="terminal-pane-head">
-      <strong>{thread === ROOM ? name : <Ltr value={name} />}</strong>
-      <StatePress shown={shown} />
-      {children}
-    </div>
-  );
-}
-
-/** Another agent's terminal beside the open one: its own session, its own viewer. Closing the pane
- *  closes only this view; the session runs on (VI). */
-function SplitPane({ thread, index, notice }: { thread: string; index: number; notice: string | null }) {
-  const { t } = useTranslation();
-  const { cards, workspace, project } = useLive();
-  const card = cardFor(cards, thread);
-  const name = thread === ROOM ? t("room.lead") : thread;
-  const why = terminalNotice(t, cards, card);
-  const live = card ? cardTerminal(card.id) : null;
-  return (
-    <div className="terminal-pane-cell">
-      <PaneHead thread={thread} name={name} shown={shownFor(cards, workspace, thread)}>
-        <button
-          type="button"
-          className="button button-quiet icon-button terminal-pane-close touch-target"
-          aria-label={t("terminal.split_close", { name })}
-          title={t("terminal.split_close", { name })}
-          onClick={() => project && removeSplitPane(project, thread)}
-        >
-          <Icon name="close" size={14} />
-        </button>
-      </PaneHead>
-      {why !== null || live === null ? (
-        <div className="terminal-unavailable">
-          <p role="status">{why}</p>
-        </div>
-      ) : (
-        <TerminalSurface
-          termKey={live.key}
-          path={live.path}
-          title={t("terminal.frame_title", { name })}
-          notice={notice}
-          leaveTo={() => nextPaneStop(index + 1)}
-        />
-      )}
-    </div>
   );
 }
 
@@ -378,7 +328,7 @@ function MainTerminal({ termKey, path, title, shown, notice }: { termKey: string
   }, [shown]);
   return (
     <>
-      <TerminalSurface termKey={termKey} path={path} title={title} notice={notice} leaveTo={() => nextPaneStop(0)} />
+      <TerminalSurface termKey={termKey} path={path} title={title} notice={notice} leaveTo={() => paneStop(1)} />
       <TerminalKeys termKey={termKey} />
     </>
   );

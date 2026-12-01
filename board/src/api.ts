@@ -1085,6 +1085,11 @@ export class ApiError extends Error {
 
 let csrf: string | null = null;
 
+/** Live messages held for the next frame (live.tsx) are drawn before any answer is handled, so
+ *  the board sees them in the order they arrived: a reply that came before an action's answer is
+ *  never drawn with or after it (a thread's notice gives way to newer messages only). */
+export const liveOrder = { flush: (): void => undefined };
+
 export function setCsrf(token: string | null): void {
   csrf = token;
 }
@@ -1108,6 +1113,7 @@ async function call<T>(method: string, path: string, body?: unknown, retried = f
     error?: { code: string; params?: Record<string, unknown> };
     notice?: string;
   } & Record<string, unknown>;
+  liveOrder.flush();
   if (!response.ok) {
     // A notice (e.g. worktrees_write_inside_member) is a question to confirm, carried as a code.
     const code = data.error?.code ?? data.notice ?? "unknown_error";
@@ -1142,6 +1148,7 @@ async function putFile<T>(path: string, file: File): Promise<T> {
     throw new ApiError(0, "network");
   }
   const data = (await response.json().catch(() => ({}))) as { error?: { code: string; params?: Record<string, unknown> } };
+  liveOrder.flush();
   if (!response.ok) throw new ApiError(response.status, data.error?.code ?? "unknown_error", data.error?.params ?? {});
   return data as T;
 }
@@ -1176,6 +1183,7 @@ function postImage(path: string, file: File, onProgress?: (fraction: number) => 
       reject(new ApiError(0, "aborted"));
     };
     xhr.onload = () => {
+      liveOrder.flush();
       done();
       let data: { error?: { code: string; params?: Record<string, unknown> } } & Record<string, unknown> = {};
       try {
@@ -1334,6 +1342,12 @@ export const api = {
       "POST",
       `/api/v1/projects/${encodeURIComponent(project)}/members/${encodeURIComponent(member)}/partner`,
     ),
+  // A plain shell of the owner's own, another each time, in a member's folder or (null) the lead's;
+  // 404 while the partner tool is off. Reached like a partner shell (cardTerminal).
+  openShell: (project: string, member: string | null) =>
+    call<{ card: string }>("POST", `/api/v1/projects/${encodeURIComponent(project)}/shells`, { member }),
+  closeShell: (project: string, card: string) =>
+    call<{ ok: boolean }>("DELETE", `/api/v1/projects/${encodeURIComponent(project)}/shells/${encodeURIComponent(card)}`),
   settingsHistory: (project: string) =>
     call<{ changes: SettingsChange[] }>("GET", `/api/v1/projects/${encodeURIComponent(project)}/settings/history`),
   // ``v``: the version shown (007), so a file changed since is refused (409 stale_version).
@@ -1768,14 +1782,36 @@ export interface ThreadMeta {
   started_at?: string | null; // when the thread's conversation began (005 status bar)
 }
 
+/** New messages for a thread the viewer holds; `from` is the oldest one still kept. */
+export interface ThreadAppend {
+  from: string | null;
+  messages: RoomMessage[];
+}
+
+/** A thread after an append: the held messages from `from` on, then the new ones. */
+export function appendThread(held: RoomMessage[], add: ThreadAppend): RoomMessage[] {
+  const at = add.from === null ? held.length : held.findIndex((m) => m.id === add.from);
+  return [...held.slice(Math.max(0, at)), ...add.messages];
+}
+
 export type LiveMessage =
-  | { type: "hello"; server_time: string }
+  // features: what this service offers beyond the shared contract (the Rust service: "shells").
+  | { type: "hello"; server_time: string; features?: string[] }
   // 012: `reset` while Rubban is being reset (its phase), null otherwise.
   | { type: "summary"; projects: ProjectSummary[]; spaces_revision?: string | null; reset?: { phase: string } | null }
   | ({ type: "workspace"; project?: string | null } & WorkspaceInfo)
   | { type: "cards"; project?: string | null; cards: CardData[] }
-  | { type: "threads"; project?: string | null; threads: Record<string, RoomMessage[]>; meta?: Record<string, ThreadMeta> }
+  | {
+      type: "threads";
+      project?: string | null;
+      threads: Record<string, RoomMessage[]>;
+      meta?: Record<string, ThreadMeta>;
+      /** Threads the viewer already holds: keep its messages from `from` on, then add these. */
+      append?: Record<string, ThreadAppend>;
+    }
   | { type: "conversation"; project: string; conversation: ConversationItem }
+  // The summary and cards were checked and have not changed (only their ages moved on).
+  | { type: "unchanged"; project?: string | null; refresh?: boolean }
   // 008: the plan windows, on change and on connect; null when none is newer than 6 h. Carried
   // as `plan`; a message with the windows' own fields at its top level is read the same.
   | ({ type: "plan_usage"; plan?: PlanUsage | null } & Partial<PlanUsage>)

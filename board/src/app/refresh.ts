@@ -21,15 +21,22 @@ export function useLiveRefresh(refresh: () => void, gapMs = 2000): void {
   }, []);
 
   useEffect(() => {
-    if (seen.current === revision) return; // nothing new since mount
+    const arm = () => {
+      const wait = Math.max(0, lastRun.current + gapMs - Date.now());
+      timer.current = window.setTimeout(() => {
+        timer.current = undefined;
+        lastRun.current = Date.now();
+        latest.current();
+      }, wait);
+    };
+    const moved = seen.current !== revision;
     seen.current = revision;
-    if (timer.current !== undefined) return; // one already waiting covers this change too
-    const wait = Math.max(0, lastRun.current + gapMs - Date.now());
-    timer.current = window.setTimeout(() => {
-      timer.current = undefined;
-      lastRun.current = Date.now();
-      latest.current();
-    }, wait);
+    if (timer.current !== undefined) {
+      // One already waiting covers this change too; armed again so a shorter gap (a record that
+      // went live) applies to it. The wait counts from the last run, so this changes nothing else.
+      window.clearTimeout(timer.current);
+      arm();
+    } else if (moved) arm();
   }, [revision, gapMs]);
 
   useEffect(

@@ -17,6 +17,9 @@ export function Menu({
   align = "end",
   triggerRef,
   placement = "down",
+  title,
+  float = false,
+  onOpenChange,
 }: {
   label: string;
   button: ReactNode;
@@ -26,6 +29,12 @@ export function Menu({
   triggerRef?: RefObject<HTMLButtonElement | null>;
   /** "up": it opens above its button (the sidebar foot). */
   placement?: "down" | "up";
+  /** Shown on hover over the button (an icon-only button). */
+  title?: string;
+  /** Placed over the screen, not inside its box: below or above the button, wherever there is more
+   *  room, and kept on screen sideways (a menu in a small terminal pane, TerminalPanes.tsx). */
+  float?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -35,6 +44,13 @@ export function Menu({
   const wasOpen = useRef(false);
   const panel = useRef<HTMLDivElement>(null);
   const close = () => setOpen(false);
+  const changed = useRef(onOpenChange);
+  useEffect(() => {
+    changed.current = onOpenChange;
+  });
+  useEffect(() => {
+    if (wasOpen.current !== open) changed.current?.(open);
+  }, [open]);
 
   // The panel never runs past the bottom of the visible screen (a foldable, a short laptop, a
   // phone's keyboard): it gets the room below its top and scrolls inside itself (app.css).
@@ -44,6 +60,27 @@ export function Menu({
     const fit = () => {
       const vv = window.visualViewport; // the visible part, in the same coordinates as the rect
       const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+      const top = vv ? vv.offsetTop : 0;
+      const button = trigger.current?.getBoundingClientRect();
+      if (float && button) {
+        // Measured, then placed: its inline end at the button's, moved in to stay on screen.
+        const width = el.offsetWidth;
+        const rtl = getComputedStyle(el).direction === "rtl";
+        const left = rtl ? button.left : button.right - width;
+        el.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, left))}px`;
+        const below = bottom - button.bottom - 8;
+        const above = button.top - top - 8;
+        el.style.maxBlockSize = "";
+        const height = el.scrollHeight;
+        if (below >= height || below >= above) {
+          el.style.top = `${button.bottom + 4}px`;
+          el.style.maxBlockSize = `${Math.max(0, below)}px`;
+        } else {
+          el.style.top = `${Math.max(top + 8, button.top - 4 - Math.min(height, above))}px`;
+          el.style.maxBlockSize = `${Math.max(0, above)}px`;
+        }
+        return;
+      }
       const rect = el.getBoundingClientRect();
       el.style.maxBlockSize = `${Math.max(160, placement === "up" ? rect.bottom - 8 : bottom - rect.top - 8)}px`;
     };
@@ -56,7 +93,7 @@ export function Menu({
       window.visualViewport?.removeEventListener("resize", fit);
       window.visualViewport?.removeEventListener("scroll", fit);
     };
-  }, [open, placement]);
+  }, [open, placement, float, trigger]);
 
   // Focus returns to the button whenever the menu closes.
   useEffect(() => {
@@ -93,6 +130,7 @@ export function Menu({
         aria-expanded={open}
         aria-controls={id}
         aria-label={label}
+        title={title}
         onClick={() => setOpen((o) => !o)}
       >
         {button}
@@ -101,7 +139,7 @@ export function Menu({
         <div
           ref={panel}
           id={id}
-          className={`menu-panel menu-${align}${placement === "up" ? " menu-up" : ""}`}
+          className={`menu-panel menu-${align}${placement === "up" ? " menu-up" : ""}${float ? " menu-float" : ""}`}
           role="group"
           aria-label={label}
         >

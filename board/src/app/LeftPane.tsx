@@ -19,20 +19,21 @@ import { active, agentOf, rosterOrder, threadOf, ticketCard } from "./tickets";
 // area (the sidebar's history control), an agent's threads across them in its session details, and
 // FR-018a's collapsible Needs you group at the head of the sidebar.
 
-/** The project's open conversations, refreshed as the live feed moves (throttled). */
-export function useOpenTickets(project: string | null): { items: TicketItem[] | null; failed: boolean } {
+/** The project's open conversations, refreshed as the live feed moves (throttled). ``enabled`` false: not asked
+ *  for (nor refreshed) now, what was loaded kept. */
+export function useOpenTickets(project: string | null, enabled = true): { items: TicketItem[] | null; failed: boolean } {
   const [state, setState] = useState<{ project: string | null; items: TicketItem[] | null; failed: boolean }>({
     project: null,
     items: null,
     failed: false,
   });
   const load = useCallback(() => {
-    if (!project) return;
+    if (!project || !enabled) return;
     api.tickets.list(project, "open").then(
       (r) => setState({ project, items: r.items, failed: false }),
       () => setState((s) => ({ project, items: s.project === project ? s.items : null, failed: true })),
     );
-  }, [project]);
+  }, [project, enabled]);
   useEffect(load, [load]);
   useLiveRefresh(load);
   return state.project === project ? { items: state.items, failed: state.failed } : { items: null, failed: false };

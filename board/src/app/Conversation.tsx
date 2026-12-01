@@ -135,7 +135,11 @@ export function Conversation({ id }: { id: string }) {
   useEffect(() => {
     if (project) view(project);
   }, [project, view]);
-  useLiveRefresh(() => void load());
+  // A record that can still change is read again with the live feed; a stopped one only every
+  // 30 s (a resume elsewhere, retention). Reading the whole record every 2 s whatever changed on
+  // the board made a long one stutter.
+  const live = follow.current === id || !!conversation?.running || !!conversation?.starting;
+  useLiveRefresh(() => void load(), live ? 2000 : 30_000);
 
   const earlier = async () => {
     if (!before) return;

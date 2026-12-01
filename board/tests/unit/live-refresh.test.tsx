@@ -9,13 +9,13 @@ import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
 import { fireEvent, waitFor } from "@testing-library/react";
 
-import { ApiError, connectLive, LIVE_SILENCE_MS, setCsrf, uploadAttachment, type CardData, type TicketDetail, type UsageReport, type ConversationItem, type Prompt, type RoomMessage } from "../../src/api";
+import { ApiError, api, appendThread, connectLive, LIVE_SILENCE_MS, liveOrder, setCsrf, uploadAttachment, type CardData, type TicketDetail, type UsageReport, type ConversationItem, type Prompt, type RoomMessage } from "../../src/api";
 import { MAX_ATTACHMENTS, planChips, readyIds, sendState, type Chip } from "../../src/app/Attachments";
 import { insertAtCaret, orderPrompts } from "../../src/app/SavedPrompts";
 import { ConversationActions, destination, followWhenRunning } from "../../src/app/ConversationActions";
 import { ConversationState } from "../../src/components/ConversationState";
 import { Conversation, mergeNewest, prunedSince } from "../../src/app/Conversation";
-import { LiveContext, type Live } from "../../src/app/live";
+import { batchByFrame, LiveContext, type Live } from "../../src/app/live";
 import { NewConversationDialog } from "../../src/app/NewConversation";
 import { useLiveRefresh } from "../../src/app/refresh";
 import { Messages } from "../../src/app/Messages";
@@ -3099,6 +3099,84 @@ test("the terminal answers none of a program's queries, though xterm would", asy
   };
   expect(await answers(false)).not.toBe("");
   expect(await answers(true)).toBe("");
+});
+
+test("a thread append keeps what the viewer holds from the oldest kept message on", () => {
+  const m = (id: string) => ({ id }) as RoomMessage;
+  expect(appendThread([m("a"), m("b"), m("c")], { from: "b", messages: [m("d")] }).map((x) => x.id)).toEqual(["b", "c", "d"]);
+  expect(appendThread([m("a")], { from: "a", messages: [] }).map((x) => x.id)).toEqual(["a"]);
+});
+
+test("live messages that arrive together are applied together, in order, before the next frame", () => {
+  vi.useFakeTimers();
+  try {
+    const applied: number[][] = [];
+    let current: number[] = [];
+    const batch = batchByFrame((m: number) => current.push(m));
+    const frame = () => {
+      vi.advanceTimersByTime(100);
+      if (current.length) applied.push(current);
+      current = [];
+    };
+    batch.push(1);
+    batch.push(2);
+    batch.push(3);
+    expect(current).toEqual([]); // nothing applied as each one arrives
+    frame();
+    batch.push(4);
+    batch.flush(); // a dropped connection applies what came first
+    frame();
+    batch.push(5);
+    batch.stop(); // closed: nothing left over runs later
+    frame();
+    expect(applied).toEqual([[1, 2, 3], [4]]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a refresh waiting on a long gap runs on the short one once the view goes live", () => {
+  vi.useFakeTimers();
+  try {
+    const refresh = vi.fn();
+    function View({ revision, gap }: { revision: number; gap: number }) {
+      return (
+        <LiveContext.Provider value={{ revision } as Live}>
+          <Probe gap={gap} />
+        </LiveContext.Provider>
+      );
+    }
+    function Probe({ gap }: { gap: number }) {
+      useLiveRefresh(refresh, gap);
+      return null;
+    }
+    const { rerender } = render(<View revision={0} gap={30_000} />);
+    rerender(<View revision={1} gap={30_000} />); // a change arms the 30 s wait
+    rerender(<View revision={1} gap={2_000} />); // the record went live
+    act(() => void vi.advanceTimersByTime(2_000));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("live messages held for the frame are applied before an action's answer is handled", async () => {
+  const order: string[] = [];
+  const batch = batchByFrame((m: string) => order.push(m));
+  liveOrder.flush = batch.flush;
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+    batch.push("reply"); // arrived on the socket while the request was out
+    return new Response(JSON.stringify({}), { status: 200 });
+  });
+  try {
+    await api.retry("card-1");
+    order.push("answer");
+    expect(order).toEqual(["reply", "answer"]);
+  } finally {
+    fetchMock.mockRestore();
+    batch.stop();
+    liveOrder.flush = () => undefined;
+  }
 });
 
 test("a live feed that goes quiet is replaced, so a dead connection never leaves the board stale", () => {

@@ -24,6 +24,8 @@ const PATHS = {
   lead: "M4 5 H20 V16 H11 L6 20 V16 H4 Z",
   panel: "M4 4 H20 V20 H4 Z M14 4 V20",
   rail: "M4 4 H20 V20 H4 Z M10 4 V20", // the conversations pane at the start side
+  panel_below: "M4 4 H20 V20 H4 Z M4 14 H20", // 016: a terminal pane opened below
+  zoom: "M4 9 V4 H9 M15 4 H20 V9 M4 15 V20 H9 M20 15 V20 H15", // 016: a pane fills the terminal area
   bolt: "M13 3 L5 14 H12 L11 21 L19 10 H12 Z",
   image: "M4 5 H20 V19 H4 Z M9 8.5 A1.5 1.5 0 1 1 8.99 8.5 Z M20 15 L15 10 L5 19",
   lock: "M6 11 H18 V20 H6 Z M8.5 11 V8 A3.5 3.5 0 0 1 15.5 8 V11 M12 14.5 V16.5",
