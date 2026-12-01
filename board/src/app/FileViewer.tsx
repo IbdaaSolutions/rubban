@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiError, fileStatus, fileUrl, type FileKind, type FileRef } from "../api";
@@ -59,6 +59,14 @@ export function FileChips({ conversation, files }: { conversation: string | null
   );
 }
 
+/** The board inside a desktop app's own window (WebKit with no browser around it, or pywebview).
+ *  A new tab there opens the computer's browser, which holds none of the app's sign-in. */
+export function inAppWindow(ua: string = navigator.userAgent, w: object = window): boolean {
+  if ("pywebview" in w) return true;
+  // A Mac app's WebKit view says AppleWebKit with none of a browser's own words after it.
+  return /\(Macintosh;/.test(ua) && /AppleWebKit/.test(ua) && !/Safari\/|Firefox\/|Chrome\//.test(ua);
+}
+
 type Loaded =
   | { state: "loading" }
   | { state: "gone" }
@@ -78,11 +86,15 @@ export function FileViewer({ open, local }: { open: OpenFile; local: boolean }) 
   const name = fileName(file);
   const [loaded, setLoaded] = useState<{ key: string; value: Loaded } | null>(null);
   const [opened, setOpened] = useState<{ busy: boolean; message: string | null }>({ busy: false, message: null });
+  // Expanded over the whole window: where the video was and whether it played, so it goes on so.
+  const [expanded, setExpanded] = useState<{ at: number; playing: boolean } | null>(null);
+  const video = useRef<HTMLVideoElement>(null);
   const key = `${conversation}\u0000${file.rel}\u0000${v ?? ""}`;
   const [shownKey, setShownKey] = useState(key);
   if (shownKey !== key) {
     setShownKey(key);
     setOpened({ busy: false, message: null });
+    setExpanded(null);
   }
 
   // Asked of the service each time a file is shown (never from before).
@@ -130,8 +142,47 @@ export function FileViewer({ open, local }: { open: OpenFile; local: boolean }) 
     }
   };
 
+  const expand = () => {
+    const at = video.current?.currentTime ?? 0;
+    const playing = video.current ? !video.current.paused : false;
+    video.current?.pause();
+    setExpanded({ at, playing });
+  };
+
   return (
     <div className="file-viewer" aria-labelledby={titleId} role="region">
+      {expanded && value.state === "ready" && (
+        // Over the whole window and inside the app, so it keeps the app's sign-in; Escape, Close
+        // or the backdrop puts the viewer back as it was.
+        <Modal className="file-expanded" label={name} onClose={() => setExpanded(null)} initialFocus=".file-expanded-close" backdropClose>
+          <header className="file-expanded-head">
+            <p className="file-expanded-name">
+              <Ltr value={name} />
+            </p>
+            <button type="button" className="button button-quiet file-expanded-close" onClick={() => setExpanded(null)}>
+              <Icon name="close" size={18} />
+              <span>{t("context.close")}</span>
+            </button>
+          </header>
+          {kind === "video" ? (
+            <video
+              className="file-expanded-media"
+              src={src}
+              controls
+              autoPlay={expanded.playing}
+              onLoadedMetadata={(e) => {
+                e.currentTarget.currentTime = expanded.at;
+              }}
+            />
+          ) : kind === "image" ? (
+            <img className="file-expanded-media" src={src} alt={name} />
+          ) : (
+            <pre className="file-text file-expanded-text" dir="auto" tabIndex={0} aria-label={t("file.text_label", { name })}>
+              {value.text}
+            </pre>
+          )}
+        </Modal>
+      )}
       <header className="file-head">
         <h2 id={titleId} className="file-title" tabIndex={-1} title={file.rel}>
           <Icon name={ICONS[kind]} size={18} />
@@ -158,10 +209,18 @@ export function FileViewer({ open, local }: { open: OpenFile; local: boolean }) 
             <Icon name="download" size={18} />
             <span>{t("file.download")}</span>
           </a>
-          <a className="button" href={src} target="_blank" rel="noopener noreferrer">
-            <Icon name="open_app" size={18} />
-            <span>{t("file.new_tab")}</span>
-          </a>
+          {value.state === "ready" && (kind === "video" || kind === "image" || kind === "text") && (
+            <button type="button" className="button" onClick={expand}>
+              <Icon name="expand" size={18} />
+              <span>{t("file.expand")}</span>
+            </button>
+          )}
+          {!inAppWindow() && (
+            <a className="button" href={src} target="_blank" rel="noopener noreferrer">
+              <Icon name="open_app" size={18} />
+              <span>{t("file.new_tab")}</span>
+            </a>
+          )}
           {local && kind !== "other" && (
             <button type="button" className="button" disabled={opened.busy} aria-busy={opened.busy} onClick={() => void openHere()}>
               <Icon name="open_app" size={18} />
@@ -207,7 +266,7 @@ export function FileViewer({ open, local }: { open: OpenFile; local: boolean }) 
         ) : kind === "pdf" ? (
           <p className="context-note">{t("file.pdf_hint")}</p>
         ) : kind === "video" ? (
-          <video className="file-media" src={src} controls preload="metadata" onError={showFailed} />
+          <video ref={video} className="file-media" src={src} controls preload="metadata" onError={showFailed} />
         ) : kind === "audio" ? (
           <audio className="file-audio" src={src} controls preload="metadata" onError={showFailed} />
         ) : kind === "image" ? (

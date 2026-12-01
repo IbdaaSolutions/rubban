@@ -12,7 +12,7 @@ import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { api, ApiError, type CardData, type FileNote, type MemoryFile, type ProjectDetail, type PullRequest, type WorkbenchFile } from "../../src/api";
 import { FileNotes } from "../../src/app/FileNotes";
 import { FilesPane } from "../../src/app/FilesPane";
-import { FileViewer } from "../../src/app/FileViewer";
+import { FileViewer, inAppWindow } from "../../src/app/FileViewer";
 import { LockToggle } from "../../src/app/LockToggle";
 import { ConsoleHost } from "../../src/app/ConsoleHost";
 import { closeAllTerminals, setEngineLoader } from "../../src/app/terminal/terminalStore";
@@ -667,6 +667,34 @@ test("Open on this computer without a version sends none", async () => {
   fireEvent.click(await screen.findByRole("button", { name: t("file.open_local") }));
   expect(opened).toHaveBeenCalledWith("c1", "out/brief.pdf", null);
   expect(await screen.findByText(t("file.opened_local"))).toBeTruthy();
+});
+
+const VIDEO = { path: "out/promo.mp4", rel: "out/promo.mp4", size: 4096, kind: "video" as const };
+
+test("a video expands over the whole window inside the app, and Escape or Close puts it back", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("x", { status: 200 }));
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  render(<FileViewer open={{ conversation: "c1", file: VIDEO }} local={false} />);
+  fireEvent.click(await screen.findByRole("button", { name: t("file.expand") }));
+  const overlay = await screen.findByRole("dialog", { name: "promo.mp4" });
+  expect(overlay.querySelector("video.file-expanded-media")?.getAttribute("src")).toContain("promo.mp4");
+  fireEvent.keyDown(overlay, { key: "Escape" });
+  expect(screen.queryByRole("dialog", { name: "promo.mp4" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: t("file.expand") }));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "promo.mp4" })).getByRole("button", { name: t("context.close") }));
+  expect(screen.queryByRole("dialog", { name: "promo.mp4" })).toBeNull();
+});
+
+test("inside a desktop app's window there is no new tab to open (the browser holds no sign-in)", () => {
+  const safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+  const chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
+  const firefox = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:140.0) Gecko/20100101 Firefox/140.0";
+  const appWindow = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+  expect([safari, chrome, firefox].map((ua) => inAppWindow(ua, {}))).toEqual([false, false, false]);
+  expect(inAppWindow(appWindow, {})).toBe(true);
+  expect(inAppWindow(safari, { pywebview: {} })).toBe(true); // pywebview on Linux says Safari
 });
 
 test("a PR's number is data: only the number is an LTR island, the catalogue's words around it are not", async () => {
