@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.5](https://github.com/IbdaaSolutions/rubban/compare/v0.1.4...v0.1.5) (2026-12-02)
+
+
+### Features
+
+* the Rust port joins the repository as a preview ([319b2cb](https://github.com/IbdaaSolutions/rubban/commit/319b2cbc2085901fa33efce3c0ef023ff83703ee))
+
+
+### Documentation
+
+* third-party notices, security policy and public-release wording ([ec171c8](https://github.com/IbdaaSolutions/rubban/commit/ec171c8b25422171ac095c6b780d1a4adddeff77))
+
 ## [0.1.4](https://github.com/IbdaaSolutions/rubban/compare/v0.1.3...v0.1.4) (2026-12-01)
 
 
