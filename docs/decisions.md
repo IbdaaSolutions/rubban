@@ -3,6 +3,12 @@
 Decisions made with the maintainer that the plan must honour. Specs stay
 technology-neutral, so the plan and tasks read this file. Newest first.
 
+## 2026-12-02
+
+| # | Decision | Why / notes |
+|---|----------|-------------|
+| D-44 | **One repository, and Rust is where Rubban is going.** The Rust port lives in `rust/` and reads the board, the i18n catalogue and the session templates from the repository root. One version and one release for both apps (`release-please` moves `rust/Cargo.toml` too). New features land in Rust; the Python app gets fixes only. The Python app may be removed, at 0.2.0 at the earliest and by a decision of its own, once the contract and safety tests pass against the Rust service, a Linux build exists, and several agents at once, partner shells, the console and permission answers from the board have each been run live on it. Until then the port is released as a preview that no proven safety gate covers (profile check X1 is UNPROVEN; the gates for Principles I, II, IV, VIII and XI read the Python sources only), and the README says so. *Amends D-04* (Python is no longer the stack new work is written in), *D-40* (CI also runs on macOS, for the port, on every pull request and push) *and D-41* (a new feature can reach macOS before Linux, until the port builds there). | Maintainer, 2026-12-02: one app to maintain, one push, one release. The port ran more steadily as a desktop app (one event loop, no patched tray libraries) and is a 10 MB download without a bundled Python. Two repositories needed a submodule and two versions kept in step. |
+
 ## 2026-11-04
 
 | # | Decision | Why / notes |

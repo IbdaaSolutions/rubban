@@ -9,6 +9,9 @@ dist/
 .pytest_cache/
 .ruff_cache/
 
+# Rust
+rust/target/
+
 # Board
 board/node_modules/
 board/playwright-report/

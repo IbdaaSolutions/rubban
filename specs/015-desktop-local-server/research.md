@@ -166,7 +166,7 @@ Linux app is therefore icon + click-to-open-board until a menu-capable backend i
   `AppleLanguages`, else `LC_ALL` / `LC_MESSAGES` / `LANG`), else `en`. No language code is
   checked in code.
 
-## D13. Rubban on Linux today (MEASURED 2026-11-03, Docker `ubuntu:26.04`, arm64 native and x86-64 emulated, Python 3.14.10, tmux 3.6, `main` at 14987ad)
+## D13. Rubban on Linux today (MEASURED 2026-11-03, Docker `ubuntu:26.04`, arm64 native and x86-64 emulated, Python 3.14.10, tmux 3.6, `main` at fc7c060)
 
 Full suite, no Claude Code installed: 2,180 passed, 45 failed. Causes:
 

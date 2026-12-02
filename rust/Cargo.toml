@@ -1,0 +1,60 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.4"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.92"
+
+[workspace.dependencies]
+rubban-core = { path = "crates/rubban-core" }
+rubban-launch = { path = "crates/rubban-launch" }
+rubban-service = { path = "crates/rubban-service" }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+toml = "0.9"
+toml_edit = "0.23"
+rusqlite = { version = "0.37", features = ["bundled"] }
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["ws", "macros", "multipart"] }
+tower-http = { version = "0.6", features = ["fs", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+clap = { version = "4", features = ["derive"] }
+argon2 = "0.5"
+rand = "0.9"
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+libc = "0.2"
+nix = { version = "0.30", features = ["fs", "process", "signal", "user", "term"] }
+regex = "1"
+dirs = "6"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
+futures = "0.3"
+tempfile = "3"
+tao = "0.34"
+wry = "0.53"
+tray-icon = "0.21"
+muda = "0.17"
+image = { version = "0.25", default-features = false, features = ["png"] }
+unicode-normalization = "0.1"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSObject"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSAlert", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow", "NSView", "NSEvent", "NSUserInterfaceItemIdentification", "NSRunningApplication"] }
+block2 = "0.6"
+tower = { version = "0.5", features = ["util"] }
+
+parking_lot = "0.12"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+# panics unwind: the desktop and the service catch a worker's panic and carry on (as Python did)

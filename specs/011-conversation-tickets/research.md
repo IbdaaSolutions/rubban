@@ -1,7 +1,7 @@
 # Research: Conversations as tickets
 
 Labels follow `docs/research.md`: **MEASURED** (source + date), **INFERRED**, **GUESSED**. Code
-facts are from `main` at `acf886e` (2026-10-22). Items marked *host test* are measured by a task
+facts are from `main` at `c090c7e` (2026-10-22). Items marked *host test* are measured by a task
 before anything depends on them (Constitution VII).
 
 ## T1 — What "the code today" assumes

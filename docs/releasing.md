@@ -4,7 +4,8 @@
 
 Releases are automated with [release-please](https://github.com/googleapis/release-please).
 You write [Conventional Commits](https://www.conventionalcommits.org/); the tooling picks the
-version, writes `CHANGELOG.md`, builds both desktop apps and publishes them.
+version, writes `CHANGELOG.md`, builds the desktop apps (the Python app for macOS and Linux, the Rust port for macOS) and
+publishes them.
 
 Files: `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `release-please-config.json`,
 `.release-please-manifest.json` (the current version).
@@ -12,29 +13,38 @@ Files: `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `release-ple
 ## How a release happens
 
 1. **Every merge to `main`** runs CI (`ci.yml`: secret and private-data scans, locale parity,
-   lint, types, board build, tests, on Linux) and `release.yml`. release-please then opens, or
+   lint, types, board build, tests, on Linux; the Rust port's tests and app bundle, on macOS) and
+   `release.yml`. release-please then opens, or
    updates, **one release pull request** titled like "chore(main): release 0.2.0". It holds the
    next version, worked out from the commits since the last release, and the `CHANGELOG.md`
    entries.
 2. **Merging that pull request** is the release. release-please tags `v0.2.0` and creates a
-   **draft** GitHub release. The macOS app (Apple silicon) and the Linux `.deb` are built from
-   that tag. Only when both builds pass are they attached, with `SHA256SUMS`, and the release
+   **draft** GitHub release. The macOS app (Apple silicon), the Linux `.deb` and the Rust
+   port's macOS app (`Rubban-Rust-<version>-macos-arm64.zip`, D-44) are built from that tag. Only
+   when all three builds pass are they attached, with `SHA256SUMS`, and the release
    published. A failure leaves a draft, never a partial release.
 3. Nothing else is needed. The release pull request edits only version numbers
    (`pyproject.toml` through the Python release type, `board/package.json`,
-   `board/package-lock.json`) and the changelog, so it needs no review of code. `uv.lock` keeps the
+   `board/package-lock.json`, `rust/Cargo.toml`) and the changelog, so it needs no review of code.
+   The same job then commits the matching `rust/Cargo.lock` to that branch. `uv.lock` keeps the
    old version of Rubban itself until the next `uv lock` (MEASURED on the first run: release-please's
    TOML updater changes nothing there); builds use `--frozen`, so this does not affect them.
 
 It is opened with the repository's default token, so GitHub does **not** run CI on it: it touches
-no code, and it saves minutes. **If `main` requires status checks**, that pull request can then
+only versions, the changelog and `rust/Cargo.lock`. Check that the branch's last commit is
+"chore: refresh Cargo.lock for the release" before merging (it follows within seconds; a release
+that changes no Rust version needs none). The Rust app is built with `--locked`, so a release
+tagged with a stale lock fails its build and stays a draft. To recover: run
+`cd rust && cargo update --workspace` on `main`, commit it, build the apps from `main` and attach
+them by hand (below). **If `main` requires status checks**, that pull request can then
 only be merged by an admin override. To have CI run on it instead, add a repository secret
 **RELEASE_PLEASE_TOKEN**: a fine-grained personal access token for this repository with Contents
 and Pull requests set to read and write. The workflow uses it when it exists.
 
 ## The first release
 
-No version is tagged yet. `.release-please-manifest.json` says 0.1.0 (the version in
+(Kept as a record: 0.1.0 was released this way.) Before the first tag,
+`.release-please-manifest.json` said 0.1.0 (the version in
 `pyproject.toml`), so without help the first proposal would be 0.1.1. Put this footer in the
 message of the commit that brings this work to `main` (a squash merge's message, for example),
 once:
@@ -82,8 +92,10 @@ repositories; check your own plan's page before relying on it.)
 
 - The free plan includes 2,000 Linux-minute equivalents a month. macOS minutes count about ten
   times as much.
-- CI costs Linux minutes on each pull request and merge. The release pull request runs none.
-- One macOS build takes about 10 minutes, roughly 100 Linux-minute equivalents, once per release.
+- CI costs Linux minutes on each pull request and merge, and macOS minutes for the Rust port's
+  job. The release pull request runs none.
+- A release makes two macOS builds (the Python app and the Rust port), about 10 minutes each,
+  roughly 100 Linux-minute equivalents apiece.
   The Linux build is a few minutes.
 - Build artifacts are kept 1 day (`retention-days: 1`). Release assets do not count toward the
   500 MB artifact storage.
@@ -91,10 +103,11 @@ repositories; check your own plan's page before relying on it.)
 ## Making a release by hand
 
 If the automation is down, build on each platform (`uv run python scripts/desktop/build.py`,
-output in `dist/`), then:
+output in `dist/`; the Rust port: `cd rust && scripts/build-board.sh && scripts/make-app.sh`,
+output in `rust/target/dist/`, renamed to `Rubban-Rust-<version>-macos-arm64.zip`), then:
 
 ```bash
-cd dist && shasum -a 256 -- Rubban-*.zip rubban_*.deb > SHA256SUMS     # after copying both files here
+cd dist && shasum -a 256 -- Rubban-*.zip rubban_*.deb > SHA256SUMS     # after copying the files here
 gh release create v0.2.0 --draft --title v0.2.0 --notes-file ../notes.md ./*
 gh release edit v0.2.0 --draft=false
 ```

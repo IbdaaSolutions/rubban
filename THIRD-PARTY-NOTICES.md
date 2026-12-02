@@ -41,6 +41,20 @@ https://github.com/python-xlib/python-xlib.
 The other Python and npm packages in the apps and the board are under MIT, BSD, ISC, Apache-2.0
 or MPL-2.0 terms; each package carries its own licence file where it is installed.
 
+## In the Rust port's app
+
+The app in `rust/` is one compiled program built from the Rust crates in
+[rust/Cargo.lock](rust/Cargo.lock), summarised in [docs/dependencies.md](docs/dependencies.md).
+All are under MIT, Apache-2.0, BSD, ISC, Zlib or Unicode-3.0 terms, with two exceptions:
+**option-ext** (MPL-2.0, unmodified; source at https://crates.io/crates/option-ext) and
+**webpki-roots** (CDLA-Permissive-2.0: Mozilla's root certificate list, as data).
+
+The app carries their licence texts with it: `Contents/Resources/THIRD-PARTY-LICENSES.txt`
+inside the bundle lists every crate with its version, its licence and the licence files from the
+crate's own package (written at build time by `rust/scripts/third-party-licenses.py`). A few
+crates publish no licence file in their package; those are listed with their licence and where
+their source is. This file, [LICENSE](LICENSE) and [NOTICE](NOTICE) are in the same folder.
+
 ## SIL Open Font License, Version 1.1
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

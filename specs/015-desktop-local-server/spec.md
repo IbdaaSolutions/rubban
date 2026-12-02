@@ -16,7 +16,7 @@ by an external review (Codex), as the maintainer asked; its answers are recorded
 
 ## Context
 
-### What exists today (MEASURED, 2026-11-03, `main` at 14987ad)
+### What exists today (MEASURED, 2026-11-03, `main` at fc7c060)
 
 - The service (the board, hook ingest, terminals) runs from `rub up` / `rub serve`, in the
   foreground or detached, one per host behind a lock. With no project it serves the board alone

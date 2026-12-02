@@ -14,7 +14,7 @@ design but not to copy cat it."
 
 ## Context
 
-### What the board does today (MEASURED, 2026-10-31, `main` at 1585a1a)
+### What the board does today (MEASURED, 2026-10-31, `main` at 0ff2eaa)
 
 - **Look choices live in the account menu**, opened from the avatar, stacked between Language and
   the owner's pages: a Theme segmented control (System, Light, Dark), five palette swatches

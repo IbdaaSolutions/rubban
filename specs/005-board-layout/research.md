@@ -2,7 +2,7 @@
 
 Labels follow `docs/research.md`: **MEASURED** (source + date), **INFERRED**, **GUESSED**.
 Code facts below were read from the repository on 2026-10-20 (branch `005-board-layout`, base
-`main` at `ea14dd2`). Codex was consulted on R1–R6 (maintainer: "codex can help answer").
+`main` at `fbec173`). Codex was consulted on R1–R6 (maintainer: "codex can help answer").
 
 ## R1 — Stopped needs a record of who ended a launch
 

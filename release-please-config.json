@@ -72,6 +72,11 @@
           "type": "json",
           "path": "board/package-lock.json",
           "jsonpath": "$.packages[''].version"
+        },
+        {
+          "type": "toml",
+          "path": "rust/Cargo.toml",
+          "jsonpath": "$.workspace.package.version"
         }
       ]
     }

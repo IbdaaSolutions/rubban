@@ -1,9 +1,11 @@
 # Releases (015 research D11, D14 12).
 #
 # Every push to main: release-please opens or updates one release pull request with the next
-# version (from Conventional Commits since the last release) and its CHANGELOG.md entries.
+# version (from Conventional Commits since the last release) and its CHANGELOG.md entries, and
+# the same job then refreshes rust/Cargo.lock on that branch.
 # Merging that pull request: release-please tags the version and creates a DRAFT release; the
-# macOS and Linux apps are built from that tag; only when both builds pass are they attached,
+# macOS and Linux apps and the Rust port's macOS app are built from that tag; only when every
+# build passes are they attached,
 # with SHA256SUMS, and the release published. A failure leaves a draft, never a partial release.
 #
 # One-time repository setting: Settings → Actions → General → Workflow permissions →
@@ -43,6 +45,74 @@ jobs:
           # (fine-grained: contents and pull requests, read and write) makes CI run there.
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
 
+      # release-please moves the version in rust/Cargo.toml but cannot reach the workspace
+      # crates' entries in rust/Cargo.lock. The steps below refresh them on its release branch
+      # in this same job, seconds after the pull request is updated: the Rust app is built with
+      # --locked, so a release tagged with a stale lock would fail its build.
+      - uses: actions/checkout@v7
+        if: steps.rp.outputs.release_created != 'true'
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+
+      - uses: dtolnay/rust-toolchain@1.92
+        if: steps.rp.outputs.release_created != 'true'
+
+      - name: Refresh the workspace crates in rust/Cargo.lock
+        if: steps.rp.outputs.release_created != 'true'
+        env:
+          BRANCH: release-please--branches--main--components--rubban
+        run: |
+          git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null || { echo "no release branch"; exit 0; }
+          git fetch -q origin "$BRANCH" && git switch -q -C "$BRANCH" FETCH_HEAD
+          (cd rust && cargo update --workspace)
+          git diff --quiet rust/Cargo.lock && { echo "Cargo.lock already matches"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "chore: refresh Cargo.lock for the release"
+          git push -q origin "$BRANCH"
+
+  build-rust:
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    runs-on: macos-15  # Apple silicon
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+
+      - uses: dtolnay/rust-toolchain@1.92
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: board/package-lock.json
+
+      - name: Build the app
+        run: |
+          scripts/build-board.sh
+          scripts/make-app.sh
+
+      - name: The app's version is the tag's
+        env:
+          VERSION: ${{ needs.release-please.outputs.version }}
+        run: |
+          built=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "target/dist/Rubban Rust.app/Contents/Info.plist")
+          [ "$built" = "$VERSION" ] || { echo "built version $built differs from $VERSION"; exit 1; }
+          cd target/dist
+          mv Rubban-Rust-macos-arm64.zip "Rubban-Rust-$built-macos-arm64.zip"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-rust-macos
+          path: rust/target/dist/Rubban-Rust-*-macos-*.zip
+          retention-days: 1
+          if-no-files-found: error
+
   build:
     needs: release-please
     if: needs.release-please.outputs.created == 'true'
@@ -76,11 +146,14 @@ jobs:
 
       - name: The app's version is the tag's
         shell: bash
+        env:
+          PATTERN: ${{ matrix.pattern }}
+          VERSION: ${{ needs.release-please.outputs.version }}
         run: |
-          ls dist/${{ matrix.pattern }}
-          case "$(ls dist/${{ matrix.pattern }})" in
-            *"${{ needs.release-please.outputs.version }}"*) ;;
-            *) echo "built version differs from ${{ needs.release-please.outputs.version }}"; exit 1 ;;
+          ls dist/$PATTERN
+          case "$(ls dist/$PATTERN)" in
+            *"$VERSION"*) ;;
+            *) echo "built version differs from $VERSION"; exit 1 ;;
           esac
 
       - uses: actions/upload-artifact@v7
@@ -93,7 +166,7 @@ jobs:
   publish:
     permissions:
       contents: write  # attach the apps and publish the draft
-    needs: [release-please, build]
+    needs: [release-please, build, build-rust]
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:

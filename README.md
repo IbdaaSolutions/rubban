@@ -511,6 +511,16 @@ RUBBAN_PYTHON="uv run python" npm run e2e   # every screen size at once, each on
 
 See [CLAUDE.md](CLAUDE.md) for contributor rules.
 
+## The Rust port (preview)
+
+[rust/](rust/README.md) holds a port of the service, the CLI, the hook forwarders and the desktop
+app to Rust. It serves the same board on the same HTTP and WebSocket contract and opens the same
+configuration and database, so you can try it on an existing install and go back. It is a
+preview: macOS only for now, and less tested than the Python app. New features land there; the
+Python app gets fixes only, and may be retired once the port has caught up (decision D-44). The safety gates that
+guard the Python service (sign-in on every route, permission rules) do not check the port yet. Each release carries both
+apps, the port's as `Rubban-Rust-<version>-macos-arm64.zip`.
+
 ## Licence
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Copyright 2026 Ibdaa Solutions;

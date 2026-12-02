@@ -122,6 +122,7 @@ is wired, every command reports that check as `NOT RUN — <reason>`, never as P
 | python | `src/rubban/**`, `tests/**`, `scripts/**`, `pyproject.toml`, `uv.lock` | `python-engineer` | P1–P4 |
 | board | `board/**` (except `board/node_modules/`) | `board-engineer` | B1–B5 |
 | i18n | `i18n/**` — one folder per locale; `_`-prefixed files are metadata | `i18n-specialist` | R2 |
+| rust | `rust/**` (except `rust/target/`): the Rust port, D-44 | lead only | X1 |
 | docs | `docs/**`, `README*`, `CHANGELOG*` (if adopted), `examples/**` | `docs-engineer` | R4 |
 | specs | `specs/**`, `.specify/**` | lead only | — |
 | tooling | `.claude/**`, `.gitleaks.toml`, `.pre-commit-config.yaml`, `.gitignore` | lead only | R1 |
@@ -184,6 +185,7 @@ the final phase gate and the default review. `Scope`: a domain name (runs when t
 | R7 | No Anthropic API / Agent SDK; no credential-file or keychain access | always | quick | `uv run pytest tests/safety/test_no_forbidden_calls.py` | I | known-bad source in `test_no_forbidden_calls.py` | PROVEN |
 | R8 | Every HTTP/WebSocket endpoint requires auth; forwarded headers only from trusted proxies; loopback default; origin checks | python | quick | `uv run pytest tests/contract/test_api_auth.py tests/contract/test_ws_security.py tests/contract/test_console_api.py tests/unit/test_proxyheaders.py tests/unit/test_authz.py` | VIII | planted: a route skipping `authorize`, forwarded headers trusted from any peer, no Origin check on the live feed — each fails the suite; (009) the rub console's WebSocket with its Origin check removed fails `test_routes_refuse_signed_out_non_owner_csrf_and_foreign_origin` (2026-10-22) | PROVEN |
 | R9 | Board state always carries source and age; unknown/stale shown as such | python, board | full | `uv run pytest tests/unit/test_state_lanes.py` + B5 | V | lane table in `test_state_lanes.py` (each rule starts red); board half: a card showing age without source, or hiding the line (`hidden`), fails "six lanes…" (re-proved after review cycle 2); a board ignoring live updates fails "live: …"; 016: a sidebar row shows shape, word and age at rest, its state opens source and age by touch, keyboard and hover (real interaction, not hidden text), age advances with no new event, stale, unknown, missing and disconnected show with no action (`board.spec.ts`) | PROVEN |
+| X1 | Rust port: tests and a locked build | rust | full | `cd rust && scripts/build-board.sh && cargo test --workspace --locked` | Workflow | none yet: R5–R9 scan `src/rubban/**/*.py` only, so no gate checks the port's routes, launch arguments or prose | UNPROVEN |
 
 > **`tsc -b`, not `tsc --noEmit`.** Vite's TypeScript templates use a solution-style root `tsconfig.json`
 > (`"files": []` plus references). A bare `npx tsc --noEmit` there checks nothing and exits 0 on any

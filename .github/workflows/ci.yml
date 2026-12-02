@@ -1,5 +1,6 @@
-# Checks on every pull request and every push to main (015 research D11). Linux only: the cheapest
-# runner on a private repository's free allowance. Apps are built by release.yml, per release.
+# Checks on every pull request and every push to main (015 research D11). The Python app and the
+# board are checked on Linux; the Rust port (rust/, D-44) on macOS, its only platform so far.
+# Release apps are built by release.yml; the Rust job here also assembles its bundle, as a check.
 name: CI
 
 on:
@@ -79,3 +80,42 @@ jobs:
 
       - name: Tests
         run: uv run pytest -q
+
+  rust:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@1.92  # the workspace's rust-version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: board/package-lock.json
+
+      - name: Tools the tests drive
+        run: brew install tmux
+
+      - name: One version for both apps (D-44)
+        run: |
+          py=$(sed -n 's/^version *= *"\(.*\)"/\1/p' ../pyproject.toml | head -1)
+          rs=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ -n "$py" ] && [ "$py" = "$rs" ] || { echo "pyproject.toml says '$py', rust/Cargo.toml says '$rs'"; exit 1; }
+
+      - name: Board
+        run: scripts/build-board.sh
+
+      - name: Tests
+        run: cargo test --workspace --locked
+
+      - name: App bundle
+        run: scripts/make-app.sh

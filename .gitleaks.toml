@@ -11,4 +11,4 @@ tags = ["key", "rubban"]
 
 [allowlist]
 description = "Known-bad fixtures used to prove the gate fails are generated at test time, never committed."
-paths = ['''board/node_modules/''', '''\.venv/''', '''__pycache__/''', '''\.pytest_cache/''', '''\.ruff_cache/''', '''src/rubban/service/static/''']
+paths = ['''board/node_modules/''', '''\.venv/''', '''__pycache__/''', '''\.pytest_cache/''', '''\.ruff_cache/''', '''src/rubban/service/static/''', '''rust/target/''']

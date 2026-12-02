@@ -2,7 +2,7 @@
 
 Constitution X: every dependency must be licence-compatible with open-source publication, and
 its licence recorded. This file is that record. Change it in the same change as
-`pyproject.toml` or `board/package.json`.
+`pyproject.toml`, `board/package.json` or a `Cargo.toml` under `rust/`.
 
 Rubban's own licence is Apache-2.0 (D-02, [LICENSE](../LICENSE), [NOTICE](../NOTICE)).
 
@@ -65,6 +65,77 @@ Python files in the app's `site-packages`; you can substitute your own version o
 | ruff | 0.17.1 | MIT |
 | pyright | 1.1.414 | MIT |
 | hatchling (build backend) | 1.32.4 | MIT (read from its metadata in an isolated install, since the development environment does not include it) |
+
+## Rust port (`rust/`): shipped in its app
+
+**How these were read:** MEASURED on 2026-12-02 from the `license` field of every package in
+`cargo metadata --locked --filter-platform aarch64-apple-darwin`, at the versions in
+`rust/Cargo.lock`. Change this section in the same change as a `Cargo.toml` under `rust/`.
+
+Direct dependencies:
+
+| Crate | Version | Licence |
+|-------|---------|---------|
+| anyhow | 1.0.104 | MIT OR Apache-2.0 |
+| argon2 | 0.5.3 | MIT OR Apache-2.0 |
+| axum | 0.8.9 | MIT |
+| base64 | 0.22.1 | MIT OR Apache-2.0 |
+| block2 | 0.6.2 | MIT |
+| chrono | 0.4.45 | MIT OR Apache-2.0 |
+| clap | 4.6.7 | MIT OR Apache-2.0 |
+| dirs | 6.0.0 | MIT OR Apache-2.0 |
+| futures | 0.3.34 | MIT OR Apache-2.0 |
+| hex | 0.4.3 | MIT OR Apache-2.0 |
+| image | 0.25.10 | MIT OR Apache-2.0 |
+| libc | 0.2.191 | MIT OR Apache-2.0 |
+| muda | 0.17.2 | Apache-2.0 OR MIT |
+| nix | 0.30.1 | MIT |
+| objc2 | 0.6.5 | MIT |
+| objc2-app-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| objc2-foundation | 0.3.2 | MIT |
+| parking_lot | 0.12.5 | MIT OR Apache-2.0 |
+| rand | 0.9.5 | MIT OR Apache-2.0 |
+| regex | 1.13.1 | MIT OR Apache-2.0 |
+| reqwest | 0.12.28 | MIT OR Apache-2.0 |
+| rusqlite | 0.37.0 | MIT |
+| serde | 1.0.229 | MIT OR Apache-2.0 |
+| serde_json | 1.0.154 | MIT OR Apache-2.0 |
+| sha2 | 0.10.9 | MIT OR Apache-2.0 |
+| tao | 0.34.8 | Apache-2.0 |
+| thiserror | 2.0.21 | MIT OR Apache-2.0 |
+| tokio | 1.54.1 | MIT |
+| toml | 0.9.12+spec-1.1.0 | MIT OR Apache-2.0 |
+| toml_edit | 0.23.10+spec-1.0.0 | MIT OR Apache-2.0 |
+| tower | 0.5.3 | MIT |
+| tower-http | 0.6.11 | MIT |
+| tracing | 0.1.44 | MIT |
+| tracing-subscriber | 0.3.23 | MIT |
+| tray-icon | 0.21.3 | MIT OR Apache-2.0 |
+| unicode-normalization | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0 |
+| uuid | 1.29.2 | Apache-2.0 OR MIT |
+| wry | 0.53.5 | Apache-2.0 OR MIT |
+
+Those bring 228 more packages, 266 in all (253 crate names; a few appear in two versions).
+These are the crates the macOS app is built from, build-time ones included; a Linux build will add its own and this
+section must then be read again. Every one offers MIT, Apache-2.0, BSD, ISC, Zlib or
+Unicode-3.0 terms, except two, both permissive:
+
+| Crate | Version | Licence |
+|-------|---------|---------|
+| option-ext (brought by dirs) | 0.2.0 | MPL-2.0 (shipped unmodified) |
+| webpki-roots (brought by reqwest) | 1.0.12 | CDLA-Permissive-2.0 (Mozilla's root certificates, as data) |
+
+No crate is under a GPL, AGPL or LGPL licence. The app carries the crates' licence texts in
+`Contents/Resources/THIRD-PARTY-LICENSES.txt` (ten objc2 crates publish no licence file in their
+packages and are listed there with their licence and source only), written at build time by
+`rust/scripts/third-party-licenses.py`; see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
+
+Used by the port's tests only, not in the app (tempfile brings fastrand and rustix, both
+MIT or Apache-2.0):
+
+| Crate | Version | Licence |
+|-------|---------|---------|
+| tempfile | 3.27.0 | MIT OR Apache-2.0 |
 
 ## Board: shipped in the built board
 

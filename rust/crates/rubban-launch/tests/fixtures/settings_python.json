@@ -1,0 +1,148 @@
+{
+  "claudeMdExcludes": [
+    "/a/CLAUDE.md",
+    "/b/\u00e9.md"
+  ],
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PY -m rubban.hookfwd --ws demo --member api --socket /rt/ingest.sock --spool /st/spool/demo.jsonl --token=-tok --launch=L1",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PY -m rubban.hookfwd --ws demo --member api --socket /rt/ingest.sock --spool /st/spool/demo.jsonl --token=-tok --launch=L1",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PY -m rubban.hookfwd --ws demo --member api --socket /rt/ingest.sock --spool /st/spool/demo.jsonl --token=-tok --launch=L1",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PY -m rubban.hookfwd --ws demo --member api --socket /rt/ingest.sock --spool /st/spool/demo.jsonl --token=-tok --launch=L1",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PY -m rubban.hookfwd --ws demo --member api --socket /rt/ingest.sock --spool /st/spool/demo.jsonl --token=-tok --launch=L1",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PY -m rubban.hookfwd --ws demo --member api --socket /rt/ingest.sock --spool /st/spool/demo.jsonl --token=-tok --launch=L1",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PY -m rubban.hookfwd --ws demo --member api --socket /rt/ingest.sock --spool /st/spool/demo.jsonl --token=-tok --launch=L1",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PY -m rubban.hookfwd --ws demo --member api --socket /rt/ingest.sock --spool /st/spool/demo.jsonl --token=-tok --launch=L1",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PermissionDenied": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PY -m rubban.hookfwd --ws demo --member api --socket /rt/ingest.sock --spool /st/spool/demo.jsonl --token=-tok --launch=L1",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PY -m rubban.hookfwd --ws demo --member api --socket /rt/ingest.sock --spool /st/spool/demo.jsonl --token=-tok --launch=L1",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PY -m rubban.hookfwd --ws demo --member api --socket /rt/ingest.sock --spool /st/spool/demo.jsonl --token=-tok --launch=L1",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PY -m rubban.hookfwd --ws demo --member api --socket /rt/ingest.sock --spool /st/spool/demo.jsonl --token=-tok --launch=L1",
+            "async": true
+          }
+        ]
+      }
+    ]
+  },
+  "tui": "default",
+  "remoteControlAtStartup": true,
+  "plansDirectory": "./plans/L1",
+  "statusLine": {
+    "type": "command",
+    "command": "PY -m rubban.statusfwd --socket /rt/ingest.sock --token=-tok --launch=L1 '--owner-command=echo '\"'\"'hi'\"'\"' \u00e9'",
+    "padding": 2
+  }
+}

@@ -2,7 +2,7 @@
 
 Labels follow `docs/research.md`: **MEASURED** (source + date), **INFERRED**, **GUESSED**.
 Code facts were read from the repository on 2026-10-21 (branch `006-session-actions`, base `main`
-at `18d278c`).
+at `c3077cc`).
 
 ## R1 — Does Claude Code read an image named by absolute path in a prompt?
 

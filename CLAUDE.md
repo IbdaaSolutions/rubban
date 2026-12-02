@@ -30,6 +30,7 @@ uv sync                                   # Python env (3.14+)
 uv run pytest                             # tests, in parallel (-n0: one process; host tests: -m host)
 uv run ruff check . && uv run pyright     # lint + types
 (cd board && npm install && npx tsc -b && npx eslint . && npm run build)
+(cd rust && scripts/build-board.sh && cargo test --workspace --locked)   # the Rust port (D-44)
 uv run python scripts/check_i18n_parity.py
 uv run python scripts/check_private_data.py
 gitleaks dir . --no-banner --redact --config .gitleaks.toml

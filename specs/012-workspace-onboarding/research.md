@@ -1,7 +1,7 @@
 # Research: Set up and manage projects and agents from the board
 
 Labels follow Principle VII: **MEASURED** (source + date), **INFERRED**, **GUESSED**. Code facts
-are from `main` at faf4b03 (2026-10-23).
+are from `main` at c716c2d (2026-10-23).
 
 ## T1 — What the code assumes today
 

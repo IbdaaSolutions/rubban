@@ -1,0 +1,42 @@
+[package]
+name = "rubban-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "rub"
+path = "src/main.rs"
+required-features = ["full"]
+
+[[bin]]
+name = "rub-hook"
+path = "src/bin/rub_hook.rs"
+
+[[bin]]
+name = "rub-status"
+path = "src/bin/rub_status.rs"
+
+# The forwarders (rub-hook, rub-status) need neither launch nor the service:
+# `cargo build -p rubban-cli --no-default-features --bins` builds them alone.
+[features]
+default = ["full"]
+full = ["dep:rubban-launch", "dep:rubban-service"]
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+rubban-core.workspace = true
+rubban-launch = { workspace = true, optional = true }
+rubban-service = { workspace = true, optional = true }
+uuid.workspace = true
+chrono.workspace = true
+libc.workspace = true
+nix.workspace = true
+regex.workspace = true
+unicode-normalization.workspace = true
+rusqlite.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
