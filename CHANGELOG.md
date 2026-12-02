@@ -5,98 +5,98 @@
 
 ### Features
 
-* **board:** expand a file over the whole window, inside the app ([f1d4bfb](https://github.com/IbdaaSolutions/rubban/commit/f1d4bfbe04257234c92db7a2d611a472060fdb69))
-* **board:** expand a file over the whole window, inside the app ([302471f](https://github.com/IbdaaSolutions/rubban/commit/302471f277836cb0c9de9ca3e658de6f788a54bc))
-* **board:** terminal panes and smoother long conversations, from the Rust port ([7bc8a78](https://github.com/IbdaaSolutions/rubban/commit/7bc8a787947f728d93bed30a3f4fdaaf86bcce17))
-* **board:** terminal panes and smoother long conversations, from the… ([4f370f0](https://github.com/IbdaaSolutions/rubban/commit/4f370f0976313519adc74a78b6b56f1917ea9182))
+* **board:** expand a file over the whole window, inside the app ([e7d0d11](https://github.com/IbdaaSolutions/rubban/commit/e7d0d118b74c06fac8f55434b9fedce20711e5e2))
+* **board:** expand a file over the whole window, inside the app ([10c8eb6](https://github.com/IbdaaSolutions/rubban/commit/10c8eb633301eb916790ed7c048cf5219ea1a803))
+* **board:** terminal panes and smoother long conversations, from the Rust port ([6ac8511](https://github.com/IbdaaSolutions/rubban/commit/6ac8511c230fe074d006f65b815f9c0ea6cca9e1))
+* **board:** terminal panes and smoother long conversations, from the… ([e6022c6](https://github.com/IbdaaSolutions/rubban/commit/e6022c6b2874079f3c2b6dc2688ea2b2b26859ba))
 
 
 ### Bug fixes
 
-* start sessions on tmux 3.7 and recover a live feed that went silent ([711a220](https://github.com/IbdaaSolutions/rubban/commit/711a22071c6bf057d30f5bc36621b657a796e81b))
-* start sessions on tmux 3.7 and recover a live feed that went silent ([70a8767](https://github.com/IbdaaSolutions/rubban/commit/70a876729d57ce173252425ded087e8aaf0cbc71))
+* start sessions on tmux 3.7 and recover a live feed that went silent ([5258499](https://github.com/IbdaaSolutions/rubban/commit/52584992025aa9c8de49da1457f8671f4ebcea3c))
+* start sessions on tmux 3.7 and recover a live feed that went silent ([519496b](https://github.com/IbdaaSolutions/rubban/commit/519496be3a9c646b0d83bb7a2e3c3d0c26e550b1))
 
 ## [0.1.3](https://github.com/IbdaaSolutions/rubban/compare/v0.1.2...v0.1.3) (2026-11-15)
 
 
 ### Bug fixes
 
-* keep Copy in the desktop right-click menu and stop the board scrolling off ([206fcd8](https://github.com/IbdaaSolutions/rubban/commit/206fcd83ad504b5cf48bef3b9055dfa461f0abc0))
-* keep Copy in the desktop right-click menu and stop the board scrolling off ([964a371](https://github.com/IbdaaSolutions/rubban/commit/964a371f52076b04d283a6eb0d9afa4e9691d620))
+* keep Copy in the desktop right-click menu and stop the board scrolling off ([947a0b8](https://github.com/IbdaaSolutions/rubban/commit/947a0b84e2ea84ba052410d6578f874e45ee1d8e))
+* keep Copy in the desktop right-click menu and stop the board scrolling off ([6387138](https://github.com/IbdaaSolutions/rubban/commit/6387138ddc4db2e5467dc01d2f412ae293bcd6a8))
 
 ## [0.1.2](https://github.com/IbdaaSolutions/rubban/compare/v0.1.1...v0.1.2) (2026-11-07)
 
 
 ### Bug fixes
 
-* never resume or bring agents into a closed conversation ([59cff8b](https://github.com/IbdaaSolutions/rubban/commit/59cff8bbc001ad3fe310b51a2d92b77339dcf19e))
-* never resume or bring agents into a closed conversation ([165aa11](https://github.com/IbdaaSolutions/rubban/commit/165aa11abf888c56e645dd7f5bf119e225585113))
+* never resume or bring agents into a closed conversation ([7997517](https://github.com/IbdaaSolutions/rubban/commit/7997517680d08260d8e747bffb37d74c4407db0a))
+* never resume or bring agents into a closed conversation ([1f1d346](https://github.com/IbdaaSolutions/rubban/commit/1f1d346f58706434462025322b7d4fcc634b7c43))
 
 
 ### Documentation
 
-* screenshots of the quiet board ([8a22174](https://github.com/IbdaaSolutions/rubban/commit/8a221744cbd34af260ac20ba0fbfd81f5effa15c))
-* screenshots of the quiet board ([d00cea6](https://github.com/IbdaaSolutions/rubban/commit/d00cea65b9a5cf1aba3315f2dcac412b8c2530d8))
+* screenshots of the quiet board ([eccb8b1](https://github.com/IbdaaSolutions/rubban/commit/eccb8b18cceef23d328c25b0ff62ca0417cde2d7))
+* screenshots of the quiet board ([bab5cde](https://github.com/IbdaaSolutions/rubban/commit/bab5cde126b9f9a4fd69e207ac6e2336638a9ffe))
 
 ## [0.1.1](https://github.com/IbdaaSolutions/rubban/compare/v0.1.0...v0.1.1) (2026-11-07)
 
 
 ### Features
 
-* **board:** Overview at the sidebar's top, tree lines for nested agents ([a11fa7b](https://github.com/IbdaaSolutions/rubban/commit/a11fa7b542ccc834bce2bb85f0ee3807ad735824))
-* **board:** quiet layout and solid terminals ([3e51cc7](https://github.com/IbdaaSolutions/rubban/commit/3e51cc7e44a49822d4a386244f8bfd874d8a8c7d))
-* **board:** quiet layout and solid terminals ([7a3dbdf](https://github.com/IbdaaSolutions/rubban/commit/7a3dbdf5538808e09cb75338bb399e2e2ea37da6))
-* **board:** richer Overview, clearer conversation states, lifted sidebar ([c205c2d](https://github.com/IbdaaSolutions/rubban/commit/c205c2da2468b409ed77ee07636d72a1c578f4fc))
+* **board:** Overview at the sidebar's top, tree lines for nested agents ([f7bd75a](https://github.com/IbdaaSolutions/rubban/commit/f7bd75a297fd695d7755788a96c9065bbcf208d5))
+* **board:** quiet layout and solid terminals ([3a17915](https://github.com/IbdaaSolutions/rubban/commit/3a17915e1dfc930b5a7c287fbe23370a373a5adc))
+* **board:** quiet layout and solid terminals ([089118e](https://github.com/IbdaaSolutions/rubban/commit/089118e0c2d7269015b71e197d4684bc1beede95))
+* **board:** richer Overview, clearer conversation states, lifted sidebar ([131f819](https://github.com/IbdaaSolutions/rubban/commit/131f819bcb1fe543739646acff7f1037e908d91e))
 
 ## [0.1.0](https://github.com/IbdaaSolutions/rubban/compare/v0.1.0...v0.1.0) (2026-11-04)
 
 
 ### Features
 
-* **001-rub-mvp:** chat-first board, guarded permission answers, review fixes ([c2d6fc0](https://github.com/IbdaaSolutions/rubban/commit/c2d6fc0ecd7409c5fd8cf3fa30b0ae6674a1a550))
+* **001-rub-mvp:** chat-first board, guarded permission answers, review fixes ([9fd0e9a](https://github.com/IbdaaSolutions/rubban/commit/9fd0e9a4ea5a98c1c32764c496333731e041769e))
 * **001-rub-mvp:** rub CLI, service, live board and lead room ([7e53ebe](https://github.com/IbdaaSolutions/rubban/commit/7e53ebef079f23e11f41bdd81808fc4bc5007a3c))
-* **002-spaces-and-history:** board follow-ups, Remote Control opt-in, interrupt, review fixes ([946c10f](https://github.com/IbdaaSolutions/rubban/commit/946c10f4a23d069f2a12be636aa2fe0887c69fc3))
-* **002-spaces-and-history:** spaces, history, plan mode, brief and copies ([dd21938](https://github.com/IbdaaSolutions/rubban/commit/dd2193890f6d752bda0af4ef466875f57ca0170d))
-* **005-board-layout:** board redesign layout, queue home, deck and live session pane ([8309df1](https://github.com/IbdaaSolutions/rubban/commit/8309df17fdcf8a7b980e26b3b5173c52832085f7))
-* **006-session-actions:** session actions, workbench, usage and agen… ([c1c2a08](https://github.com/IbdaaSolutions/rubban/commit/c1c2a08c1b7c345990f47914a6f0817a8bd18a84))
-* **006-session-actions:** session actions, workbench, usage and agent-work follow-up ([c4b75b3](https://github.com/IbdaaSolutions/rubban/commit/c4b75b3d8110601de0d9fb81ebad2259428bf464))
-* **009-rub-console:** the rub console, a board terminal that runs on… ([acf886e](https://github.com/IbdaaSolutions/rubban/commit/acf886eb71db8a5a12f87d3b6e93a7d0226991c3))
-* **009-rub-console:** the rub console, a board terminal that runs only rub commands ([72be290](https://github.com/IbdaaSolutions/rubban/commit/72be290d5c19d533af239c4db6eee756ce7f25af))
-* **010-palettes-and-phone:** colour palettes, a phone board that wor… ([c7ae4a8](https://github.com/IbdaaSolutions/rubban/commit/c7ae4a84311f5f553709e109ab2d321081544351))
-* **010-palettes-and-phone:** colour palettes, a phone board that works, deck and terminal overlay ([5cbb9a8](https://github.com/IbdaaSolutions/rubban/commit/5cbb9a8ca0ec58fd6ac8f5690d6d7ea887321741))
-* **011-conversation-tickets:** conversations as tickets, with agents brought in on demand ([c6993f0](https://github.com/IbdaaSolutions/rubban/commit/c6993f0cfd161f1eb811470b72774549eeb7a908))
-* **012-workspace-onboarding:** set up and manage projects and agents from the board ([2435f93](https://github.com/IbdaaSolutions/rubban/commit/2435f93dedbda83af117ffc8f6965a2bfdbdc787))
-* **013-close-outcomes:** say how a conversation ended; installable b… ([6086f53](https://github.com/IbdaaSolutions/rubban/commit/6086f53a45eece658ab295e50fb0fe49062d7591))
-* **013-close-outcomes:** say how a conversation ended; installable board; deploy guide ([11607de](https://github.com/IbdaaSolutions/rubban/commit/11607de4e5d4babeb64fbe1cccdff2849eec7da0))
-* **board:** appearance dialog, halo, Matrix palette; terminal and composer fixes ([58dcd8c](https://github.com/IbdaaSolutions/rubban/commit/58dcd8c1434802c33fc107c8aeb092bcafd89ef5))
-* **board:** Candy and Pop palettes; Comic style on top of any palette ([be8903a](https://github.com/IbdaaSolutions/rubban/commit/be8903a1d9736061ecb3f3bc4e46fee486e8b5c6))
-* **board:** Candy and Pop palettes; Comic style on top of any palette ([3822a94](https://github.com/IbdaaSolutions/rubban/commit/3822a945a79b33264db2648860169b4e4c502cdf))
-* **cli:** readable status and lists; help after a command in the con… ([317178d](https://github.com/IbdaaSolutions/rubban/commit/317178d6b65574c973e90245c653eb86cbc1d47c))
-* **cli:** readable status and lists; help after a command in the console ([5e63fc3](https://github.com/IbdaaSolutions/rubban/commit/5e63fc384dce9d3de76426a08991453b09ffa5eb))
-* **desktop:** desktop app, start at login and proxied-connection con… ([fab0398](https://github.com/IbdaaSolutions/rubban/commit/fab03982f0872b9641d7fd4d789aad5c6425d101))
-* **desktop:** desktop app, start at login and proxied-connection controls (015) ([13f2f4a](https://github.com/IbdaaSolutions/rubban/commit/13f2f4acb63f416b48befd4420e63fd13f788021))
+* **002-spaces-and-history:** board follow-ups, Remote Control opt-in, interrupt, review fixes ([e941f19](https://github.com/IbdaaSolutions/rubban/commit/e941f19c30401bcf63bb1d8de7b7819e63e9f010))
+* **002-spaces-and-history:** spaces, history, plan mode, brief and copies ([ff8fb48](https://github.com/IbdaaSolutions/rubban/commit/ff8fb488a90822444c4d1994b56933ca4415507b))
+* **005-board-layout:** board redesign layout, queue home, deck and live session pane ([9d36535](https://github.com/IbdaaSolutions/rubban/commit/9d36535261c2985b70b5722c03500167e78e8e4d))
+* **006-session-actions:** session actions, workbench, usage and agen… ([55faf48](https://github.com/IbdaaSolutions/rubban/commit/55faf48d44546f06c2656a79fecc984ea8215176))
+* **006-session-actions:** session actions, workbench, usage and agent-work follow-up ([3ab08ad](https://github.com/IbdaaSolutions/rubban/commit/3ab08adc7c374d2e962a176534d4a09974c1978b))
+* **009-rub-console:** the rub console, a board terminal that runs on… ([c090c7e](https://github.com/IbdaaSolutions/rubban/commit/c090c7e2ff7a94943136c1c7a76baa3356d72257))
+* **009-rub-console:** the rub console, a board terminal that runs only rub commands ([e90990a](https://github.com/IbdaaSolutions/rubban/commit/e90990a8df2513d75dcf15c977daf3c799cd84c4))
+* **010-palettes-and-phone:** colour palettes, a phone board that wor… ([09f290e](https://github.com/IbdaaSolutions/rubban/commit/09f290e957f25a244f1dec97e950eb08408e6138))
+* **010-palettes-and-phone:** colour palettes, a phone board that works, deck and terminal overlay ([18cba9a](https://github.com/IbdaaSolutions/rubban/commit/18cba9aab110cef59da216df201d3ba75eb0cb0d))
+* **011-conversation-tickets:** conversations as tickets, with agents brought in on demand ([7113ad7](https://github.com/IbdaaSolutions/rubban/commit/7113ad793c2ca3ef62d49d99632194bfa67883e1))
+* **012-workspace-onboarding:** set up and manage projects and agents from the board ([fe6f4af](https://github.com/IbdaaSolutions/rubban/commit/fe6f4af8d83eafab95988a513fabbb8c05bc1f64))
+* **013-close-outcomes:** say how a conversation ended; installable b… ([fc84e46](https://github.com/IbdaaSolutions/rubban/commit/fc84e469f05bbb10a9811623163fee27088fe054))
+* **013-close-outcomes:** say how a conversation ended; installable board; deploy guide ([a3772da](https://github.com/IbdaaSolutions/rubban/commit/a3772da43e6e3eaf7e08e1a7c71baa27e27ce1d6))
+* **board:** appearance dialog, halo, Matrix palette; terminal and composer fixes ([5303327](https://github.com/IbdaaSolutions/rubban/commit/5303327a696bfc6d80d22e195f5f3e9922517810))
+* **board:** Candy and Pop palettes; Comic style on top of any palette ([be3ceff](https://github.com/IbdaaSolutions/rubban/commit/be3ceff8bd8f10d1c365e8b1b03dc0cbd82e89d3))
+* **board:** Candy and Pop palettes; Comic style on top of any palette ([966827c](https://github.com/IbdaaSolutions/rubban/commit/966827ccd303e7e99d7b24c83e745d5726e9dacf))
+* **cli:** readable status and lists; help after a command in the con… ([addaed0](https://github.com/IbdaaSolutions/rubban/commit/addaed005b35054a9dcef3019cbced24445993f5))
+* **cli:** readable status and lists; help after a command in the console ([64b7470](https://github.com/IbdaaSolutions/rubban/commit/64b74706a4495103a1078a266957812be90e1c3a))
+* **desktop:** desktop app, start at login and proxied-connection con… ([1512502](https://github.com/IbdaaSolutions/rubban/commit/15125020c32ae499ad6709f9f2ea209d41d463a6))
+* **desktop:** desktop app, start at login and proxied-connection controls (015) ([06958fa](https://github.com/IbdaaSolutions/rubban/commit/06958faf481520c0f4f6e9ccf807007e176deff7))
 
 
 ### Bug fixes
 
-* **001-rub-mvp:** resolve akhiq review cycles 5-7 (T090) ([df7977b](https://github.com/IbdaaSolutions/rubban/commit/df7977b23dfe7b55cd5496950a4dc359629bde98))
-* **002-spaces-and-history:** resolve final akhiq review findings ([f570639](https://github.com/IbdaaSolutions/rubban/commit/f570639867f6b329f6701327ddaa9faf6f33afed))
-* **012-workspace-onboarding:** a turn that ended closes earlier prompts ([6d9f1f9](https://github.com/IbdaaSolutions/rubban/commit/6d9f1f9b2627e7171b7251d5fa02ab2698f84c23))
-* **012-workspace-onboarding:** roomier conversation view on laptops; dark overlay terminal ([2d02be9](https://github.com/IbdaaSolutions/rubban/commit/2d02be9e2bb410cd62444e78e39c3dbb05090bfe))
-* **012-workspace-onboarding:** several Lead requests inline, one at a time; README install guide ([594198a](https://github.com/IbdaaSolutions/rubban/commit/594198ad6a884a436fd59f1ff48e1a9a2d433d7b))
-* **board:** foldable menus and footer; Docked and Overlay terminal; f… ([517919b](https://github.com/IbdaaSolutions/rubban/commit/517919b4d7f7480c334e17a89bf0d95ef30b9747))
-* **board:** foldable menus and footer; Docked and Overlay terminal; floating window ([abf8044](https://github.com/IbdaaSolutions/rubban/commit/abf8044d2946250a0053523c5147fcb13fb15998))
-* **ci:** stop a test's leftover timer; first release is 0.1.0 ([a4cdfa9](https://github.com/IbdaaSolutions/rubban/commit/a4cdfa93f6720dfe1ff116009967d692e6daa675))
-* **ci:** stop a test's leftover timer; first release is 0.1.0 ([c0ba653](https://github.com/IbdaaSolutions/rubban/commit/c0ba653c990c7f28e016b07af01b9aae12625aa8))
-* **tmux:** treat "server exited unexpectedly" as no server ([088c881](https://github.com/IbdaaSolutions/rubban/commit/088c881f8ea4f93b185543a43cdbe508351c1c51))
+* **001-rub-mvp:** resolve akhiq review cycles 5-7 (T090) ([80cf77d](https://github.com/IbdaaSolutions/rubban/commit/80cf77d94293fc3dc50df22298d99cd5e469310f))
+* **002-spaces-and-history:** resolve final akhiq review findings ([6eed2bb](https://github.com/IbdaaSolutions/rubban/commit/6eed2bb23033c37756f7cc41041f55639572f03f))
+* **012-workspace-onboarding:** a turn that ended closes earlier prompts ([f618ce9](https://github.com/IbdaaSolutions/rubban/commit/f618ce9279ec9500f4e5ce5c199dae4bc4ea48ff))
+* **012-workspace-onboarding:** roomier conversation view on laptops; dark overlay terminal ([c3e5b72](https://github.com/IbdaaSolutions/rubban/commit/c3e5b725f2dc72f099632597e5748f6605a9c312))
+* **012-workspace-onboarding:** several Lead requests inline, one at a time; README install guide ([2a6c4b5](https://github.com/IbdaaSolutions/rubban/commit/2a6c4b5f6a256e83cf0fa58ece7130d950c2ad1e))
+* **board:** foldable menus and footer; Docked and Overlay terminal; f… ([66b3e92](https://github.com/IbdaaSolutions/rubban/commit/66b3e92b03943a736efbeaac783dc9ca9fa44f53))
+* **board:** foldable menus and footer; Docked and Overlay terminal; floating window ([c851cfd](https://github.com/IbdaaSolutions/rubban/commit/c851cfd8b322fb15a79ca7d8f4b5db7ac6a9ad04))
+* **ci:** stop a test's leftover timer; first release is 0.1.0 ([abd62e1](https://github.com/IbdaaSolutions/rubban/commit/abd62e14cc0a32c6a1198abb0befb359e9c41e3f))
+* **ci:** stop a test's leftover timer; first release is 0.1.0 ([e19c630](https://github.com/IbdaaSolutions/rubban/commit/e19c630f34a5f1354c67be741be728c469366dee))
+* **tmux:** treat "server exited unexpectedly" as no server ([088ced8](https://github.com/IbdaaSolutions/rubban/commit/088ced89937062fbbf12a03b2cc69b0b3d66b1e8))
 
 
 ### Documentation
 
-* **002-spaces-and-history:** add speckit docs ([7b8791a](https://github.com/IbdaaSolutions/rubban/commit/7b8791a421493d056bd747eaac7a7b787dc0d3a5))
+* **002-spaces-and-history:** add speckit docs ([c944964](https://github.com/IbdaaSolutions/rubban/commit/c944964f6a40783754cb2dc8dfe9cd36ae4a718b))
 * bootstrap Rubban with spec-kit, platform research and constitution v1.0.0 ([be9d4ce](https://github.com/IbdaaSolutions/rubban/commit/be9d4cea1554bee2422e31e1b74c6975f7d4fb02))
-* screenshots of the board, the rub console and the CLI ([6a679a6](https://github.com/IbdaaSolutions/rubban/commit/6a679a6b6a81ef54dfed386d975c70aba307a667))
-* screenshots of the board, the rub console and the CLI ([b6a4696](https://github.com/IbdaaSolutions/rubban/commit/b6a46961e99648bd3f591cfc6b85d86938c847f6))
+* screenshots of the board, the rub console and the CLI ([808c49a](https://github.com/IbdaaSolutions/rubban/commit/808c49ac7e8e81e931153abe177f49d7cb304325))
+* screenshots of the board, the rub console and the CLI ([a4a6978](https://github.com/IbdaaSolutions/rubban/commit/a4a69786ad17f619455ab0f3041b5f7f15bdd7f2))
 
 ## Changelog
 

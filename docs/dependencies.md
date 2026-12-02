@@ -91,12 +91,12 @@ installed packages on 2026-11-04. Only betas are newer.
 points, 85 KB, fetched when a terminal first opens (FR-012). The release archive's
 `LICENSE` file, MIT, sits beside it. Upstream's `license-audit.md` gives each glyph source its own
 licence, so `fonts/NOTICE.md` there lists the sources this subset uses. Font Awesome's CC BY 4.0
-requires attribution and Material Design Icons' Apache-2.0 requires its notice, so both belong in
-the third-party notices due with the licence choice (D-02).
+requires attribution and Material Design Icons' Apache-2.0 requires its notice, so both are in
+[THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) (D-02).
 
 The OFL-1.1 fonts ship inside the built board, so a release must include their licence text in
-the repository's third-party notices (see [design/README.md](design/README.md)). There is no
-notices file yet. It is now due, before the first public release (D-02).
+the repository's third-party notices (see [design/README.md](design/README.md)). They are in
+[THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) (D-02).
 
 ## Board: development only
 

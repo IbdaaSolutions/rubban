@@ -513,5 +513,11 @@ See [CLAUDE.md](CLAUDE.md) for contributor rules.
 
 ## Licence
 
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Copyright 2026 Ibdaa Solutions; <!-- private-data: allow -->
-created by Abdulkareem H. Ali.
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Copyright 2026 Ibdaa Solutions;
+created by Abdulkareem H. Ali. Licences of what the board and the apps bundle are in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+Rubban is an independent project. It is not affiliated with, endorsed by or sponsored by
+Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.
+
+To report a security problem, see [SECURITY.md](SECURITY.md).

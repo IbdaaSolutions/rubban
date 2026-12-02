@@ -214,7 +214,7 @@ before anything depends on them (Constitution VII).
 | # | Result | Label |
 |---|--------|-------|
 | H1 | Two interactive sessions in one git folder, `--name RB-1-api` and `--name RB-2-api`: `ListAgents` from a third session lists both; `SendMessage(to="RB-2-api")` started a turn only in the second (its Stop reply carried the token, the first's did not). Upper case, digits and hyphens accepted. R4 holds; no lower-case fallback needed. | MEASURED |
-| H2 | The marker line arrives intact as the last line of Stop's `last_assistant_message`, Arabic included, **once the instruction says the line is data**. Without that, a user-level CLAUDE.md rule about displaying Arabic made the session refuse to write it. The title rule in `ticket_template.md` therefore says: plain Unicode as spelled, never through a display helper, never ask permission. | MEASURED |
+| H2 | The marker line arrives intact as the last line of Stop's `last_assistant_message`, Arabic included, **once the instruction says the line is data**. Without that, a user-level instruction about how Arabic is displayed can make the session refuse to write it. The title rule in `ticket_template.md` therefore says: plain Unicode as spelled, never through a display helper, never ask permission. | MEASURED |
 | H3 | An environment variable set on the `claude` process is visible to its Bash tool (`printenv`). R6's env verification works. | MEASURED |
 
 ## Open after planning

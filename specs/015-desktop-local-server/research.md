@@ -131,7 +131,7 @@ Linux app is therefore icon + click-to-open-board until a menu-capable backend i
 - Paths come from `platformdirs` (Linux: `~/.config/rubban`, `~/.local/state/rubban`) —
   unchanged.
 
-## D11. Releases on a private free plan
+## D11. Releases within the free Actions allowance
 
 - **Decision**: `release-please` (googleapis/release-please-action **v5.0.0**, checked
   2026-11-03), release type `python`, one version for everything:

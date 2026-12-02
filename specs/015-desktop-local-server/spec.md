@@ -6,12 +6,12 @@
 **Input**: Maintainer: "build this in desktop apps, your main focus is macos and linux, if Windows
 is not much add it too. I want the desktop app to have ability to run a local server and to have
 options to start at boot. Ask codex for what options to include of running a local server, and
-also to control upcoming proxied connections." The maintainer's own setup, given as a reference
-only: Rubban's service listens on a private LAN address of their computer, and a reverse proxy on
+also to control upcoming proxied connections." A reference setup, given as an example
+only: Rubban's service listens on a private LAN address of the computer, and a reverse proxy on
 another machine of the same network terminates TLS with its own certificate and forwards a DNS
 name to it over plain HTTP. "As this code is hosted on github, would be good to have a github
 action that builds and increases release versions and also add changelog when we merge into
-main … the repo in github is private and non-paid account." Clarifying questions were answered
+main." Clarifying questions were answered
 by an external review (Codex), as the maintainer asked; its answers are recorded in Assumptions.
 
 ## Context
@@ -69,7 +69,7 @@ sign-in to the computer the server is running without opening anything. If the s
 is restarted automatically, but a deliberate Stop is respected. A separate **Open app at login**
 shows the menu icon after sign-in.
 
-**Why this priority**: The maintainer's setup needs the board reachable through their proxy at any
+**Why this priority**: The reference setup needs the board reachable through its proxy at any
 time, without a terminal left open.
 
 **Independent Test**: Turn it on, sign out and in (or reboot), confirm the board answers; kill the
@@ -167,8 +167,8 @@ the board at the new address; then reset from the app's menu and reach it on thi
 Merging a change into `main` checks it automatically and keeps a **release proposal** up to date:
 the next version (from the kind of changes merged) and the changelog entries. When the maintainer
 merges that proposal, a release is created with that version and changelog, and the macOS and
-Linux apps are built from exactly that version and attached to it. Everything runs within the
-free allowance of a private repository on a free plan.
+Linux apps are built from exactly that version and attached to it. Everything runs within
+GitHub's free Actions allowance.
 
 **Why this priority**: Repeatable, versioned builds are how the apps reach the maintainer's
 computers; useful only once the apps exist.

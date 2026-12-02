@@ -74,10 +74,11 @@ Optional: a repository secret **PRIVATE_DENYLIST** (Settings → Secrets and var
 one private name per line, the same list as your local `<config>/private-denylist.txt`. CI's
 private-data scan then flags those names too; without the secret it scans patterns only.
 
-## Cost on a private repository (free plan)
+## Cost of Actions minutes
 
-(GUESSED from GitHub's published pricing for private repositories; check your own plan's page
-before relying on it.)
+A public repository runs these workflows on GitHub's standard runners at no charge. The numbers
+below matter only for a private copy or fork. (GUESSED from GitHub's published pricing for private
+repositories; check your own plan's page before relying on it.)
 
 - The free plan includes 2,000 Linux-minute equivalents a month. macOS minutes count about ten
   times as much.

@@ -76,6 +76,9 @@ ALLOW_MARKER = "private-data: allow"
 OWN_PUBLIC_URL = "github.com/ibdaasolutions/rubban"  # private-data: allow
 # Exactly that repository: a sibling such as .../rubban-other stays a finding.
 _OWN_URL = re.compile(re.escape(OWN_PUBLIC_URL) + r"(?![\w-]|\.(?!git(?![\w-]))\w)")
+# The copyright line names its holder, public by nature. NOTICE ships in the wheel as plain text,
+# so it cannot carry an allow marker. Only this phrase; the name anywhere else still counts.
+_OWN_COPYRIGHT = re.compile(r"copyright (?:\d{4} )?ibdaa solutions")  # private-data: allow
 EMPTY_DENYLIST_MARKER = "# rubban: no private names"
 DOC_NETS = [
     ipaddress.ip_network(n)
@@ -165,7 +168,7 @@ def scan_text(text: str, denylist: list[str]) -> list[str]:
             if not m.group(0).startswith("example.")
         )
         findings.extend(f"{n}: Claude Code session link" for _ in SESSION_URL.finditer(line))
-        low = _OWN_URL.sub("", line.lower())
+        low = _OWN_COPYRIGHT.sub("", _OWN_URL.sub("", line.lower()))
         findings.extend(f"{n}: denylisted private name" for name in denylist if name.lower() in low)
     return findings
 

@@ -149,6 +149,13 @@ def test_private_data_allows_only_the_repositorys_own_url(tmp_path: Path) -> Non
     for other in ("other", "rubban-other", "rubban.other"):
         links.write_text(f"https://github.com/{org}/{other}\n", encoding="utf-8")
         assert _run(sys.executable, script, str(links), env=env).returncode == 1
+    # The copyright line names its holder; the name anywhere else still counts.
+    holder = "Ibdaa"  # private-data: allow
+    (cfg / "private-denylist.txt").write_text(f"{holder}\n", encoding="utf-8")
+    links.write_text(f"Copyright 2026 {holder} Solutions\n", encoding="utf-8")
+    assert _run(sys.executable, script, str(links), env=env).returncode == 0
+    links.write_text(f"hosted by {holder} Solutions\n", encoding="utf-8")
+    assert _run(sys.executable, script, str(links), env=env).returncode == 1
 
 
 def test_private_data_reports_not_run_on_empty_input(tmp_path: Path) -> None:

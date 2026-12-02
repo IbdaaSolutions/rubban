@@ -91,7 +91,7 @@ SessionEnd input schema is unread) and docs/settings.
 | 4.8 | Consequence: Rubban must map `session_id` → member from SessionStart (title or cwd), or from the launch it performed itself. | INFERRED | 4.7 |
 | 4.9 | Notification `notification_type` values include `permission_prompt`, `idle_prompt`, `agent_needs_input`, `agent_completed`, `elicitation_dialog`, `auth_success`, and quota_* types. These drive a "Waiting on me" lane. | MEASURED | docs/hooks |
 | 4.10 | `async: true` (and `asyncRewake`) exist for **command** hooks only. No async option was found for HTTP hooks. An unreachable board URL could slow turns up to the timeout. | MEASURED (async scope); INFERRED (latency risk) | docs/hooks |
-| 4.11 | The reference machine already has user-level command hooks on 10 events (a terminal status-line script), with `remoteControlAtStartup: false`. Rubban hooks must coexist with pre-existing user hooks. Per 4.4 they do. | MEASURED (config); INFERRED (coexist) | `~/.claude/settings.json` (keys/targets only) |
+| 4.11 | A machine can already have user-level command hooks on many events (a terminal status-line script, for example). Rubban hooks must coexist with pre-existing user hooks. Per 4.4 they do. | MEASURED (config); INFERRED (coexist) | `~/.claude/settings.json` (keys/targets only) |
 
 ## 5. Transcripts (for showing agent-to-agent conversation)
 
@@ -128,7 +128,7 @@ SessionEnd input schema is unread) and docs/settings.
 | # | Claim | Label | Evidence |
 |---|-------|-------|----------|
 | 8.1 | "A project is one ongoing conversation where Claude coordinates a stream of related work." Public beta on Pro/Max, not on Team/Enterprise yet. | MEASURED | docs/claude-projects |
-| 8.2 | Cloud threads need code "on github.com rather than GitHub Enterprise Server, GitLab, or Bitbucket" plus the Claude GitHub App. That rules out repos hosted on a self-hosted GitLab. | MEASURED | docs/claude-projects |
+| 8.2 | Cloud threads need code "on github.com rather than GitHub Enterprise Server, GitLab, or Bitbucket" plus the Claude GitHub App. That rules out repos hosted anywhere else. | MEASURED | docs/claude-projects |
 | 8.3 | It spawns its own sessions: "You can't add a session you started yourself on your machine to a project." | MEASURED | docs/claude-projects |
 
 ## 9. Legal — authentication and credential use
@@ -178,8 +178,8 @@ conclusion still holds: it has no authenticated web board for phones or several 
 | # | Claim | Label | Evidence |
 |---|-------|-------|----------|
 | 11.1 | `rub` collides with nothing on PATH, no Homebrew formula (`brew info rub` → "No available formula"), PyPI 404. npm has a dormant `rub` package (v2.0.0, 2022) with **no `bin`**. | MEASURED | local commands |
-| 11.2 | Tailscale is installed (`/usr/local/bin/tailscale`); ZeroTier and WireGuard CLIs are not. | MEASURED | `which` |
-| 11.3 | Which overlay the user actually uses for the board. | GUESSED (Tailscale, likely) | ask the user |
+| 11.2 | Whether an overlay CLI (Tailscale, ZeroTier, WireGuard) is installed can be read with `which`. | MEASURED | `which` |
+| 11.3 | Which overlay the user actually uses for the board. | GUESSED | ask the user |
 | 11.4 | ttyd is not installed. tmux 3.7c is. | MEASURED | `which ttyd`, `tmux -V` |
 | 11.5 | spec-kit: this repo uses 1.2.2.dev0 (installed CLI). tawaasal-app uses 1.1.3.dev0. Both have the `git` and `agent-context` extensions. | MEASURED | `.specify/init-options.json`, `specify extension list` |
 
