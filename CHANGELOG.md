@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.4](https://github.com/IbdaaSolutions/rubban/compare/v0.1.3...v0.1.4) (2026-12-01)
+
+
+### Features
+
+* **board:** expand a file over the whole window, inside the app ([f1d4bfb](https://github.com/IbdaaSolutions/rubban/commit/f1d4bfbe04257234c92db7a2d611a472060fdb69))
+* **board:** expand a file over the whole window, inside the app ([302471f](https://github.com/IbdaaSolutions/rubban/commit/302471f277836cb0c9de9ca3e658de6f788a54bc))
+* **board:** terminal panes and smoother long conversations, from the Rust port ([7bc8a78](https://github.com/IbdaaSolutions/rubban/commit/7bc8a787947f728d93bed30a3f4fdaaf86bcce17))
+* **board:** terminal panes and smoother long conversations, from the… ([4f370f0](https://github.com/IbdaaSolutions/rubban/commit/4f370f0976313519adc74a78b6b56f1917ea9182))
+
+
+### Bug fixes
+
+* start sessions on tmux 3.7 and recover a live feed that went silent ([711a220](https://github.com/IbdaaSolutions/rubban/commit/711a22071c6bf057d30f5bc36621b657a796e81b))
+* start sessions on tmux 3.7 and recover a live feed that went silent ([70a8767](https://github.com/IbdaaSolutions/rubban/commit/70a876729d57ce173252425ded087e8aaf0cbc71))
+
 ## [0.1.3](https://github.com/IbdaaSolutions/rubban/compare/v0.1.2...v0.1.3) (2026-11-15)
 
 

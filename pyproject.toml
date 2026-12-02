@@ -1,6 +1,6 @@
 [project]
 name = "rubban"
-version = "0.1.3"
+version = "0.1.4"
 description = "Coordinate several Claude Code sessions, one per repo, from one lead conversation and a live board."
 readme = "README.md"
 requires-python = ">=3.14"
