@@ -67,6 +67,9 @@ pub struct State {
     pub update_offer: Option<String>, // the version offered (017), from `updates.json`
     pub updates_on: bool,             // update checks are on in `updates.toml`
     pub can_install: bool,            // this app can replace itself
+    /// 018: an update under way: its version, whether it is installing (else downloading or
+    /// checking the download) and, while downloading, the percent (0 until the size is known).
+    pub update_progress: Option<(String, bool, Option<u64>)>,
 }
 
 pub fn read_state(locs: &Locations, busy: bool) -> State {
@@ -85,7 +88,16 @@ pub fn read_state(locs: &Locations, busy: bool) -> State {
         foreign: server::foreign_version(locs),
         update_offer: update_state.as_ref().and_then(|u| u.offered.as_ref().map(|o| o.version.clone())),
         updates_on,
-        can_install: update_state.is_some_and(|u| u.can_install),
+        can_install: update_state.as_ref().is_some_and(|u| u.can_install),
+        update_progress: update_state.and_then(|u| u.install).and_then(|i| {
+            let busy = i.state == "downloading" || i.state == "installing";
+            let percent = match (i.step.as_deref(), i.done, i.total) {
+                (Some("download"), Some(d), Some(t)) if t > 0 => Some((u128::from(d.min(t)) * 100 / u128::from(t)) as u64),
+                (Some("download"), _, _) => Some(0),
+                _ => None,
+            };
+            busy.then(|| (i.version.unwrap_or_default(), i.state == "installing", percent))
+        }),
     }
 }
 
@@ -286,19 +298,29 @@ impl Items {
         self.reset_network.set_enabled(!s.busy);
         // 017: the Updates submenu. Its title names an offered version so it is seen.
         let offered = s.update_offer.as_deref();
-        match offered {
-            Some(v) => {
+        match (offered, &s.update_progress) {
+            (_, Some((v, installing, percent))) => {
+                let version = ("version", v.as_str().into());
+                let text = match (installing, percent) {
+                    (true, _) => t(locale, "desktop.updates.installing_now", &[version]),
+                    (false, Some(p)) => t(locale, "desktop.updates.downloading", &[version, ("percent", (*p as i64).into())]),
+                    (false, None) => t(locale, "desktop.updates.preparing", &[version]),
+                };
+                self.updates.set_text(&text);
+                self.update_available.set_text(&text);
+            }
+            (Some(v), None) => {
                 let text = t(locale, "desktop.updates.available", &[("version", v.into())]);
                 self.updates.set_text(&text);
                 self.update_available.set_text(&text);
             }
-            None => {
+            (None, None) => {
                 self.updates.set_text(t(locale, "desktop.updates.menu", &[]));
                 self.update_available.set_text(t(locale, "desktop.updates.none", &[]));
             }
         }
         self.update_available.set_enabled(offered.is_some());
-        self.update_install.set_enabled(offered.is_some() && s.can_install);
+        self.update_install.set_enabled(offered.is_some() && s.can_install && s.update_progress.is_none());
         self.update_skip.set_enabled(offered.is_some());
         self.update_check.set_enabled(s.updates_on);
         self.update_auto.set_checked(s.updates_on);
@@ -665,6 +687,7 @@ mod tests {
             update_offer: None,
             updates_on: false,
             can_install: false,
+            update_progress: None,
         };
         let locale = messages::SOURCE_LOCALE;
         assert_eq!(status_text(locale, &s), t(locale, "desktop.status_foreign", &[("version", "9.9.9".into())]));

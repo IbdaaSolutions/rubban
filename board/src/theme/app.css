@@ -1827,6 +1827,58 @@ html[dir="rtl"] .button-float {
   flex: none;
 }
 
+/* 018: update progress (Server settings) and the release notes overlay */
+.update-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.update-progress-bar {
+  inline-size: min(24rem, 100%);
+  block-size: 0.5rem;
+  accent-color: var(--accent);
+}
+
+@media (min-width: 48rem) {
+  .bottom-sheet.release-notes {
+    inline-size: min(44rem, 94vw);
+  }
+}
+
+.release-notes-body {
+  overflow-wrap: anywhere;
+}
+
+/* the update notice wraps on a narrow screen rather than squeezing its sentence */
+.banner.update-banner {
+  flex-wrap: wrap;
+}
+
+.banner.update-banner > .update-banner-percent {
+  flex: none;
+}
+
+/* a real basis, so the controls wrap below the sentence instead of squeezing it */
+.banner.update-banner > .update-banner-text {
+  flex: 1 1 14rem;
+}
+
+.banner.update-banner > .update-banner-age {
+  flex: 1 1 10rem;
+}
+
+/* the notice's Release notes: a button that reads as the notice's own link */
+.banner-link.button-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .attach-remove:disabled {
   cursor: not-allowed;
   opacity: 0.6;

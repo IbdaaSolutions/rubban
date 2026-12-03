@@ -5,13 +5,15 @@ import { api, ApiError, type UpdateChannel, type UpdateSettingsChange, type Upda
 import { Ltr, slot, withIslands } from "../components/Ltr";
 import { relativeAge } from "../components/time";
 import { useLive } from "./live";
-import { notesLink, shownOffer, useUpdates } from "./updates";
+import { ReleaseNotes } from "./ReleaseNotes";
+import { progressOf, shownOffer, useUpdates, type UpdateProgress } from "./updates";
 import { setupErrorText } from "./setupErrors";
 
 // Server settings → Updates (017 US2, US3; contracts/updates-api.md). The desktop app checks and
 // installs; this section shows what it last wrote, with when, and changes the settings it reads.
-// Only version strings and the notes link (on the project's own release pages) come from the
-// release host: nothing of the release body is shown. Without change rights everything is shown,
+// From the release host: version strings, the notes link (the project's own release pages) and,
+// since 018, the release's notes, shown only in the ReleaseNotes overlay through the board's safe
+// Markdown renderer. Without change rights everything is shown,
 // nothing can be changed. The anchor `#updates` is where the update notice and the menu send you.
 
 const POLL_MS = 3000; // as Server settings
@@ -28,6 +30,36 @@ type T = (key: string, options?: Record<string, unknown>) => string;
 function errorText(t: T, err: unknown): string {
   const general = setupErrorText(t, err);
   return err instanceof ApiError ? t(`updates.error.${err.code}`, { defaultValue: general }) : general;
+}
+
+/** 018 US1: how far the desktop app has got, as a bar (no value while the step has no percent)
+ *  and the sizes. The step is announced by the caller's status region, never the percent: it
+ *  changes too often for that. */
+function UpdateProgressView({ progress }: { progress: UpdateProgress }) {
+  const { t, i18n } = useTranslation();
+  const mb = new Intl.NumberFormat(i18n.language, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
+  const pct = new Intl.NumberFormat(i18n.language, { style: "percent", maximumFractionDigits: 0 });
+  const { done, total, percent } = progress;
+  const islands = {
+    done: done === null ? null : <Ltr value={mb.format(done / 1e6)} />,
+    total: total ? <Ltr value={mb.format(total / 1e6)} /> : null,
+    percent: percent === null ? null : <Ltr value={pct.format(percent / 100)} />,
+  };
+  // One catalogue sentence per case (XI), each value its own left-to-right island.
+  let line: ReactNode = null;
+  // A percent exists exactly when both sizes do (progressOf).
+  if (percent !== null) line = withIslands(t("updates.progress_line", { done: slot("done"), total: slot("total"), percent: slot("percent") }), islands);
+  else if (done !== null) line = islands.done;
+  return (
+    <div className="update-progress">
+      {percent === null ? (
+        <progress className="update-progress-bar" aria-label={t("updates.progress_label")} />
+      ) : (
+        <progress className="update-progress-bar" max={100} value={percent} aria-label={t("updates.progress_label")} />
+      )}
+      {line && <p className="thread-record-note">{line}</p>}
+    </div>
+  );
 }
 
 const island = (value: string, className = "path") => (
@@ -131,7 +163,7 @@ function Body({
   // Disabled only without the rights: a change in flight keeps focus where it is (run ignores more).
   const off = !canChange;
   const offered = shownOffer(view);
-  const notes = notesLink(offered?.notes_url);
+  const [notesFor, setNotesFor] = useState<string | null>(null); // the version whose notes are open
   const canInstall = state?.app === "rust-macos" && state.can_install && canChange && managed;
   const cannotInstall = state?.app === "rust-macos" && !state.can_install;
   const checkedAt = state?.checked_at ? Date.parse(state.checked_at) : NaN;
@@ -139,8 +171,10 @@ function Body({
   const version = (v: string) => island(v);
   // The desktop app is downloading or installing, or has a request to pick up: nothing more to ask.
   // Only while the desktop app runs: with none running, a left-over working state means nothing.
-  const installing = managed && (state?.install?.state === "downloading" || state?.install?.state === "installing");
-  const working = installing || view.request !== null;
+  const progress = progressOf(view);
+  // Notes opened for an offer that has gone stay closed when it comes back.
+  if (notesFor !== null && notesFor !== offered?.version) setNotesFor(null);
+  const working = progress !== null || view.request !== null;
 
   let nextStep: ReactNode = null;
   if (offered && state?.app === "python-macos" && offered.file_name)
@@ -179,13 +213,12 @@ function Body({
           <p>{withIslands(t("updates.available", { version: slot("version") }), { version: version(offered.version) })}</p>
           {/* No desktop app polls to clear it: say how old the offer is. */}
           {!managed && checkedAgo && <p className="thread-record-note">{t("updates.last_checked", { time: checkedAgo })}</p>}
-          {notes && (
-            <p>
-              <a href={notes} target="_blank" rel="noopener noreferrer">
-                {t("updates.notes")}
-              </a>
-            </p>
-          )}
+          <p>
+            <button type="button" className="button button-quiet" onClick={() => setNotesFor(offered.version)}>
+              {t("updates.notes")}
+            </button>
+          </p>
+          {notesFor === offered.version && <ReleaseNotes offer={offered} onClose={() => setNotesFor(null)} />}
           {nextStep && <p>{nextStep}</p>}
           {cannotInstall && <p className="thread-record-note">{t("updates.cannot_install")}</p>}
           {confirming && canInstall ? (
@@ -224,7 +257,7 @@ function Body({
           )}
         </div>
       )}
-      {state?.pending && (
+      {state?.pending && !progress && (
         <p className="thread-record-note">
           {/* "Installs when the app next starts" only when that is the setting; otherwise Install does it. */}
           {withIslands(t(settings.when_found === "install_next_start" ? "updates.downloaded" : "updates.downloaded_ready", { version: slot("version") }), {
@@ -240,10 +273,8 @@ function Body({
           {t("updates.unsigned")}
         </p>
       )}
-      <div role="status">
-        {installing && state?.install?.state === "downloading" && <p className="thread-record-note">{t("updates.downloading")}</p>}
-        {installing && state?.install?.state === "installing" && <p className="thread-record-note">{t("updates.installing")}</p>}
-      </div>
+      {progress && <UpdateProgressView progress={progress} />}
+      <div role="status">{progress && <p className="thread-record-note">{t(`updates.step.${progress.step ?? "working"}`)}</p>}</div>
       {state?.install?.state === "failed" && (
         <p className="thread-result" role="alert">
           {t(state.install.reason === "not_verified" ? "updates.not_verified" : "updates.install_failed")}

@@ -13722,18 +13722,6 @@
         "note": "New (017 review). Unconfirmed. Shown instead of board:updates.downloaded unless installs wait for the next start; quotes the button board:updates.install."
       },
       {
-        "key": "board:updates.downloading",
-        "ar": "جارٍ تنزيل التحديث…",
-        "en": "Downloading the update…",
-        "note": "New (017 review). Unconfirmed. Progress line while the desktop app downloads."
-      },
-      {
-        "key": "board:updates.installing",
-        "ar": "جارٍ تثبيت التحديث، وسيُعاد تشغيل التطبيق",
-        "en": "Installing the update; the app will restart",
-        "note": "New (017 review). Unconfirmed. Progress line while the desktop app installs."
-      },
-      {
         "key": "board:updates.install_failed",
         "ar": "تعذّر تثبيت التحديث",
         "en": "The update could not be installed",
@@ -13936,6 +13924,122 @@
         "ar": "لا يوجد تحديث متاح",
         "en": "No update available",
         "note": "New (017). Unconfirmed."
+      }
+    ],
+    "update_progress_notes_018": [
+      {
+        "key": "board:updates.progress_label",
+        "ar": "تقدّم التحديث",
+        "en": "Update progress",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.notes_title",
+        "ar": "ملاحظات إصدار ربّان {{version}}",
+        "en": "Release notes for Rubban {{version}}",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.notes_none",
+        "ar": "لا ملاحظات مرفقة بهذا الإصدار، وقد تجد تفاصيل أكثر في صفحته.",
+        "en": "This release has no notes. The release page may say more.",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.notes_cut",
+        "ar": "الملاحظات طويلة، فعُرض أوّلها فقط، وتجد بقيّتها في صفحة الإصدار.",
+        "en": "These notes are long, so only the first part is shown. The rest is on the release page.",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.notes_open_github",
+        "ar": "افتحها على GitHub",
+        "en": "Open on GitHub",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.notice_downloading",
+        "ar": "جارٍ تنزيل ربّان {{version}}…",
+        "en": "Downloading Rubban {{version}}…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.notice_installing",
+        "ar": "جارٍ تثبيت ربّان {{version}}…",
+        "en": "Installing Rubban {{version}}…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.step.download",
+        "ar": "جارٍ تنزيل التحديث…",
+        "en": "Downloading the update…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.step.verify",
+        "ar": "جارٍ مطابقة الملف مع البصمات المنشورة في الإصدار…",
+        "en": "Checking the download against the release's checksums…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.step.unpack",
+        "ar": "جارٍ فكّ ضغط الإصدار الجديد…",
+        "en": "Unpacking the new version…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.step.check",
+        "ar": "جارٍ التحقّق من توقيع التطبيق الجديد…",
+        "en": "Checking the new app's signature…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.step.swap",
+        "ar": "جارٍ وضع الإصدار الجديد مكان القديم…",
+        "en": "Putting the new version in place…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.step.restart",
+        "ar": "يُعاد تشغيل التطبيق الآن، ويواصل وكلاؤك عملهم",
+        "en": "Restarting the app; your agents keep running",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.step.working",
+        "ar": "جارٍ التحديث…",
+        "en": "Updating…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.downloading",
+        "ar": "جارٍ تنزيل ربّان {{version}}… {{percent}}٪",
+        "en": "Downloading Rubban {{version}}… {{percent}}%",
+        "note": "New (018), tray. Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.installing_now",
+        "ar": "جارٍ تثبيت ربّان {{version}}…",
+        "en": "Installing Rubban {{version}}…",
+        "note": "New (018), tray. Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.preparing",
+        "ar": "جارٍ تجهيز ربّان {{version}}…",
+        "en": "Getting Rubban {{version}} ready…",
+        "note": "New (018), tray: checking and unpacking the download. Unconfirmed."
+      },
+      {
+        "key": "board:updates.notice_preparing",
+        "ar": "جارٍ تجهيز ربّان {{version}}…",
+        "en": "Getting Rubban {{version}} ready…",
+        "note": "New (018): checking and unpacking the download. Unconfirmed."
+      },
+      {
+        "key": "board:updates.progress_line",
+        "ar": "{{done}} من {{total}} · {{percent}}",
+        "en": "{{done}} of {{total}} · {{percent}}",
+        "note": "New (018): size so far, total size and percent of the download. Unconfirmed."
       }
     ]
   },

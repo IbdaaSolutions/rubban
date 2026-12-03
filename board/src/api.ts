@@ -962,8 +962,8 @@ export interface ServerView {
 export type PeerAction = "trust" | "untrust" | "block" | "unblock";
 
 // 017 app updates (contracts/updates-api.md): settings in updates.toml, the desktop app's last
-// check in updates.json, and a request the desktop app picks up on its next poll. Only version
-// strings and the notes link come from the release host; nothing of the release body.
+// check in updates.json, and a request the desktop app picks up on its next poll. From the release
+// host: version strings, the notes link and (018) the release's notes, shown only in ReleaseNotes.
 export type UpdateWhenFound = "notify" | "download" | "install_next_start";
 export type UpdateChannel = "stable" | "prerelease";
 export type UpdateApp = "rust-macos" | "python-macos" | "python-deb" | "python-clone";
@@ -982,10 +982,21 @@ export interface UpdateState {
   installed: string | null;
   app: UpdateApp | null;
   can_install: boolean;
-  offered: { version: string; prerelease: boolean; notes_url: string; file_name: string | null } | null;
+  /** 018: ``notes`` is the release's own Markdown (at most 32 KB; ``notes_cut`` when shortened). */
+  offered: { version: string; prerelease: boolean; notes_url: string; file_name: string | null; notes?: string | null; notes_cut?: boolean } | null;
   pending: { version: string; verified: boolean; signed_by_team: boolean } | null;
-  install: { state: "failed" | "rolled_back" | "downloading" | "installing"; reason?: string | null; version?: string | null } | null;
+  /** 018: ``step`` while busy, and ``done``/``total`` bytes while downloading. */
+  install: {
+    state: "failed" | "rolled_back" | "downloading" | "installing";
+    reason?: string | null;
+    version?: string | null;
+    step?: UpdateStep | null;
+    done?: number | null;
+    total?: number | null;
+  } | null;
 }
+export type UpdateStep = "download" | "verify" | "unpack" | "check" | "swap" | "restart";
+
 export interface UpdatesView {
   managed: boolean;
   settings: UpdateSettings;

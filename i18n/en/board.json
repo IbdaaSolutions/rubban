@@ -2352,8 +2352,6 @@
     "unsigned": "Checked against the release's checksums, but not signed",
     "downloaded": "Rubban {{version}} is downloaded and checked; it installs when the app next starts",
     "downloaded_ready": "Rubban {{version}} is downloaded and checked. Choose Install update to install it.",
-    "downloading": "Downloading the update…",
-    "installing": "Installing the update; the app will restart",
     "install_failed": "The update could not be installed",
     "not_verified": "The download could not be verified, so nothing was changed",
     "rolled_back": "The new version did not start, so the previous one was put back",
@@ -2382,6 +2380,24 @@
       "forbidden": "You can't change update settings",
       "invalid_value": "That value isn't allowed",
       "not_saved": "Couldn't save the update settings"
-    }
+    },
+    "progress_label": "Update progress",
+    "notes_title": "Release notes for Rubban {{version}}",
+    "notes_none": "This release has no notes. The release page may say more.",
+    "notes_cut": "These notes are long, so only the first part is shown. The rest is on the release page.",
+    "notes_open_github": "Open on GitHub",
+    "notice_downloading": "Downloading Rubban {{version}}…",
+    "notice_installing": "Installing Rubban {{version}}…",
+    "step": {
+      "download": "Downloading the update…",
+      "verify": "Checking the download against the release's checksums…",
+      "unpack": "Unpacking the new version…",
+      "check": "Checking the new app's signature…",
+      "swap": "Putting the new version in place…",
+      "restart": "Restarting the app; your agents keep running",
+      "working": "Updating…"
+    },
+    "notice_preparing": "Getting Rubban {{version}} ready…",
+    "progress_line": "{{done}} of {{total}} · {{percent}}"
   }
 }

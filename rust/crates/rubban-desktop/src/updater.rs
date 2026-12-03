@@ -153,7 +153,7 @@ fn run(ctx: &Arc<Ctx>) {
                     && !failed_before(&st, &o.version, true)
                 {
                     // Only right after a check, so a network failure is tried again at the next one.
-                    fetch_and_record(ctx, &mut st, &o);
+                    fetch_and_record(ctx, &mut st, &o, false);
                 }
             }
             other => {
@@ -270,10 +270,13 @@ fn failed_before(st: &State, version: &str, downloads: bool) -> bool {
     })
 }
 
-fn working(locs: &Locations, st: &mut State, what: &str, version: &str) {
-    st.install = Some(InstallResult { state: what.into(), reason: None, version: Some(version.into()) });
+fn working(locs: &Locations, st: &mut State, what: &str, step: &str, version: &str) {
+    st.install = Some(InstallResult { state: what.into(), step: Some(step.into()), version: Some(version.into()), ..Default::default() });
     save(locs, st);
 }
+
+/// How often download progress is written (018 FR-001): the board polls every 3 s.
+const PROGRESS_EVERY: Duration = Duration::from_millis(500);
 
 /// A pending download is usable while its unpacked app is still there (and, given `version`,
 /// for that version).
@@ -283,31 +286,58 @@ fn pending_usable(st: &State, version: Option<&str>) -> bool {
 
 fn fail(locs: &Locations, st: &mut State, reason: &str, version: Option<&str>) {
     st.pending = None;
-    st.install = Some(InstallResult { state: "failed".into(), reason: Some(reason.into()), version: version.map(String::from) });
+    st.install = Some(InstallResult { state: "failed".into(), reason: Some(reason.into()), version: version.map(String::from), ..Default::default() });
     clear_stage();
     save(locs, st);
 }
 
 /// Download and check `offer`, then record the result: `pending` on success, `install: failed`
-/// otherwise. Returns whether it is ready to install.
-fn fetch_and_record(ctx: &Ctx, st: &mut State, offer: &Offer) -> bool {
-    working(&ctx.locs, st, "downloading", &offer.version);
+/// otherwise. Returns whether it is ready to install. `installing_next`: Install follows at once,
+/// so the working record stays (the board shows no gap before the swap).
+fn fetch_and_record(ctx: &Ctx, st: &mut State, offer: &Offer, installing_next: bool) -> bool {
+    working(&ctx.locs, st, "downloading", "download", &offer.version);
     let keep_going = || !ctx.stop.load(Ordering::SeqCst) && updates::load_settings(&ctx.locs).is_ok_and(|s| s.checks_on());
-    let got = fetch(&ctx.locs, offer, &keep_going);
+    let total = offer.file_size;
+    let mut last: Option<Instant> = None;
+    // The step, and the bytes so far while downloading; never written once quitting.
+    let mut report = |step: &str, done: Option<u64>| {
+        if ctx.stop.load(Ordering::SeqCst) {
+            return;
+        }
+        let same_step = st.install.as_ref().is_some_and(|i| i.step.as_deref() == Some(step));
+        if same_step && done.is_some() && done != total && last.is_some_and(|t| t.elapsed() < PROGRESS_EVERY) {
+            return;
+        }
+        last = Some(Instant::now());
+        if let Some(i) = st.install.as_mut() {
+            i.step = Some(step.into());
+            i.done = done;
+            i.total = done.and(total);
+        }
+        save(&ctx.locs, st);
+        if ctx.stop.load(Ordering::SeqCst) {
+            forget_pid(&ctx.locs); // quit came in while this was writing: its clear stands
+        }
+    };
+    let got = fetch(&ctx.locs, offer, &keep_going, &mut report);
     if !keep_going() {
         // Quitting or turned off: not a failed install, and the file is no longer ours to write
         // when quitting.
         st.install = None;
         st.pending = None;
-        if !ctx.stop.load(Ordering::SeqCst) {
+        if ctx.stop.load(Ordering::SeqCst) {
+            forget_pid(&ctx.locs); // the "downloading" write may have landed after quit's clear
+        } else {
             save(&ctx.locs, st);
         }
         return false;
     }
-    match got {
+    let ready = match got {
         Ok(p) => {
             st.pending = Some(p);
-            st.install = None;
+            if !installing_next {
+                st.install = None;
+            }
             save(&ctx.locs, st);
             true
         }
@@ -315,12 +345,16 @@ fn fetch_and_record(ctx: &Ctx, st: &mut State, offer: &Offer) -> bool {
             fail(&ctx.locs, st, reason, Some(&offer.version));
             false
         }
+    };
+    if ctx.stop.load(Ordering::SeqCst) {
+        forget_pid(&ctx.locs); // quit came in while this was writing: its clear stands
     }
+    ready
 }
 
 /// Steps 1–3 of research U6: download into the work folder, verify, unpack beside the app and
 /// check the unpacked app. Any failure leaves nothing behind.
-fn fetch(locs: &Locations, offer: &Offer, keep_going: &dyn Fn() -> bool) -> Result<Pending, &'static str> {
+fn fetch(locs: &Locations, offer: &Offer, keep_going: &dyn Fn() -> bool, report: &mut dyn FnMut(&str, Option<u64>)) -> Result<Pending, &'static str> {
     let (Some(name), Some(url), Some(sums_url)) = (&offer.file_name, &offer.file_url, &offer.sums_url) else {
         return Err("no_file");
     };
@@ -337,11 +371,15 @@ fn fetch(locs: &Locations, offer: &Offer, keep_going: &dyn Fn() -> bool) -> Resu
     let done = (|| {
         let sums = updates::fetch_text(sums_url, updates::MAX_SUMS_BYTES).map_err(|_| "download")?;
         let max = offer.file_size.unwrap_or(updates::MAX_FILE_BYTES).min(updates::MAX_FILE_BYTES);
-        updates::download_to(url, &part, max, keep_going).map_err(|_| "download")?;
+        report("download", Some(0));
+        updates::download_to(url, &part, max, keep_going, |n| report("download", Some(n))).map_err(|_| "download")?;
+        report("verify", None);
         updates::verify_sha256(&part, &sums, name, offer.digest.as_deref()).map_err(|_| "not_verified")?;
+        report("unpack", None);
         let _ = std::fs::remove_dir_all(&stage);
         std::fs::create_dir(&stage).map_err(|_| "cannot_install")?;
         tool("/usr/bin/ditto", &["-x".as_ref(), "-k".as_ref(), part.as_os_str(), stage.as_os_str()]).ok_or("unpack")?;
+        report("check", None);
         let new_app = check_staged(&stage, &offer.version)?;
         let signed_by_team = same_team(&app, &new_app)?;
         Ok(Pending { version: offer.version.clone(), path: new_app.to_string_lossy().into_owned(), verified: true, signed_by_team })
@@ -522,8 +560,8 @@ fn install(ctx: &Ctx, st: &mut State) -> bool {
             fail(locs, st, "nothing_to_install", None);
             return false;
         };
-        if !fetch_and_record(ctx, st, &offer) {
-            return false;
+        if !fetch_and_record(ctx, st, &offer, true) || ctx.stop.load(Ordering::SeqCst) {
+            return false; // failed, or the user quit meanwhile: no swap
         }
     }
     let (Some(app), Some(p)) = (bundle(), st.pending.clone()) else {
@@ -548,7 +586,7 @@ fn install(ctx: &Ctx, st: &mut State) -> bool {
         ctx.notify("desktop.updates.install_failed", &[]);
         return false;
     }
-    working(locs, st, "installing", &p.version);
+    working(locs, st, "installing", "swap", &p.version);
     let plan = Swap {
         previous: folder.join(PREVIOUS),
         aside: folder.join(ASIDE),
@@ -563,6 +601,10 @@ fn install(ctx: &Ctx, st: &mut State) -> bool {
     let outcome = swap(
         &plan,
         || {
+            if let Some(i) = st.install.as_mut() {
+                i.step = Some("restart".into()); // the new app is about to start
+            }
+            save(locs, st);
             single::release();
             released.set(true);
         },
@@ -583,7 +625,7 @@ fn install(ctx: &Ctx, st: &mut State) -> bool {
         Outcome::RolledBack => {
             // The old app (this one) is back in place and keeps running.
             st.pending = None;
-            st.install = Some(InstallResult { state: "rolled_back".into(), reason: None, version: Some(p.version) });
+            st.install = Some(InstallResult { state: "rolled_back".into(), version: Some(p.version), ..Default::default() });
             clear_stage();
             save(locs, st);
             ctx.notify("desktop.updates.rolled_back", &[]);

@@ -25,12 +25,15 @@ check) and the CSRF header, as on those routes.
 
 - `settings.check`: `null` until the user has answered the first-start question, then true or
   false. `asked` is `check != null`. The board can't set it back to `null`.
-- `state` holds only the fields shown: `offered` is `{version, prerelease, notes_url, file_name}`,
+- `state` holds only the fields shown: `offered` is `{version, prerelease, notes_url, file_name,
+  notes, notes_cut}` (018: the release's own notes, at most 32 KB, `notes_cut` when shortened),
   `pending` is `{version, verified, signed_by_team}`. The desktop app's pid, download addresses and
   file paths stay in the file and are never served.
 - `state.install`: `{state, reason, version}` or null. `state` is `downloading` or `installing`
   while the desktop app works (the board disables Install and Check now), then `failed` or
-  `rolled_back`; `reason` codes are in data-model.md.
+  `rolled_back`; `reason` codes are in data-model.md. 018 adds `step` (`download`, `verify`,
+  `unpack`, `check`, `swap`, `restart`) and, while downloading, `done` and `total` in bytes; all
+  three are null when unknown or absent (files written by 0.1.6).
 - `managed`: false when no desktop app runs for this server. The board then shows "Updates are
   managed by the desktop app" and hides Check now and Install.
 - `can_change`: whether this user may change settings or install (FR-019).
@@ -67,8 +70,9 @@ Otherwise `202` with the `GET` body, and `request` set to the action.
 ## Board text
 
 Every label, result, failure code and next step comes from the `updates.*` keys in the shared
-catalogue, in every locale (FR-021). Version numbers and the notes link are the only values shown
-from the release host, and they're shown as text.
+catalogue, in every locale (FR-021). Version numbers and the notes link are shown from the release
+host as text; since 018 the release's notes also show, in the Release notes overlay, through the
+board's safe Markdown renderer.
 
 ---
 
