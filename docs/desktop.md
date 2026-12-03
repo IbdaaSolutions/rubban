@@ -33,10 +33,11 @@ the board in its browser when the board runs on a Mac or Linux machine you can r
 ### macOS
 
 1. Unzip the download and move `Rubban.app` to Applications.
-2. **First open.** The app is ad-hoc signed, not notarised, so macOS blocks a plain double-click.
-   Right-click `Rubban.app` → **Open** → **Open**. If that offers no Open button, go to System
-   Settings → Privacy & Security, scroll to the message about Rubban and press **Open Anyway**.
-   You only do this once. Do not turn Gatekeeper off to get around it.
+2. **First open.** Double-click it. Released apps are signed with the publisher's Developer ID
+   and notarised by Apple, so macOS asks once whether to open an app downloaded from the internet
+   and then opens it. An app you built yourself, and releases up to 0.1.5, are signed ad hoc
+   instead: macOS blocks the double-click, and you open it once from System Settings → Privacy &
+   Security → **Open Anyway**. Do not turn Gatekeeper off to get around it.
 3. The Rubban window opens on the board, starting the server first if it was stopped. Sign in
    once; the window remembers it.
 4. **Closing the window** (✕ or ⌘W) only hides it: the app keeps running in the Dock and the

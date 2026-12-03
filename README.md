@@ -1,12 +1,14 @@
 # Rubban
 
-Rubban (CLI: `rub`) runs one real, unmodified Claude Code session per folder of a multi-repo
-workspace, each in its own tmux session. A lead session coordinates them through Claude Code's
-built-in cross-session messaging, and a small web board shows what every session is doing. You
-can open the board from a desk, a laptop or a phone.
+Rubban (CLI: `rub`) orchestrates a team of real Claude Code agents across the repos of a
+workspace: one agent per repo or folder, each the official, unmodified `claude` CLI running in
+tmux. A lead agent coordinates them through Claude Code's built-in cross-session messaging. Work
+is organised as conversations, one per topic, and a small web board shows what every agent is
+doing. You can open the board from a desk, a laptop or a phone.
 
-Rubban is a personal, local-first tool. It does not replace Claude Code. It starts the official
-`claude` CLI you are already signed in to, and stays out of its way.
+Rubban is a personal, local-first tool. It does not replace Claude Code, and its agents are not
+sub-agents: each one is a full Claude Code, started from the `claude` CLI you are already signed
+in to, and Rubban stays out of its way.
 
 ## Screenshots
 
