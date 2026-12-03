@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.6](https://github.com/IbdaaSolutions/rubban/compare/v0.1.5...v0.1.6) (2026-12-03)
+
+
+### Features
+
+* app updates from the public GitHub releases ([782b3e4](https://github.com/IbdaaSolutions/rubban/commit/782b3e4b0b6b40fa091199174d761e4518ac4229))
+* app updates from the public GitHub releases ([c0294ef](https://github.com/IbdaaSolutions/rubban/commit/c0294ef439487f2fa8f7ce6d001f9cd5d0be9301))
+
 ## [0.1.5](https://github.com/IbdaaSolutions/rubban/compare/v0.1.4...v0.1.5) (2026-12-02)
 
 
