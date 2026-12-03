@@ -32,6 +32,11 @@ pub fn claim(locs: &Locations) -> std::io::Result<bool> {
     Ok(true)
 }
 
+/// Give up the lock (an update hands it to the new app; `claim` takes it back on a rollback).
+pub fn release() {
+    *HELD.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 pub fn request_show(locs: &Locations) {
     let _ = OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(request_file(locs));
 }

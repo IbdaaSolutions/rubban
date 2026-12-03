@@ -10,4 +10,5 @@ pub mod messages;
 pub mod paths;
 pub mod state;
 pub mod store;
+pub mod updates;
 pub mod versioncheck;

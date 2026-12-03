@@ -19,6 +19,7 @@ mod origin;
 mod server;
 mod single;
 mod tray;
+mod updater;
 
 #[cfg(target_os = "macos")]
 mod appmenu;
@@ -620,6 +621,10 @@ fn run(locs: Locations, lang: String, at_login: bool) -> ! {
                 }
                 shown = Some(first.clone());
                 ctx.poll();
+                // An update in progress: only now, with the lock held and the loop running, does
+                // the new app say it started (research U6).
+                updater::finish_update(ctx.clone());
+                updater::start(ctx.clone());
                 if has_window && !at_login {
                     ctx.spawn(|c| c.show_board(""));
                 }
@@ -688,6 +693,7 @@ fn run(locs: Locations, lang: String, at_login: bool) -> ! {
             }
             Event::LoopDestroyed => {
                 ctx.stop.store(true, Ordering::SeqCst);
+                updater::forget_pid(&ctx.locs);
                 tray.take(); // the icon goes before the process does
             }
             _ => {}

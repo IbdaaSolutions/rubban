@@ -142,7 +142,7 @@ async fn would_lock_out(req: &Req, listen: &Listen) -> bool {
     !hosts.contains(&reached) || server.port() as i64 != listen.port
 }
 
-fn owner(board: &Board, req: &Req, write: bool) -> ApiResult<Session> {
+pub(crate) fn owner(board: &Board, req: &Req, write: bool) -> ApiResult<Session> {
     let s = req.session(board).ok_or_else(|| err(401, "signed_out"))?;
     if write && !auth::csrf_ok(&s, req.header(crate::app::CSRF_HEADER)) {
         return Err(err(403, "csrf"));

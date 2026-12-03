@@ -48,7 +48,7 @@ def table(doc: Document, name: str) -> Table:
 
 
 @contextmanager
-def _one_writer(path: Path) -> Generator[None]:
+def one_writer(path: Path) -> Generator[None]:
     """Held across read, change and write (as ``launch.lock.config`` does for a project)."""
     paths.ensure_private_dir(path.parent)
     fd = os.open(path.parent / f".{path.name}.lock",
@@ -68,7 +68,7 @@ def update(
     """Apply ``change`` to the file's document, validate the result, write it, and return the
     settings it now holds. ``accept`` sees the validated result first, under the same lock, and
     raises to write nothing. Blocking (file IO and a lock): call it off the event loop."""
-    with _one_writer(path):
+    with one_writer(path):
         doc = _load(path)
         change(doc)
         data: Any = doc.unwrap()

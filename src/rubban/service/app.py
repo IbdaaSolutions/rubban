@@ -49,6 +49,7 @@ from rubban.service import (
     proxyheaders,
     server_routes,
     ticket_routes,
+    updates_routes,
 )
 from rubban.service import memory as memory_mod
 from rubban.service import prompts as prompts_mod
@@ -4138,6 +4139,7 @@ def create_app(board: Board) -> FastAPI:
 
     ticket_routes.mount(app, board)
     server_routes.mount(app, board)  # 015: Server settings
+    updates_routes.mount(app, board)  # 017: app updates
 
     # --- terminal (off unless enabled) --------------------------------------------------------
 

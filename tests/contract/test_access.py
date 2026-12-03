@@ -153,3 +153,24 @@ def test_settings_changes_that_would_lock_the_owner_out(  # type: ignore[no-unty
         assert r.status_code == 409
         assert r.json()["error"] == {"code": "config_invalid",
                                      "params": {"code": "config_invalid_toml"}}  # fmt: skip
+
+
+def test_updates_are_seen_by_everyone_and_changed_only_with_server_rights(  # type: ignore[no-untyped-def]
+    locs: paths.Locations, tmp_path: Path
+) -> None:
+    """017 T008: a signed-in user without Server settings rights sees the updates body, and
+    gets 403 on changing the settings or asking for a check."""
+    e = make_env(locs, tmp_path)
+    c = e.client
+    h = {"x-rubban-csrf": e.login("brother")}
+    r = c.get("/api/v1/updates")
+    assert r.status_code == 200 and r.json()["can_change"] is False
+    assert r.json()["settings"]["asked"] is False and r.json()["managed"] is False
+    r = c.put("/api/v1/updates/settings", json={"check": True}, headers=h)
+    assert (r.status_code, r.json()["error"]["code"]) == (403, "forbidden")
+    r = c.post("/api/v1/updates/request", json={"action": "check"}, headers=h)
+    assert (r.status_code, r.json()["error"]["code"]) == (403, "forbidden")
+    h = {"x-rubban-csrf": e.login("owner")}  # the owner may, with the CSRF header alone
+    assert c.put("/api/v1/updates/settings", json={"check": True}).status_code == 403  # no CSRF
+    r = c.put("/api/v1/updates/settings", json={"check": True}, headers=h)
+    assert r.status_code == 200 and r.json()["settings"]["check"] is True

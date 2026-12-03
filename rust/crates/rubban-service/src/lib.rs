@@ -6,6 +6,7 @@ pub mod authz;
 pub mod proxyheaders;
 pub mod setup;
 pub mod server_routes;
+pub mod updates_routes;
 pub mod runner;
 pub mod ingest;
 pub mod live;

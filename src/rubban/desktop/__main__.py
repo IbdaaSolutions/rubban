@@ -6,13 +6,17 @@ hidden."""
 from __future__ import annotations
 
 import argparse
+import itertools
 import logging
 import os
 import subprocess
 import sys
 import webbrowser
+from pathlib import Path
 
+import rubban
 from rubban import autostart, hostos, paths
+from rubban import updates as up
 from rubban.config import models as cfg
 from rubban.desktop import locale, notice, single
 from rubban.messages import msg_in
@@ -43,6 +47,17 @@ def adopt_login_path() -> None:
     found = parts[-2].strip() if len(parts) >= 3 else ""
     if found.startswith("/") and " " not in found.split(":")[0]:
         os.environ["PATH"] = found
+
+
+def app_kind(program: Path) -> up.AppKind:
+    """How this copy was installed, from where its code lives (017 research U9): inside an
+    ``*.app/Contents/`` the Mac app, under ``/opt/rubban/`` the Debian package, else a clone."""
+    parts = program.parts
+    if any(a.endswith(".app") and b == "Contents" for a, b in itertools.pairwise(parts)):
+        return up.AppKind.PYTHON_MACOS
+    if program.is_relative_to("/opt/rubban"):
+        return up.AppKind.PYTHON_DEB
+    return up.AppKind.PYTHON_CLONE
 
 
 def _prepared() -> paths.Locations:
@@ -88,17 +103,18 @@ def main() -> int:
             single.request_show(locs)  # that copy shows its window
             return 0
         return open_board_only(locs, lang, tray_failed=False)  # the tray has no window: the board
+    kind = app_kind(Path(rubban.__file__).resolve())
     if hostos.MACOS:
         from rubban.desktop.tray import Tray
         from rubban.desktop.window import AppWindow
 
         window = AppWindow(locs, lang, hidden=args.at_login)
-        Tray(locs, lang, window).run_beside(window, show=not args.at_login)
+        Tray(locs, lang, window, kind).run_beside(window, show=not args.at_login)
         return 0
     try:
         from rubban.desktop.tray import Tray
 
-        tray = Tray(locs, lang)
+        tray = Tray(locs, lang, app=kind)
     except Exception as exc:  # no display, no tray backend (some Linux desktops): FR-008
         log.warning("no tray available: %s", exc)
         return open_board_only(locs, lang, tray_failed=True)

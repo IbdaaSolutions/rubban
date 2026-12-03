@@ -961,6 +961,41 @@ export interface ServerView {
 
 export type PeerAction = "trust" | "untrust" | "block" | "unblock";
 
+// 017 app updates (contracts/updates-api.md): settings in updates.toml, the desktop app's last
+// check in updates.json, and a request the desktop app picks up on its next poll. Only version
+// strings and the notes link come from the release host; nothing of the release body.
+export type UpdateWhenFound = "notify" | "download" | "install_next_start";
+export type UpdateChannel = "stable" | "prerelease";
+export type UpdateApp = "rust-macos" | "python-macos" | "python-deb" | "python-clone";
+export interface UpdateSettings {
+  /** null: the owner has not been asked yet (checks are off). */
+  check: boolean | null;
+  asked: boolean;
+  when_found: UpdateWhenFound;
+  channel: UpdateChannel;
+  skipped: string | null;
+}
+export interface UpdateState {
+  checked_at: string | null;
+  result: "up_to_date" | "available" | "failed" | "off" | null;
+  failure: string | null;
+  installed: string | null;
+  app: UpdateApp | null;
+  can_install: boolean;
+  offered: { version: string; prerelease: boolean; notes_url: string; file_name: string | null } | null;
+  pending: { version: string; verified: boolean; signed_by_team: boolean } | null;
+  install: { state: "failed" | "rolled_back" | "downloading" | "installing"; reason?: string | null; version?: string | null } | null;
+}
+export interface UpdatesView {
+  managed: boolean;
+  settings: UpdateSettings;
+  settings_error: "invalid_value" | "invalid_toml" | "unreadable" | null;
+  state: UpdateState | null;
+  request: "check" | "install" | null;
+  can_change: boolean;
+}
+export type UpdateSettingsChange = Partial<Pick<UpdateSettings, "check" | "when_found" | "channel" | "skipped">>;
+
 /** An overlap of a new project's folder with another participant's (FR-037, FR-038). */
 export interface OverlapItem {
   subject: string;
@@ -1681,6 +1716,10 @@ export const api = {
   setServerListen: (password: string, host: ListenHost, port: number, confirm = false) =>
     call<ServerView>("PUT", "/api/v1/server/listen", { password, host, port, ...(confirm ? { confirm: true } : {}) }),
   restartServer: (password: string) => call<{ restarting: boolean }>("POST", "/api/v1/server/restart", { password }),
+  // 017: app updates. Reading is for anyone signed in; changes need the Server settings rights.
+  updates: () => call<UpdatesView>("GET", "/api/v1/updates"),
+  setUpdateSettings: (change: UpdateSettingsChange) => call<UpdatesView>("PUT", "/api/v1/updates/settings", change),
+  requestUpdate: (action: "check" | "install") => call<UpdatesView>("POST", "/api/v1/updates/request", { action }),
   createProject: (body: NewProjectBody) =>
     call<{ project: string; revision: string | null; overlaps: OverlapItem[] }>("POST", "/api/v1/projects", body),
   // 012: archived and removed projects, and archiving, restoring and removing one (owner).

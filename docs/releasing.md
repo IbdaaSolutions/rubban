@@ -100,6 +100,20 @@ repositories; check your own plan's page before relying on it.)
 - Build artifacts are kept 1 day (`retention-days: 1`). Release assets do not count toward the
   500 MB artifact storage.
 
+## File names are a contract
+
+The desktop apps' [update check](desktop.md#updates) finds its download by exact name:
+`Rubban-<v>-macos-arm64.zip`, `Rubban-Rust-<v>-macos-arm64.zip` and `rubban_<v>_amd64.deb`
+(`<v>` is the tag without the `v`), and it checks them against `SHA256SUMS`. A release missing an
+app's file or `SHA256SUMS` is not offered to that app. Renaming any of these breaks updates, so
+change the apps' code first.
+
+**Recommended:** turn on GitHub's immutable releases for the repository (Settings → General).
+Both checksums come from the same release, so someone who could replace a file could replace its
+checksum too. Immutable releases stop a published release's files from being changed. It does not
+affect the workflow above, because files are attached while the release is still a draft.
+(MEASURED 2026-12-02: v0.1.5 has `immutable: false`.)
+
 ## Making a release by hand
 
 If the automation is down, build on each platform (`uv run python scripts/desktop/build.py`,

@@ -1,4 +1,17 @@
 <!--
+## Sync Impact Report (v1.10.0, approved by the maintainer for 017-app-updates, 2026-12-02)
+
+**Version Change:** 1.9.0 → 1.10.0 (MINOR: Platform Constraints gains one exception)
+**Modified sections:**
+- Platform Constraints — the reach limit gains one exception: the desktop app may ask the project's
+  own public release page whether a newer version exists, and download a release the user chose to
+  install or that the user's update settings say to download (the maintainer approved this
+  wording on 2026-12-03 to cover the download-automatically settings; the maintainer: "the app when opened should check for new releases and update on the
+  fly, with proper settings to manage updates"). It is anonymous, sends nothing about the user, is
+  off until the user turns it on (the maintainer: off by default, 2026-12-02), and the core works
+  the same without it. Measured: the release page answers without credentials (017 research U1).
+**Templates:** none edited.
+
 ## Sync Impact Report (v1.9.0, requested by the maintainer for 015-desktop-local-server, 2026-11-03)
 
 **Version Change:** 1.8.0 → 1.9.0 (MINOR: Platform Constraints and Development Workflow expanded)
@@ -442,6 +455,13 @@ and Arabic (`ar`), but nothing in code may assume that set or its size.
 - Rubban is local-first: its core (start, stop, status, attach, board) MUST
   work with no Rubban-operated cloud service. Network reach beyond the host is
   limited to the user's private network.
+- One exception to the reach limit: the desktop app MAY ask the project's own
+  public release page whether a newer version exists, and download a release the
+  user chose to install or that the user's update settings say to download. It
+  sends no credentials and nothing about the user, the computer or the
+  workspace. It is off until the user turns it on, and turning it off stops
+  every such request. The core (start, stop, status, attach, board)
+  MUST work the same when the release page cannot be reached.
 - Rubban MUST coexist with the user's existing Claude Code hooks and settings.
   Its own hooks are added alongside them, never in place of them.
 - Dependencies MUST be few, mature and licence-compatible. Code from
@@ -495,4 +515,4 @@ and Arabic (`ar`), but nothing in code may assume that set or its size.
 - Every plan and review MUST check compliance. Unjustified violations block
   completion.
 
-**Version**: 1.9.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-11-03
+**Version**: 1.10.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-12-02

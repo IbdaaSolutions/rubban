@@ -70,6 +70,65 @@ replacing `Rubban.app`: the server runs from inside the app, and macOS may refus
 files in use, leaving a half-copied app. Then open the new app; it starts the server again. Your
 agents keep running throughout. (MEASURED 2026-11-03 on this branch's own reinstall.)
 
+## Updates
+
+(Added by the 017 branch. Design and measurements: [specs/017-app-updates/](../specs/017-app-updates/).)
+
+The desktop app can tell you when a new release is out and, in the Rust Mac app, install it. It is
+off until you agree.
+
+**What is sent.** One anonymous request to GitHub's releases API for
+`github.com/IbdaaSolutions/rubban`, with the header `User-Agent: rubban`. Nothing else: no token,
+and nothing about you, your computer or your workspace. Downloads come from the same release
+page.
+
+**When.** The app asks once, at first start, in its own window. Until you answer, nothing is
+sent. Once checks are on, it checks when the app starts and then once a day.
+
+**Where to change it.** **Server settings → Updates** on the board, or the app's menu →
+**Updates**.
+
+| Setting | Choices |
+|---------|---------|
+| Check automatically | On or off. Off sends nothing at all, and drops any update already found or downloaded. |
+| When an update is found | **Tell me**; **download it**; or **download and install at next start**. |
+| Channel | **Stable**, or **pre-release** (stable releases and pre-releases). |
+| Check now | Checks at once. |
+| Skip this version | Hides that one version; a newer one is still offered. Undo it on the board with **Stop skipping it**. |
+
+**Who can do what.** Anyone signed in to the board sees that an update exists. Only users with
+Server settings rights change the settings or install.
+
+**What Install does (Rust Mac app).**
+
+1. It downloads the file and checks it against `SHA256SUMS` and against the digest GitHub shows
+   for it, then unpacks it beside the app and checks the bundle id, the version and the code
+   signature. (Both checksums come from GitHub, so they catch a damaged download, not a
+   compromised release. The signature is what shows the build is ours; an app that is only
+   ad-hoc signed is shown as "checked, not signed".)
+2. It swaps the app in place, starts the new one, and restarts the server. Agents keep running,
+   because they live in tmux. (MEASURED 2026-12-02: with three agents running, replacing the app
+   and restarting the server left the same sessions and processes.)
+3. If the new app does not start within 60 seconds, the previous app is put back and the board
+   says "rolled back".
+4. A version that failed or rolled back is not tried again on its own; press Install to try it
+   again.
+5. If the app's folder cannot be written (an app only an administrator can change), there is no
+   Install, only the release link.
+
+**Python app.** It only tells you, and shows the next step:
+
+- Mac `.app`: download the new zip from the release page.
+- `.deb`: `sudo apt install ./rubban_<version>_amd64.deb`.
+- A clone: update it, then `uv tool install --reinstall .`.
+
+**`rub` alone never checks.** Only the desktop app does. A server started without the app shows
+"Updates are managed by the desktop app".
+
+**Files.** Settings live in `updates.toml` in the config folder (keys `check`, `when_found`,
+`channel`, `skipped`), apart from `rubban.toml`. State lives in `updates.json` in the state
+folder. Both survive an update.
+
 ## The menu
 
 | Item | What it does |
