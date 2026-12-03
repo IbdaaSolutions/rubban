@@ -41,7 +41,7 @@ pub fn table<'a>(doc: &'a mut Document, name: &str) -> Result<&'a mut Table, Con
     doc[name].as_table_mut().ok_or_else(|| invalid(name))
 }
 
-fn one_writer(path: &Path) -> anyhow::Result<File> {
+pub(crate) fn one_writer(path: &Path) -> anyhow::Result<File> {
     let parent = path.parent().unwrap_or(Path::new("."));
     paths::ensure_private_dir(parent)?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

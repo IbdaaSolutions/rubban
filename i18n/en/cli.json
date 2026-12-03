@@ -1023,6 +1023,19 @@
     "remote_button": "Connect",
     "remote_invalid": "Enter an address that starts with http:// or https://.",
     "remote_unreachable": "Rubban cannot reach {{address}}. Check that the other computer is on and its server is running, then choose it again in the Computers menu.",
-    "remote_not_saved": "The address could not be saved ({{file}})."
+    "remote_not_saved": "The address could not be saved ({{file}}).",
+    "updates": {
+      "ask": "Check for Rubban updates? When it starts and once a day, Rubban asks GitHub's public release page whether a newer version exists. Nothing about you, this computer or your projects is sent. OK turns this on; Cancel leaves it off. You can change it later in Server settings.",
+      "available": "Rubban {{version}} is available…",
+      "install": "Install update…",
+      "install_confirm": "Install Rubban {{version}}? The app restarts; your agents keep running.",
+      "skip": "Skip this version",
+      "check_now": "Check for updates",
+      "auto": "Check for updates automatically",
+      "rolled_back": "The new version did not start, so Rubban put the previous one back.",
+      "install_failed": "The update could not be installed.",
+      "menu": "Updates",
+      "none": "No update available"
+    }
   }
 }

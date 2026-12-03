@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from rubban import paths
+from rubban import updates as up
 from rubban import versioncheck as vc
 from rubban.config import models as cfg
 from rubban.launch import resumable
@@ -404,3 +405,80 @@ def test_rub_doctor_json_is_the_readiness_report_and_text_words_every_code(
     r = CliRunner().invoke(app, ["doctor", "-w", "demo"])
     assert r.exit_code == 0, r.output
     assert "too_old" not in r.output and "1.0.0" in r.output and "web" in r.output
+
+
+# --- 017 app updates (mirrors rust/crates/rubban-core/src/updates.rs tests) ----------------
+
+_ALL = ("Rubban-{v}-macos-arm64.zip", "Rubban-Rust-{v}-macos-arm64.zip",
+        "rubban_{v}_amd64.deb", "SHA256SUMS")  # fmt: skip
+
+
+def _rel(
+    tag: str, pre: bool, names: tuple[str, ...], *, size: int = 1000, host: str | None = None
+) -> up.Release:
+    v = tag.removeprefix("v")
+    base = host or f"{up.RELEASES_PAGE}download/{tag}/"
+    assets = tuple(up.Asset(n.replace("{v}", v), base + n.replace("{v}", v), size) for n in names)
+    return up.Release(tag, False, pre, f"{up.RELEASES_PAGE}tag/{tag}", assets)
+
+
+def test_choose_offers_only_what_fits() -> None:
+    s = up.Settings()
+    pre = up.Settings(channel=up.Channel.PRERELEASE)
+    skip6 = up.Settings(skipped="0.1.6")
+    r6 = _rel("v0.1.6", False, _ALL)
+    r7pre = _rel("v0.1.7-beta.1", True, _ALL)
+    only_python = _rel("v0.1.6", False, ("Rubban-{v}-macos-arm64.zip", "SHA256SUMS"))
+    no_sums = _rel("v0.1.6", False, ("Rubban-Rust-{v}-macos-arm64.zip",))
+    big = _rel("v0.1.6", False, _ALL, size=up.MAX_FILE_BYTES + 1)
+    elsewhere = _rel("v0.1.6", False, _ALL, host="https://example.invalid/")
+    rust, py, clone = up.AppKind.RUST_MACOS, up.AppKind.PYTHON_MACOS, up.AppKind.PYTHON_CLONE
+    cases = [
+        ("newer", [r6], "0.1.5", s, rust, "0.1.6"),
+        ("equal", [r6], "0.1.6", s, rust, None),
+        ("local build newer", [r6], "0.2.0", s, rust, None),
+        ("skipped", [r6], "0.1.5", skip6, rust, None),
+        ("pre on stable", [r6, r7pre], "0.1.5", s, rust, "0.1.6"),
+        ("pre on prerelease", [r6, r7pre], "0.1.5", pre, rust, "0.1.7-beta.1"),
+        ("no rust file", [only_python], "0.1.5", s, rust, None),
+        ("python file", [only_python], "0.1.5", s, py, "0.1.6"),
+        ("no sums", [no_sums], "0.1.5", s, rust, None),
+        ("too big", [big], "0.1.5", s, rust, None),
+        ("not our host", [elsewhere], "0.1.5", s, rust, None),
+        ("clone needs no file", [_rel("v0.1.6", False, ("SHA256SUMS",))], "0.1.5", s, clone,
+         "0.1.6"),
+        ("beta.10 after beta.2", [_rel("v0.1.7-beta.2", True, _ALL),
+                                  _rel("v0.1.7-beta.10", True, _ALL)], "0.1.6", pre, rust,
+         "0.1.7-beta.10"),
+        ("pre tag unflagged on stable", [_rel("v0.1.7-rc.1", False, _ALL)], "0.1.6", s, rust,
+         None),
+    ]  # fmt: skip
+    for name, releases, installed, settings, kind, want in cases:
+        offer = up.choose(releases, installed, settings, kind)
+        assert (offer.version if offer else None) == want, name
+    offer = up.choose([r6], "0.1.5", s, rust)
+    assert offer is not None and offer.file_name == "Rubban-Rust-0.1.6-macos-arm64.zip"
+
+
+def test_verify_refuses_a_changed_file(tmp_path: Path) -> None:
+    name = "Rubban-Rust-0.1.6-macos-arm64.zip"
+    f = tmp_path / name
+    f.write_bytes(b"the app")
+    good = up.sha256_file(f)
+    assert good is not None
+    sums = f"{good}  {name}\n"
+    assert up.verify_sha256(f, sums, name, f"sha256:{good}") is None
+    f.write_bytes(b"the app, changed")
+    assert up.verify_sha256(f, sums, name, None) is up.VerifyError.MISMATCH
+    assert up.verify_sha256(f, sums, "other.zip", None) is up.VerifyError.NOT_LISTED
+
+
+def test_the_desktop_app_knows_how_it_was_installed() -> None:  # 017 T016, research U9
+    from rubban.desktop.__main__ import app_kind
+
+    site = "lib/python3.14/site-packages/rubban/__init__.py"
+    assert app_kind(Path(f"/Applications/Rubban.app/Contents/Resources/python/{site}")) is \
+        up.AppKind.PYTHON_MACOS  # fmt: skip
+    assert app_kind(Path(f"/opt/rubban/{site}")) is up.AppKind.PYTHON_DEB
+    assert app_kind(Path("/srv/src/rubban/src/rubban/__init__.py")) is up.AppKind.PYTHON_CLONE
+    assert app_kind(Path("/opt/rubbanx/rubban/__init__.py")) is up.AppKind.PYTHON_CLONE

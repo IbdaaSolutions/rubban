@@ -28,6 +28,7 @@ import { ProjectSettings } from "./ProjectSettings";
 import { Readiness } from "./Readiness";
 import { DangerZone } from "./DangerZone";
 import { ServerSettings } from "./ServerSettings";
+import { UpdateNotice } from "./UpdateNotice";
 import {
   announceReset,
   RESET_UNDER_WAY,
@@ -491,6 +492,7 @@ function Shell({ me }: { me: Me }) {
         )}
         <div className="workspace">
           <Banners />
+          <UpdateNotice owner={me.is_owner} />
           {!sessionShown && (drawer || collapsed) && (
             <div className="page-bar">
               <SidebarButton drawer={drawer} />

@@ -12,7 +12,7 @@ import pytest
 import typer
 from typer.testing import CliRunner
 
-from rubban import paths
+from rubban import paths, updates
 from rubban.cli import app, common
 from rubban.config import models as cfg
 from rubban.messages import msg
@@ -994,3 +994,14 @@ def test_012_rub_folders_adds_lists_and_removes_with_the_boards_rules(
     assert r.exit_code == 0 and msg("cli:folders.removed", path=stored) in r.output
     assert repo.scan_folders(conn) == []
     assert [c.key for c in repo.settings_changes(conn, "")] == ["scan_folder.rm", "scan_folder.add"]
+
+
+def test_update_settings_file_validation(tmp_path: Path) -> None:
+    locs = paths.Locations(config=tmp_path / "c", state=tmp_path / "s", runtime=tmp_path / "r")
+    assert updates.load_settings(locs).check is None  # no file: not asked, so off
+    saved = updates.update_settings(locs, lambda s: setattr(s, "check", True))
+    assert updates.load_settings(locs) == saved and saved.checks_on()
+    updates.settings_path(locs).write_text('check = true\nchannel = "nightly"\n')
+    with pytest.raises(cfg.ConfigError) as err:
+        updates.load_settings(locs)
+    assert err.value.code == "invalid_value" and err.value.detail == "channel"

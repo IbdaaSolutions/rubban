@@ -2310,5 +2310,78 @@
     "usage_high": "{{window}} usage is at {{pct}}. {{source}}",
     "usage_limit": "{{window}} usage is at its limit ({{pct}}). {{source}}",
     "dismiss": "Set aside for now"
+  },
+  "updates": {
+    "title": "Updates",
+    "check_label": "Check for updates automatically",
+    "check_hint": "When the app starts and once a day, Rubban sends an anonymous request to its public release page on GitHub. Nothing about you, this computer or your projects is sent. When this is off, nothing is sent at all.",
+    "when_found": {
+      "label": "When an update is found",
+      "notify": "Only tell me",
+      "download": "Download it",
+      "install_next_start": "Download it and install when the app next starts"
+    },
+    "channel": {
+      "label": "Which releases",
+      "stable": "Stable releases",
+      "prerelease": "Stable and pre-releases"
+    },
+    "check_now": "Check now",
+    "skip": "Skip this version",
+    "skipped": "Skipped version: {{version}}",
+    "unskip": "Stop skipping it",
+    "install": "Install update",
+    "install_confirm": "Install Rubban {{version}}? The app restarts; your agents keep running.",
+    "available": "Rubban {{version}} is available",
+    "notes": "Release notes",
+    "installed": "This app: {{version}}",
+    "last_checked": "Last checked {{time}}",
+    "never_checked": "Not checked yet",
+    "result": {
+      "up_to_date": "You have the latest version",
+      "available": "An update is available",
+      "failed": "Could not check",
+      "off": "Update checks are off"
+    },
+    "failure": {
+      "network": "No connection to GitHub",
+      "timeout": "GitHub took too long to answer",
+      "limited": "GitHub asked Rubban to wait; it will try again later",
+      "bad_answer": "GitHub's answer could not be read"
+    },
+    "unsigned": "Checked against the release's checksums, but not signed",
+    "downloaded": "Rubban {{version}} is downloaded and checked; it installs when the app next starts",
+    "downloaded_ready": "Rubban {{version}} is downloaded and checked. Choose Install update to install it.",
+    "downloading": "Downloading the update…",
+    "installing": "Installing the update; the app will restart",
+    "install_failed": "The update could not be installed",
+    "not_verified": "The download could not be verified, so nothing was changed",
+    "rolled_back": "The new version did not start, so the previous one was put back",
+    "not_managed": "Updates are managed by the desktop app, which is not running",
+    "cannot_install": "This app can't replace itself where it is installed. Download the new version from the release page.",
+    "request_pending": "Waiting for the desktop app…",
+    "read_only": "Only someone who can change Server settings can change these",
+    "next": {
+      "python_macos": "Download {{file}} from the release page and replace the app.",
+      "python_deb": "Download {{file}}, then run: {{command}}",
+      "python_clone": "Update your copy of the repository, then run: {{command}}"
+    },
+    "notice": "Rubban {{version}} is available.",
+    "notice_open": "See the update",
+    "dismiss": "Later",
+    "settings_error": {
+      "invalid_value": "The update settings file has a value that isn't allowed. Update checks stay off until it is fixed.",
+      "invalid_toml": "The update settings file can't be read as settings. Update checks stay off until it is fixed.",
+      "unreadable": "The update settings file can't be read. Update checks stay off until it is fixed."
+    },
+    "error": {
+      "checks_off": "Turn on update checks first",
+      "not_managed": "The desktop app isn't running",
+      "nothing_to_install": "There is no update to install",
+      "cannot_install": "This app can't install updates where it is installed",
+      "forbidden": "You can't change update settings",
+      "invalid_value": "That value isn't allowed",
+      "not_saved": "Couldn't save the update settings"
+    }
   }
 }

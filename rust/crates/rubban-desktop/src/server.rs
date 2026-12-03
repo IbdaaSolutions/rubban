@@ -140,6 +140,15 @@ pub fn foreign_version(locs: &Locations) -> Option<String> {
     Some(version.unwrap_or("unknown").to_string())
 }
 
+/// Whether the running server is this app's own program at `version` (after an update: the
+/// old version from the same path, now holding the new program). Another install's server is not.
+pub fn ours_at_version(locs: &Locations, version: &str) -> bool {
+    let Some(data) = record(locs) else { return false };
+    let program = data.get("python").and_then(Value::as_str);
+    let ours = autostart::service_command().into_iter().next().map(|p| real(Path::new(&p)));
+    data.get("version").and_then(Value::as_str) == Some(version) && program.map(|p| real(Path::new(p))) == ours
+}
+
 /// Start the service in the background (survives the app). Its PID once it is up, or None.
 pub fn start_detached(locs: &Locations) -> Option<i64> {
     if !service_present() {
