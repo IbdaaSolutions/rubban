@@ -29,6 +29,7 @@ import {
   type ListenChoice,
 } from "./serverRules";
 import { setupErrorText } from "./setupErrors";
+import { UpdatesSection } from "./UpdatesSection";
 
 // Settings → Server settings (015 US3, US4, FR-020 to FR-035; owner only, as the route): how the
 // server listens (saved for the next restart, "now" and "after restart" side by side), which
@@ -256,6 +257,8 @@ export function ServerSettings() {
             <Connections />
           </ServerCtx.Provider>
         )}
+        {/* 017: its own reading and its own rights (no password); shown even while the rest loads. */}
+        <UpdatesSection />
       </div>
     </section>
   );

@@ -691,6 +691,7 @@ pub fn create_app(board: AppState) -> Router {
         .route("/api/v1/cards", get(cards))
         .route("/api/v1/cards/{card_id}/opened", post(opened))
         .merge(crate::server_routes::routes())
+        .merge(crate::updates_routes::routes())
         .merge(more::routes())
         .merge(if board.ext_get::<crate::console::ConsoleManager>().is_some() { crate::console::routes() } else { more::console_off_routes() })
         .merge(if deps::terminal_on(&board) { crate::terminal::routes() } else { Router::new() })

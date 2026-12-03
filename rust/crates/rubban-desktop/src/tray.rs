@@ -12,12 +12,13 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use muda::{CheckMenuItem, IsMenuItem, MenuId, MenuItem, PredefinedMenuItem, accelerator::Accelerator};
+use muda::{CheckMenuItem, IsMenuItem, MenuId, MenuItem, PredefinedMenuItem, Submenu, accelerator::Accelerator};
 use rubban_core::autostart::{self, AutostartError};
 use rubban_core::config::{models as cfg, service_file};
 use rubban_core::hostos;
 use rubban_core::messages::{self, Arg};
 use rubban_core::paths::Locations;
+use rubban_core::updates::{self, Request};
 use serde_json::Value;
 use tao::event_loop::EventLoopProxy;
 
@@ -27,6 +28,7 @@ use crate::{notice, single};
 pub const POLL: Duration = Duration::from_secs(2);
 pub const TICK: Duration = Duration::from_millis(250); // how soon a second launch's request is seen
 pub const SETTINGS_PATH: &str = "-/server"; // the board's Server settings page
+pub const UPDATES_PATH: &str = "-/server#updates"; // its Updates section (017)
 pub const START_WAIT: Duration = Duration::from_secs(30); // for a starting server's address
 
 /// What the event loop is asked to do, from a worker, the menus or the page.
@@ -62,11 +64,16 @@ pub struct State {
     pub login_app: bool,
     pub app_available: bool,
     pub foreign: Option<String>, // the running server's version when another install runs it
+    pub update_offer: Option<String>, // the version offered (017), from `updates.json`
+    pub updates_on: bool,             // update checks are on in `updates.toml`
+    pub can_install: bool,            // this app can replace itself
 }
 
 pub fn read_state(locs: &Locations, busy: bool) -> State {
     let st = autostart::status(locs, &Runner);
     let flag = |side: &str, key: &str| st[side][key].as_bool().unwrap_or(false);
+    let updates_on = updates::load_settings(locs).is_ok_and(|s| s.checks_on());
+    let update_state = updates::read_state(locs).filter(|_| updates_on);
     State {
         running: server::running_pid(locs).is_some(),
         url: server::listening_url(locs),
@@ -76,6 +83,9 @@ pub fn read_state(locs: &Locations, busy: bool) -> State {
         login_app: flag("app", "registered"),
         app_available: flag("app", "available"),
         foreign: server::foreign_version(locs),
+        update_offer: update_state.as_ref().and_then(|u| u.offered.as_ref().map(|o| o.version.clone())),
+        updates_on,
+        can_install: update_state.is_some_and(|u| u.can_install),
     }
 }
 
@@ -143,6 +153,11 @@ pub mod id {
     pub const LOGIN_APP: &str = "login_app";
     pub const RESET_NETWORK: &str = "reset_network";
     pub const OPEN_LOGS: &str = "open_logs";
+    pub const UPDATE_AVAILABLE: &str = "update_available";
+    pub const UPDATE_INSTALL: &str = "update_install";
+    pub const UPDATE_SKIP: &str = "update_skip";
+    pub const UPDATE_CHECK: &str = "update_check";
+    pub const UPDATE_AUTO: &str = "update_auto";
     pub const QUIT: &str = "quit";
     /// The window shows the page that asks for another computer's board address.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -171,6 +186,12 @@ pub struct Items {
     login_app: CheckMenuItem,
     reset_network: MenuItem,
     open_logs: MenuItem,
+    updates: Submenu,
+    update_available: MenuItem,
+    update_install: MenuItem,
+    update_skip: MenuItem,
+    update_check: MenuItem,
+    update_auto: CheckMenuItem,
     quit: Option<MenuItem>,
     /// Extra copies of Server settings… (the Rubban menu's, with ⌘,).
     extra_settings: Vec<MenuItem>,
@@ -180,7 +201,7 @@ impl Items {
     pub fn new(locale: &str, with_quit: bool) -> Self {
         let item = |id: &str, key: &str| MenuItem::with_id(id, t(locale, key, &[]), true, None::<Accelerator>);
         let check = |id: &str, key: &str| CheckMenuItem::with_id(id, t(locale, key, &[]), true, false, None::<Accelerator>);
-        Items {
+        let items = Items {
             status: MenuItem::new("", false, None),
             start: item(id::START, "desktop.start"),
             stop: item(id::STOP, "desktop.stop"),
@@ -191,9 +212,25 @@ impl Items {
             login_app: check(id::LOGIN_APP, "desktop.login_app"),
             reset_network: item(id::RESET_NETWORK, "desktop.reset_network"),
             open_logs: item(id::OPEN_LOGS, "desktop.open_logs"),
+            updates: Submenu::new(t(locale, "desktop.updates.menu", &[]), true),
+            update_available: item(id::UPDATE_AVAILABLE, "desktop.updates.none"),
+            update_install: item(id::UPDATE_INSTALL, "desktop.updates.install"),
+            update_skip: item(id::UPDATE_SKIP, "desktop.updates.skip"),
+            update_check: item(id::UPDATE_CHECK, "desktop.updates.check_now"),
+            update_auto: check(id::UPDATE_AUTO, "desktop.updates.auto"),
             quit: with_quit.then(|| item(id::QUIT, "desktop.quit")),
             extra_settings: vec![],
-        }
+        };
+        let sep = PredefinedMenuItem::separator();
+        let _ = items.updates.append_items(&[
+            &items.update_available,
+            &items.update_install,
+            &items.update_skip,
+            &sep,
+            &items.update_check,
+            &items.update_auto,
+        ]);
+        items
     }
 
     /// A further Server settings… item with `accelerator`, kept in step with this copy.
@@ -220,6 +257,8 @@ impl Items {
             Box::new(self.login_app.clone()),
             Box::new(self.reset_network.clone()),
             Box::new(self.open_logs.clone()),
+            sep(),
+            Box::new(self.updates.clone()),
         ];
         if let Some(q) = &self.quit {
             v.push(sep());
@@ -245,6 +284,24 @@ impl Items {
         self.login_app.set_checked(s.login_app);
         self.login_app.set_enabled(s.app_available);
         self.reset_network.set_enabled(!s.busy);
+        // 017: the Updates submenu. Its title names an offered version so it is seen.
+        let offered = s.update_offer.as_deref();
+        match offered {
+            Some(v) => {
+                let text = t(locale, "desktop.updates.available", &[("version", v.into())]);
+                self.updates.set_text(&text);
+                self.update_available.set_text(&text);
+            }
+            None => {
+                self.updates.set_text(t(locale, "desktop.updates.menu", &[]));
+                self.update_available.set_text(t(locale, "desktop.updates.none", &[]));
+            }
+        }
+        self.update_available.set_enabled(offered.is_some());
+        self.update_install.set_enabled(offered.is_some() && s.can_install);
+        self.update_skip.set_enabled(offered.is_some());
+        self.update_check.set_enabled(s.updates_on);
+        self.update_auto.set_checked(s.updates_on);
     }
 }
 
@@ -282,12 +339,23 @@ impl Ctx {
         t(&self.locale, key, params)
     }
 
-    fn send(&self, ev: UserEvent) {
+    pub fn send(&self, ev: UserEvent) {
         let _ = self.proxy.send_event(ev); // fails only once the loop has ended
     }
 
     fn state(&self) -> State {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// A yes/no question only the window can ask, for consent (017 first-start question): `None`
+    /// when there is no window or no answer came (the app quit). Never defaults to yes.
+    pub fn ask_answer(&self, text: String) -> Option<bool> {
+        if !self.has_window {
+            return None;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.send(UserEvent::Ask(text, tx));
+        rx.recv().ok()
     }
 
     /// A yes/no question: in the app window where there is one (the loop shows it and answers
@@ -299,6 +367,34 @@ impl Ctx {
         let (tx, rx) = mpsc::channel();
         self.send(UserEvent::Ask(text, tx));
         rx.recv().unwrap_or(false)
+    }
+
+    fn offered_version(&self) -> Option<String> {
+        updates::read_state(&self.locs).and_then(|s| s.offered.map(|o| o.version))
+    }
+
+    /// 017: asked first; the updater worker does the rest (T013, T014).
+    pub fn install_update(&self) {
+        let Some(v) = self.offered_version() else { return };
+        if self.ask(self.t("desktop.updates.install_confirm", &[("version", v.as_str().into())]))
+            && let Err(e) = updates::put_request(&self.locs, Request::Install)
+        {
+            eprintln!("rubban-desktop: install not asked: {e}");
+        }
+    }
+
+    pub fn skip_update(&self) {
+        let Some(v) = self.offered_version() else { return };
+        if let Err(e) = updates::update_settings(&self.locs, |s| s.skipped = Some(v)) {
+            eprintln!("rubban-desktop: update settings not saved: {e}");
+        }
+    }
+
+    pub fn toggle_updates(&self) {
+        let on = updates::load_settings(&self.locs).is_ok_and(|s| s.checks_on());
+        if let Err(e) = updates::update_settings(&self.locs, |s| s.check = Some(!on)) {
+            eprintln!("rubban-desktop: update settings not saved: {e}");
+        }
     }
 
     /// Say why an action did not do what it was asked (FR-001: failed, with the reason).
@@ -358,6 +454,15 @@ impl Ctx {
             id::LOGIN_APP => Ctx::toggle_login_app,
             id::RESET_NETWORK => Ctx::reset_network,
             id::OPEN_LOGS => |c| open_external(&c.locs.state.to_string_lossy()),
+            id::UPDATE_AVAILABLE => |c| c.open_board(UPDATES_PATH),
+            id::UPDATE_INSTALL => Ctx::install_update,
+            id::UPDATE_SKIP => Ctx::skip_update,
+            id::UPDATE_CHECK => |c| {
+                if let Err(e) = updates::put_request(&c.locs, Request::Check) {
+                    eprintln!("rubban-desktop: update check not asked: {e}");
+                }
+            },
+            id::UPDATE_AUTO => Ctx::toggle_updates,
             _ => return false,
         };
         self.act(f);
@@ -557,6 +662,9 @@ mod tests {
             login_app: false,
             app_available: false,
             foreign: Some("9.9.9".into()),
+            update_offer: None,
+            updates_on: false,
+            can_install: false,
         };
         let locale = messages::SOURCE_LOCALE;
         assert_eq!(status_text(locale, &s), t(locale, "desktop.status_foreign", &[("version", "9.9.9".into())]));

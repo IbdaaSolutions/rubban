@@ -87,6 +87,7 @@ class AppWindow:
         self.locs = locs
         self.locale = locale
         self.quitting = False
+        self.on_quit: Any = None  # called once the app is sure to quit (017: the update pid)
         self.asked_foreign = False  # asked this run whether to replace another install's server
         self.asked_stale = False  # asked this run whether to update a login job left behind
         self.window: Any = webview.create_window(
@@ -211,7 +212,10 @@ class AppWindow:
 
         def applicationShouldTerminate_(self: Any, app: Any) -> Any:
             me.quitting = True
-            return should_terminate(self, app)
+            answer = should_terminate(self, app)
+            if answer and me.on_quit is not None:
+                me.on_quit()
+            return answer
 
         def applicationShouldHandleReopen_hasVisibleWindows_(self: Any, app: Any, flag: Any) -> Any:
             threading.Thread(target=me.show_board, daemon=True).start()

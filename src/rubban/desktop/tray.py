@@ -8,8 +8,10 @@ app stops nothing.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import logging
+import os
 import shutil
 import subprocess
 import threading
@@ -17,15 +19,19 @@ import time
 import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any, cast
 
+import rubban
 from rubban import autostart, hostos, paths
+from rubban import updates as up
 from rubban.config import models as cfg
 from rubban.config import service_file
 from rubban.desktop import icon as icon_mod
 from rubban.desktop import notice, single
 from rubban.messages import msg_in
 from rubban.service import runner
+from rubban.store import db
 
 # pystray ships no type information; its objects are used through this one name.
 pystray: Any = importlib.import_module("pystray")
@@ -58,6 +64,10 @@ def on_main(fn: Callable[[], object]) -> None:
 POLL_SECONDS = 2.0
 TICK_SECONDS = 0.25  # how soon a second launch's "show the window" request is seen
 SETTINGS_PATH = "-/server"  # the board's Server settings page
+UPDATES_PATH = "-/server#updates"  # its Updates section (017)
+UPDATE_EVERY = timedelta(hours=24)  # wall-clock time between scheduled update checks
+# What the last check was made for: a change to any of them checks again (Rust: `used`).
+type _Used = tuple[up.Channel, str | None, up.WhenFound]
 
 
 @dataclass(frozen=True)
@@ -70,9 +80,16 @@ class State:
     login_app: bool
     app_available: bool
     foreign: str | None  # the running server's version when another Rubban install runs it
+    updates_on: bool = False  # update checks are on in updates.toml (017)
+    update_offer: str | None = None  # the version offered, from updates.json
 
 
 def read_state(locs: paths.Locations, busy: bool) -> State:
+    try:
+        updates_on = up.load_settings(locs).checks_on()
+    except cfg.ConfigError:
+        updates_on = False
+    offer = up.read_state(locs) if updates_on else None
     st = autostart.status(locs)
     server = cast(dict[str, object], st["server"])
     app = cast(dict[str, object], st["app"])
@@ -85,7 +102,15 @@ def read_state(locs: paths.Locations, busy: bool) -> State:
         login_app=bool(app["registered"]),
         app_available=bool(app["available"]),
         foreign=runner.foreign_version(locs),
+        updates_on=updates_on,
+        update_offer=offer.offered.version if offer and offer.offered else None,
     )
+
+
+# --- 017: app updates, notify only (research U4, U9, U10) -----------------------------------
+# Mirrors the Rust app's updater.rs. This app never downloads or installs: it checks, shows what
+# is offered and the next step, and leaves an `install` request for nobody (`can_install` is
+# always false, so the board refuses one).
 
 
 def confirm(title: str, text: str) -> bool:
@@ -108,9 +133,17 @@ def confirm(title: str, text: str) -> bool:
 class Tray:
     """``window``: the app window (macOS); without one the board opens in the browser."""
 
-    def __init__(self, locs: paths.Locations, locale: str, window: Any = None) -> None:
+    def __init__(
+        self,
+        locs: paths.Locations,
+        locale: str,
+        window: Any = None,
+        app: up.AppKind = up.AppKind.PYTHON_CLONE,
+    ) -> None:
         self.locs = locs
         self.window = window
+        self.app = app  # how this copy was installed: which next step the board shows (U9)
+        self._updates_started = False
         self.separator: Any = pystray.Menu.SEPARATOR
         self.app_menu: Any = None  # the app's own menus (macOS), kept alive here
         self.locale = locale
@@ -157,6 +190,11 @@ class Tray:
         def status(_item: object) -> str:
             return self._status_text()
 
+        def updates_title(_item: object) -> str:  # names an offered version so it is seen
+            v = self.state.update_offer
+            return self.t("desktop.updates.available", version=v) if v else self.t(
+                "desktop.updates.menu")  # fmt: skip
+
         def quit_app(_icon: object, _item: object) -> None:
             self.quit()
 
@@ -186,8 +224,36 @@ class Tray:
             item(text("desktop.reset_network"), self._act(self.reset_network), enabled=idle),
             item(text("desktop.open_logs"), self._act(self.open_logs)),
             sep,
+            item(updates_title, self._updates_menu()),
+            sep,
             item(text("desktop.quit"), quit_app),
         )  # fmt: skip
+
+    def _updates_menu(self) -> Any:
+        """017: like the Rust app's Updates submenu, without Install (this app never installs)."""
+        item, sep = pystray.MenuItem, pystray.Menu.SEPARATOR
+
+        def offered(_item: object) -> str:
+            v = self.state.update_offer
+            return self.t("desktop.updates.available", version=v) if v else self.t(
+                "desktop.updates.none")  # fmt: skip
+
+        def has_offer(_item: object) -> bool:
+            return self.state.update_offer is not None
+
+        def on(_item: object) -> bool:
+            return self.state.updates_on
+
+        def text(key: str) -> Callable[[object], str]:
+            return lambda _item: self.t(key)
+
+        return pystray.Menu(
+            item(offered, self._act(lambda: self.open_board(UPDATES_PATH)), enabled=has_offer),
+            item(text("desktop.updates.skip"), self._act(self.skip_update), enabled=has_offer),
+            sep,
+            item(text("desktop.updates.check_now"), self._act(self.check_updates), enabled=on),
+            item(text("desktop.updates.auto"), self._act(self.toggle_updates), checked=on),
+        )
 
     def _act(self, fn: Any) -> Any:
         """Run ``fn`` on a worker thread, marked busy, then refresh."""
@@ -290,11 +356,137 @@ class Tray:
             return
         self.restart()  # also starts one that had stopped because it could not listen (FR-034)
 
+    # --- 017: app updates -------------------------------------------------------------------
+
+    def skip_update(self) -> None:
+        st = up.read_state(self.locs)
+        v = st.offered.version if st and st.offered else None
+        if v is not None:
+            up.update_settings(self.locs, lambda s: setattr(s, "skipped", v))
+
+    def check_updates(self) -> None:
+        up.put_request(self.locs, up.Request.CHECK)  # the worker takes it on its next tick
+
+    def toggle_updates(self) -> None:
+        try:
+            on = up.load_settings(self.locs).checks_on()
+        except cfg.ConfigError:
+            on = False
+        up.update_settings(self.locs, lambda s: setattr(s, "check", not on))
+
+    def start_updates(self) -> None:
+        """Start the update worker once, off the UI loop and the start path (SC-004)."""
+        if not self._updates_started:
+            self._updates_started = True
+            threading.Thread(target=self._updates_worker, name="updates", daemon=True).start()
+
+    def _save_updates(self, st: up.State) -> None:
+        if self._stop.is_set():
+            return  # quitting: the pid was taken back, and must not come back
+        try:
+            up.write_state(self.locs, st)
+        except Exception:
+            log.exception("update state not saved")
+
+    def _first_start_answer(self) -> bool | None:
+        """The first-start question, only in the app window (never the system dialog, which
+        says yes where there is no dialog tool): None without a window or an answer."""
+        if self.window is None:
+            return None
+        try:
+            return bool(self.window.ask(self.t("desktop.updates.ask")))
+        except Exception:
+            log.exception("the update question was not asked")
+            return None
+
+    def _updates_worker(self) -> None:
+        """At start, then while checks are on: a check on a board or menu request, when the
+        channel changes, once per run and every 24 h. Off: ``result: off``, nothing offered.
+        Nothing leaves this computer unless checks are on."""
+        locs, installed = self.locs, rubban.__version__
+        st = up.read_state(locs) or up.State()
+        st = dataclasses.replace(st, installed=installed, app=self.app.value,
+                                 app_pid=os.getpid(), can_install=False)  # fmt: skip
+        st = up.drop_stale(st, installed)
+        if st.install is not None and st.install.state in ("downloading", "installing"):
+            st = dataclasses.replace(st, install=None)  # a Rust app stopped mid-way
+        self._save_updates(st)
+        try:
+            unasked = up.load_settings(locs).check is None
+        except cfg.ConfigError:
+            unasked = False
+        if unasked:
+            # On a thread of its own, so a choice made on the board or in the menu while the
+            # question is open is acted on at once.
+            threading.Thread(target=self._ask_first_start, name="updates-ask", daemon=True).start()
+        checked_this_run = False
+        used: _Used | None = None
+        while not self._stop.is_set():
+            try:
+                st, checked_this_run, used = self._updates_tick(
+                    st, installed, checked_this_run, used)  # fmt: skip
+            except Exception:
+                log.exception("update check failed")
+            self._stop.wait(POLL_SECONDS)
+
+    def _ask_first_start(self) -> None:
+        yes = self._first_start_answer()
+        if yes is None:
+            return
+        try:  # only if nobody chose meanwhile (the board or the menu, while it was open)
+            up.update_settings(self.locs, lambda s: setattr(
+                s, "check", s.check if s.check is not None else yes))  # fmt: skip
+        except Exception:
+            log.exception("update settings not saved")
+
+    def _updates_tick(
+        self, st: up.State, installed: str, checked: bool, used: _Used | None
+    ) -> tuple[up.State, bool, _Used | None]:
+        try:
+            s: up.Settings | None = up.load_settings(self.locs)
+        except cfg.ConfigError:
+            s = None
+        asked = up.take_request_if(
+            self.locs, up.Request.CHECK
+        )  # an `install` request is left alone
+        if s is None or not s.checks_on():
+            if st.result != "off" or st.offered is not None or st.pending is not None:
+                st = dataclasses.replace(st, result="off", failure=None, offered=None,
+                                         pending=None, can_install=False)  # fmt: skip
+                self._save_updates(st)
+            return st, False, None  # turning checks on checks at once
+        now_used: _Used = (s.channel, s.skipped, s.when_found)
+        if (
+            asked
+            or (used is not None and used != now_used)
+            or not checked
+            or up.check_due(st, UPDATE_EVERY)
+        ):
+            st = up.check(st, installed, s, self.app, db.now())
+            st = dataclasses.replace(st, can_install=False)
+            self._save_updates(st)
+            checked = True
+        elif st.offered is not None and s.skipped == st.offered.version:
+            # Skipped from the board or the menu: gone at once, no request needed.
+            st = dataclasses.replace(st, offered=None, pending=None, result="up_to_date")
+            self._save_updates(st)
+        return st, checked, now_used
+
+    def forget_pid(self) -> None:
+        """On quit: the board must stop counting this app as running (its pid may be reused)."""
+        self._stop.set()
+        st = up.read_state(self.locs)
+        if st is not None and st.app_pid == os.getpid():
+            try:
+                up.write_state(self.locs, dataclasses.replace(st, app_pid=None))
+            except Exception:
+                log.exception("update state not saved")
+
     def quit(self) -> None:
         """Close the app; the server and every agent keep running (FR-004). With the window
         (macOS), the same way as ⌘Q: the application terminates, so no worker left waiting
         on it (a start, a question) keeps the process or a dead icon behind."""
-        self._stop.set()
+        self.forget_pid()
         if self.window is not None:
             self.window.quit()
         else:
@@ -331,6 +523,8 @@ class Tray:
             self.docked = False
             self.icon.stop()
             return
+        if self.window is None:
+            self.start_updates()  # with the window, once its loop runs (run_beside)
         last = 0.0
         while not self._stop.wait(TICK_SECONDS):
             if self.window is not None and single.take_show_request(self.locs):
@@ -344,8 +538,13 @@ class Tray:
         self.docked = True
         from rubban.desktop import appmenu
 
+        def started() -> None:
+            appmenu.install_later(self, window.window.uid)
+            self.start_updates()  # the first-start question needs the window's loop
+
+        window.on_quit = self.forget_pid  # ⌘Q quits without the menu's Quit
         self.icon.run_detached(setup=self._poll)
-        window.run(show=show, started=lambda: appmenu.install_later(self, window.window.uid))
+        window.run(show=show, started=started)
 
     def run(self) -> bool:
         """Run until Quit. False when no tray could be shown."""

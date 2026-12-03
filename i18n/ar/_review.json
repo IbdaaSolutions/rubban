@@ -107,7 +107,15 @@
     "viewer of a terminal (016)": "مشاهد (open: first use)",
     "mouse (016)": "الفأرة",
     "banner (016)": "تنبيه (open: first use)",
-    "pane of a split terminal view (016)": "طرفية {{name}} / إحدى الطرفيات, named by what it shows (open: first use; never لوحة, which is the board)"
+    "pane of a split terminal view (016)": "طرفية {{name}} / إحدى الطرفيات, named by what it shows (open: first use; never لوحة, which is the board)",
+    "update / updates (017)": "تحديث / التحديثات; the feature's checks: التحقّق من التحديثات (operated with شغّل / متوقف, as cli:desktop.updates.ask) (open: first use)",
+    "verify / checked download (017)": "فحص السلامة: فُحصت سلامته / التأكّد من سلامة الملف; kept apart from التحقّق, which is checking for updates (open)",
+    "checksums (017)": "بصمات ملفات الإصدار (open: first use)",
+    "signed (017, release signature)": "موقَّع / غير موقَّع (open: first use; unrelated to sign-in تسجيل الدخول)",
+    "release notes / release page (017)": "ملاحظات الإصدار / صفحة الإصدار (open: ملاحظة is also the 007 file note)",
+    "stable / pre-release (017)": "الإصدارات المستقرة / الإصدارات التجريبية (open: first use)",
+    "install (017)": "ثبّت / تثبيت, always with an object (التحديث، ربّان) because ثبّت is also pinning a conversation (open)",
+    "desktop app (017)": "تطبيق ربّان (015 term); on the board تطبيق ربّان على الجهاز المضيف where the reader may be elsewhere"
   },
   "open_questions": [
     {
@@ -13518,6 +13526,416 @@
       {
         "key": "board:display_short.*",
         "note": "Why both display.* and display_short.* exist: display_short is what a sidebar row has room for and display the whole word its panel shows. 8 of 11 are the same in English on purpose; a locale may shorten any of them. Not a duplicate of the concept, one term per state."
+      }
+    ],
+    "app_updates_017": [
+      {
+        "key": "board:updates.title",
+        "ar": "التحديثات",
+        "en": "Updates",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.check_label",
+        "ar": "تحقّق من التحديثات تلقائيًا",
+        "en": "Check for updates automatically",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.check_hint",
+        "ar": "يرسل ربّان عند بدء تشغيله ومرّة في اليوم طلبًا بلا أي بيانات تعرّف بك إلى صفحة إصداراته العامة على GitHub، ولا يُرسل شيئًا عنك أو عن الجهاز المضيف أو مشاريعك. وحين يكون التحقّق متوقفًا لا يُرسَل أي شيء على الإطلاق.",
+        "en": "When the app starts and once a day, Rubban sends an anonymous request to its public release page on GitHub. Nothing about you, this computer or your projects is sent. When this is off, nothing is sent at all.",
+        "note": "Changed (017 review): now also at app start, worded as cli:desktop.updates.ask (عند بدء تشغيله ومرّة في اليوم). Board help: this computer is الجهاز المضيف per the terms list; cli:desktop.updates.ask (desktop dialog) says الحاسوب, which differs from the desktop term هذا الجهاز — not changed here."
+      },
+      {
+        "key": "board:updates.when_found.label",
+        "ar": "عند وجود تحديث",
+        "en": "When an update is found",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.when_found.notify",
+        "ar": "أخبرني فقط",
+        "en": "Only tell me",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.when_found.download",
+        "ar": "نزّله",
+        "en": "Download it",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.when_found.install_next_start",
+        "ar": "نزّله وثبّته حين يُشغَّل التطبيق في المرة القادمة",
+        "en": "Download it and install when the app next starts",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.channel.label",
+        "ar": "الإصدارات التي تُعرض",
+        "en": "Which releases",
+        "note": "English was not given; composed as which releases are offered."
+      },
+      {
+        "key": "board:updates.channel.stable",
+        "ar": "الإصدارات المستقرة",
+        "en": "Stable releases",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.channel.prerelease",
+        "ar": "الإصدارات المستقرة والتجريبية",
+        "en": "Stable and pre-releases",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.check_now",
+        "ar": "تحقّق الآن",
+        "en": "Check now",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.skip",
+        "ar": "تخطَّ هذا الإصدار",
+        "en": "Skip this version",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.skipped",
+        "ar": "يتخطّى ربّان الإصدار {{version}}",
+        "en": "Skipped version: {{version}}",
+        "note": "New (017 review). Unconfirmed. Shown to everyone while a version is skipped; the skip may have been set by another person, so it names Rubban, not the reader."
+      },
+      {
+        "key": "board:updates.unskip",
+        "ar": "ألغِ التخطّي",
+        "en": "Stop skipping it",
+        "note": "New (017 review). Unconfirmed. Button beside board:updates.skipped."
+      },
+      {
+        "key": "board:updates.install",
+        "ar": "ثبّت التحديث",
+        "en": "Install update",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.install_confirm",
+        "ar": "أتثبّت ربّان {{version}}؟ سيُعاد تشغيل التطبيق، ويواصل وكلاؤك عملهم.",
+        "en": "Install Rubban {{version}}? The app restarts; your agents keep running.",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.available",
+        "ar": "ربّان {{version}} متاح الآن",
+        "en": "Rubban {{version}} is available",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.notes",
+        "ar": "ملاحظات الإصدار",
+        "en": "Release notes",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.installed",
+        "ar": "إصدار هذا التطبيق: {{version}}",
+        "en": "This app: {{version}}",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.last_checked",
+        "ar": "آخر تحقّق: {{time}}",
+        "en": "Last checked {{time}}",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.never_checked",
+        "ar": "لم يجرِ أي تحقّق بعد",
+        "en": "Not checked yet",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.result.up_to_date",
+        "ar": "لديك أحدث إصدار",
+        "en": "You have the latest version",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.result.available",
+        "ar": "يوجد تحديث متاح",
+        "en": "An update is available",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.result.failed",
+        "ar": "تعذّر التحقّق",
+        "en": "Could not check",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.result.off",
+        "ar": "التحقّق من التحديثات متوقف",
+        "en": "Update checks are off",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.failure.network",
+        "ar": "تعذّر الاتصال بـ GitHub",
+        "en": "No connection to GitHub",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.failure.timeout",
+        "ar": "تأخّر GitHub كثيرًا في الرد",
+        "en": "GitHub took too long to answer",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.failure.limited",
+        "ar": "طلب GitHub من ربّان الانتظار، وسيحاول مجددًا لاحقًا",
+        "en": "GitHub asked Rubban to wait; it will try again later",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.failure.bad_answer",
+        "ar": "تعذّرت قراءة رد GitHub",
+        "en": "GitHub's answer could not be read",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.unsigned",
+        "ar": "فُحصت سلامة التحديث ببصمات ملفات الإصدار، لكنه غير موقَّع",
+        "en": "Checked against the release's checksums, but not signed",
+        "note": "Checksums as بصمات ملفات الإصدار is a first use; reader may prefer المجموع الاختباري."
+      },
+      {
+        "key": "board:updates.downloaded",
+        "ar": "نُزّل ربّان {{version}} وفُحصت سلامته، وسيُثبَّت حين يُشغَّل التطبيق في المرة القادمة",
+        "en": "Rubban {{version}} is downloaded and checked; it installs when the app next starts",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.downloaded_ready",
+        "ar": "نُزّل ربّان {{version}} وفُحصت سلامته. اختر «ثبّت التحديث» لتثبيته.",
+        "en": "Rubban {{version}} is downloaded and checked. Choose Install to install it.",
+        "note": "New (017 review). Unconfirmed. Shown instead of board:updates.downloaded unless installs wait for the next start; quotes the button board:updates.install."
+      },
+      {
+        "key": "board:updates.downloading",
+        "ar": "جارٍ تنزيل التحديث…",
+        "en": "Downloading the update…",
+        "note": "New (017 review). Unconfirmed. Progress line while the desktop app downloads."
+      },
+      {
+        "key": "board:updates.installing",
+        "ar": "جارٍ تثبيت التحديث، وسيُعاد تشغيل التطبيق",
+        "en": "Installing the update; the app will restart",
+        "note": "New (017 review). Unconfirmed. Progress line while the desktop app installs."
+      },
+      {
+        "key": "board:updates.install_failed",
+        "ar": "تعذّر تثبيت التحديث",
+        "en": "The update could not be installed",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.not_verified",
+        "ar": "تعذّر التأكّد من سلامة الملف المنزَّل، فلم يتغيّر شيء",
+        "en": "The download could not be verified, so nothing was changed",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.rolled_back",
+        "ar": "لم يبدأ الإصدار الجديد، فأُعيد الإصدار السابق",
+        "en": "The new version did not start, so the previous one was put back",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.not_managed",
+        "ar": "يدير التحديثات تطبيقُ ربّان على الجهاز المضيف، وهو لا يعمل الآن",
+        "en": "Updates are managed by the desktop app, which is not running",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.cannot_install",
+        "ar": "لا يستطيع هذا التطبيق أن يستبدل نفسه في المكان المثبَّت فيه. نزّل الإصدار الجديد من صفحة الإصدار.",
+        "en": "This app can't replace itself where it is installed. Download the new version from the release page.",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.request_pending",
+        "ar": "بانتظار تطبيق ربّان…",
+        "en": "Waiting for the desktop app…",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.read_only",
+        "ar": "لا يغيّر هذه الإعدادات إلا من يستطيع تغيير إعدادات الخادم",
+        "en": "Only someone who can change Server settings can change these",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.next.python_macos",
+        "ar": "نزّل {{file}} من صفحة الإصدار، وضعه مكان التطبيق الحالي.",
+        "en": "Download {{file}} from the release page and replace the app.",
+        "note": "Says put it in place of the current app, avoiding the ambiguous direction of استبدل … بـ."
+      },
+      {
+        "key": "board:updates.next.python_deb",
+        "ar": "نزّل {{file}}، ثم شغّل: {{command}}",
+        "en": "Download {{file}}, then run: {{command}}",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.next.python_clone",
+        "ar": "اجلب آخر التغييرات إلى مستودعك المحلي، ثم شغّل: {{command}}",
+        "en": "Update your copy of the repository, then run: {{command}}",
+        "note": "Avoids نسخة (the worktree copy term); says pull the latest changes into your local repository."
+      },
+      {
+        "key": "board:updates.notice",
+        "ar": "ربّان {{version}} متاح الآن.",
+        "en": "Rubban {{version}} is available.",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.notice_open",
+        "ar": "اعرض التحديث",
+        "en": "See the update",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.dismiss",
+        "ar": "لاحقًا",
+        "en": "Later",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.settings_error.invalid_value",
+        "ar": "في ملف إعدادات التحديث قيمة غير مسموح بها، ويبقى التحقّق من التحديثات متوقفًا حتى تُصحَّح.",
+        "en": "The update settings file has a value that isn't allowed. Update checks stay off until it is fixed.",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.settings_error.invalid_toml",
+        "ar": "محتوى ملف إعدادات التحديث ليس إعدادات صالحة، ويبقى التحقّق من التحديثات متوقفًا حتى يُصلَح.",
+        "en": "The update settings file can't be read as settings. Update checks stay off until it is fixed.",
+        "note": "Concept: the file is not valid settings (TOML); phrased as content is not valid settings."
+      },
+      {
+        "key": "board:updates.settings_error.unreadable",
+        "ar": "تعذّرت قراءة ملف إعدادات التحديث، ويبقى التحقّق من التحديثات متوقفًا حتى تُحلّ المشكلة.",
+        "en": "The update settings file can't be read. Update checks stay off until it is fixed.",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.error.not_saved",
+        "ar": "تعذّر حفظ إعدادات التحديث",
+        "en": "Couldn't save the update settings",
+        "note": "New (017 review). Unconfirmed."
+      },
+      {
+        "key": "board:updates.error.checks_off",
+        "ar": "شغّل التحقّق من التحديثات أولًا",
+        "en": "Turn on update checks first",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.error.not_managed",
+        "ar": "تطبيق ربّان لا يعمل على الجهاز المضيف",
+        "en": "The desktop app isn't running",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.error.nothing_to_install",
+        "ar": "لا يوجد تحديث لتثبيته",
+        "en": "There is no update to install",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.error.cannot_install",
+        "ar": "لا يستطيع هذا التطبيق تثبيت التحديثات في المكان المثبَّت فيه",
+        "en": "This app can't install updates where it is installed",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.error.forbidden",
+        "ar": "لا تملك صلاحية تغيير إعدادات التحديث",
+        "en": "You can't change update settings",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "board:updates.error.invalid_value",
+        "ar": "هذه القيمة غير مسموح بها",
+        "en": "That value isn't allowed",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.ask",
+        "ar": "هل تريد أن يتحقّق ربّان من وجود إصدارات أحدث؟ سيسأل صفحة إصداراته العامة على GitHub عند بدء تشغيله ومرّة في اليوم، ولن يُرسل شيئًا عنك أو عن هذا الجهاز أو مشاريعك. «حسنًا» يشغّل التحقّق، و«إلغاء» يُبقيه متوقفًا، ويمكنك تغيير ذلك لاحقًا من إعدادات الخادم.",
+        "en": "Check for Rubban updates? When it starts and once a day, Rubban asks GitHub's public release page whether a newer version exists. Nothing about you, this computer or your projects is sent. OK turns this on; Cancel leaves it off. You can change it later in Server settings.",
+        "note": "Desktop menu / dialog (017). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.available",
+        "ar": "ربّان {{version}} متاح الآن…",
+        "en": "Rubban {{version}} is available…",
+        "note": "Desktop menu / dialog (017). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.install",
+        "ar": "ثبّت التحديث…",
+        "en": "Install update…",
+        "note": "Desktop menu / dialog (017). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.install_confirm",
+        "ar": "أتثبّت ربّان {{version}}؟ سيُعاد تشغيل التطبيق، ويواصل وكلاؤك عملهم.",
+        "en": "Install Rubban {{version}}? The app restarts; your agents keep running.",
+        "note": "Desktop menu / dialog (017). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.skip",
+        "ar": "تخطَّ هذا الإصدار",
+        "en": "Skip this version",
+        "note": "Desktop menu / dialog (017). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.check_now",
+        "ar": "تحقّق من التحديثات",
+        "en": "Check for updates",
+        "note": "Desktop menu / dialog (017). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.auto",
+        "ar": "التحقّق من التحديثات تلقائيًا",
+        "en": "Check for updates automatically",
+        "note": "Desktop menu / dialog (017). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.rolled_back",
+        "ar": "لم يبدأ الإصدار الجديد، فأعاد ربّان الإصدار السابق.",
+        "en": "The new version did not start, so Rubban put the previous one back.",
+        "note": "Desktop menu / dialog (017). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.install_failed",
+        "ar": "تعذّر تثبيت التحديث.",
+        "en": "The update could not be installed.",
+        "note": "Desktop menu / dialog (017). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.menu",
+        "ar": "التحديثات",
+        "en": "Updates",
+        "note": "New (017). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.none",
+        "ar": "لا يوجد تحديث متاح",
+        "en": "No update available",
+        "note": "New (017). Unconfirmed."
       }
     ]
   },
