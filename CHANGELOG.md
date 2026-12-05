@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.10](https://github.com/IbdaaSolutions/rubban/compare/v0.1.9...v0.1.10) (2026-12-05)
+
+
+### Bug fixes
+
+* **desktop:** stop the old server before removing the old app after an update ([9081ed8](https://github.com/IbdaaSolutions/rubban/commit/9081ed8c1abc12ba327c4085dbedc2849172273a))
+* **desktop:** wait for an update's server restart before showing the board ([7bbbc2a](https://github.com/IbdaaSolutions/rubban/commit/7bbbc2a118809b56b3a5bcec6085a9dc3c5b59bc))
+
 ## [0.1.9](https://github.com/IbdaaSolutions/rubban/compare/v0.1.8...v0.1.9) (2026-12-05)
 
 
