@@ -2828,7 +2828,7 @@ dependencies = [
 
 [[package]]
 name = "rubban-cli"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2848,7 +2848,7 @@ dependencies = [
 
 [[package]]
 name = "rubban-core"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2874,7 +2874,7 @@ dependencies = [
 
 [[package]]
 name = "rubban-desktop"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "block2",
@@ -2894,7 +2894,7 @@ dependencies = [
 
 [[package]]
 name = "rubban-launch"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2915,7 +2915,7 @@ dependencies = [
 
 [[package]]
 name = "rubban-service"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "argon2",
