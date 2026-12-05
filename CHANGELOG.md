@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.12](https://github.com/IbdaaSolutions/rubban/compare/v0.1.11...v0.1.12) (2026-12-05)
+
+
+### Bug fixes
+
+* **desktop:** start the updated app through LaunchServices ([38228f2](https://github.com/IbdaaSolutions/rubban/commit/38228f273a34e83a6f0cd9e93386980106dfdb16))
+* **desktop:** start the updated app through LaunchServices ([a579d5d](https://github.com/IbdaaSolutions/rubban/commit/a579d5d21a58325abfc76c2fe38061d4cdcae45e))
+
 ## [0.1.11](https://github.com/IbdaaSolutions/rubban/compare/v0.1.10...v0.1.11) (2026-12-05)
 
 
