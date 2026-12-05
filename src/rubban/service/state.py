@@ -73,6 +73,11 @@ class Card:
     error: bool = False
     origin: str | None = None  # what started the current turn: user / message:<sender>
 
+    def acting_lane(self) -> Lane:
+        """The lane actions go by: a stale session is taken as still working, so a message
+        can still be sent to it (as to a working one) instead of no way to reach it."""
+        return Lane.WORKING if self.lane is Lane.UNKNOWN and self.reason == "stale" else self.lane
+
     def age_seconds(self, now: datetime) -> int | None:
         return (
             None
@@ -158,7 +163,13 @@ def derive(
             return o.prompt_id not in ended_ids and later
         return last_end_at is None or o.at > last_end_at
 
-    open_acts = [o for o in activity if o.kind in TURN_ACTIVITY and is_open(o)]
+    def counts(o: Obs) -> bool:
+        # A subagent's event under a prompt never submitted here (a background subagent of a
+        # turn that already ended) opens no turn (MEASURED: SubagentStop 2 s after Stop, its
+        # prompt_id seen nowhere else, left a finished lead "working", then stale).
+        return not (o.kind.startswith("subagent_") and o.prompt_id and o.prompt_id not in asked_at)
+
+    open_acts = [o for o in activity if o.kind in TURN_ACTIVITY and is_open(o) and counts(o)]
     last_prompt = next((o for o in reversed(activity) if o.kind == "prompt_submitted"), None)
     origin = last_prompt.origin if last_prompt else None
 
