@@ -200,7 +200,7 @@ def card_json(
     conversation_id = repo.launch_conversation_of(board.conn, launch.id)
     lock = session_lock_json(board, conversation_id)
     locked = lock is not None
-    blocked = block_reason(enabled, card.lane, locked=locked)
+    blocked = block_reason(enabled, card.acting_lane(), locked=locked)
     # As the composer's own idle check: any pending request, whatever the lane says.
     asking = pending is not None or (
         not waiting and repo.pending_request(board.conn, launch.id) is not None
@@ -254,7 +254,7 @@ def card_json(
         "composer_block_reason": blocked,
         # Stop the current turn from the board: only while Working (one Escape, never while a
         # request is pending: research E27), and only where the composer may type.
-        "interrupt_block_reason": interrupt_block(enabled, card.lane, locked=locked),
+        "interrupt_block_reason": interrupt_block(enabled, card.acting_lane(), locked=locked),
         # Turn Remote Control on in the running session (its documented /remote-control
         # command), typed like a board message: only while idle, and only where it is not on.
         "remote_control_on_block_reason": remote_control_block(
