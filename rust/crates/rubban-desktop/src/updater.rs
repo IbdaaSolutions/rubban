@@ -7,8 +7,9 @@
 //! Installing (Rust Mac app only): the offered file is downloaded into `<state>/updates/`,
 //! checked against `SHA256SUMS` and the API digest, unpacked into a hidden folder beside the app,
 //! and checked again (bundle id, version, signature). Then the app is swapped in place, the new
-//! copy is started, and the old one waits up to 60 s for it to say it started; if it doesn't, the
-//! old app is put back. Nothing is ever killed by name or pattern: only the child this app started.
+//! copy is started through LaunchServices (as Finder starts it: one Dock tile, an active app), and
+//! the old one waits up to 60 s for it to say it started; if it doesn't, the old app is put back.
+//! Nothing is ever killed by name or pattern: only the pid the new app wrote into the marker.
 //!
 //! It runs on a thread of its own, never on the event loop or in the start path, so a release
 //! page that can't be reached delays nothing (SC-004).
@@ -16,7 +17,7 @@
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -489,9 +490,9 @@ enum Outcome {
     Failed(&'static str),
 }
 
-/// Research U6 steps 4–8. `launch` starts the new app (a child we own); `release` gives up the
-/// single-instance lock first so the new app can take it.
-fn swap(p: &Swap, release: impl FnOnce(), launch: impl FnOnce(&Path) -> std::io::Result<Child>, wait: Duration) -> Outcome {
+/// Research U6 steps 4–8. `launch` starts the new app, which writes its pid into the marker
+/// (`announce`); `release` gives up the single-instance lock first so the new app can take it.
+fn swap(p: &Swap, release: impl FnOnce(), launch: impl FnOnce(&Path) -> std::io::Result<()>, wait: Duration) -> Outcome {
     let _ = std::fs::remove_dir_all(&p.previous); // a stale one from a crash
     if std::fs::rename(&p.app, &p.previous).is_err() {
         return Outcome::Failed("cannot_install");
@@ -505,30 +506,66 @@ fn swap(p: &Swap, release: impl FnOnce(), launch: impl FnOnce(&Path) -> std::io:
         return if put_back(p) { Outcome::Failed("not_saved") } else { Outcome::Failed("restore") };
     }
     release();
-    let mut child = match launch(&p.app) {
-        Ok(c) => c,
-        Err(_) => {
-            let back = put_back(p);
-            let _ = std::fs::remove_file(&p.marker);
-            return if back { Outcome::RolledBack } else { Outcome::Failed("restore") };
-        }
-    };
+    if launch(&p.app).is_err() {
+        let back = put_back(p);
+        let _ = std::fs::remove_file(&p.marker);
+        return if back { Outcome::RolledBack } else { Outcome::Failed("restore") };
+    }
     let until = Instant::now() + wait;
     while Instant::now() < until {
-        if read_marker(&p.marker).is_some_and(|m| m["started"] == true) {
+        let m = read_marker(&p.marker);
+        if m.as_ref().is_some_and(|m| m["started"] == true) {
             return Outcome::Started;
         }
-        if matches!(child.try_wait(), Ok(Some(_))) {
+        if m.as_ref().and_then(new_pid).is_some_and(|pid| !pid_alive(pid)) {
             break; // it exited without starting
         }
         std::thread::sleep(Duration::from_millis(250));
     }
-    // Only the pid this app started; wait for it so its lock is gone too.
-    let _ = child.kill();
-    let _ = child.wait();
+    // Only the pid the new app wrote; wait for it to go so its lock is gone too.
+    if let Some(pid) = read_marker(&p.marker).as_ref().and_then(new_pid) {
+        stop_pid(pid);
+    }
     let back = put_back(p);
     let _ = std::fs::remove_file(&p.marker);
     if back { Outcome::RolledBack } else { Outcome::Failed("restore") }
+}
+
+/// The pid the new app wrote into the marker, when it is a live process other than this one.
+fn new_pid(m: &Value) -> Option<u64> {
+    m["new_pid"].as_u64().filter(|&pid| pid > 1 && pid != u64::from(std::process::id()))
+}
+
+/// Stop the new app that never said it started: SIGKILL to its own pid, then wait (up to 5 s)
+/// for it to be gone.
+fn stop_pid(pid: u64) {
+    // SAFETY: a pid the new app wrote for itself into our private marker, checked above.
+    unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+    let until = Instant::now() + Duration::from_secs(5);
+    while pid_alive(pid) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// At the very start of a new app an update launched: write its pid into the marker, so the old
+/// app can tell it exited and stop exactly it on a rollback (it is not the old app's child).
+pub fn announce(locs: &Locations) {
+    let path = marker_path(locs);
+    let Some(mut m) = read_marker(&path) else { return };
+    if m["to"].as_str() == Some(installed()) && m["started"] != true && m["new_pid"].is_null() {
+        m["new_pid"] = json!(std::process::id());
+        write_marker(&path, &m);
+    }
+}
+
+/// Start `app` the way Finder does, through LaunchServices, after telling it about the app now
+/// at that path (it holds another version's record there). `-n`: a new instance, though the old
+/// version of the same app still runs.
+fn launch_app(app: &Path) -> std::io::Result<()> {
+    const LSREGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+    let _ = Command::new(LSREGISTER).arg("-f").arg(app).output();
+    let out = Command::new("/usr/bin/open").arg("-n").arg(app).output()?;
+    if out.status.success() { Ok(()) } else { Err(std::io::Error::other("open failed")) }
 }
 
 /// The old app back in place: the new one is moved aside first (two renames in one folder), and
@@ -601,7 +638,6 @@ fn install(ctx: &Ctx, st: &mut State) -> bool {
         to: p.version.clone(),
         app,
     };
-    let exe = |app: &Path| crate::detached(&mut Command::new(app.join("Contents/MacOS/rubban-desktop")));
     let released = std::cell::Cell::new(false);
     let outcome = swap(
         &plan,
@@ -613,7 +649,7 @@ fn install(ctx: &Ctx, st: &mut State) -> bool {
             single::release();
             released.set(true);
         },
-        exe,
+        launch_app,
         WAIT,
     );
     // This app goes on running (a rollback or a failed restore): it takes its lock back.
@@ -733,9 +769,21 @@ mod tests {
             from: "0.1.5".into(),
             to: "0.1.6".into(),
         };
-        // A "new app" that runs but never writes `started`.
-        let never = |_: &Path| Command::new("/bin/sleep").arg("30").spawn();
+        // A "new app" that runs and writes its pid, but never `started`: it is stopped. Started
+        // through a shell that leaves at once, so the system reaps it, as an app LaunchServices
+        // started (never this test's child).
+        let marker = plan.marker.clone();
+        let pid = std::cell::Cell::new(0u64);
+        let never = |_: &Path| {
+            let out = Command::new("/bin/sh").args(["-c", "/bin/sleep 30 >/dev/null 2>&1 & echo $!"]).output()?;
+            pid.set(String::from_utf8_lossy(&out.stdout).trim().parse().unwrap());
+            let mut m = read_marker(&marker).unwrap();
+            m["new_pid"] = json!(pid.get());
+            assert!(write_marker(&marker, &m));
+            Ok(())
+        };
         assert_eq!(swap(&plan, || {}, never, Duration::from_millis(600)), Outcome::RolledBack);
+        assert!(!pid_alive(pid.get()), "the new app was stopped");
         assert!(app.join("Contents/old").is_file(), "the old app is back in place");
         assert!(!app.join("Contents/new").exists());
         assert!(!plan.previous.exists() && !plan.marker.exists() && !plan.aside.exists());
