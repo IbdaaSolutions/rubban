@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.11](https://github.com/IbdaaSolutions/rubban/compare/v0.1.10...v0.1.11) (2026-12-05)
+
+
+### Features
+
+* **desktop:** show progress while an update finishes ([aa003e8](https://github.com/IbdaaSolutions/rubban/commit/aa003e84cd0484ccb9208946131cda7260ca1ef1))
+* **desktop:** show progress while an update finishes ([3208466](https://github.com/IbdaaSolutions/rubban/commit/32084668f3f4767c67b1e6ce46324b7fdc99a19e))
+
 ## [0.1.10](https://github.com/IbdaaSolutions/rubban/compare/v0.1.9...v0.1.10) (2026-12-05)
 
 
