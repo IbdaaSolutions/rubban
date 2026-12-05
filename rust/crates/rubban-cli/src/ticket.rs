@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use rubban_core::config::models::Workspace;
+use rubban_core::config::models::{self as cfg, Workspace};
 use rubban_core::store::db::StoreError;
 use rubban_core::store::{db, repo, tickets};
 use rubban_launch::conversation::{self as conv, LaunchError, Started};
@@ -12,7 +12,7 @@ use rubban_launch::settings as settings_mod;
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 
-use crate::common::{Exit, confirm, dumps_indent, echo, load_workspace, locations, ready};
+use crate::common::{Exit, config_failed, confirm, dumps_indent, echo, load_workspace, locations, ready};
 use crate::conversation::{MIN_PREFIX, launch, launch_try, ok, store_failed};
 use crate::out::{self, Text};
 use crate::tree::*;
@@ -556,7 +556,8 @@ fn request_agent(a: TicketRequestAgent) {
         line(&["joined", &address]);
         return;
     }
-    let may = t.lead_may_add.unwrap_or(ws.tickets.lead_may_add_agents);
+    let server = cfg::load_service(&locs.service_config()).unwrap_or_else(|e| config_failed(Exit::Precondition, &e));
+    let (may, _source) = cfg::lead_may_add(server.tickets.lead_may_add_agents, ws.tickets.lead_may_add_agents, t.lead_may_add);
     let busy = ok(repo::running_threads(&conn, &ws.name, Some(&member)))
         .into_iter()
         .any(|c| c.ticket_id.as_deref() != Some(t.id.as_str()) && c.worktree.is_none());

@@ -269,10 +269,11 @@ class TicketsCfg(_Strict):
     """Conversations as tickets (011): the reference prefix (``RB`` in ``RB-1083``), whether the
     lead may bring agents in without the user confirming, and how many running threads may share
     one folder (data-model.md, ``[tickets]``). 013: after how many days without activity an
-    open conversation is closed, None (the default) for never."""
+    open conversation is closed, None (the default) for never. ``lead_may_add_agents`` None
+    (the default): as the server's ``[tickets]`` says."""
 
     prefix: str | None = None  # None: derived from the project name (``derive_prefix``)
-    lead_may_add_agents: bool = False
+    lead_may_add_agents: bool | None = None
     folder_limit: int = Field(default=3, ge=1, le=8)
     auto_close_days: int | None = Field(default=None, ge=1, le=365)
 
@@ -540,6 +541,28 @@ class AccessCfg(_Strict):
         return urlsplit(self.public_url).netloc if self.public_url else None
 
 
+class ServiceTicketsCfg(_Strict):
+    """The server-wide default for every project that does not set its own: whether the lead
+    may bring agents in without the user confirming (off unless the owner turns it on)."""
+
+    lead_may_add_agents: bool = False
+
+
+LeadAddSource = Literal["server", "project", "conversation"]
+
+
+def lead_may_add(
+    server: bool, project: bool | None, conversation: bool | None
+) -> tuple[bool, LeadAddSource]:
+    """Whether the lead may add agents, and which setting decided it: the most specific one
+    that is set (conversation, then project, then the server)."""
+    if conversation is not None:
+        return conversation, "conversation"
+    if project is not None:
+        return project, "project"
+    return server, "server"
+
+
 class Service(_Strict):
     schema_: Literal[1] = Field(alias="schema", default=1)
     trusted_proxies: tuple[str, ...] = ()
@@ -552,6 +575,7 @@ class Service(_Strict):
     composer: ComposerCfg = ComposerCfg()
     board: ServiceBoardCfg = ServiceBoardCfg()
     access: AccessCfg = AccessCfg()
+    tickets: ServiceTicketsCfg = ServiceTicketsCfg()
 
     def accepted_origins(self) -> tuple[str, ...]:
         """Extra origins for live connections and terminals: ``allowed_origins`` and the public

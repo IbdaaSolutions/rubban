@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import i18next from "i18next";
 
 import { api, ApiError, type AccessMode, type PeerAction, type ServerPeer, type ServerView } from "../api";
+import { SettingsFrame } from "../components/SettingsFrame";
 import { BackLink } from "../components/BackLink";
 import { Ltr, slot, withIslands } from "../components/Ltr";
 import { formatCount } from "../components/numbers";
@@ -29,7 +30,7 @@ import {
   type ListenChoice,
 } from "./serverRules";
 import { setupErrorText } from "./setupErrors";
-import { UpdatesSection } from "./UpdatesSection";
+import { UPDATES_ANCHOR, UpdatesSection } from "./UpdatesSection";
 
 // Settings → Server settings (015 US3, US4, FR-020 to FR-035; owner only, as the route): how the
 // server listens (saved for the next restart, "now" and "after restart" side by side), which
@@ -44,6 +45,18 @@ const RESTART_SLOW_MS = 20000;
 const RESET_COMMAND = "rub server reset-network"; // a command: never translated, shown left to right
 const SHOW_COMMAND = "rub server show"; // names what is wrong in a settings file it cannot read
 const HTTPS_PREFIX = "https://";
+
+/** What the section list names while the server is not read yet: Updates is shown regardless. */
+const ONLY_UPDATES = [{ anchor: UPDATES_ANCHOR, title: "updates.title" }] as const;
+
+/** The page's sections, in order, for the section list: a stable anchor and the title's key. */
+const SECTIONS = [
+  { anchor: "listening", title: "server.listen.title" },
+  { anchor: "access", title: "server.access.title" },
+  { anchor: "agents", title: "server.agents.title" },
+  { anchor: "connections", title: "server.peers.title" },
+  { anchor: UPDATES_ANCHOR, title: "updates.title" },
+] as const;
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
@@ -195,72 +208,80 @@ export function ServerSettings() {
   const ctx: Ctx | null = view ? { view, password, change, show, refresh, restart: doRestart, restarting: waiting, edited } : null;
 
   return (
-    <section className="page" aria-labelledby="server-title">
-      <BackLink />
-      <div className="panel panel-wide server-page">
-        <h1 id="server-title">{t("server.title")}</h1>
-        <p>{t("server.note")}</p>
-        {view === null && !failed && (
-          <p className="thread-record-note" role="status">
-            {t("board.loading")}
-          </p>
-        )}
-        {view === null && failed !== null && !waiting && (
-          <p className="thread-result" role="alert">
-            {serverErrorText(t, failed)}
-          </p>
-        )}
-        <div role="status" className="server-live">
-          {waiting && <p className="thread-result">{t("server.restart.working")}</p>}
-          {back && <p className="thread-result">{t("server.restart.done")}</p>}
-        </div>
-        {/* The age changes with every poll: shown, not announced each time (only the restart is). */}
-        {view !== null && failed !== null && !waiting && age && <p className="thread-result">{t("history.not_refreshed", { age })}</p>}
-        {view !== null && failed === null && age && <p className="thread-record-note">{t("server.read_at", { age })}</p>}
-        {slow && (
-          <div className="notice-block server-warning" role="alert">
-            <p>{t("server.restart.slow")}</p>
-            {restart.expect.length > 0 && <AddressList addresses={restart.expect} />}
+    <SettingsFrame
+      titleId="server-title"
+      title={t("server.title")}
+      lede={t("server.note")}
+      back={<BackLink />}
+      // Until the server is read only Updates is on the page: the list names only what is there.
+      sections={view ? SECTIONS : ONLY_UPDATES}
+      className="server-page"
+      head={
+        <>
+          {view === null && !failed && (
+            <p className="thread-record-note" role="status">
+              {t("board.loading")}
+            </p>
+          )}
+          {view === null && failed !== null && !waiting && (
+            <p className="thread-result" role="alert">
+              {serverErrorText(t, failed)}
+            </p>
+          )}
+          <div role="status" className="server-live">
+            {waiting && <p className="thread-result">{t("server.restart.working")}</p>}
+            {back && <p className="thread-result">{t("server.restart.done")}</p>}
           </div>
-        )}
-        {restartFailed && (
-          <p className="thread-result" role="alert">
-            {restartFailed}
-          </p>
-        )}
-        {view && (
-          <div className="field server-password">
-            <label htmlFor={passwordId}>{t("danger.password")}</label>
-            <input
-              id={passwordId}
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              aria-invalid={passwordRefused ? true : undefined}
-              aria-describedby={`${id}-password-note${passwordRefused ? ` ${id}-password-error` : ""}`}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-            <span id={`${id}-password-note`} className="field-hint">
-              {t("server.password_note")}
+          {/* The age changes with every poll: shown, not announced each time (only the restart is). */}
+          {view !== null && failed !== null && !waiting && age && <p className="thread-result">{t("history.not_refreshed", { age })}</p>}
+          {view !== null && failed === null && age && <p className="thread-record-note">{t("server.read_at", { age })}</p>}
+          {slow && (
+            <div className="notice-block server-warning" role="alert">
+              <p>{t("server.restart.slow")}</p>
+              {restart.expect.length > 0 && <AddressList addresses={restart.expect} />}
+            </div>
+          )}
+          {restartFailed && (
+            <p className="thread-result" role="alert">
+              {restartFailed}
+            </p>
+          )}
+        </>
+      }
+    >
+      {view && (
+        <div className="field frame-card server-password">
+          <label htmlFor={passwordId}>{t("danger.password")}</label>
+          <input
+            id={passwordId}
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            aria-invalid={passwordRefused ? true : undefined}
+            aria-describedby={`${id}-password-note${passwordRefused ? ` ${id}-password-error` : ""}`}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <span id={`${id}-password-note`} className="field-hint">
+            {t("server.password_note")}
+          </span>
+          {passwordRefused && (
+            <span id={`${id}-password-error`} className="field-error" role="alert">
+              {passwordRefused}
             </span>
-            {passwordRefused && (
-              <span id={`${id}-password-error`} className="field-error" role="alert">
-                {passwordRefused}
-              </span>
-            )}
-          </div>
-        )}
-        {ctx && (
-          <ServerCtx.Provider value={ctx}>
-            <Listening />
-            <Access />
-            <Connections />
-          </ServerCtx.Provider>
-        )}
-        {/* 017: its own reading and its own rights (no password); shown even while the rest loads. */}
-        <UpdatesSection />
-      </div>
-    </section>
+          )}
+        </div>
+      )}
+      {ctx && (
+        <ServerCtx.Provider value={ctx}>
+          <Listening />
+          <Access />
+          <Agents />
+          <Connections />
+        </ServerCtx.Provider>
+      )}
+      {/* 017: its own reading and its own rights (no password); shown even while the rest loads. */}
+      <UpdatesSection />
+    </SettingsFrame>
   );
 }
 
@@ -276,9 +297,9 @@ function AddressList({ addresses }: { addresses: readonly string[] }) {
   );
 }
 
-function Section({ id, title, note, children }: { id: string; title: string; note: string; children: ReactNode }) {
+function Section({ id, anchor, title, note, children }: { id: string; anchor: string; title: string; note: string; children: ReactNode }) {
   return (
-    <section className="settings-section server-section" aria-labelledby={`${id}-title`}>
+    <section id={anchor} tabIndex={-1} className="settings-section server-section frame-card" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} className="wizard-subtitle">
         {title}
       </h2>
@@ -349,7 +370,7 @@ function Listening() {
   const hostError = error && (error.code === "listen_host_not_private" || error.code === "listen_host_must_be_ip");
   const portError = (error && error.code === "bad_port") || (draft !== null && port === null);
   return (
-    <Section id={id} title={t("server.listen.title")} note={t("server.listen.note")}>
+    <Section id={id} anchor="listening" title={t("server.listen.title")} note={t("server.listen.note")}>
       <div className="server-compare">
         <section className="server-compare-side" aria-labelledby={`${id}-now`}>
           <h3 id={`${id}-now`} className="danger-sub">
@@ -554,7 +575,7 @@ function Access() {
   };
   const urlError = error?.code === "public_url_invalid";
   return (
-    <Section id={id} title={t("server.access.title")} note={t("server.access.note")}>
+    <Section id={id} anchor="access" title={t("server.access.title")} note={t("server.access.note")}>
       <form className="danger-form" onSubmit={submit}>
         <fieldset className="wizard-roots">
           <legend>{t("server.access.legend")}</legend>
@@ -628,6 +649,77 @@ function Access() {
             </button>
           </div>
         )}
+        {saved && (
+          <p className="thread-record-note" role="status">
+            {t("settings_project.saved")}
+          </p>
+        )}
+      </form>
+    </Section>
+  );
+}
+
+// --- Bringing in agents: the default for projects that set none ---------------------------------
+
+/** Whether the Lead may bring agents into a conversation without asking: the default for every
+ *  project that does not choose its own (a project's, then a conversation's, setting wins). It
+ *  only starts agents and never answers their prompts; never worded like a permission mode. */
+function Agents() {
+  const { t } = useTranslation();
+  const id = useId();
+  const { view, password, change, show, restarting, edited } = useServer();
+  const [draft, setDraft] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ReactNode>(null);
+  const [saved, setSaved] = useState(false);
+  const current = view.tickets.lead_may_add_agents;
+  const shown = draft ?? current;
+  const ready = draft !== null && draft !== current && password !== "" && !busy && !restarting;
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!ready) return;
+    setBusy(true);
+    setError(null);
+    try {
+      show(await change((pw) => api.setServerTickets(pw, shown)));
+      setDraft(null);
+      setSaved(true);
+    } catch (err) {
+      if (!isBadPassword(err)) setError(serverErrorText(t, err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section id={id} anchor="agents" title={t("server.agents.title")} note={t("server.agents.note")}>
+      <form className="danger-form" onSubmit={(e) => void submit(e)}>
+        <label className="wizard-root" htmlFor={`${id}-lead`}>
+          <input
+            id={`${id}-lead`}
+            type="checkbox"
+            checked={shown}
+            onChange={(e) => {
+              setDraft(e.target.checked);
+              setSaved(false);
+              setError(null);
+              edited();
+            }}
+          />
+          <span className="server-option">
+            <span>{t("settings_project.lead_may_add")}</span>
+            <span className="field-hint">{t("server.agents.lead_may_add_hint")}</span>
+          </span>
+        </label>
+        {error && (
+          <p className="thread-result" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="action-buttons">
+          <button type="submit" className="button button-primary" disabled={!ready}>
+            {t("server.agents.save")}
+          </button>
+        </div>
         {saved && (
           <p className="thread-record-note" role="status">
             {t("settings_project.saved")}
@@ -713,7 +805,7 @@ function Connections() {
   const { view } = useServer();
   const peers = peersByRecent(view.peers);
   return (
-    <Section id={id} title={t("server.peers.title")} note={t("server.peers.note", { max: formatCount(view.peer_limit, i18n.language) })}>
+    <Section id={id} anchor="connections" title={t("server.peers.title")} note={t("server.peers.note", { max: formatCount(view.peer_limit, i18n.language) })}>
       <You />
       {peers.length === 0 ? (
         <p className="thread-record-note">{t("server.peers.empty")}</p>

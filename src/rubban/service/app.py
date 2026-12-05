@@ -369,7 +369,8 @@ def ticket_settings(value: object) -> bool:
     v = cast(dict[str, object], value)
     if set(v) - {"lead_may_add_agents", "folder_limit", "auto_close_days"}:
         return False
-    switch_ok = "lead_may_add_agents" not in v or isinstance(v["lead_may_add_agents"], bool)
+    switch = v.get("lead_may_add_agents")  # null: as the server says
+    switch_ok = switch is None or isinstance(switch, bool)
     limit = v.get("folder_limit", 1)
     days = v.get("auto_close_days", 1)
     days_ok = days is None or (isinstance(days, int) and not isinstance(days, bool))
@@ -2331,6 +2332,8 @@ def create_app(board: Board) -> FastAPI:
             "lead_remote_control_effective": ws.remote_control_for(None)[0],
             "show_cost": ws.show_cost,  # 008: Claude Code's cost estimate on the board
             "tickets": ws.tickets.model_dump(),  # 011: lead_may_add_agents, folder_limit, prefix
+            # What a project that follows the server gets (its own null)
+            "server_lead_may_add_agents": board.service.tickets.lead_may_add_agents,
             "tools": ws.board.tools.model_dump(),  # 007: the workbench switches (W9.12)
         })  # fmt: skip
 

@@ -866,9 +866,14 @@ def ticket_json(
         **launch_conv.outcome_view(board.conn, t, prefix),
     }  # fmt: skip
     if detail:
-        effective = ws.tickets.lead_may_add_agents if t.lead_may_add is None else t.lead_may_add
+        effective, source = cfg.lead_may_add(
+            board.service.tickets.lead_may_add_agents,
+            ws.tickets.lead_may_add_agents,
+            t.lead_may_add,
+        )
         out |= {
             "lead_may_add": t.lead_may_add, "lead_may_add_effective": effective,
+            "lead_may_add_source": source,
             "threads": [
                 {"conversation": c.id, "agent": c.member or "", "thread_ref": c.thread_ref,
                  "thread_id": tickets.thread_id(prefix, t.number, c.thread_ref),

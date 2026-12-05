@@ -114,18 +114,20 @@ pub fn state(board: &Board, peers: Vec<Value>, you: Value) -> Result<Value, Conf
         "access": {"mode": svc.access.mode, "public_url": svc.access.public_url, "require_https": svc.access.require_https},
         "trusted_proxies": svc.trusted_proxies,
         "blocked": svc.access.blocked,
+        "tickets": {"lead_may_add_agents": svc.tickets.lead_may_add_agents},
         "you": you,
         "peers": peers,
     }))
 }
 
-/// Saved settings take effect now: trust, origins and access (never listening); then open
-/// WebSockets the new settings refuse are closed.
+/// Saved settings take effect now: trust, origins, access and the projects' default for "Lead
+/// may add agents" (never listening); then open WebSockets the new settings refuse are closed.
 pub fn apply(board: &Board, service: Service) {
     let mut now = board.service().clone();
     now.trusted_proxies = service.trusted_proxies;
     now.allowed_origins = service.allowed_origins;
     now.access = service.access;
+    now.tickets = service.tickets;
     board.set_service(now);
     board.access.recheck(board);
 }
@@ -366,6 +368,22 @@ async fn server_listen(State(board): State<AppState>, req: Req, body: Bytes) -> 
     reply(&board, &req).await
 }
 
+/// The default for projects that do not set their own: whether the lead may bring agents in
+/// without asking. Applies at once; it only starts agents.
+async fn server_tickets(State(board): State<AppState>, req: Req, body: Bytes) -> ApiResult {
+    let (s, body) = checked(&board, &req, &body).await?;
+    let Some(value) = body.get("lead_may_add_agents").and_then(Value::as_bool) else {
+        return Err(err(400, "bad_request"));
+    };
+    let change: Change = Box::new(move |doc| {
+        service_file::set_tickets(doc, value)?;
+        Ok(())
+    });
+    let what = format!("tickets lead_may_add_agents={}", if value { "True" } else { "False" });
+    save(&board, &s, &what, change, None, false).await?;
+    reply(&board, &req).await
+}
+
 async fn server_restart(State(board): State<AppState>, req: Req, body: Bytes) -> ApiResult<Response> {
     let (s, _) = checked(&board, &req, &body).await?;
     if board.restart.lock().unwrap_or_else(|p| p.into_inner()).is_none() {
@@ -388,5 +406,6 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/server/access", put(server_access))
         .route("/api/v1/server/peers", post(server_peers))
         .route("/api/v1/server/listen", put(server_listen))
+        .route("/api/v1/server/tickets", put(server_tickets))
         .route("/api/v1/server/restart", post(server_restart))
 }

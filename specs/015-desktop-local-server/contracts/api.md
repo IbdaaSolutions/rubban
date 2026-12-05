@@ -24,6 +24,7 @@ show` names the error); `rub server reset-network` cannot rewrite a file it cann
   "access": {"mode": "any", "public_url": "", "require_https": false},
   "trusted_proxies": ["192.0.2.2"],
   "blocked": [],
+  "tickets": {"lead_may_add_agents": false},
   "you": {"peer": "192.0.2.2", "via_proxy": true, "local": false},
   "peers": [
     {"peer": "192.0.2.2", "requests": 120, "refused": 0, "first_seen": 1762, "last_seen": 1763,
@@ -48,6 +49,13 @@ Body: `{password, mode?, public_url?, require_https?}`. Applies at once (no rest
 `mode: "proxy_only"` while the requester is neither a trusted proxy nor this computer would refuse
 its own next request: `409 would_lock_out` unless `confirm: true`.
 Errors: `400 public_url_invalid`, `400 bad_request`. Reply: the `GET` body.
+
+## `PUT /api/v1/server/tickets`
+
+Body: `{password, lead_may_add_agents}` (a boolean). The server's default for whether a project's
+lead may bring members into a conversation without asking; a project's or a conversation's own
+setting wins over it. Saved to `[tickets]` in `rubban.toml`, applies at once.
+Errors: `400 bad_request`. Reply: the `GET` body.
 
 ## `POST /api/v1/server/peers`
 

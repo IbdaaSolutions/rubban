@@ -46,16 +46,16 @@ Python names kept in snake_case. Errors with a `.code` are structs/enums with a 
 - `set_service_command(Vec<String>)` (default `[current_exe, "serve"]`), `service_command()`; `AutostartError{Job, StillRunning, NotOurs, ..}`; `plist_dumps`/`plist_loads`, `shlex_split`
 
 ### `config::models`
-- models (all `Serialize` = `model_dump(mode="json", by_alias=True)`): `Workspace`, `Member`, `StartCommand`, `Lead`, `OverlapConfirmation`, `History`, `Tools`, `TicketsCfg`, `BoardCfg`, `Preset`, `Service`, `Listen{host: Hosts::{One,Many}, port}`, `SessionCfg`, `AuthCfg`, `TerminalCfg`, `ConsoleCfg`, `ComposerCfg`, `ServiceBoardCfg`, `AccessCfg`
+- models (all `Serialize` = `model_dump(mode="json", by_alias=True)`): `Workspace`, `Member`, `StartCommand`, `Lead`, `OverlapConfirmation`, `History`, `Tools`, `TicketsCfg`, `BoardCfg`, `Preset`, `Service`, `Listen{host: Hosts::{One,Many}, port}`, `SessionCfg`, `AuthCfg`, `TerminalCfg`, `ConsoleCfg`, `ComposerCfg`, `ServiceBoardCfg`, `AccessCfg`, `ServiceTicketsCfg` (`Service.tickets`: the projects' default for `lead_may_add_agents`; a project's own is `Option<bool>`, None = as the server says)
 - validation from JSON data: `validate_workspace(&Value, Option<&Locations>)`, `validate_service(&Value)`, `Member::validate(&Value, &[])`; errors are `ConfigError{code, detail, loc: Option<Loc>}` with pydantic's codes (`string_pattern_mismatch`, `extra_forbidden`, `missing`, …) and `loc_str(&loc)`
 - files: `load_workspace(path, locs)`, `load_service(path)`, `dump_workspace(&ws)`, `save_workspace(locs, &ws) -> Result<PathBuf, SaveError>`, `list_workspaces(locs, include_archived)`, `every_protected_root(locs, skip_unreadable)`, `toml_to_json`, `dumps_toml`
-- `Workspace::{ticket_prefix, member, remote_control_for, protected_roots, new}`, `Member::new`, `Tools::{on, enabled}`, `with_ids`, `new_member_id`, `derive_prefix`, `prefix_clashes`, `lead_folder_is_rubbans`, `check_lead_folder`, `normpath`
+- `Workspace::{ticket_prefix, member, remote_control_for, protected_roots, new}`, `Member::new`, `Tools::{on, enabled}`, `with_ids`, `new_member_id`, `derive_prefix`, `prefix_clashes`, `lead_folder_is_rubbans`, `check_lead_folder`, `normpath`, `lead_may_add(server, project, conversation) -> (bool, source)` (the most specific setting that is set wins; source `"conversation"`/`"project"`/`"server"`)
 - addresses: `private_address`, `parse_ip`, `canonical_ip -> Option<IpAddr>`, `canonical_network -> Option<Network{addr,prefix}>` (`contains`, `version`), `https_origin`
 - consts: `SLUG`, `slug_re()`, `member_id_re()`, `RESERVED_MEMBER_NAMES`, `RESERVED_PROJECT_NAMES`, `TOOL_NAMES`, `LEAD_PARTICIPANT`, `COPY_WINDOW_PREFIX`, `PRIVATE`, `ACCESS_ANY`, `ACCESS_PROXY_ONLY`
 
 ### `config::service_file` (toml_edit, comments kept)
 - `update(path, |doc| -> anyhow::Result<()>, Option<&dyn Fn(&Service) -> anyhow::Result<()>>) -> anyhow::Result<Service>` (a refusal downcasts to `ConfigError`)
-- `table(doc, name)`, `set_listen(doc, &Hosts, port)`, `set_access(doc, vec![(key, toml_edit::Value)])`, `strings(&[String])`, `edit_list`, `removal_matches(raw, ranges)`, `remove_matching`, `reset_network`, `unwrap(doc)`
+- `table(doc, name)`, `set_listen(doc, &Hosts, port)`, `set_access(doc, vec![(key, toml_edit::Value)])`, `set_tickets(doc, bool)`, `strings(&[String])`, `edit_list`, `removal_matches(raw, ranges)`, `remove_matching`, `reset_network`, `unwrap(doc)`
 
 ### `config::spaces`
 - `Space{name,title,projects}`, `SpacesError{code, params}`; `load`, `revision`, `add`, `update(locs, name, title, position)`, `remove`, `set_projects`, `move_project` (Python `move`), `space_of`, `space_json`, `view`, `ordered`, `valid_name`

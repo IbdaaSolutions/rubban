@@ -145,6 +145,13 @@ def test_settings_changes_that_would_lock_the_owner_out(  # type: ignore[no-unty
     # A broken rubban.toml: every route says so, with the settings error's code.
     owner = client_from(e, "127.0.0.1")
     h = {"x-rubban-csrf": e.login(client=owner)}
+    # The projects' default for "Lead may add agents": saved with the password, applied at once.
+    on = {"password": PASSWORD, "lead_may_add_agents": True}
+    r = owner.put("/api/v1/server/tickets", json=on, headers=h)
+    assert r.status_code == 200 and r.json()["tickets"] == {"lead_may_add_agents": True}
+    assert e.board.service.tickets.lead_may_add_agents is True
+    bad = owner.put("/api/v1/server/tickets", json={**on, "lead_may_add_agents": "yes"}, headers=h)
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "bad_request"
     e.board.locs.service_config.write_text("listen = [\n", encoding="utf-8")
     for r in (
         owner.get("/api/v1/server"),

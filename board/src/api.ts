@@ -435,11 +435,12 @@ export interface ProjectDetail extends WorkspaceInfo {
   show_cost?: boolean; // 008: show Claude Code's cost estimate for this project (default off)
   tools?: Tools; // 007: the workbench switches (research W1, W9.12)
   tickets: TicketSettings; // 011: the project's conversation settings
+  server_lead_may_add_agents?: boolean; // what a project that follows the server gets
 }
 
 /** 011: the project's conversation settings the board may change (the prefix is the CLI's). */
 export interface TicketSettings {
-  lead_may_add_agents: boolean;
+  lead_may_add_agents: boolean | null; // null: as the server says
   folder_limit: number; // running threads one folder may hold, 1-8
   prefix?: string | null;
   // 013 FR-020: close conversations left without activity this many days (1-365); null: off.
@@ -785,6 +786,8 @@ export interface TicketThread {
 export interface TicketDetail extends TicketItem {
   lead_may_add: boolean | null;
   lead_may_add_effective: boolean;
+  /** Which setting decided it: the most specific one that is set. */
+  lead_may_add_source: "conversation" | "project" | "server";
   threads: TicketThread[];
 }
 
@@ -955,6 +958,7 @@ export interface ServerView {
   access: ServerAccess;
   trusted_proxies: string[];
   blocked: string[];
+  tickets: { lead_may_add_agents: boolean }; // the default for projects that set none
   you: { peer: string; via_proxy: boolean; local: boolean };
   peers: ServerPeer[];
 }
@@ -1033,7 +1037,7 @@ export interface NewProjectBody {
   prefix: string | null;
   lead: { enabled: boolean; folder?: string | null; inherit?: string[]; overlap_confirmed?: OverlapItem[] };
   members: NewAgentBody[];
-  tickets: { folder_limit: number; lead_may_add_agents: boolean };
+  tickets: { folder_limit: number; lead_may_add_agents: boolean | null };
   remote_control: boolean;
 }
 
@@ -1726,6 +1730,8 @@ export const api = {
     }),
   setServerListen: (password: string, host: ListenHost, port: number, confirm = false) =>
     call<ServerView>("PUT", "/api/v1/server/listen", { password, host, port, ...(confirm ? { confirm: true } : {}) }),
+  setServerTickets: (password: string, leadMayAddAgents: boolean) =>
+    call<ServerView>("PUT", "/api/v1/server/tickets", { password, lead_may_add_agents: leadMayAddAgents }),
   restartServer: (password: string) => call<{ restarting: boolean }>("POST", "/api/v1/server/restart", { password }),
   // 017: app updates. Reading is for anyone signed in; changes need the Server settings rights.
   updates: () => call<UpdatesView>("GET", "/api/v1/updates"),

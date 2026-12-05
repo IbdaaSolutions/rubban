@@ -111,6 +111,12 @@ pub fn set_access(doc: &mut Document, values: Vec<(&str, Value)>) -> Result<(), 
     Ok(())
 }
 
+/// The projects' default for "Lead may add agents" (`[tickets]`).
+pub fn set_tickets(doc: &mut Document, lead_may_add_agents: bool) -> Result<(), ConfigError> {
+    table(doc, "tickets")?["lead_may_add_agents"] = toml_edit::value(lead_may_add_agents);
+    Ok(())
+}
+
 /// Convenience for `set_access`: a list of strings as a TOML value.
 pub fn strings(items: &[String]) -> Value {
     str_array(items)

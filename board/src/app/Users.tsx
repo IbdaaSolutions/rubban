@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
+import { SettingsFrame } from "../components/SettingsFrame";
 import { BackLink } from "../components/BackLink";
 import { api, ApiError } from "../api";
 
@@ -43,11 +44,8 @@ export function Users() {
   };
 
   return (
-    <section className="page" aria-labelledby="users-title">
-      <BackLink />
-      <div className="panel panel-wide">
-        <h1 id="users-title">{t("users.title")}</h1>
-        {message && <p role="status">{message}</p>}
+    <SettingsFrame titleId="users-title" title={t("users.title")} back={<BackLink />} head={message && <p role="status">{message}</p>}>
+      <div className="frame-card">
         <table className="table">
           <thead>
             <tr>
@@ -101,21 +99,23 @@ export function Users() {
             ))}
           </tbody>
         </table>
-        <form onSubmit={add} className="section-gap">
-          <h2>{t("users.add_title")}</h2>
-          <div className="field">
-            <label htmlFor="new-user">{t("auth.username")}</label>
-            <input id="new-user" dir="ltr" value={username} onChange={(e) => setUsername(e.target.value)} required />
-          </div>
-          <div className="field">
-            <label htmlFor="new-pass">{t("auth.password")}</label>
-            <input id="new-pass" type="password" dir="ltr" autoComplete="new-password" minLength={12} value={password} onChange={(e) => setPassword(e.target.value)} required />
-          </div>
+      </div>
+      <form onSubmit={add} className="frame-card frame-form" aria-labelledby="users-add-title">
+        <h2 id="users-add-title">{t("users.add_title")}</h2>
+        <div className="field">
+          <label htmlFor="new-user">{t("auth.username")}</label>
+          <input id="new-user" dir="ltr" value={username} onChange={(e) => setUsername(e.target.value)} required />
+        </div>
+        <div className="field">
+          <label htmlFor="new-pass">{t("auth.password")}</label>
+          <input id="new-pass" type="password" dir="ltr" autoComplete="new-password" minLength={12} value={password} onChange={(e) => setPassword(e.target.value)} required />
+        </div>
+        <div className="action-buttons">
           <button type="submit" className="button button-primary">
             {t("users.add")}
           </button>
-        </form>
-      </div>
-    </section>
+        </div>
+      </form>
+    </SettingsFrame>
   );
 }

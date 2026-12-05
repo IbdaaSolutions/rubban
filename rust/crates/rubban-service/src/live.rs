@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::{DateTime, FixedOffset, Utc};
-use rubban_core::config::models::Workspace;
+use rubban_core::config::models::{self as cfg, Workspace};
 use rubban_core::config::spaces;
 use rubban_core::launch::resumable;
 use rubban_core::state::{Card, Lane, Obs, TURN_END, derive};
@@ -899,7 +899,8 @@ fn ticket_json_in(board: &Board, conn: &Connection, t: &repo::Ticket, ws: &Works
         m.extend(o);
     }
     if detail {
-        let effective = t.lead_may_add.unwrap_or(ws.tickets.lead_may_add_agents);
+        let server = board.service().tickets.lead_may_add_agents;
+        let (effective, source) = cfg::lead_may_add(server, ws.tickets.lead_may_add_agents, t.lead_may_add);
         let threads: Vec<Value> = repo::ticket_conversations(conn, &t.id)?
             .iter()
             .map(|c| json!({
@@ -909,6 +910,7 @@ fn ticket_json_in(board: &Board, conn: &Connection, t: &repo::Ticket, ws: &Works
             .collect();
         out["lead_may_add"] = json!(t.lead_may_add);
         out["lead_may_add_effective"] = json!(effective);
+        out["lead_may_add_source"] = json!(source);
         out["threads"] = json!(threads);
     }
     Ok(out)

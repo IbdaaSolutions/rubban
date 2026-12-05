@@ -7,10 +7,10 @@ State database schema v18 → v20. Config: workspace TOML gains `[tickets]`.
 | Key | Type / default | Notes |
 |-----|----------------|-------|
 | `prefix` | 1–6 ASCII letters, upper-cased; default (only when free, else a digit is appended): initials of the slug's words split on `-`/`_` when there are 2–4 words, else the slug's first two letters; upper-cased, letters only (`my-web-app` → `MWA`, `rubban` → `RU`) | Unique among configured projects and their historical prefixes (see `ticket_prefix`). |
-| `lead_may_add_agents` | bool, `false` | Project default for FR-014; a ticket may override. |
+| `lead_may_add_agents` | bool or absent (absent: as the server says) | Project default for FR-014; a ticket may override. The server's own `[tickets] lead_may_add_agents` in `rubban.toml` (bool, `false`) is the default for a project that sets none: the most specific setting that is set wins (conversation, project, server). Versions before the server setting wrote `lead_may_add_agents = false` into any project file that needed a `[tickets]` block; that stays the project's own "off" until changed (`rub project set --lead-may-add-agents server`, or "As the server says" in the project's settings). |
 | `folder_limit` | int 1–8, `3` | Running threads per folder (FR-020a), the lead's folder included. |
 
-Changed with `rub project set --ticket-prefix X --lead-may-add-agents on|off --folder-limit N`
+Changed with `rub project set --ticket-prefix X --lead-may-add-agents on|off|server --folder-limit N`
 and the board's project settings, under `lock.config` (T1.12).
 
 ## v19 — new tables and columns
@@ -27,7 +27,7 @@ and the board's project settings, under `lock.config` (T1.12).
 | `title_replies` | Recorded replies of the starting thread counted for titles (0–3). |
 | `state` | `open`, `closed`, `archived`. |
 | `started_agent` | `''` (lead) or member slug. |
-| `lead_may_add` | NULL (follow project), 0, 1. |
+| `lead_may_add` | NULL (follow the project, which may follow the server), 0, 1. |
 | `bootstrap` | 0/1; 1 only for the lead conversation `rub up` starts (research R9). |
 | `created_at`, `last_activity_at`, `closed_at` | |
 

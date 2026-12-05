@@ -681,7 +681,7 @@ def test_013_suggest_close_is_the_leads_and_closes_nothing(
     assert shown["outcome"]["source"] == "cli"
 
 
-def test_with_lead_may_add_agents_a_free_member_joins_at_once(
+def test_lead_may_add_agents_most_specific_setting_wins(
     locs: paths.Locations, ws: cfg.Workspace, tmp_path: Path
 ) -> None:
     assert ticket("new")[0] == 0
@@ -689,8 +689,18 @@ def test_with_lead_may_add_agents_a_free_member_joins_at_once(
     lead = next(lch for lch in repo.active_launches(conn, "demo") if lch.kind == "lead_session")
     t = repo.ticket_by_number(conn, "demo", 1)
     assert t is not None
-    repo.set_lead_may_add(conn, t.id, True)
+    # The server's default is on; the project's own "off" comes first, then "server" follows it.
+    svc = locs.service_config.read_bytes() if locs.service_config.exists() else b""
+    on = b"\n[tickets]\nlead_may_add_agents = true\n"
+    paths.write_private_file(locs.service_config, svc + on)
+    project = lambda v: cli.invoke(app, ["project", "set", "--lead-may-add-agents", v]).exit_code  # noqa: E731
+    assert project("off") == 0
     env = _as_session(lead.id)
+    _code, out = as_session(env, "request-agent", "web", "--wait", "0")
+    assert out.startswith("pending "), out
+    assert ticket("decline", out.split()[1])[0] == 0
+    assert project("server") == 0
+    assert cfg.load_workspace(locs.workspaces / "demo.toml").tickets.lead_may_add_agents is None
     assert as_session(env, "request-agent", "web")[1] == "joined DE-1-web\n"
     # A member busy in another conversation still waits for the user (FR-020).
     assert ticket("new", "api")[0] == 0

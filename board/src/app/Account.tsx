@@ -177,7 +177,7 @@ export function AccountMenu({ route }: { route: Route }) {
   );
   if (!sheetMode)
     return (
-      <Menu label={t("account.menu")} button={face} triggerRef={menuButton} align="start" placement="up">
+      <Menu label={t("account.menu")} button={face} triggerRef={menuButton} align="start" placement="up" className="account-menu">
         {(close) => <AccountBody route={route} close={close} from={menuButton} />}
       </Menu>
     );

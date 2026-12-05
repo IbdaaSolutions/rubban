@@ -14065,6 +14065,104 @@
         "en": "{{done}} of {{total}} · {{percent}}",
         "note": "New (018): size so far, total size and percent of the download. Unconfirmed."
       }
+    ],
+    "server_settings_layout": [
+      {
+        "key": "board:settings.nav_label",
+        "ar": "أقسام هذه الصفحة",
+        "en": "Sections of this page",
+        "note": "New (settings pages layout): the screen-reader name of the section list on every settings page. Unconfirmed."
+      },
+      {
+        "key": "board:lead_add.legend",
+        "ar": "حين تطلب القائدة وكيلًا آخر",
+        "en": "When the Lead asks for another agent",
+        "note": "New (server default for \"Lead may add agents\"). Unconfirmed."
+      },
+      {
+        "key": "board:lead_add.follow_server",
+        "ar": "كما يحدّد الخادم",
+        "en": "As the server says",
+        "note": "New (server default for \"Lead may add agents\"). Unconfirmed."
+      },
+      {
+        "key": "board:lead_add.server_now_on",
+        "ar": "إعداد الخادم الآن مفعّل: تُشرك القائدة الوكلاء دون أن تسأل.",
+        "en": "The server's setting is on now: the Lead adds agents without asking.",
+        "note": "New (server default for \"Lead may add agents\"). Unconfirmed."
+      },
+      {
+        "key": "board:lead_add.server_now_off",
+        "ar": "إعداد الخادم الآن متوقف: تسألك القائدة أولًا.",
+        "en": "The server's setting is off now: the Lead asks you first.",
+        "note": "New (server default for \"Lead may add agents\"). Unconfirmed."
+      },
+      {
+        "key": "board:lead_add.state_server_on",
+        "ar": "الآن: للقائدة أن تُشرك الوكلاء (إعداد الخادم)",
+        "en": "Now: the Lead may add agents (the server's setting)",
+        "note": "New (server default for \"Lead may add agents\"). Unconfirmed."
+      },
+      {
+        "key": "board:lead_add.state_server_off",
+        "ar": "الآن: تسألك القائدة أولًا (إعداد الخادم)",
+        "en": "Now: the Lead asks you first (the server's setting)",
+        "note": "New (server default for \"Lead may add agents\"). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.lead_may_add_note",
+        "ar": "«كما يحدّد الخادم» يعني الإعداد الافتراضي المختار في إعدادات الخادم. ولكل محادثة أن تحدّد غير ذلك. هذا يبدأ الوكلاء فقط ولا يجيب عن أسئلتهم أبدًا.",
+        "en": "As the server says: the default chosen in Server settings. Each conversation may say otherwise. It only starts agents and never answers their prompts.",
+        "note": "Changed: the project setting now has a third choice, \"As the server says\". Unconfirmed."
+      },
+      {
+        "key": "board:server.agents.title",
+        "ar": "إشراك الوكلاء",
+        "en": "Bringing in agents",
+        "note": "New (Server settings: Bringing in agents). Unconfirmed."
+      },
+      {
+        "key": "board:server.agents.note",
+        "ar": "الإعداد الافتراضي لكل مشروع لم يختر إعداده الخاص. ويتقدّم عليه إعداد المشروع نفسه، ثم إعداد المحادثة. يسري التغيير فورًا.",
+        "en": "The default for every project that does not choose its own. A project's own setting, and then a conversation's, come first. A change applies at once.",
+        "note": "New (Server settings: Bringing in agents). Unconfirmed."
+      },
+      {
+        "key": "board:server.agents.lead_may_add_hint",
+        "ar": "حين تطلب القائدة وكيلًا آخر، ينضم فورًا بدل أن ينتظرك في «بانتظارك». أما الوكيل المشغول في محادثة أخرى فيبقى بانتظار قرارك.",
+        "en": "When the Lead asks for another agent, it joins at once instead of waiting for you in Needs you. An agent busy in another conversation still waits for you.",
+        "note": "New (Server settings: Bringing in agents). Unconfirmed."
+      },
+      {
+        "key": "board:server.agents.save",
+        "ar": "احفظ",
+        "en": "Save",
+        "note": "New (Server settings: Bringing in agents). Unconfirmed."
+      },
+      {
+        "key": "cli:help.server_lead_may_add_agents",
+        "ar": "الإعداد الافتراضي لكل مشروع لم يحدّد إعداده الخاص: on تتيح للجلسة القائدة أن تُشرك الأعضاء في المحادثة دون أن تسألك أولًا؛ off (الافتراضي): تسألك.",
+        "en": "The default for every project that does not set its own: on lets the lead bring members into a conversation without asking you first; off (default): it asks.",
+        "note": "New (rub server lead-may-add-agents). Unconfirmed."
+      },
+      {
+        "key": "cli:server.show_lead_may_add",
+        "ar": "إشراك القائدة للوكلاء دون سؤالك (افتراضي المشاريع): {{value}}",
+        "en": "Lead may add agents without asking (default for projects): {{value}}",
+        "note": "New (rub server show). Unconfirmed."
+      },
+      {
+        "key": "cli:project.bad_on_off_server",
+        "ar": "استخدم on أو off أو server، لا {{value}}.",
+        "en": "Use on, off or server, not {{value}}.",
+        "note": "New. Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_lead_may_add_agents",
+        "ar": "on: تُشرك الجلسة القائدة الأعضاء في المحادثة دون أن تسألك أولًا (ويبقى العضو المشغول في محادثة أخرى بانتظار قرارك). off: تسألك. server: اتّبع إعداد الخادم (الافتراضي).",
+        "en": "on: the lead brings members into a conversation without asking you first (a member busy elsewhere still waits for you). off: it asks. server: follow the server's setting (the default).",
+        "note": "Changed: adds the \"server\" value. Unconfirmed."
+      }
     ]
   },
   "carried_from_001": {

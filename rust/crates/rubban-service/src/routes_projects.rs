@@ -676,6 +676,9 @@ async fn project_get(State(board): State<AppState>, req: Req, AxPath(project): A
     out.insert("lead_remote_control_effective".into(), json!(ws.remote_control_for(None).0));
     out.insert("show_cost".into(), json!(ws.show_cost));
     out.insert("tickets".into(), to_json(&ws.tickets));
+    // What a project that follows the server gets (its own null)
+    let server_lead = board.service().tickets.lead_may_add_agents;
+    out.insert("server_lead_may_add_agents".into(), json!(server_lead));
     out.insert("tools".into(), to_json(&ws.board.tools));
     Ok(ok_json(Value::Object(out)))
 }
