@@ -105,10 +105,13 @@ Details in [data-model.md](data-model.md).
 4. Rename the running app to `.Rubban Rust.app.previous` and the new one into its place. Both
    renames happen in the same folder.
 5. Write `<state>/updates/installing.json` (`from`, `to`, the pid of the old app).
-6. The old app releases its single-instance lock and starts the new app by path as a child it
-   owns, then waits up to 60 s for the new app to write `started` into `installing.json`.
+6. The old app releases its single-instance lock and starts the new app through LaunchServices
+   (`lsregister -f`, then `open -n`), as Finder does; the new app writes its own pid into
+   `installing.json` first thing. The old app waits up to 60 s for it to write `started` there.
+   (Started earlier by path as the old app's child, MEASURED 2026-12-05: the Dock showed it as a
+   second "Running in Background" tile after every update, apart from the app's own.)
 7. On `started`: the old app exits and the new app removes `.previous` and the marker.
-8. On timeout (or when the new app exits first): the old app stops only the pid it started,
+8. On timeout (or when the new app exits first): the old app stops only the pid the new app wrote,
    waits for it, renames the apps back and takes its single-instance lock again; it never stopped
    running, so it needs no relaunch. The board then says "rolled back" (FR-011). Nothing is ever
    killed by name or pattern. The new app writes `started` only once it holds the lock and its

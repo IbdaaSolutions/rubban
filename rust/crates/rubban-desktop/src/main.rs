@@ -442,6 +442,8 @@ fn main() {
             std::process::exit(1);
         }
     };
+    // After an in-app update: the old app waits for this pid (and stops only it on a rollback).
+    updater::announce(&locs);
     let lang = locale::current();
     if args.no_tray {
         std::process::exit(open_board_only(&locs, &lang, false));
