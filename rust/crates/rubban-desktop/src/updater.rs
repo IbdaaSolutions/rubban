@@ -21,6 +21,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use rubban_core::autostart::{self, AutostartError};
 use rubban_core::paths::{self, Locations};
 use rubban_core::store::db;
 use rubban_core::updates::{self, AppKind, Channel, InstallResult, Offer, Pending, Request, Settings, State, WhenFound};
@@ -41,6 +42,8 @@ const PREVIOUS: &str = ".Rubban Rust.app.previous";
 const ASIDE: &str = ".Rubban Rust.app.failed";
 /// How long the old app waits for the new one to say it started (research U6).
 const WAIT: Duration = Duration::from_secs(60);
+/// How much longer a just-installed server may take to start after a restart's own wait.
+const FIRST_START_WAIT: Duration = Duration::from_secs(45);
 /// Files in the work folder that clearing downloads must leave alone.
 pub const INSTALL_MARKER: &str = "installing.json";
 
@@ -654,13 +657,22 @@ pub fn finish_update(ctx: Arc<Ctx>) {
                 return; // the old app rolls back
             }
         }
+        // Before the board is first shown (same Init handler, next line there): it waits on this.
+        ctx.finishing.store(true, Ordering::SeqCst);
         std::thread::spawn(move || {
             let until = Instant::now() + Duration::from_secs(30);
             while pid_alive(old_pid) && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(250));
             }
             if pid_alive(old_pid) {
+                ctx.finishing.store(false, Ordering::SeqCst);
                 return; // still there: leave the copy and the marker for the next start
+            }
+            // The old version of this app's own server (the user chose Install) is stopped before
+            // the previous copy goes: it runs from inside that copy, and deleting its files under
+            // it gets it killed (MEASURED: launchd "last exit reason = OS_REASON_CODESIGNING").
+            if server::ours_at_version(&ctx.locs, &from) {
+                restart_new_server(&ctx);
             }
             if let Some(app) = bundle()
                 && let Some(folder) = app.parent()
@@ -668,13 +680,26 @@ pub fn finish_update(ctx: Arc<Ctx>) {
                 let _ = std::fs::remove_dir_all(folder.join(PREVIOUS));
             }
             let _ = std::fs::remove_file(&path);
-            if server::ours_at_version(&ctx.locs, &from) {
-                ctx.restart(); // the old version of this app's own server; the user chose Install
-            }
+            ctx.finishing.store(false, Ordering::SeqCst);
         });
     } else if from != installed() || !pid_alive(old_pid) {
         // From another install, or the old app stopped mid-install and the swap was undone.
         let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// The first run of a just-installed program can take longer than a start's own wait (macOS
+/// checks it first): "did not start" is said only once it has had `FIRST_START_WAIT` to (MEASURED
+/// after 0.1.9: said for a server that came up moments later).
+fn restart_new_server(ctx: &Ctx) {
+    match autostart::restart(&ctx.locs, &server::Runner) {
+        Ok(Some(_)) => {}
+        Err(AutostartError::StillRunning) => ctx.notify("server.not_stopped", &[]),
+        Ok(None) | Err(_) => {
+            if server::wait_running(&ctx.locs, FIRST_START_WAIT).is_none() {
+                ctx.notify("desktop.start_failed", &[]);
+            }
+        }
     }
 }
 
