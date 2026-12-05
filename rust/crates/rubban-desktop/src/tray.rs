@@ -30,6 +30,8 @@ pub const TICK: Duration = Duration::from_millis(250); // how soon a second laun
 pub const SETTINGS_PATH: &str = "-/server"; // the board's Server settings page
 pub const UPDATES_PATH: &str = "-/server#updates"; // its Updates section (017)
 pub const START_WAIT: Duration = Duration::from_secs(30); // for a starting server's address
+/// The most the board waits for an update's restart: the old app's exit (30 s) and a restart.
+const FINISH_WAIT: Duration = Duration::from_secs(75);
 
 /// What the event loop is asked to do, from a worker, the menus or the page.
 #[derive(Debug)]
@@ -317,6 +319,9 @@ pub struct Ctx {
     pub stop: AtomicBool,
     asked_foreign: AtomicBool, // asked this run whether to replace another install's server
     asked_stale: AtomicBool,   // asked this run whether to update a login job left behind
+    /// After an in-app update: the new app is replacing the old version's server. The board
+    /// waits for it, so it never shows the old server nor asks to replace what is being replaced.
+    pub finishing: AtomicBool,
     state: Mutex<State>,
 }
 
@@ -331,6 +336,7 @@ impl Ctx {
             stop: AtomicBool::new(false),
             asked_foreign: AtomicBool::new(false),
             asked_stale: AtomicBool::new(false),
+            finishing: AtomicBool::new(false),
             state: Mutex::new(state),
         })
     }
@@ -578,6 +584,14 @@ impl Ctx {
     /// every Server settings, to restart it.
     pub fn show_board(&self, path: &str) {
         self.send(UserEvent::ShowWindow);
+        if self.finishing.load(Ordering::SeqCst) {
+            // An update finishing: its restart comes first (the old server would be "foreign").
+            self.send(UserEvent::Page("desktop.status_working"));
+            let deadline = Instant::now() + FINISH_WAIT;
+            while self.finishing.load(Ordering::SeqCst) && Instant::now() < deadline && !self.stop.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
         let mut path = path.to_string();
         let job = || autostart::status(&self.locs, &Runner)["server"].clone();
         let flag = |v: &Value, k: &str| v[k].as_bool().unwrap_or(false);

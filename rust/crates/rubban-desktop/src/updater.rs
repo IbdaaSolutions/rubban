@@ -612,12 +612,15 @@ pub fn finish_update(ctx: Arc<Ctx>) {
                 return; // the old app rolls back
             }
         }
+        // Before the board is first shown (same Init handler, next line there): it waits on this.
+        ctx.finishing.store(true, Ordering::SeqCst);
         std::thread::spawn(move || {
             let until = Instant::now() + Duration::from_secs(30);
             while pid_alive(old_pid) && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(250));
             }
             if pid_alive(old_pid) {
+                ctx.finishing.store(false, Ordering::SeqCst);
                 return; // still there: leave the copy and the marker for the next start
             }
             if let Some(app) = bundle()
@@ -629,6 +632,7 @@ pub fn finish_update(ctx: Arc<Ctx>) {
             if server::ours_at_version(&ctx.locs, &from) {
                 ctx.restart(); // the old version of this app's own server; the user chose Install
             }
+            ctx.finishing.store(false, Ordering::SeqCst);
         });
     } else if from != installed() || !pid_alive(old_pid) {
         // From another install, or the old app stopped mid-install and the swap was undone.
