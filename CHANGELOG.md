@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.8](https://github.com/IbdaaSolutions/rubban/compare/v0.1.7...v0.1.8) (2026-12-05)
+
+
+### Features
+
+* update progress and release notes ([3804581](https://github.com/IbdaaSolutions/rubban/commit/380458171a29c00a155cf75e6c5244b482bc0b73))
+
 ## [0.1.7](https://github.com/IbdaaSolutions/rubban/compare/v0.1.6...v0.1.7) (2026-12-05)
 
 
