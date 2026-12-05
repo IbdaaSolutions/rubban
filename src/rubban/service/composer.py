@@ -514,7 +514,7 @@ class Composer:
         )
 
     def lane_of(self, launch: repo.Launch) -> Lane:
-        return self.card_of(launch).lane
+        return self.card_of(launch).acting_lane()
 
     def lock_key(self, launch_id: str) -> str:
         """The key of the conversation mutex a launch's actions take (``locks``): the
