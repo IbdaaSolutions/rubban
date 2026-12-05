@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.9](https://github.com/IbdaaSolutions/rubban/compare/v0.1.8...v0.1.9) (2026-12-05)
+
+
+### Bug fixes
+
+* a late background subagent no longer leaves a finished lead stuck ([3099c6e](https://github.com/IbdaaSolutions/rubban/commit/3099c6ec1b348d9c2e3dc9c8d838fa3de4e5a3e9))
+* a late background subagent no longer leaves a finished lead stuck ([de27c23](https://github.com/IbdaaSolutions/rubban/commit/de27c23aa77e4a0927fd8f1f271b8997de7e5b6d))
+
 ## [0.1.8](https://github.com/IbdaaSolutions/rubban/compare/v0.1.7...v0.1.8) (2026-12-05)
 
 
