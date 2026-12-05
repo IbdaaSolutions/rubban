@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.13](https://github.com/IbdaaSolutions/rubban/compare/v0.1.12...v0.1.13) (2026-12-05)
+
+
+### Features
+
+* **board:** one layout for every settings page, and a server-wide lead-may-add default ([8a4e6d9](https://github.com/IbdaaSolutions/rubban/commit/8a4e6d9c1b8c2826b82be70c2015229954646e41))
+* **board:** one layout for every settings page, and a server-wide lead-may-add default ([9879304](https://github.com/IbdaaSolutions/rubban/commit/98793043870c5c963b730963a4363c9a1cdd46f8))
+
+
+### Bug fixes
+
+* send a terminal's size only after its image, and make the release PR one commit ([4b09238](https://github.com/IbdaaSolutions/rubban/commit/4b092381fb4a6b51a3b17edc6ed7b2f91fd47a5e))
+* send a terminal's size only after its image, and make the release PR one commit ([a1aeb14](https://github.com/IbdaaSolutions/rubban/commit/a1aeb147008b6c8ffdf40d8fbaebc187b6a7f2c4))
+
 ## [0.1.12](https://github.com/IbdaaSolutions/rubban/compare/v0.1.11...v0.1.12) (2026-12-05)
 
 
