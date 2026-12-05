@@ -13,6 +13,7 @@ import { notStarted, outcomeText, type Missed } from "./Home";
 import { useLive } from "./live";
 import { homeHref, openProjectHref } from "./router";
 import { setupErrorText } from "./setupErrors";
+import { LeadAddChoice } from "./LeadAddChoice";
 import {
   clearDraft,
   dropFolder,
@@ -934,17 +935,12 @@ function StepProject({
           </span>
           {local.folder_limit && <span className="field-error">{t("errors.out_of_range")}</span>}
         </div>
-        <label className="filter-toggle" htmlFor={`${id}-lead-add`}>
-          <input
-            id={`${id}-lead-add`}
-            type="checkbox"
-            checked={p.lead_may_add_agents}
-            disabled={!p.lead_enabled}
-            aria-describedby={`${id}-lead-add-note`}
-            onChange={(e) => setProject({ lead_may_add_agents: e.target.checked })}
-          />
-          <span>{t("settings_project.lead_may_add")}</span>
-        </label>
+        <LeadAddChoice
+          value={p.lead_may_add_agents}
+          disabled={!p.lead_enabled}
+          describedBy={`${id}-lead-add-note`}
+          onChange={(v) => setProject({ lead_may_add_agents: v })}
+        />
         <p id={`${id}-lead-add-note`} className="thread-record-note">
           {t("settings_project.lead_may_add_note")}
         </p>
@@ -1041,7 +1037,7 @@ function StepCreate({
           </Fact>
         )}
         <Fact label={t("settings_project.folder_limit")}>{formatCount(p.folder_limit, i18n.language)}</Fact>
-        <Fact label={t("settings_project.lead_may_add")}>{t(p.lead_may_add_agents ? "presets.on" : "presets.off")}</Fact>
+        <Fact label={t("settings_project.lead_may_add")}>{t(p.lead_may_add_agents === null ? "lead_add.follow_server" : p.lead_may_add_agents ? "presets.on" : "presets.off")}</Fact>
         <Fact label={t("settings_project.remote_control")}>{t(p.remote_control ? "presets.on" : "presets.off")}</Fact>
       </dl>
       <h3 className="wizard-subtitle">{t("wizard.create.agents")}</h3>

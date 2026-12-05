@@ -20,6 +20,7 @@ export function Menu({
   title,
   float = false,
   onOpenChange,
+  className,
 }: {
   label: string;
   button: ReactNode;
@@ -35,6 +36,8 @@ export function Menu({
    *  room, and kept on screen sideways (a menu in a small terminal pane, TerminalPanes.tsx). */
   float?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** A class for the panel, for a menu laid out on its own (the account menu). */
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -139,7 +142,7 @@ export function Menu({
         <div
           ref={panel}
           id={id}
-          className={`menu-panel menu-${align}${placement === "up" ? " menu-up" : ""}${float ? " menu-float" : ""}`}
+          className={`menu-panel menu-${align}${placement === "up" ? " menu-up" : ""}${float ? " menu-float" : ""}${className ? ` ${className}` : ""}`}
           role="group"
           aria-label={label}
         >

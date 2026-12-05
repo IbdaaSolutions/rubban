@@ -108,7 +108,7 @@ export function UpdatesSection() {
   const age = readAt === null || checkedAt === null ? null : relativeAge(Math.max(0, (checkedAt - readAt) / 1000), i18n.language);
 
   return (
-    <section ref={ref} id={UPDATES_ANCHOR} className="settings-section server-section" aria-labelledby={`${id}-title`}>
+    <section ref={ref} id={UPDATES_ANCHOR} tabIndex={-1} className="settings-section server-section" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} className="wizard-subtitle">
         {t("updates.title")}
       </h2>

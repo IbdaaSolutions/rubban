@@ -6,6 +6,8 @@ import { UserName } from "../components/LockMark";
 import { countOptions, formatCount } from "../components/numbers";
 import { messageTime } from "../components/time";
 import { BriefEditor } from "./BriefEditor";
+import { LeadAddChoice } from "./LeadAddChoice";
+import { SettingsFrame } from "../components/SettingsFrame";
 import { BackLink } from "../components/BackLink";
 import { Ltr } from "../components/Ltr";
 import { Confirm, refusalText } from "./ConversationActions";
@@ -24,6 +26,21 @@ import { go, href, projectHref } from "./router";
 const RANGE = { days: [1, 3650], messages: [50, 20000] } as const;
 
 type Saved = "saved" | null;
+
+/** The page's sections, in order, for the section list: each card's id and its title's key. */
+const SECTIONS = [
+  { anchor: "agents", title: "agents.title" },
+  { anchor: "retention", title: "settings_project.retention" },
+  { anchor: "board-start", title: "settings_project.board_start" },
+  { anchor: "remote-control", title: "settings_project.remote_control" },
+  { anchor: "cost", title: "settings_project.show_cost" },
+  { anchor: "conversations", title: "settings_project.conversations" },
+  { anchor: "tools", title: "settings_project.tools" },
+  { anchor: "presets", title: "presets.title" },
+  { anchor: "brief", title: "brief.title" },
+  { anchor: "members", title: "settings_project.members" },
+  { anchor: "lifecycle", title: "project_life.title" },
+] as const;
 
 export function ProjectSettings({ project }: { project: string }) {
   const { t } = useTranslation();
@@ -49,52 +66,51 @@ export function ProjectSettings({ project }: { project: string }) {
   }, [project, t]);
 
   return (
-    <section className="thread settings" aria-labelledby="settings-title">
-      <header className="thread-head">
+    <SettingsFrame
+      titleId="settings-title"
+      title={t("settings_project.title")}
+      back={
         <BackLink href={projectHref(project)}>
           <Ltr value={project} />
         </BackLink>
-        <div className="thread-title-block">
-          <h1 id="settings-title" className="thread-title">
-            {t("settings_project.title")}
-          </h1>
-        </div>
-      </header>
-      <div className="history-body settings-body">
-        {failed && (
+      }
+      sections={detail === null ? undefined : SECTIONS}
+      head={
+        failed && (
           <p className="thread-result" role="alert">
             {failed}
           </p>
-        )}
-        {detail === null ? (
-          !failed && <p className="empty">{t("board.loading")}</p>
-        ) : (
-          <>
-            <section className="panel panel-wide settings-section" aria-labelledby="settings-agents-h">
-              <h2 id="settings-agents-h" className="sheet-title">
-                {t("agents.title")}
-              </h2>
-              <p className="thread-record-note">{t("agents.settings_note")}</p>
-              <div className="action-buttons">
-                <a className="button" href={href({ name: "manage_agents", project })}>
-                  {t("agents.open")}
-                </a>
-              </div>
-            </section>
-            <Retention project={project} detail={detail} onSaved={setDetail} />
-            <BoardStart project={project} detail={detail} onSaved={setDetail} />
-            <RemoteControl project={project} detail={detail} onSaved={setDetail} />
-            <ShowCost project={project} detail={detail} onSaved={setDetail} />
-            <Conversations project={project} detail={detail} onSaved={setDetail} />
-            <ToolSwitches project={project} detail={detail} onSaved={setDetail} />
-            <Presets project={project} presets={presets} onSaved={setPresets} />
-            <BriefEditor project={project} />
-            <Members project={project} detail={detail} onSaved={setDetail} />
-            <Lifecycle project={project} />
-          </>
-        )}
-      </div>
-    </section>
+        )
+      }
+    >
+      {detail === null ? (
+        !failed && <p className="empty">{t("board.loading")}</p>
+      ) : (
+        <>
+          <section id="agents" tabIndex={-1} className="panel panel-wide settings-section frame-card" aria-labelledby="settings-agents-h">
+            <h2 id="settings-agents-h" className="sheet-title">
+              {t("agents.title")}
+            </h2>
+            <p className="thread-record-note">{t("agents.settings_note")}</p>
+            <div className="action-buttons">
+              <a className="button" href={href({ name: "manage_agents", project })}>
+                {t("agents.open")}
+              </a>
+            </div>
+          </section>
+          <Retention project={project} detail={detail} onSaved={setDetail} />
+          <BoardStart project={project} detail={detail} onSaved={setDetail} />
+          <RemoteControl project={project} detail={detail} onSaved={setDetail} />
+          <ShowCost project={project} detail={detail} onSaved={setDetail} />
+          <Conversations project={project} detail={detail} onSaved={setDetail} />
+          <ToolSwitches project={project} detail={detail} onSaved={setDetail} />
+          <Presets project={project} presets={presets} onSaved={setPresets} />
+          <BriefEditor project={project} anchor="brief" />
+          <Members project={project} detail={detail} onSaved={setDetail} />
+          <Lifecycle project={project} />
+        </>
+      )}
+    </SettingsFrame>
   );
 }
 
@@ -134,7 +150,7 @@ function Retention({ project, detail, onSaved }: { project: string; detail: Proj
   };
   return (
     <form
-      className="panel panel-wide settings-section"
+      id="retention" tabIndex={-1} className="panel panel-wide settings-section frame-card"
       aria-labelledby={`${daysId}-h`}
       onSubmit={(e) => {
         e.preventDefault();
@@ -198,7 +214,7 @@ function BoardStart({ project, detail, onSaved }: { project: string; detail: Pro
     }
   };
   return (
-    <section className="panel panel-wide settings-section" aria-labelledby={`${id}-h`}>
+    <section id="board-start" tabIndex={-1} className="panel panel-wide settings-section frame-card" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`} className="sheet-title">
         {t("settings_project.board_start")}
       </h2>
@@ -243,7 +259,7 @@ function RemoteControl({ project, detail, onSaved }: { project: string; detail: 
     }
   };
   return (
-    <section className="panel panel-wide settings-section" aria-labelledby={`${id}-h`}>
+    <section id="remote-control" tabIndex={-1} className="panel panel-wide settings-section frame-card" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`} className="sheet-title">
         {t("settings_project.remote_control")}
       </h2>
@@ -283,7 +299,7 @@ function ShowCost({ project, detail, onSaved }: { project: string; detail: Proje
     }
   };
   return (
-    <section className="panel panel-wide settings-section" aria-labelledby={`${id}-h`}>
+    <section id="cost" tabIndex={-1} className="panel panel-wide settings-section frame-card" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`} className="sheet-title">
         {t("settings_project.show_cost")}
       </h2>
@@ -318,7 +334,7 @@ function Conversations({ project, detail, onSaved }: { project: string; detail: 
   const autoKnown = known.auto_close_days ?? null;
   const [days, setDays] = useState(String(autoKnown ?? AUTO_CLOSE_DEFAULT));
   const id = useId();
-  const save = async (change: { lead_may_add_agents?: boolean; folder_limit?: number; auto_close_days?: number | null }) => {
+  const save = async (change: { lead_may_add_agents?: boolean | null; folder_limit?: number; auto_close_days?: number | null }) => {
     setSaved(null);
     setFailed(null);
     try {
@@ -338,20 +354,16 @@ function Conversations({ project, detail, onSaved }: { project: string; detail: 
   const d = Number(days);
   const daysOk = Number.isInteger(d) && d >= 1 && d <= 365;
   return (
-    <section className="panel panel-wide settings-section" aria-labelledby={`${id}-h`}>
+    <section id="conversations" tabIndex={-1} className="panel panel-wide settings-section frame-card" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`} className="sheet-title">
         {t("settings_project.conversations")}
       </h2>
-      <label className="filter-toggle" htmlFor={`${id}-lead`}>
-        <input
-          id={`${id}-lead`}
-          type="checkbox"
-          checked={known.lead_may_add_agents}
-          aria-describedby={`${id}-lead-note`}
-          onChange={(e) => void save({ lead_may_add_agents: e.target.checked })}
-        />
-        <span>{t("settings_project.lead_may_add")}</span>
-      </label>
+      <LeadAddChoice
+        value={known.lead_may_add_agents}
+        server={detail.server_lead_may_add_agents}
+        describedBy={`${id}-lead-note`}
+        onChange={(v) => void save({ lead_may_add_agents: v })}
+      />
       <p id={`${id}-lead-note`} className="thread-record-note">
         {t("settings_project.lead_may_add_note")}
       </p>
@@ -481,7 +493,7 @@ export function ToolSwitches({ project, detail, onSaved }: { project: string; de
   };
 
   return (
-    <section className="panel panel-wide settings-section" aria-labelledby={`${id}-h`}>
+    <section id="tools" tabIndex={-1} className="panel panel-wide settings-section frame-card" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`} className="sheet-title">
         {t("settings_project.tools")}
       </h2>
@@ -535,8 +547,11 @@ export function ToolSwitches({ project, detail, onSaved }: { project: string; de
 /** The project's newest settings changes, as the service recorded them: what, to what, who, when. */
 function SettingsChanges({ changes }: { changes: SettingsChange[] }) {
   const { t, i18n } = useTranslation();
-  const value = (v: unknown) =>
-    typeof v === "boolean" ? (
+  const value = (key: string, v: unknown) =>
+    // "As the server says" is saved as no value of the project's own: said so, not "unknown".
+    v === null && key === "tickets.lead_may_add_agents" ? (
+      t("lead_add.follow_server")
+    ) : typeof v === "boolean" ? (
       t(v ? "settings_project.change_on" : "settings_project.change_off")
     ) : typeof v === "number" ? (
       formatCount(v, i18n.language)
@@ -561,7 +576,7 @@ function SettingsChanges({ changes }: { changes: SettingsChange[] }) {
           <tr key={`${c.at}-${c.key}-${i}`}>
             {/* A setting the board has no words for is shown by its own name, as an LTR code. */}
             <td>{i18n.exists(changeKey(c.key)) ? t(changeKey(c.key)) : <Ltr value={c.key} />}</td>
-            <td>{typeof c.value === "object" && c.value !== null && changeSubject(c.value) !== null ? <Ltr value={changeSubject(c.value) ?? ""} /> : value(c.value)}</td>
+            <td>{typeof c.value === "object" && c.value !== null && changeSubject(c.value) !== null ? <Ltr value={changeSubject(c.value) ?? ""} /> : value(c.key, c.value)}</td>
             <td>
               <UserName name={c.user} removed={c.user_removed} />
             </td>
@@ -594,7 +609,7 @@ function Presets({ project, presets, onSaved }: { project: string; presets: Pres
     }
   };
   return (
-    <section className="panel panel-wide settings-section" aria-labelledby={`${id}-h`}>
+    <section id="presets" tabIndex={-1} className="panel panel-wide settings-section frame-card" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`} className="sheet-title">
         {t("presets.title")}
       </h2>
@@ -789,7 +804,7 @@ function Members({ project, detail, onSaved }: { project: string; detail: Projec
     }
   };
   return (
-    <section className="panel panel-wide settings-section" aria-labelledby={`${id}-h`}>
+    <section id="members" tabIndex={-1} className="panel panel-wide settings-section frame-card" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`} className="sheet-title">
         {t("settings_project.members")}
       </h2>
@@ -883,7 +898,7 @@ function Lifecycle({ project }: { project: string }) {
     }
   };
   return (
-    <section className="panel panel-wide settings-section settings-danger" aria-labelledby={`${id}-h`}>
+    <section id="lifecycle" tabIndex={-1} className="panel panel-wide settings-section frame-card settings-danger" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`} className="sheet-title">
         {t("project_life.title")}
       </h2>

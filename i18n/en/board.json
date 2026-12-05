@@ -104,7 +104,8 @@
     "menu_workspace": "Workspace",
     "terminal_window": "Terminal window",
     "terminal_opacity": "Opacity",
-    "terminal_opacity_note": "For the Overlay and Floating terminal, on this device. Lower lets the board show through."
+    "terminal_opacity_note": "For the Overlay and Floating terminal, on this device. Lower lets the board show through.",
+    "nav_label": "Sections of this page"
   },
   "users": {
     "title": "Users",
@@ -1130,7 +1131,7 @@
     },
     "conversations": "Conversations",
     "lead_may_add": "Lead may add agents without asking",
-    "lead_may_add_note": "Off: each time the Lead asks for an agent, the request waits for you in Needs you. Each conversation may say otherwise. It only starts agents and never answers their prompts.",
+    "lead_may_add_note": "As the server says: the default chosen in Server settings. Each conversation may say otherwise. It only starts agents and never answers their prompts.",
     "folder_limit": "Running threads per folder (1–8)",
     "folder_limit_note": "How many threads may run in one folder at once, across conversations. A start beyond it is refused, naming the threads that hold the folder.",
     "change_from": "From",
@@ -1912,7 +1913,13 @@
     "state_project_on": "Now: the Lead may add agents (the project's setting)",
     "state_project_off": "Now: the Lead asks you first (the project's setting)",
     "state_on": "Now: the Lead may add agents (set for this conversation)",
-    "state_off": "Now: the Lead asks you first (set for this conversation)"
+    "state_off": "Now: the Lead asks you first (set for this conversation)",
+    "legend": "When the Lead asks for another agent",
+    "follow_server": "As the server says",
+    "server_now_on": "The server's setting is on now: the Lead adds agents without asking.",
+    "server_now_off": "The server's setting is off now: the Lead asks you first.",
+    "state_server_on": "Now: the Lead may add agents (the server's setting)",
+    "state_server_off": "Now: the Lead asks you first (the server's setting)"
   },
   "pane": {
     "open_conversations": "Open conversations",
@@ -2161,6 +2168,12 @@
       "require_https_hint": "Refuse a request through a trusted proxy that doesn't say it arrived over HTTPS.",
       "save": "Save access",
       "would_lock_out": "With these settings the server would stop answering this page at once: your connection would no longer pass its checks (Proxied only, Require HTTPS from proxies, or Public address). You can still open the board directly on this computer and change it back there; for Proxied only, {{command}} on this computer undoes it too."
+    },
+    "agents": {
+      "title": "Bringing in agents",
+      "note": "The default for every project that does not choose its own. A project's own setting, and then a conversation's, come first. A change applies at once.",
+      "lead_may_add_hint": "When the Lead asks for another agent, it joins at once instead of waiting for you in Needs you. An agent busy in another conversation still waits for you.",
+      "save": "Save"
     },
     "peers": {
       "title": "Connections",

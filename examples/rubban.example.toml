@@ -36,6 +36,11 @@ port = 8420
 # Peers that are always refused (single IP addresses, not networks).
 # blocked = ["198.51.100.7"]
 
+# The default for every project that does not set its own (a project's, then a conversation's,
+# setting wins). Also on the board's Server settings page and `rub server lead-may-add-agents on`.
+# [tickets]
+# lead_may_add_agents = false   # true: the lead brings agents in without asking you first
+
 [session]
 lifetime_hours = 720
 

@@ -151,9 +151,11 @@ def project_set(
         fail(Exit.USAGE, "cli:project.auto_close_both")
     if auto_close_days is not None and not 1 <= auto_close_days <= 365:
         fail(Exit.USAGE, "cli:project.auto_close_range")
-    for value in (board_start, remote_control, lead_may_add_agents):
+    for value in (board_start, remote_control):
         if value not in (None, "on", "off"):
             fail(Exit.USAGE, "cli:project.bad_on_off", value=value)
+    if lead_may_add_agents not in (None, "on", "off", "server"):
+        fail(Exit.USAGE, "cli:project.bad_on_off_server", value=lead_may_add_agents)
     if lead_remote_control not in (None, "on", "off", "project"):
         fail(Exit.USAGE, "cli:project.bad_on_off_project", value=lead_remote_control)
     locs = locations()
@@ -179,7 +181,9 @@ def project_set(
         if ticket_prefix is not None:
             tickets_cfg["prefix"] = ticket_prefix
         if lead_may_add_agents is not None:
-            tickets_cfg["lead_may_add_agents"] = lead_may_add_agents == "on"
+            tickets_cfg["lead_may_add_agents"] = {"on": True, "off": False, "server": None}[
+                lead_may_add_agents
+            ]
         if folder_limit is not None:
             tickets_cfg["folder_limit"] = folder_limit
         if auto_close_days is not None or auto_close_off:

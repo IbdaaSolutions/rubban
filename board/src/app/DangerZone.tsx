@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import i18next from "i18next";
 
 import { api, ApiError } from "../api";
+import { SettingsFrame } from "../components/SettingsFrame";
 import { BackLink } from "../components/BackLink";
 import { Ltr, slot, withIslands } from "../components/Ltr";
 import { countOptions } from "../components/numbers";
@@ -26,20 +27,22 @@ export function DangerZone() {
   // A reset cut short, as the service found it at its last start (R11): said here, where resets are.
   const after = reset?.phase && !RESET_UNDER_WAY.has(reset.phase) ? reset.phase : null;
   return (
-    <section className="page" aria-labelledby="danger-title">
-      <BackLink />
-      <div className="panel panel-wide danger-page">
-        <h1 id="danger-title">{t("danger.title")}</h1>
-        <p>{t("danger.note")}</p>
-        {after && (
+    <SettingsFrame
+      titleId="danger-title"
+      title={t("danger.title")}
+      lede={t("danger.note")}
+      back={<BackLink />}
+      head={
+        after && (
           <p className="thread-result" role="status">
             {t(`reset_state.after_start.${after}`, { defaultValue: t("display.unknown") })}
           </p>
-        )}
-        <DangerAction action="purge" />
-        <DangerAction action="reset" />
-      </div>
-    </section>
+        )
+      }
+    >
+      <DangerAction action="purge" />
+      <DangerAction action="reset" />
+    </SettingsFrame>
   );
 }
 
@@ -90,7 +93,7 @@ function DangerAction({ action }: { action: Action }) {
   const titleId = `${id}-title`;
   const resultId = `${id}-result`;
   return (
-    <section className="settings-section settings-danger danger-action" aria-labelledby={titleId}>
+    <section className="settings-section settings-danger danger-action frame-card" aria-labelledby={titleId}>
       <h2 id={titleId}>{t(`danger.${action}.title`)}</h2>
       <h3 className="danger-sub">{t("danger.deletes")}</h3>
       <p>{t(`danger.${action}.deletes`)}</p>

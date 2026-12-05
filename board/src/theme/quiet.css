@@ -1326,6 +1326,112 @@
   color: var(--ink);
 }
 
+/* The account menu (and its sheet on a phone): a list, not a stack of buttons. Places are plain
+   rows that light up under the pointer, the page you are on marked; every label, caption, reading
+   and fact starts on the same line as the labels, after the icons' column. */
+:is(.account-menu, .account-sheet-body) {
+  --menu-text-start: calc(var(--space-3) + 18px + var(--space-2));
+  gap: 0;
+}
+
+.menu-panel.account-menu {
+  inline-size: max(100%, 21rem);
+  padding: var(--space-2);
+}
+
+:is(.account-menu, .account-sheet-body) .menu-title {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+}
+
+:is(.account-menu, .account-sheet-body) .menu-item {
+  margin: 0;
+  background: none;
+}
+
+.account-menu .menu-item {
+  min-block-size: 2.25rem;
+}
+
+:is(.account-menu, .account-sheet-body) .menu-item:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--sunk);
+}
+
+:is(.account-menu, .account-sheet-body) .menu-item[aria-current="page"] {
+  background: var(--sunk);
+  font-weight: 600;
+  box-shadow: inset var(--rule) 0 0 var(--accent);
+}
+
+:is(.account-menu, .account-sheet-body) .menu-item[aria-current="page"]:dir(rtl) {
+  box-shadow: inset calc(-1 * var(--rule)) 0 0 var(--accent);
+}
+
+:is(.account-menu, .account-sheet-body) .menu-rule {
+  margin-block: var(--space-2);
+}
+
+:is(.account-menu, .account-sheet-body) .menu-heading {
+  padding: var(--space-1) var(--space-3);
+}
+
+/* Plan use: label, meter, percent and reset time in columns, under the labels above. */
+:is(.account-menu, .account-sheet-body) .plan {
+  display: grid;
+  grid-template-columns: auto auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding-block: var(--space-1) var(--space-2);
+  padding-inline: var(--menu-text-start) var(--space-3);
+  color: var(--ink-soft);
+}
+
+:is(.account-menu, .account-sheet-body) .plan-w {
+  display: contents;
+}
+
+/* A window with fewer cells (unknown, past, no reset time) still starts its own row. */
+:is(.account-menu, .account-sheet-body) .plan-w > :first-child {
+  grid-column-start: 1;
+}
+
+.account-menu .plan-w > :last-child {
+  white-space: nowrap;
+}
+
+/* Language: its name and the choice on one row. */
+:is(.account-menu, .account-sheet-body) > label.field {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-inline: var(--menu-text-start) var(--space-3);
+  font-weight: 400;
+}
+
+:is(.account-menu, .account-sheet-body) > label.field > .select {
+  inline-size: auto;
+  min-inline-size: 8rem;
+}
+
+:is(.account-menu, .account-sheet-body) .menu-entry {
+  align-items: flex-start;
+  margin-block-start: var(--space-1);
+  padding-block: var(--space-2);
+  text-align: start;
+}
+
+:is(.account-menu, .account-sheet-body) .menu-entry > .entry-note {
+  padding-inline-start: 0;
+  font-size: var(--text-xs);
+  color: var(--ink-soft);
+}
+
+:is(.account-menu, .account-sheet-body) .menu-facts {
+  padding-block: var(--space-1);
+  padding-inline: var(--menu-text-start) var(--space-3);
+}
+
 /* A conversation and, under it, the agents in it. */
 .side-conversation-group {
   margin-block-end: var(--space-1);

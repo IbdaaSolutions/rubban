@@ -148,18 +148,21 @@ def state(
         },
         "trusted_proxies": list(svc.trusted_proxies),
         "blocked": list(svc.access.blocked),
+        "tickets": {"lead_may_add_agents": svc.tickets.lead_may_add_agents},
         "you": you,
         "peers": peers,
     }
 
 
 def apply(board: Board, service: cfg.Service) -> None:
-    """Saved settings take effect now: trust, origins and access (never listening, which is
-    what this process bound), then open WebSockets the new settings refuse are closed."""
+    """Saved settings take effect now: trust, origins, access and the projects' default for
+    "Lead may add agents" (never listening, which is what this process bound), then open
+    WebSockets the new settings refuse are closed."""
     board.service = board.service.model_copy(update={
         "trusted_proxies": service.trusted_proxies,
         "allowed_origins": service.allowed_origins,
         "access": service.access,
+        "tickets": service.tickets,  # the projects' default for "Lead may add agents"
     })  # fmt: skip
     if board.access is not None:
         board.access.recheck()
@@ -376,6 +379,21 @@ def mount(app: FastAPI, board: Board) -> None:
             return error(409, "would_lock_out")
         failed = await save(s, f"listen {host} port {port}",
                             lambda doc: service_file.set_listen(doc, host, port))  # fmt: skip
+        return failed or await reply(request)
+
+    @app.put("/api/v1/server/tickets")
+    async def server_tickets(request: Request) -> JSONResponse:
+        """The default for projects that do not set their own: whether the lead may bring
+        agents in without asking. Applies at once; it only starts agents."""
+        got = await checked(request)
+        if isinstance(got, JSONResponse):
+            return got
+        s, body = got
+        value = body.get("lead_may_add_agents")
+        if not isinstance(value, bool):
+            return error(400, "bad_request")
+        failed = await save(s, f"tickets lead_may_add_agents={value!r}",
+                            lambda doc: service_file.set_tickets(doc, value))  # fmt: skip
         return failed or await reply(request)
 
     @app.post("/api/v1/server/restart")
