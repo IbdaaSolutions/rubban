@@ -44,6 +44,8 @@ const ASIDE: &str = ".Rubban Rust.app.failed";
 const WAIT: Duration = Duration::from_secs(60);
 /// How much longer a just-installed server may take to start after a restart's own wait.
 const FIRST_START_WAIT: Duration = Duration::from_secs(45);
+/// The steps of finishing an update in the new version, as the window shows them.
+pub const FINISH_STEPS: [&str; 3] = ["desktop.updating_step_quit", "desktop.updating_step_server", "desktop.updating_step_board"];
 /// Files in the work folder that clearing downloads must leave alone.
 pub const INSTALL_MARKER: &str = "installing.json";
 
@@ -659,6 +661,7 @@ pub fn finish_update(ctx: Arc<Ctx>) {
         }
         // Before the board is first shown (same Init handler, next line there): it waits on this.
         ctx.finishing.store(true, Ordering::SeqCst);
+        ctx.send(UserEvent::Updating(0));
         std::thread::spawn(move || {
             let until = Instant::now() + Duration::from_secs(30);
             while pid_alive(old_pid) && Instant::now() < until {
@@ -671,9 +674,11 @@ pub fn finish_update(ctx: Arc<Ctx>) {
             // The old version of this app's own server (the user chose Install) is stopped before
             // the previous copy goes: it runs from inside that copy, and deleting its files under
             // it gets it killed (MEASURED: launchd "last exit reason = OS_REASON_CODESIGNING").
+            ctx.send(UserEvent::Updating(1));
             if server::ours_at_version(&ctx.locs, &from) {
                 restart_new_server(&ctx);
             }
+            ctx.send(UserEvent::Updating(2)); // the board follows once `finishing` is cleared
             if let Some(app) = bundle()
                 && let Some(folder) = app.parent()
             {

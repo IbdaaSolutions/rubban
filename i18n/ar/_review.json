@@ -12928,6 +12928,30 @@
         "note": "Disabled status line while a menu action runs. New (015). Unconfirmed."
       },
       {
+        "key": "cli:desktop.updating_title",
+        "ar": "يُكمل ربّان التحديث إلى الإصدار {{version}}",
+        "en": "Finishing the update to {{version}}",
+        "note": "Window page title while the new version finishes an in-app update. New. Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updating_step_quit",
+        "ar": "بانتظار أن يُغلق الإصدار السابق",
+        "en": "Waiting for the previous version to close",
+        "note": "Update finishing, step 1 of 3. New. Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updating_step_server",
+        "ar": "يُعاد تشغيل الخادم",
+        "en": "Restarting the server",
+        "note": "Update finishing, step 2 of 3. New. Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updating_step_board",
+        "ar": "تُفتح اللوحة",
+        "en": "Opening the board",
+        "note": "Update finishing, step 3 of 3. New. Unconfirmed."
+      },
+      {
         "key": "cli:desktop.status_unknown",
         "ar": "الخادم يعمل، وعنوانه غير معروف",
         "en": "Server running, address unknown",

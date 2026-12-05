@@ -42,6 +42,9 @@ pub enum UserEvent {
     ShowWindow,
     /// A plain page in the window holding the text of this message key.
     Page(&'static str),
+    /// Finishing an in-app update: the step under way, 0..`updater::FINISH_STEPS`.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Updating(usize),
     /// The board at `url` + `path`, unless the window already shows it and no path is asked.
     Board { url: String, path: String },
     Tell(String),
@@ -608,7 +611,7 @@ impl Ctx {
         self.send(UserEvent::ShowWindow);
         if self.finishing.load(Ordering::SeqCst) {
             // An update finishing: its restart comes first (the old server would be "foreign").
-            self.send(UserEvent::Page("desktop.status_working"));
+            // The finishing steps draw their own progress page meanwhile.
             let deadline = Instant::now() + FINISH_WAIT;
             while self.finishing.load(Ordering::SeqCst) && Instant::now() < deadline && !self.stop.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(200));
