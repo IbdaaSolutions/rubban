@@ -61,14 +61,15 @@ def public_state(st: updates.State | None) -> dict[str, object] | None:
         "can_install": st.can_install,
         "offered": None if o is None else {
             "version": o.version, "prerelease": o.prerelease, "notes_url": o.notes_url,
-            "file_name": o.file_name,
+            "file_name": o.file_name, "notes": o.notes, "notes_cut": o.notes_cut,
         },
         "pending": None if p is None else {
             "version": p.version, "verified": p.verified, "signed_by_team": p.signed_by_team,
         },
         "install": None if st.install is None else {
             "state": st.install.state, "reason": st.install.reason,
-            "version": st.install.version,
+            "version": st.install.version, "step": st.install.step,
+            "done": st.install.done, "total": st.install.total,
         },
     }  # fmt: skip
 

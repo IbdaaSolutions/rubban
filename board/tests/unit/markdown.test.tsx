@@ -15,6 +15,7 @@ import { ProgressLine } from "../../src/components/ProgressLine";
 import { Messages, titleProposal } from "../../src/app/Messages";
 import { Report } from "../../src/app/Usage";
 import { Markdown, safeUrl } from "../../src/components/Markdown";
+import { ReleaseNotes } from "../../src/app/ReleaseNotes";
 import { INTERPOLATION } from "../../src/i18n";
 
 // 004: agent replies read as written (US5; research P2, P5.6, P5.9), progress while an agent
@@ -486,3 +487,26 @@ test("Open on this computer only when the service says this browser is local", a
   const open = (fetchMock.mock.calls as unknown as [string, RequestInit][]).find(([u]) => u === "/api/v1/files/open");
   expect(JSON.parse(String(open?.[1].body))).toEqual({ conversation: "c1", path: "content/reel/final.mp4" });
 });
+
+// 018 US2: an offered release's notes in the overlay, through the same renderer, with the link to
+// its release page; none, and cut, say so.
+test("release notes show rendered, with the release page link", () => {
+  const page = "https://github.com/IbdaaSolutions/rubban/releases/tag/v0.1.7";
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+  const notes = "## Features\n\n* **Progress** <script>alert(1)</script> ![x](https://example.invalid/x.png)";
+  const { unmount } = render(<ReleaseNotes offer={{ version: "0.1.7", notes_url: page, notes, notes_cut: true }} onClose={() => {}} />);
+  const dialog = screen.getByRole("dialog", { name: "Release notes for Rubban 0.1.7" });
+  expect(dialog.querySelector("h2.bottom-sheet-title")).not.toBeNull();
+  expect(screen.getByRole("heading", { name: "Features" })).toBeTruthy();
+  expect(dialog.querySelector("script, img")).toBeNull(); // HTML stays text, images never load
+  expect(screen.getByText(en_("updates.notes_cut"))).toBeTruthy();
+  expect(screen.getByRole("link", { name: en_("updates.notes_open_github") }).getAttribute("href")).toBe(page);
+  unmount();
+  render(<ReleaseNotes offer={{ version: "0.1.7", notes_url: "https://example.invalid/", notes: null }} onClose={() => {}} />);
+  expect(screen.getByText(en_("updates.notes_none"))).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull(); // not the project's release page: no link out
+});
+
+function en_(key: string): string {
+  return key.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], en) as string;
+}

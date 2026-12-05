@@ -99,6 +99,17 @@ sent. Once checks are on, it checks when the app starts and then once a day.
 **Who can do what.** Anyone signed in to the board sees that an update exists. Only users with
 Server settings rights change the settings or install.
 
+**Release notes.** **Release notes**, in the board's update notice or in Server settings, opens
+the offered release's notes in an overlay, with **Open on GitHub** for its release page. The notes
+arrive with the check itself, so nothing more is sent. They are shown as written: links to other
+sites work, but no HTML runs and no image is loaded. Up to 32 KB is kept, and longer notes say
+the rest is on the release page. (Added by the 018 branch: [specs/018-update-progress-notes/](../specs/018-update-progress-notes/).)
+
+**Progress (Rust Mac app).** While an update downloads, Server settings shows a bar with the
+percent and the size, then the step it is on: checking, unpacking, checking the signature,
+putting it in place and restarting. The board's update notice and the menu's **Updates** item
+show the percent too.
+
 **What Install does (Rust Mac app).**
 
 1. It downloads the file and checks it against `SHA256SUMS` and against the digest GitHub shows

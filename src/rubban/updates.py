@@ -44,6 +44,17 @@ MAX_FILE_BYTES = 300 * 1024 * 1024
 USER_AGENT = "rubban"
 CHECK_TIMEOUT = 10.0  # seconds
 SUMS_FILE = "SHA256SUMS"
+MAX_NOTES_BYTES = 32 * 1024  # 018 FR-004: the most of a release's notes kept
+
+
+def cut_notes(notes: str) -> tuple[str, bool]:
+    """``notes`` cut to MAX_NOTES_BYTES of UTF-8 at a character boundary, and whether it was."""
+    raw = notes.encode()
+    if len(raw) <= MAX_NOTES_BYTES:
+        return notes, False
+    return raw[:MAX_NOTES_BYTES].decode(errors="ignore"), True
+
+
 _MAX_U64 = 2**64 - 1
 _MAX_U32 = 2**32 - 1
 
@@ -218,6 +229,8 @@ class Offer:
     version: str
     prerelease: bool
     notes_url: str
+    notes: str | None = None  # 018: the release's own notes (Markdown), none in 0.1.6 files
+    notes_cut: bool = False
     file_name: str | None = None
     file_url: str | None = None
     file_size: int | None = None
@@ -240,6 +253,10 @@ class InstallResult:
     state: str
     reason: str | None = None
     version: str | None = None  # the version that failed: never retried on its own
+    # 018: the step (download, verify, unpack, check, swap, restart) and bytes while downloading
+    step: str | None = None
+    done: int | None = None
+    total: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -305,6 +322,8 @@ def _offer_from(v: object) -> Offer | None:
         version=_req(o, "version", str),
         prerelease=_req(o, "prerelease", bool),
         notes_url=_req(o, "notes_url", str),
+        notes=_opt(o, "notes", str),
+        notes_cut=_req(o, "notes_cut", bool) if "notes_cut" in o else False,
         file_name=_opt(o, "file_name", str),
         file_url=_opt(o, "file_url", str),
         file_size=_opt(o, "file_size", int),
@@ -330,7 +349,12 @@ def _install_from(v: object) -> InstallResult | None:
         return None
     o = _obj(v)
     return InstallResult(
-        state=_req(o, "state", str), reason=_opt(o, "reason", str), version=_opt(o, "version", str)
+        state=_req(o, "state", str),
+        reason=_opt(o, "reason", str),
+        version=_opt(o, "version", str),
+        step=_opt(o, "step", str),
+        done=_opt(o, "done", int),
+        total=_opt(o, "total", int),
     )
 
 
@@ -551,6 +575,7 @@ class Release:
     prerelease: bool
     notes_url: str
     assets: tuple[Asset, ...] = field(default_factory=tuple)
+    notes: str | None = None
 
     @classmethod
     def from_api(cls, v: object) -> Release | None:
@@ -581,9 +606,15 @@ class Release:
                 prerelease=_req(o, "prerelease", bool),
                 notes_url=_req(o, "html_url", str),
                 assets=tuple(assets),
+                notes=_notes_of(o.get("body")),
             )
         except _Bad:
             return None
+
+
+def _notes_of(body: object) -> str | None:
+    """The release's notes; none when empty (an answer with invalid text is refused before)."""
+    return body if isinstance(body, str) and body.strip() else None
 
 
 def _usable_asset(r: Release, name: str, version: str) -> Asset | None:
@@ -624,10 +655,13 @@ def choose(
             own = _usable_asset(r, name, text)
             if own is None:
                 continue
+        notes, cut = cut_notes(r.notes) if r.notes is not None else (None, False)
         offer = Offer(
             version=text,
             prerelease=r.prerelease,
             notes_url=r.notes_url,
+            notes=notes,
+            notes_cut=cut,
             file_name=own.name if own else None,
             file_url=own.url if own else None,
             file_size=own.size if own else None,
@@ -773,7 +807,9 @@ def fetch_releases(channel: Channel) -> list[Release]:
         raise CheckFailed(Failure.NETWORK) from None
     try:
         body: object = json.loads(raw)
-    except ValueError:
+        # A lone surrogate anywhere: refused like the Rust port's JSON reader does.
+        json.dumps(body, ensure_ascii=False).encode()
+    except ValueError:  # UnicodeEncodeError is one
         raise CheckFailed(Failure.BAD_ANSWER) from None
     if isinstance(body, list):
         items = cast(list[object], body)

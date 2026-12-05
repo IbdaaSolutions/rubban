@@ -1035,7 +1035,10 @@
       "rolled_back": "The new version did not start, so Rubban put the previous one back.",
       "install_failed": "The update could not be installed.",
       "menu": "Updates",
-      "none": "No update available"
+      "none": "No update available",
+      "downloading": "Downloading Rubban {{version}}… {{percent}}%",
+      "installing_now": "Installing Rubban {{version}}…",
+      "preparing": "Getting Rubban {{version}} ready…"
     }
   }
 }

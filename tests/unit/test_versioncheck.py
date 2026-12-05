@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import os
 import sys
@@ -482,3 +483,17 @@ def test_the_desktop_app_knows_how_it_was_installed() -> None:  # 017 T016, rese
     assert app_kind(Path(f"/opt/rubban/{site}")) is up.AppKind.PYTHON_DEB
     assert app_kind(Path("/srv/src/rubban/src/rubban/__init__.py")) is up.AppKind.PYTHON_CLONE
     assert app_kind(Path("/opt/rubbanx/rubban/__init__.py")) is up.AppKind.PYTHON_CLONE
+
+
+def test_notes_are_kept_cut_and_optional() -> None:
+    """018 FR-004, as the Rust core's test: cut at a character boundary; 0.1.6 files still read."""
+    r = dataclasses.replace(_rel("v0.1.6", False, _ALL), notes="a" * (up.MAX_NOTES_BYTES - 1) + "é")
+    o = up.choose([r], "0.1.5", up.Settings(), up.AppKind.RUST_MACOS)
+    assert o is not None and o.notes is not None
+    assert (len(o.notes.encode()), o.notes_cut) == (up.MAX_NOTES_BYTES - 1, True)
+    old = {"installed": "0.1.6", "app": "rust-macos", "can_install": True,
+           "offered": {"version": "0.1.7", "prerelease": False, "notes_url": "u"},
+           "install": {"state": "failed", "reason": "download", "version": "0.1.7"}}  # fmt: skip
+    st = up.state_from_json(old)
+    assert st is not None and st.offered is not None and st.install is not None
+    assert (st.offered.notes, st.install.step) == (None, None)
