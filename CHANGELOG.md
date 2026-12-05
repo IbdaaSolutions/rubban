@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.7](https://github.com/IbdaaSolutions/rubban/compare/v0.1.6...v0.1.7) (2026-12-05)
+
+
+### Bug fixes
+
+* pause a viewer's pane before its client leaves, so tmux 3.6 survives ([b2fedec](https://github.com/IbdaaSolutions/rubban/commit/b2fedec59fa5f6bf1af88df1f613184e3561b966))
+* pause a viewer's pane before its client leaves, so tmux 3.6 survives ([f6676f2](https://github.com/IbdaaSolutions/rubban/commit/f6676f26830d322b7e2adfef0e7033707e54101d))
+
 ## [0.1.6](https://github.com/IbdaaSolutions/rubban/compare/v0.1.5...v0.1.6) (2026-12-03)
 
 
