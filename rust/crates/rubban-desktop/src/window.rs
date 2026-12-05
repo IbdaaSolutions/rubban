@@ -106,6 +106,31 @@ pub fn page(locale: &str, text: &str) -> String {
     )
 }
 
+/// The page shown while the new version finishes an in-app update: the version, a bar across
+/// the steps and the step under way (`updater::FINISH_STEPS` message keys).
+fn updating_page(locale: &str, step: usize) -> String {
+    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let keys = crate::updater::FINISH_STEPS;
+    let step = step.min(keys.len() - 1);
+    let title = t(locale, "desktop.updating_title", &[("version", env!("CARGO_PKG_VERSION").into())]);
+    let doing = t(locale, keys[step], &[]);
+    // The bar shows the steps before this one done, and this one under way.
+    let percent = (step * 100 + 50) / keys.len();
+    format!(
+        "<!doctype html><html lang=\"{lang}\" dir=\"{dir}\"><meta charset=\"utf-8\"><body style=\"margin:0;height:100vh;\
+         display:grid;place-items:center;background:#0e1a24;color:#e6eef2;font:15px -apple-system,system-ui,sans-serif\">\
+         <div style=\"display:grid;gap:14px;width:min(420px,80vw)\"><p style=\"margin:0;font-weight:600\">{title}</p>\
+         <div role=\"progressbar\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"{percent}\" aria-label=\"{title}\" \
+         style=\"height:6px;border-radius:3px;background:#22384a;overflow:hidden\">\
+         <div style=\"height:100%;width:{percent}%;background:#2f7d95;transition:width .4s\"></div></div>\
+         <p style=\"margin:0;color:#9fb3c0\">{doing}</p></div></body>",
+        lang = esc(locale),
+        dir = rubban_core::messages::direction(locale),
+        title = esc(&title),
+        doing = esc(&doing),
+    )
+}
+
 /// The page that asks for another computer's board address. It posts `remote:<nonce>:<text>`.
 fn connect_page(locale: &str, value: &str, error: Option<&str>, nonce: &str) -> String {
     let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
@@ -244,6 +269,13 @@ impl AppWindow {
 
     pub fn show_page(&self, key: &str) {
         self.show_text(&t(&self.locale, key, &[]));
+    }
+
+    /// Finishing an in-app update, at `step` (see `updating_page`).
+    pub fn show_updating(&self, step: usize) {
+        self.nonce.borrow_mut().take();
+        self.loaded.set(false);
+        let _ = self.webview.load_html(&updating_page(&self.locale, step));
     }
 
     /// A plain page holding `text`.
