@@ -74,6 +74,36 @@ Pre-1.0 (`bump-minor-pre-major` and `bump-patch-for-minor-pre-major` are both `t
 After 1.0 the usual rules apply: breaking → major, `feat` → minor, `fix` → patch. Write the
 commit's first line for the changelog reader: it becomes the entry.
 
+## Signing the macOS apps
+
+Both macOS apps in a release are signed with a Developer ID and notarised by Apple (D-45), so a
+downloaded copy opens with a double-click. `scripts/macos-sign.sh <app> <zip>` does it after the
+build: it signs every program and library inside the app (hardened runtime, no entitlements),
+then the app, sends the zip to Apple, staples the ticket and writes the zip again. A release
+whose signing or notarisation fails stays a draft.
+
+The workflow reads five repository secrets (Settings → Secrets and variables → Actions). No
+identity, team or key identifier is written in this repository.
+
+| Secret | Holds |
+|---|---|
+| `MACOS_CERT_P12` | base64 of a `.p12` with one "Developer ID Application" certificate and its private key |
+| `MACOS_CERT_PASSWORD` | that file's password |
+| `NOTARY_KEY` | the text of an App Store Connect API key (`.p8`, Developer role is enough) |
+| `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` | that key's ID and the account's issuer ID |
+
+- **Renewing.** The certificate lasts five years. Make a new one, export it and set the two
+  `MACOS_CERT_*` secrets again; apps already released keep working until their certificate ends.
+- **A leaked API key**: revoke it in App Store Connect and set a new one. Nothing released is
+  affected.
+- **A leaked certificate and password**: revoke the certificate. macOS then refuses every app
+  signed with it, so sign and publish the current release again.
+- **A fork** has no secrets, so its release job fails at this step: set your own, or remove the
+  step and publish ad hoc signed apps.
+- **By hand**, with the certificate in your keychain and a profile saved once with
+  `xcrun notarytool store-credentials`:
+  `RUBBAN_SIGN_ID=<identity> RUBBAN_NOTARY_PROFILE=<profile> scripts/macos-sign.sh <app> <zip>`.
+
 ## One-time repository setting
 
 On GitHub: Settings → Actions → General → Workflow permissions → tick **Allow GitHub Actions to

@@ -5,7 +5,7 @@
 # the same job then refreshes rust/Cargo.lock on that branch.
 # Merging that pull request: release-please tags the version and creates a DRAFT release; the
 # macOS and Linux apps and the Rust port's macOS app are built from that tag; only when every
-# build passes are they attached,
+# build passes (the macOS apps signed with the Developer ID and notarised) are they attached,
 # with SHA256SUMS, and the release published. A failure leaves a draft, never a partial release.
 #
 # One-time repository setting: Settings → Actions → General → Workflow permissions →
@@ -75,7 +75,7 @@ jobs:
     needs: release-please
     if: needs.release-please.outputs.created == 'true'
     runs-on: macos-15  # Apple silicon
-    timeout-minutes: 40
+    timeout-minutes: 50
     defaults:
       run:
         working-directory: rust
@@ -96,6 +96,16 @@ jobs:
         run: |
           scripts/build-board.sh
           scripts/make-app.sh
+
+      # After every build step, so nothing that runs third-party code sees the certificate.
+      - name: Sign with the Developer ID, notarise
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: ../scripts/macos-sign.sh "target/dist/Rubban Rust.app" target/dist/Rubban-Rust-macos-arm64.zip
 
       - name: The app's version is the tag's
         env:
@@ -125,7 +135,7 @@ jobs:
           - runner: ubuntu-26.04  # x86-64
             pattern: rubban_*_amd64.deb
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -143,6 +153,16 @@ jobs:
         run: |
           uv sync --frozen
           uv run python scripts/desktop/build.py
+
+      - name: Sign with the Developer ID, notarise
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: scripts/macos-sign.sh build/desktop/Rubban.app dist/Rubban-*-macos-*.zip
 
       - name: The app's version is the tag's
         shell: bash
