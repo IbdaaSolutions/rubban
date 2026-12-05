@@ -924,6 +924,11 @@ impl State {
     }
 
     fn report_size(&mut self, sizes: &SizeRegistry) {
+        // Before the image (or while one is rebuilt) the image's own size frame, sent after its
+        // reset, carries the latest size: a frame now would reach the viewer ahead of that reset.
+        if self.mode != Mode::Live {
+            return;
+        }
         let Some(real) = self.real else { return };
         let mine = self.holds(sizes) && self.size_is_mine();
         let frame = (real.0, real.1, mine);

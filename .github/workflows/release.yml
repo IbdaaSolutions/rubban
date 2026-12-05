@@ -2,7 +2,7 @@
 #
 # Every push to main: release-please opens or updates one release pull request with the next
 # version (from Conventional Commits since the last release) and its CHANGELOG.md entries, and
-# the same job then refreshes rust/Cargo.lock on that branch.
+# the workspace crates' versions in rust/Cargo.lock (release-please-config.json extra-files).
 # Merging that pull request: release-please tags the version and creates a DRAFT release; the
 # macOS and Linux apps and the Rust port's macOS app are built from that tag; only when every
 # build passes are they attached,
@@ -40,36 +40,10 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-          # A pull request opened with the default token starts no workflows, so a protected
-          # main's required checks never run on it. An optional RELEASE_PLEASE_TOKEN secret
-          # (fine-grained: contents and pull requests, read and write) makes CI run there.
+          # CI on a pull request opened with the default token waits for a maintainer's approval.
+          # An optional RELEASE_PLEASE_TOKEN secret (fine-grained: contents and pull requests, read
+          # and write) makes it start on its own.
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
-
-      # release-please moves the version in rust/Cargo.toml but cannot reach the workspace
-      # crates' entries in rust/Cargo.lock. The steps below refresh them on its release branch
-      # in this same job, seconds after the pull request is updated: the Rust app is built with
-      # --locked, so a release tagged with a stale lock would fail its build.
-      - uses: actions/checkout@v7
-        if: steps.rp.outputs.release_created != 'true'
-        with:
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
-
-      - uses: dtolnay/rust-toolchain@1.92
-        if: steps.rp.outputs.release_created != 'true'
-
-      - name: Refresh the workspace crates in rust/Cargo.lock
-        if: steps.rp.outputs.release_created != 'true'
-        env:
-          BRANCH: release-please--branches--main--components--rubban
-        run: |
-          git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null || { echo "no release branch"; exit 0; }
-          git fetch -q origin "$BRANCH" && git switch -q -C "$BRANCH" FETCH_HEAD
-          (cd rust && cargo update --workspace)
-          git diff --quiet rust/Cargo.lock && { echo "Cargo.lock already matches"; exit 0; }
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -qam "chore: refresh Cargo.lock for the release"
-          git push -q origin "$BRANCH"
 
   build-rust:
     needs: release-please
