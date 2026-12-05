@@ -784,6 +784,14 @@ impl TmuxViewer {
         {
             let mut s = self.st();
             s.closed = true;
+            if !s.pane.is_empty() {
+                // Its pane paused first, which drops what is still queued for this client: a
+                // control client that leaves with output queued kills the server (MEASURED, tmux
+                // 3.6 on Linux: "fatal: not enough data"; tmux issue 5905, fixed after 3.8).
+                // Pause, never "off": up to 3.8 "off" keeps the queue, which is that same crash.
+                let line = format!("refresh-client -A '{}:pause'", s.pane);
+                s.write_line(&line, 1, &[]);
+            }
             s.stdin = None; // tmux's input closes once the writer drains
             if let Some(t) = s.timer.take() {
                 t.abort();

@@ -464,6 +464,15 @@ class TmuxViewer:
         self._sizes.closing[self.key] += 1
         try:
             if proc.stdin is not None:
+                if self._pane and not proc.stdin.is_closing():
+                    # Its pane paused first, which drops what is still queued for this client: a
+                    # control client that leaves with output queued kills the server (MEASURED,
+                    # tmux 3.6 on Linux: "fatal: not enough data"; tmux issue 5905, fixed after
+                    # 3.8). Pause, never "off": up to 3.8 "off" keeps the queue, which is that
+                    # same crash. The line runs before the end of input that ends the client.
+                    proc.stdin.write(f"refresh-client -A '{self._pane}:pause'\n".encode())
+                    with contextlib.suppress(ConnectionError, TimeoutError):
+                        await asyncio.wait_for(proc.stdin.drain(), STOP_WAIT)
                 proc.stdin.close()
             for stop in (None, proc.terminate, proc.kill):
                 if stop is not None:
