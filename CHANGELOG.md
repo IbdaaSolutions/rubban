@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.14](https://github.com/IbdaaSolutions/rubban/compare/v0.1.13...v0.1.14) (2026-12-07)
+
+
+### Features
+
+* Appearance settings page, resizable panes and Both, wide conten… ([956aa98](https://github.com/IbdaaSolutions/rubban/commit/956aa98590d46442663794ffdc7f5b50b8e83e4e))
+* Appearance settings page, resizable panes and Both, wide content and code colouring (019) ([ac514d4](https://github.com/IbdaaSolutions/rubban/commit/ac514d4136162d87277571fe3ce47d4075a1b27a))
+
 ## [0.1.13](https://github.com/IbdaaSolutions/rubban/compare/v0.1.12...v0.1.13) (2026-12-05)
 
 
