@@ -39,11 +39,12 @@ test("Arabic mirrors the layout; English does not", async ({ page }) => {
   const rail = layoutOf(page) !== "phone"; // below 768, one screen at a time
   // 011: your own messages sit at the reading end, as in a chat (005 FR-005 had them at the
   // start): the right edge in English, the left in Arabic, inside the log's own padding.
+  // 019: on a wide pane the conversation is one centred column (.messages-list): the end is its end.
   const atEnd = async (rtl: boolean) => {
-    const log = await box("[role=log]");
+    const column = await box("[role=log] .messages-list");
     const mine = await box("[role=log] .message-mine .message-body");
-    const fromEnd = rtl ? mine.x - log.x : log.x + log.width - (mine.x + mine.width);
-    return fromEnd <= 32; // the log's padding and its scroll bar
+    const fromEnd = rtl ? mine.x - column.x : column.x + column.width - (mine.x + mine.width);
+    return fromEnd <= 32; // a little air at the column's edge
   };
   if (rail) {
     await page.goto("/harbour/agents/lead");

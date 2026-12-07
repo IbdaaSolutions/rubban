@@ -708,7 +708,7 @@ wheels = [
 
 [[package]]
 name = "rubban"
-version = "0.1.6"
+version = "0.1.13"
 source = { editable = "." }
 dependencies = [
     { name = "argon2-cffi" },

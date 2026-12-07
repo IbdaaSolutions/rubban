@@ -15,6 +15,7 @@ import { createRoot } from "react-dom/client";
 
 import { App } from "./app/App";
 import { takeSetupSecret } from "./app/setupSecret";
+import { applyDeviceLook } from "./app/deviceLook";
 import { applyTerminalOpacity } from "./app/terminalOpacity";
 import { initI18n } from "./i18n";
 
@@ -22,6 +23,12 @@ import { initI18n } from "./i18n";
 takeSetupSecret();
 // 014: this device's terminal window opacity, before any window can open.
 applyTerminalOpacity();
+// 019: this device's look (width, column, message style, text size, density, motion), before the first paint.
+applyDeviceLook();
+// another tab's choice: its stores reload on the same event (deviceLook.ts), then it is drawn here too
+window.addEventListener("storage", (e) => {
+  if (e.key === null || e.key.startsWith("rubban.look.")) queueMicrotask(applyDeviceLook);
+});
 
 const root = document.getElementById("root");
 if (root) {

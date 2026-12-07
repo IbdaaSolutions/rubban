@@ -105,7 +105,42 @@
     "terminal_window": "Terminal window",
     "terminal_opacity": "Opacity",
     "terminal_opacity_note": "For the Overlay and Floating terminal, on this device. Lower lets the board show through.",
-    "nav_label": "Sections of this page"
+    "nav_label": "Sections of this page",
+    "appearance_lede": "How the board looks for you. Theme, colours, style and effects follow your account; the rest is kept on this device. Every choice applies at once.",
+    "conversation_width": "Conversation width",
+    "conversation_centred": "Centred",
+    "conversation_centred_note": "Messages and the message box in one column in the middle of a wide window. Kept on this device.",
+    "conversation_full": "Full width",
+    "conversation_full_note": "Messages reach the window's edges: yours on one side, the agents' on the other. Kept on this device.",
+    "message_style": "Message style",
+    "messages_bubbles": "Bubbles",
+    "messages_bubbles_note": "Each reply in its own card, as your messages are. Kept on this device.",
+    "messages_plain": "Plain text",
+    "messages_plain_note": "Replies as text on the page; yours keep a light background. Kept on this device.",
+    "text_size": "Text size",
+    "text_size_note": "The whole board's text, larger or smaller; the terminal keeps its own size. Kept on this device.",
+    "text_small": "Small",
+    "text_default": "Default",
+    "text_large": "Large",
+    "text_larger": "Larger",
+    "density": "Density",
+    "density_comfortable": "Comfortable",
+    "density_comfortable_note": "Spacing as it is today.",
+    "density_compact": "Compact",
+    "density_compact_note": "Tighter rows, lists and messages, so more fits on screen. Kept on this device.",
+    "column_width": "Column width",
+    "column_narrow": "Narrow",
+    "column_default": "Default",
+    "column_wide": "Wide",
+    "motion": "Motion",
+    "motion_system": "Follow the system",
+    "motion_system_note": "The board moves unless your system asks for less motion.",
+    "motion_reduce": "Always reduce",
+    "motion_reduce_note": "No transitions or moving effects, whatever the system says. Kept on this device.",
+    "layout": "Layout",
+    "layout_reset": "Reset layout",
+    "layout_reset_note": "Puts the sidebar's width and the split between conversation and terminal back to their defaults on this device.",
+    "layout_reset_done": "Layout reset."
   },
   "users": {
     "title": "Users",
@@ -1315,7 +1350,13 @@
     "not_running": "The session isn't running.",
     "claude_app": "Claude app",
     "view": "Show this session as",
-    "conversation": "Conversation"
+    "conversation": "Conversation",
+    "both": "Both",
+    "both_note": "The conversation and the terminal at once",
+    "both_stack": "Stack them: the conversation above the terminal",
+    "both_side": "Side by side: the conversation beside the terminal",
+    "both_divider": "Resize the conversation and the terminal",
+    "both_value": "Conversation {{share}}"
   },
   "perm": {
     "in_folder": "in {{folder}}",
@@ -1623,7 +1664,9 @@
     "footnotes": "Footnotes",
     "back_to_reference": "Back to reference {{n}}",
     "task_done": "Done",
-    "task_open": "Not done"
+    "task_open": "Not done",
+    "copy_code": "Copy code",
+    "code_copied": "Code copied"
   },
   "workbench": {
     "files": {
@@ -2313,7 +2356,9 @@
     "close": "Close the sidebar",
     "collapse": "Collapse the sidebar",
     "spaces": "Spaces",
-    "overview": "Overview"
+    "overview": "Overview",
+    "resize": "Resize the sidebar",
+    "resize_value": "{{width}} pixels wide"
   },
   "state": {
     "press_label": "{{state}}, {{age}}",

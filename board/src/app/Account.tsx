@@ -7,8 +7,7 @@ import { Menu } from "../components/Menu";
 import { Modal } from "../components/Modal";
 import { countOptions } from "../components/numbers";
 import { locales, setLanguage } from "../i18n";
-import { Appearance } from "./Appearance";
-import { APPEARANCE_EVENT, openAppearance } from "./appearanceStore";
+import { openAppearance } from "./appearanceStore";
 import { Connection, PlanWindows, useAbout, Versions } from "./BoardFacts";
 import { openConsole, useConsoleOffered, useConsoleUnavailable } from "./consoleStore";
 import { useFoldedHead } from "./layout";
@@ -21,15 +20,31 @@ import { applyComic, applyHalo, applyPalette, applyTheme, knownPalette, type Pal
 
 // 016: who is signed in, and every place and setting that had a bar of its own: the sidebar foot's
 // menu (a bottom sheet where the sidebar is a drawer). Language, theme and the rest stay this
-// user's, saved on their account (FR-095, 010). 014: how the board looks is chosen in the Appearance
-// dialog, which this provider holds at every width with the choices and their saving (FR-013), so
-// the palette opens it whether or not the sidebar is on screen. The tab's title carries the count.
+// user's, saved on their account (FR-095, 010). 019: how the board looks is chosen on the Appearance
+// page (Appearance.tsx); this provider holds the account's choices and their saving (014 FR-013) and
+// gives them to that page through useLook(). The tab's title carries the count.
+
+/** The account's own look (saved with the user) and its saving, for the Appearance page. */
+export interface Look {
+  theme: Theme;
+  palette: Palette;
+  comic: boolean;
+  halo: boolean;
+  onTheme: (v: Theme) => void;
+  onPalette: (v: Palette) => void;
+  onComic: (on: boolean) => void;
+  onHalo: (on: boolean) => void;
+  /** The choices not saved (empty: all saved). */
+  failed: ReadonlySet<Field>;
+  onRetry: () => void;
+}
 
 interface Account {
   me: Me;
   unsaved: ReadonlySet<Field>;
   summary: string;
   changeLanguage: (code: string) => Promise<void>;
+  look: Look;
 }
 
 const AccountContext = createContext<Account | null>(null);
@@ -40,9 +55,6 @@ export function AccountProvider({ me, children }: { me: Me; children: ReactNode 
   const [palette, setPalette] = useState<Palette>(() => knownPalette(me.palette));
   const [comic, setComic] = useState(() => me.comic === true);
   const [halo, setHalo] = useState(() => me.halo !== false);
-  const [appearance, setAppearance] = useState(false);
-  const appearanceFrom = useRef<HTMLElement | null>(null); // what opened Appearance
-  const appearanceBack = useRef<HTMLElement | null>(null); // where its focus goes when it closes
   // A choice that was not saved says so: it applies now, but would be lost on the next visit.
   // ``failed`` is the writer's (the fields the service has not stored); ``langTried`` a language
   // that could not even load, so it neither applies nor is saved.
@@ -102,21 +114,6 @@ export function AccountProvider({ me, children }: { me: Me; children: ReactNode 
     if (Object.keys(again).length > 0) save(again);
   };
 
-  // 014: Appearance opens from the menu and the palette (appearanceStore.ts), at every width.
-  useEffect(() => {
-    const open = () => {
-      appearanceFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      setAppearance(true);
-    };
-    window.addEventListener(APPEARANCE_EVENT, open);
-    return () => window.removeEventListener(APPEARANCE_EVENT, open);
-  }, []);
-  const closeAppearance = () => {
-    // Back to what opened it, or to the account button if that has gone (FR-014).
-    const from = appearanceFrom.current;
-    appearanceBack.current = from && from !== document.body && from.isConnected ? from : document.querySelector<HTMLElement>(".sidebar-foot .menu > .button, .sidebar-foot > .button, main");
-    setAppearance(false);
-  };
   // The summary under the menu's Appearance entry: palette · mode (· what is on).
   const effects = [comic && t("settings.comic_style"), halo && t("settings.halo")].filter((e): e is string => !!e);
   const summaryOptions = {
@@ -127,26 +124,23 @@ export function AccountProvider({ me, children }: { me: Me; children: ReactNode 
   const summary = effects.length > 0 ? t("settings.appearance_summary_effects", summaryOptions) : t("settings.appearance_summary", summaryOptions);
 
   return (
-    <AccountContext.Provider value={{ me, unsaved, summary, changeLanguage }}>
+    <AccountContext.Provider
+      value={{
+        me,
+        unsaved,
+        summary,
+        changeLanguage,
+        look: { theme, palette, comic, halo, onTheme: changeTheme, onPalette: changePalette, onComic: changeComic, onHalo: changeHalo, failed: unsaved, onRetry: retry },
+      }}
+    >
       {children}
-      {appearance && (
-        <Appearance
-          theme={theme}
-          palette={palette}
-          comic={comic}
-          halo={halo}
-          onTheme={changeTheme}
-          onPalette={changePalette}
-          onComic={changeComic}
-          onHalo={changeHalo}
-          failed={unsaved}
-          onRetry={retry}
-          onClose={closeAppearance}
-          returnFocus={appearanceBack}
-        />
-      )}
     </AccountContext.Provider>
   );
+}
+
+/** The Appearance page's view of the account's look (019). */
+export function useLook(): Look {
+  return useAccount().look;
 }
 
 function useAccount(): Account {
@@ -233,7 +227,10 @@ function AccountBody({ route, close, from, sheet = false }: { route: Route; clos
       {me.is_owner && here && place("settings", t("settings_project.title"), href({ name: "settings", project: here }), route.name === "settings")}
       <hr className="menu-rule" />
       <label className="field">
-        <span>{t("settings.language")}</span>
+        <span className="menu-label">
+          <Icon name="globe" size={18} />
+          <span>{t("settings.language")}</span>
+        </span>
         <select id="lang" className="select" value={i18n.language} onChange={(e) => void changeLanguage(e.target.value)}>
           {locales().map((l) => (
             <option key={l.code} value={l.code} lang={l.code} dir={l.dir}>
@@ -244,14 +241,14 @@ function AccountBody({ route, close, from, sheet = false }: { route: Route; clos
       </label>
       <button
         type="button"
-        className="menu-item menu-entry"
+        className="menu-item menu-place"
         onClick={() => {
           close();
-          // After the menu has given focus back to its button, so Appearance returns it there.
-          window.setTimeout(openAppearance, 0);
+          openAppearance();
         }}
       >
-        {t("settings.appearance")}
+        <Icon name="palette" size={18} />
+        <span>{t("settings.appearance")}</span>
         <span className="entry-note">{summary}</span>
       </button>
       {unsaved.size > 0 && (

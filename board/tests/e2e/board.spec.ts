@@ -65,24 +65,30 @@ async function openAccount(page: Page) {
   await page.getByRole("button", { name: "Account and settings" }).click();
 }
 
-/** 014: the Appearance dialog, from the account menu (its entry carries the summary too). */
+/** 019 US1: the Appearance page, from the account menu (its entry carries the summary too). */
 async function openAppearance(page: Page): Promise<Locator> {
   await openAccount(page);
   await page.getByRole("button", { name: new RegExp(`^${say("en", "settings.appearance")}`) }).click();
-  const dialog = page.getByRole("dialog", { name: say("en", "settings.appearance") });
-  await expect(dialog).toBeVisible();
-  return dialog;
+  const region = page.getByRole("region", { name: say("en", "settings.appearance") });
+  await expect(region).toBeVisible();
+  await expect(page).toHaveURL(/\/-\/appearance/);
+  return region;
+}
+
+/** Back from the Appearance page to where it was opened (019: Back, not Escape). */
+async function closeAppearance(page: Page, region: Locator) {
+  await page.goBack();
+  await expect(region).toHaveCount(0);
 }
 
 const PALETTE_NAMES = ["Ember", "Slate", "Tide", "Candy", "Pop", "Matrix"];
 
-/** One palette and mode from Appearance, closed again before the page is checked. */
+/** One palette and mode from Appearance, then Back before the page is checked. */
 async function choose(page: Page, palette: string, theme: string) {
-  const dialog = await openAppearance(page);
-  await dialog.getByRole("radio", { name: theme, exact: true }).check();
-  await dialog.getByRole("button", { name: palette, exact: true }).click();
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
+  const region = await openAppearance(page);
+  await region.getByRole("radio", { name: theme, exact: true }).check();
+  await region.getByRole("button", { name: palette, exact: true }).click();
+  await closeAppearance(page, region);
 }
 
 const isPhone = (page: Page) => layoutOf(page) === "phone";
@@ -724,9 +730,10 @@ test("comic style: AA in every palette, light and dark, and it survives a reload
   await expect(page.locator(".perm").first()).toBeVisible();
   // 014: Comic style is the board's Style, a radio in Appearance
   let dialog = await openAppearance(page);
-  await dialog.getByRole("radio", { name: new RegExp(`^${say("en", "settings.comic_style")}`) }).check();
+  const style = dialog.getByRole("group", { name: say("en", "settings.style"), exact: true });
+  await style.getByRole("radio", { name: new RegExp(`^${say("en", "settings.comic_style")}`) }).check();
   await expect(page.locator("html")).toHaveAttribute("data-comic", "on");
-  await page.keyboard.press("Escape");
+  await closeAppearance(page, dialog);
   for (const palette of PALETTE_NAMES) {
     for (const theme of ["Light", "Dark"]) {
       await choose(page, palette, theme);
@@ -737,7 +744,7 @@ test("comic style: AA in every palette, light and dark, and it survives a reload
   await expect(page.locator("html")).toHaveAttribute("data-comic", "on");
   expect(((await (await page.request.get("/api/v1/me")).json()) as { comic: boolean }).comic).toBe(true);
   dialog = await openAppearance(page);
-  await dialog.getByRole("radio", { name: new RegExp(`^${say("en", "settings.style_plain")}`) }).check(); // leave it off for the next test
+  await dialog.getByRole("group", { name: say("en", "settings.style"), exact: true }).getByRole("radio", { name: new RegExp(`^${say("en", "settings.style_plain")}`) }).check(); // leave it off for the next test
   await expect(page.locator("html")).not.toHaveAttribute("data-comic", /.*/);
 });
 
@@ -1019,7 +1026,7 @@ test("a clear or a setting that fails says so (akhiq T090 cycle 4)", async ({ pa
   await dialog.getByRole("radio", { name: "Dark", exact: true }).check();
   await expect(dialog.getByRole("status").filter({ hasText: "Not saved" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: say("en", "wizard.try_again") })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await closeAppearance(page, dialog);
   await openAccount(page);
   await expect(page.getByRole("status").filter({ hasText: say("en", "settings.not_saved") })).toBeVisible();
 });
@@ -1543,7 +1550,7 @@ test("004 F2: a reply's Markdown renders, raw HTML stays inert text, Copy copies
   await expect(page.locator(".markdown script")).toHaveCount(0);
   expect(dialogs).toBe(0);
   await lastReply(page).getByRole("button", { name: "Copy", exact: true }).click();
-  await expect(lastReply(page).getByRole("status")).toHaveText("Copied");
+  await expect(lastReply(page).locator(".message-actions").getByRole("status")).toHaveText("Copied"); // 019: code blocks have their own
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await storedReply(page));
 });
 

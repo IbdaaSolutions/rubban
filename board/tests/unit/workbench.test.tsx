@@ -22,6 +22,7 @@ import { closeFile, useOpenFile } from "../../src/app/fileView";
 import { LiveContext, type Live } from "../../src/app/live";
 import { ToolSwitches } from "../../src/app/ProjectSettings";
 import { SessionHead } from "../../src/app/SessionHead";
+import { Divider } from "../../src/components/Divider";
 import { MemoryPane, PartnerPane, PrsPane } from "../../src/app/WorkbenchPanes";
 import {
   ageSeconds, clampPct, clockText, nudge, pinAt, pinKind, pinsShown, PRS_POLL_MS, safeLink, toolOn, toolsFor, unsentCount,
@@ -903,4 +904,35 @@ test("only the service's 'no console' ends it on the sheet: a refused End leaves
   await act(async () => undefined);
   expect(screen.queryByText(t("console.ended"))).toBeNull();
   expect(container.querySelector(".terminal-frame")).not.toBeNull();
+});
+
+// 019 FR-010, R6: the one resize handle (the sidebar's edge, Both, 016's terminal borders): a
+// separator with its value, moved by the arrows (Shift for more), Home and End to the limits, Enter
+// back to its reset; each move reported once.
+test("a divider moves by keys within its limits and says its value", () => {
+  const onChange = vi.fn();
+  render(
+    <Divider
+      axis="inline"
+      value={50}
+      min={20}
+      max={80}
+      step={5}
+      bigStep={15}
+      reset={50}
+      label="Resize"
+      valueText={(v) => `${v}%`}
+      fromPointer={() => 50}
+      onChange={onChange}
+    />,
+  );
+  const handle = screen.getByRole("separator", { name: "Resize" });
+  expect(handle.getAttribute("aria-orientation")).toBe("vertical");
+  expect(handle.getAttribute("aria-valuetext")).toBe("50%");
+  fireEvent.keyDown(handle, { key: "ArrowRight" });
+  fireEvent.keyDown(handle, { key: "ArrowLeft", shiftKey: true });
+  fireEvent.keyDown(handle, { key: "Home" });
+  fireEvent.keyDown(handle, { key: "End" });
+  fireEvent.keyDown(handle, { key: "Enter" });
+  expect(onChange.mock.calls.map(([v]) => v as number)).toEqual([55, 35, 20, 80, 50]);
 });
