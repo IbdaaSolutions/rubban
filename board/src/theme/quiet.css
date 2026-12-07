@@ -5,7 +5,103 @@
 /* --- the shell: the sidebar column and the main area ---------------------------------------- */
 
 .shell[data-sidebar="column"] {
+  position: relative; /* the sidebar's edge (019) hangs on it */
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+}
+
+/* --- 019: resize handles (Divider.tsx): the sidebar's edge and the Both split ------------------- */
+
+.divider {
+  position: relative;
+  z-index: 4;
+  flex: none;
+  touch-action: none;
+}
+
+.divider[data-axis="inline"] {
+  inline-size: var(--handle);
+  cursor: col-resize;
+}
+
+.divider[data-axis="block"] {
+  block-size: var(--handle);
+  cursor: row-resize;
+}
+
+/* The line it draws: thin at rest, the accent while hovered, dragged or focused (never colour
+   alone: the cursor and the focus ring say so too). */
+.divider::after {
+  content: "";
+  position: absolute;
+  background: transparent;
+  transition: background-color var(--fast);
+}
+
+.divider[data-axis="inline"]::after {
+  inset-block: 0;
+  inset-inline-start: 3px;
+  inline-size: 1px;
+}
+
+.divider[data-axis="block"]::after {
+  inset-inline: 0;
+  inset-block-start: 3px;
+  block-size: 1px;
+}
+
+.divider:hover::after,
+.divider[data-dragging]::after,
+.divider:focus-visible::after {
+  background: var(--accent);
+}
+
+.divider[data-axis="inline"]:is(:hover, [data-dragging], :focus-visible)::after {
+  inset-inline-start: 2px;
+  inline-size: 3px;
+}
+
+.divider[data-axis="block"]:is(:hover, [data-dragging], :focus-visible)::after {
+  inset-block-start: 2px;
+  block-size: 3px;
+}
+
+.divider:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* 019 R7: on a touch screen every handle (these, and 016's terminal borders) takes a finger: a
+   24px transparent hit area centred on its line, while the line itself stays thin. */
+@media (pointer: coarse) {
+  :is(.divider, .term-border)::before {
+    content: "";
+    position: absolute;
+  }
+
+  :is(.divider, .term-border)[data-axis="inline"]::before {
+    inset-block: 0;
+    inset-inline-start: calc(50% - var(--handle-touch) / 2); /* centred in either direction */
+    inline-size: var(--handle-touch);
+  }
+
+  :is(.divider, .term-border)[data-axis="block"]::before {
+    inset-inline: 0;
+    inset-block-start: calc(50% - var(--handle-touch) / 2);
+    block-size: var(--handle-touch);
+  }
+}
+
+/* Over the sidebar's own border, outside the grid's flow. */
+.sidebar-edge {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--sidebar-w) - var(--handle) / 2); /* centred on the border */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .divider::after {
+    transition: none;
+  }
 }
 
 .workspace {
@@ -709,9 +805,58 @@
   min-block-size: 0;
 }
 
+/* Under the thread, its activity line, the cards that need you and the notice that writing is
+   off line up with the thread's centred column (--column), as the composer does. */
+.thread-conversation > .thread-activity {
+  padding-inline: max(var(--space-4), (100% - var(--column)) / 2);
+}
+
+.thread-conversation > .needs-inline {
+  padding-inline: max(var(--space-3), (100% - var(--column)) / 2);
+}
+
+.thread-conversation > .composer-off {
+  margin-inline: max(var(--space-4), (100% - var(--column)) / 2);
+}
+
 .thread-conversation[hidden],
 .thread-terminal[hidden] {
   display: none;
+}
+
+/* 019 US4: the conversation and the terminal area, one place each, or both at once around one
+   divider (--both: the conversation's share). The box is always there so neither side remounts. */
+.thread-body {
+  display: contents;
+}
+
+.thread-body[data-both] {
+  flex: 1;
+  display: flex;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.thread-body[data-both="column"] {
+  flex-direction: column;
+}
+
+.thread-body[data-both] > .thread-conversation {
+  flex: var(--both) 1 0;
+  min-inline-size: 0;
+}
+
+.thread-body[data-both] > .thread-terminal {
+  flex: calc(1 - var(--both)) 1 0;
+  min-inline-size: 0;
+}
+
+.thread-body[data-both] > .both-divider {
+  background: var(--line);
+}
+
+.thread-body[data-both] > .both-divider:is(:hover, [data-dragging], :focus-visible) {
+  background: transparent;
 }
 
 .thread-terminal {
@@ -762,7 +907,7 @@
 /* A terminal in the main area keeps its rows, or its next socket would resize the session for everyone:
    a terminal that is not live has the banner over it, at the foot, and a live one says it itself
    (TerminalSurface). A session with no terminal has the ordinary banner. */
-.workspace:has(> .main .thread[data-view="terminal"] .terminal-surface) > .banners > .banner-offline {
+.workspace:has(> .main .thread:is([data-view="terminal"], [data-view="both"]) .terminal-surface) > .banners > .banner-offline {
   position: absolute;
   inset-block-end: var(--space-2);
   inset-inline: var(--space-2);
@@ -770,7 +915,7 @@
   pointer-events: none;
 }
 
-.workspace:has(> .main .thread[data-view="terminal"] .terminal-surface[data-status="live"]) > .banners > .banner-offline {
+.workspace:has(> .main .thread:is([data-view="terminal"], [data-view="both"]) .terminal-surface[data-status="live"]) > .banners > .banner-offline {
   display: none;
 }
 
@@ -983,8 +1128,17 @@
   box-shadow: inset 0 -1px 0 var(--quiet-line);
 }
 
-/* A reply is text on the page, with no card; yours is a soft block. Copy shows when wanted. */
-:root:not([data-comic]) .message:not(.message-mine, .message-user) .message-body {
+/* 019 Message style. Bubbles (the default): a reply is its own quiet card, as yours is a soft
+   block. Plain text (016's look): a reply is text on the page, with no card. Comic style always
+   draws its cards (comic.css). Copy shows when wanted. */
+:root:not([data-comic], [data-messages="plain"]) .message:not(.message-mine, .message-user) .message-body {
+  background: var(--surface);
+  border: 1px solid var(--quiet-line);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+:root[data-messages="plain"]:not([data-comic]) .message:not(.message-mine, .message-user) .message-body {
   background: none;
   border: 0;
   box-shadow: none;
@@ -1215,11 +1369,11 @@
   touch-action: none;
 }
 
-.term-border[data-dir="row"] {
+.term-border[data-axis="inline"] {
   cursor: col-resize;
 }
 
-.term-border[data-dir="column"] {
+.term-border[data-axis="block"] {
   cursor: row-resize;
 }
 
@@ -1230,15 +1384,15 @@
   transition: background-color 120ms;
 }
 
-.term-border[data-dir="row"]::after {
+.term-border[data-axis="inline"]::after {
   inset-block: 0;
-  inset-inline-start: 2px;
+  inset-inline-start: calc((var(--handle) - 2px) / 2); /* centred in the hit area */
   inline-size: 2px;
 }
 
-.term-border[data-dir="column"]::after {
+.term-border[data-axis="block"]::after {
   inset-inline: 0;
-  inset-block-start: 2px;
+  inset-block-start: calc((var(--handle) - 2px) / 2);
   block-size: 2px;
 }
 
@@ -1307,6 +1461,7 @@
 
 .menu-item > .entry-note {
   flex-basis: 100%;
+  overflow-wrap: anywhere;
   padding-inline-start: calc(18px + var(--space-2));
   font-size: var(--text-xs);
 }
@@ -1405,26 +1560,19 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding-inline: var(--menu-text-start) var(--space-3);
+  padding-inline: var(--space-3);
   font-weight: 400;
+}
+
+:is(.account-menu, .account-sheet-body) > label.field > .menu-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 :is(.account-menu, .account-sheet-body) > label.field > .select {
   inline-size: auto;
   min-inline-size: 8rem;
-}
-
-:is(.account-menu, .account-sheet-body) .menu-entry {
-  align-items: flex-start;
-  margin-block-start: var(--space-1);
-  padding-block: var(--space-2);
-  text-align: start;
-}
-
-:is(.account-menu, .account-sheet-body) .menu-entry > .entry-note {
-  padding-inline-start: 0;
-  font-size: var(--text-xs);
-  color: var(--ink-soft);
 }
 
 :is(.account-menu, .account-sheet-body) .menu-facts {

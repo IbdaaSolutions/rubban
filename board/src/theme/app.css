@@ -22,6 +22,32 @@ body {
   color-scheme: light dark;
 }
 
+/* 019 US6: Text size (Appearance). Every board size is in rem, so the whole board follows; the
+   terminal's text has its own size in pixels (terminalStore.ts) and does not. A percentage, so the
+   browser's own text size and zoom still count. */
+html[data-text="small"] {
+  font-size: 93.75%;
+}
+
+html[data-text="large"] {
+  font-size: 112.5%;
+}
+
+html[data-text="larger"] {
+  font-size: 125%;
+}
+
+/* 019 US6: Reduce motion, Always (Appearance): the board moves as under the system's reduced motion,
+   whatever the system says. */
+html[data-motion="reduce"] *,
+html[data-motion="reduce"] *::before,
+html[data-motion="reduce"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
 :root[data-theme="light"] {
   color-scheme: light;
 }
@@ -488,20 +514,6 @@ html[dir="rtl"] .ext {
   color: var(--ink-soft);
 }
 
-/* An entry with its description under it (Appearance and its summary). */
-.menu-entry {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 0;
-  padding-block: var(--space-1);
-}
-
-.menu-entry > .entry-note {
-  overflow-wrap: anywhere;
-}
-
 .segmented {
   display: flex;
   gap: 0;
@@ -760,6 +772,37 @@ html[dir="rtl"] .ext {
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+/* 019: Column width under Conversation width, and Reset layout with what it did. */
+.appearance-sub {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-start: var(--space-4);
+}
+
+.appearance-sub h3 {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.appearance-reset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.appearance-reset > .choice-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.appearance-reset > [role="status"] {
+  margin: 0;
+  color: var(--ink-soft);
 }
 
 /* The terminal window's opacity (this device's): a native range, a touch target tall, with its
@@ -1159,13 +1202,15 @@ html[dir="rtl"] .ext {
 .messages {
   block-size: 100%;
   overflow-y: auto;
+  container-type: inline-size; /* 019: how far a wide table or code block may reach (100cqi) */
   padding: var(--space-4);
   scrollbar-color: var(--control-line) transparent;
 }
 
 .messages-list {
   list-style: none;
-  margin: 0;
+  margin: 0 auto; /* one centred column on a wide window: yours at its end, theirs at its start */
+  max-inline-size: var(--column);
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -1205,8 +1250,46 @@ html[dir="rtl"] .ext {
   max-inline-size: 100%;
 }
 
-.message:has(.md-table, .markdown pre) :is(.message-body > :not(.message-md), .message-md > :not(pre, .md-table)) {
+.message:has(.md-table, .markdown pre) :is(.message-body > :not(.message-md), .message-md > :not(pre, .md-table, .markdown), .markdown > :not(.md-code, .md-table)) {
   max-inline-size: calc(var(--measure) - 2 * var(--message-pad) - 2px);
+}
+
+/* 019 US5: in a centred conversation, an agent's message with a table or code block may reach past
+   the column to the pane's edges (100cqi of .messages), centred on the column, and is at least the
+   column wide; wider still, the table or code scrolls inside its own frame. Its prose keeps the
+   measure (above). Full width is the same rule with the column already the whole pane. */
+.message:not(.message-mine):has(.md-table, .markdown pre) {
+  inline-size: 100cqi;
+  max-inline-size: 100cqi;
+  margin-inline: calc((100% - 100cqi) / 2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.message:not(.message-mine):has(.md-table, .markdown pre) > .message-meta {
+  inline-size: min(100%, var(--column));
+}
+
+.message:not(.message-mine):has(.md-table, .markdown pre) .message-body {
+  min-inline-size: min(100%, var(--column));
+}
+
+/* Plain text (019 Message style): with no card around them, each wide part is at least the column
+   wide and centred on it, so a table that fits starts where the column does and one that does not
+   reaches out evenly on both sides; the prose stays where the column starts. In a card (Bubbles,
+   Comic) the wide part stays inside it, and the card, centred on the column, grows with it. */
+:root[data-messages="plain"]:not([data-comic]) .message:not(.message-mine):has(.md-table, .markdown pre) :is(.md-table, .md-code) {
+  box-sizing: border-box;
+  inline-size: fit-content;
+  min-inline-size: min(100%, var(--column));
+  max-inline-size: 100%;
+  margin-inline: auto;
+}
+
+:root[data-messages="plain"]:not([data-comic]) .message:not(.message-mine):has(.md-table, .markdown pre)
+  :is(.message-body > :not(.message-md), .message-md > :not(pre, .md-table, .markdown), .markdown > :not(.md-code, .md-table)) {
+  margin-inline-start: max(0px, (100% - var(--column)) / 2);
 }
 
 .message-mine {
@@ -1292,17 +1375,40 @@ html[dir="rtl"] .ext {
 }
 
 .markdown > * + * {
-  margin-block-start: var(--space-2);
+  margin-block-start: var(--space-3);
 }
 
+/* 019: headings keep their order by size (a reply's # is h4, ## h5, ### and deeper h6) and stand
+   apart from what came before. */
 .markdown :is(h4, h5, h6) {
-  font-size: var(--text-md);
   font-weight: 700;
+  line-height: 1.3;
   color: var(--ink);
+}
+
+.markdown h4 {
+  font-size: var(--text-lg);
+}
+
+.markdown h5 {
+  font-size: var(--text-md);
 }
 
 .markdown h6 {
   font-size: var(--text-sm);
+  color: var(--ink-soft);
+}
+
+.markdown > * + :is(h4, h5, h6) {
+  margin-block-start: var(--space-5);
+}
+
+.markdown > :is(h4, h5, h6) + * {
+  margin-block-start: var(--space-2);
+}
+
+.markdown :is(p, li, blockquote) {
+  line-height: 1.55;
 }
 
 .markdown :is(ul, ol) {
@@ -1319,14 +1425,53 @@ html[dir="rtl"] .ext {
   color: var(--ink-soft);
 }
 
+.markdown blockquote > * + * {
+  margin-block-start: var(--space-2);
+}
+
+/* 019: a fenced block is one framed unit: a head (its language, Copy) over its code, so two
+   blocks in a row never read as one. */
+.markdown .md-code {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--sunk);
+  overflow: hidden;
+}
+
+.markdown .md-code-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--control-md);
+  padding-inline: var(--space-3) var(--space-1);
+  border-block-end: 1px solid var(--line);
+  background: var(--sunk); /* the code's own ground: its words are checked AA there (palettes.test.tsx) */
+  font-size: var(--text-xs);
+  color: var(--ink-soft);
+}
+
+.markdown .md-code-lang {
+  font-family: var(--font-mono);
+}
+
+.markdown .md-code-status {
+  margin-inline-start: auto;
+}
+
+.markdown .md-code-copy {
+  min-block-size: var(--control-sm);
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+}
+
 .markdown pre {
   margin: 0;
   padding: var(--space-2) var(--space-3);
   overflow-x: auto;
-  border-radius: var(--radius-sm);
-  background: var(--sunk);
-  border: 1px solid var(--line);
   font-size: var(--text-sm);
+  line-height: 1.5;
   white-space: pre;
   text-align: start; /* dir="ltr", so start is the left */
 }
@@ -1334,6 +1479,61 @@ html[dir="rtl"] .ext {
 .markdown pre code {
   padding: 0;
   background: transparent;
+}
+
+/* 019 (D-47): highlight.js's token classes, in the palette's code colours. A comment is dimmed and
+   slanted; the rest keep the text's weight, so colour is never the only difference that matters. */
+.markdown :is(.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-doctag, .hljs-name) {
+  color: var(--code-keyword);
+}
+
+.markdown :is(.hljs-string, .hljs-regexp, .hljs-symbol, .hljs-template-tag, .hljs-addition) {
+  color: var(--code-string);
+}
+
+.markdown :is(.hljs-number, .hljs-literal, .hljs-variable, .hljs-template-variable, .hljs-attr, .hljs-attribute, .hljs-selector-attr, .hljs-selector-class, .hljs-selector-id) {
+  color: var(--code-number);
+}
+
+.markdown :is(.hljs-title, .hljs-type, .hljs-section, .hljs-meta, .hljs-bullet) {
+  color: var(--code-title);
+}
+
+.markdown :is(.hljs-comment, .hljs-quote) {
+  color: var(--code-comment);
+  font-style: italic;
+}
+
+.markdown .hljs-emphasis {
+  font-style: italic;
+}
+
+.markdown .hljs-strong {
+  font-weight: 600;
+}
+
+/* a diff's added and removed lines: their own + and - say it, the colour helps */
+.markdown .md-diff-add,
+.markdown .md-diff-del {
+  display: block; /* each line its own row, coloured edge to edge */
+}
+
+.markdown code[class~="language-diff"] > span {
+  display: block;
+}
+
+.markdown .md-diff-add {
+  background: color-mix(in oklab, var(--lane-ready) 16%, transparent);
+}
+
+.markdown .md-diff-del {
+  background: color-mix(in oklab, var(--error) 14%, transparent);
+}
+
+/* inline code sits in the line without pushing it apart */
+.markdown :not(pre) > code {
+  padding: 0.05em 0.35em;
+  font-size: 0.92em;
 }
 
 /* A table is as wide as its words need (never a word broken letter by letter: the reply's text
@@ -1349,6 +1549,7 @@ html[dir="rtl"] .ext {
 }
 
 .markdown :is(th, td) {
+  unicode-bidi: plaintext; /* each cell's words in their own order (019) */
   min-inline-size: 4ch;
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--line);
@@ -1444,6 +1645,8 @@ html[dir="rtl"] .button-float {
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4) var(--space-4);
+  /* the panel spans the pane; what is in it lines up with the thread's column */
+  padding-inline: max(var(--space-4), (100% - var(--column)) / 2);
   background: var(--panel); /* its own panel, raised above the thread */
   border-block-start: 1px solid var(--line-strong);
   box-shadow: var(--panel-shadow);

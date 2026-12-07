@@ -14163,6 +14163,278 @@
         "en": "on: the lead brings members into a conversation without asking you first (a member busy elsewhere still waits for you). off: it asks. server: follow the server's setting (the default).",
         "note": "Changed: adds the \"server\" value. Unconfirmed."
       }
+    ],
+    "appearance_panes_019": [
+      {
+        "key": "board:settings.appearance_lede",
+        "ar": "كيف تبدو اللوحة لك. المظهر والألوان والأسلوب والمؤثرات تتبع حسابك، وما سواها يُحفظ على هذا الجهاز. يسري كل اختيار فورًا.",
+        "en": "How the board looks for you. Theme, colours, style and effects follow your account; the rest is kept on this device. Every choice applies at once.",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:settings.conversation_width",
+        "ar": "عرض المحادثة",
+        "en": "Conversation width",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:settings.conversation_centred",
+        "ar": "في الوسط",
+        "en": "Centred",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:settings.conversation_centred_note",
+        "ar": "الرسائل ومربع الكتابة في عمود واحد وسط النافذة العريضة. يُحفظ على هذا الجهاز.",
+        "en": "Messages and the message box in one column in the middle of a wide window. Kept on this device.",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:settings.conversation_full",
+        "ar": "بكامل العرض",
+        "en": "Full width",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:settings.conversation_full_note",
+        "ar": "تمتد الرسائل حتى حافتَي النافذة: رسائلك في جهة ورسائل الوكلاء في الجهة الأخرى. يُحفظ على هذا الجهاز.",
+        "en": "Messages reach the window's edges: yours on one side, the agents' on the other. Kept on this device.",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:sidebar.resize",
+        "ar": "غيّر عرض الشريط الجانبي",
+        "en": "Resize the sidebar",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:sidebar.resize_value",
+        "ar": "عرضه {{width}} بكسل",
+        "en": "{{width}} pixels wide",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:session.both",
+        "ar": "معًا",
+        "en": "Both",
+        "note": "New (019): the third place of the session head's switch (المحادثة · الطرفية · معًا). 'Together' rather than كلاهما, which reads oddly on a button. Unconfirmed."
+      },
+      {
+        "key": "board:session.both_note",
+        "ar": "المحادثة والطرفية في آنٍ واحد",
+        "en": "The conversation and the terminal at once",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:session.both_stack",
+        "ar": "اجعل إحداهما فوق الأخرى: المحادثة فوق الطرفية",
+        "en": "Stack them: the conversation above the terminal",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:session.both_side",
+        "ar": "اجعلهما متجاورتين: المحادثة بجانب الطرفية",
+        "en": "Side by side: the conversation beside the terminal",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:session.both_divider",
+        "ar": "غيّر حجمَي المحادثة والطرفية",
+        "en": "Resize the conversation and the terminal",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:session.both_value",
+        "ar": "المحادثة {{share}}",
+        "en": "Conversation {{share}}",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:settings.message_style",
+        "ar": "شكل الرسائل",
+        "en": "Message style",
+        "note": "New (019 Message style). Unconfirmed."
+      },
+      {
+        "key": "board:settings.messages_bubbles",
+        "ar": "فقاعات",
+        "en": "Bubbles",
+        "note": "New (019 Message style). Unconfirmed."
+      },
+      {
+        "key": "board:settings.messages_bubbles_note",
+        "ar": "كل ردّ في بطاقة خاصة به، كما هي رسائلك. يُحفظ على هذا الجهاز.",
+        "en": "Each reply in its own card, as your messages are. Kept on this device.",
+        "note": "New (019 Message style). Unconfirmed."
+      },
+      {
+        "key": "board:settings.messages_plain",
+        "ar": "نص عادي",
+        "en": "Plain text",
+        "note": "New (019 Message style). Unconfirmed."
+      },
+      {
+        "key": "board:settings.messages_plain_note",
+        "ar": "تظهر الردود نصًّا على الصفحة، وتبقى رسائلك على خلفية خفيفة. يُحفظ على هذا الجهاز.",
+        "en": "Replies as text on the page; yours keep a light background. Kept on this device.",
+        "note": "New (019 Message style). Unconfirmed."
+      },
+      {
+        "key": "board:markdown.copy_code",
+        "ar": "انسخ الشيفرة",
+        "en": "Copy code",
+        "note": "New (019 code blocks): the Copy button's name on a code block in a reply. الشيفرة rather than الكود; the catalogue had no term for code yet. Unconfirmed."
+      },
+      {
+        "key": "board:settings.text_size",
+        "ar": "حجم النص",
+        "en": "Text size",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.text_size_note",
+        "ar": "يكبر نص اللوحة كلّها أو يصغر، ويبقى للطرفية حجمها الخاص. يُحفظ على هذا الجهاز.",
+        "en": "The whole board's text, larger or smaller; the terminal keeps its own size. Kept on this device.",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.text_small",
+        "ar": "صغير",
+        "en": "Small",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.text_default",
+        "ar": "عادي",
+        "en": "Default",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.text_large",
+        "ar": "كبير",
+        "en": "Large",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.text_larger",
+        "ar": "أكبر",
+        "en": "Larger",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.density",
+        "ar": "الكثافة",
+        "en": "Density",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.density_comfortable",
+        "ar": "مريحة",
+        "en": "Comfortable",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.density_comfortable_note",
+        "ar": "المسافات كما هي اليوم.",
+        "en": "Spacing as it is today.",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.density_compact",
+        "ar": "متراصّة",
+        "en": "Compact",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.density_compact_note",
+        "ar": "صفوف وقوائم ورسائل أقرب بعضها إلى بعض، فيتّسع المكان لما هو أكثر. يُحفظ على هذا الجهاز.",
+        "en": "Tighter rows, lists and messages, so more fits on screen. Kept on this device.",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.column_width",
+        "ar": "عرض العمود",
+        "en": "Column width",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.column_narrow",
+        "ar": "ضيّق",
+        "en": "Narrow",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.column_default",
+        "ar": "عادي",
+        "en": "Default",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.column_wide",
+        "ar": "واسع",
+        "en": "Wide",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.motion",
+        "ar": "الحركة",
+        "en": "Motion",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.motion_system",
+        "ar": "كما يريد النظام",
+        "en": "Follow the system",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.motion_system_note",
+        "ar": "تتحرّك اللوحة ما لم يطلب نظامك حركة أقل.",
+        "en": "The board moves unless your system asks for less motion.",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.motion_reduce",
+        "ar": "قلّل الحركة دائمًا",
+        "en": "Always reduce",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.motion_reduce_note",
+        "ar": "بلا انتقالات ولا تأثيرات متحرّكة، أيًّا كان إعداد النظام. يُحفظ على هذا الجهاز.",
+        "en": "No transitions or moving effects, whatever the system says. Kept on this device.",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.layout",
+        "ar": "التخطيط",
+        "en": "Layout",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.layout_reset",
+        "ar": "أعِد التخطيط إلى أصله",
+        "en": "Reset layout",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.layout_reset_note",
+        "ar": "يُرجع عرض الشريط الجانبي والفاصل بين المحادثة والطرفية إلى وضعهما الأصلي على هذا الجهاز.",
+        "en": "Puts the sidebar's width and the split between conversation and terminal back to their defaults on this device.",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.layout_reset_done",
+        "ar": "أُعيد التخطيط إلى أصله.",
+        "en": "Layout reset.",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:markdown.code_copied",
+        "ar": "نُسخت الشيفرة",
+        "en": "Code copied",
+        "note": "New (019 FR-015a): the status after a code block's Copy, apart from message.copied (which says the reply was copied). Composed in Arabic. Unconfirmed."
+      }
     ]
   },
   "carried_from_001": {

@@ -124,3 +124,8 @@
     translate: none; /* no movement: the shadow still drops, so a press is still felt */
   }
 }
+
+/* 019: Reduce motion, Always (Appearance) does the same, whatever the system says. */
+:root[data-comic][data-motion="reduce"] .button:not(.button-quiet):active:not(:disabled) {
+  translate: none;
+}

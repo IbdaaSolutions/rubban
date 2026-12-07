@@ -55,6 +55,100 @@ uv run pytest
 <script>alert(1)</script>
 
 هذه جملة تجريبية، والأمر `uv run pytest` يبقى من اليسار إلى اليمين."""
+# 019 US5: asked to "show wide", a member answers with a table and a code line wider than the
+# conversation's centred column, to see how far they may reach.
+WIDE = "\n".join(
+    [
+        "",
+        "",
+        "| Route | Method | Handler | Auth | Rate limit | Cache | Owner | Tests | Coverage "
+        "| Status |",
+        "|-------|--------|---------|------|------------|-------|-------|-------|----------|--------|",
+        "| /api/checkout | POST | checkout.create | session | 30/min | none | app | 14 | 92% "
+        "| ready |",
+        "| /api/checkout/{id} | GET | checkout.read | session | 120/min | 30 s | app | 9 | 88% "
+        "| ready |",
+        "| /api/checkout/{id}/pay | POST | payments.capture | session + 2FA | 10/min | none "
+        "| billing | 21 | 95% | review |",
+        "",
+        "```",
+        'uv run pytest tests/test_checkout.py tests/test_payments.py -k "capture and not slow" '
+        "--maxfail=1 -n auto --cov=src/checkout --cov-report=term-missing",
+        "```",
+    ]
+)
+# 019: asked to "show formats", a member answers with every common Markdown shape a Claude reply
+# uses, to see each one rendered: headings, emphasis, lists, tasks, quotes, code in several
+# languages with comments, a diff, a table with aligned columns, a footnote and an HTML comment.
+FORMATS = """
+
+# Checkout review
+
+The change is **ready**, with one *small* caveat and one ~~removed~~ step. Run `uv sync` first; see
+[the PR](https://example.com/pr/42) for context.[^1]
+
+## What changed
+
+1. A new route, `POST /api/checkout`
+   - validated with a schema
+   - behind the `checkout_v2` flag
+2. One migration
+3. Tests for both
+
+- [x] Route and handler
+- [ ] Docs page
+
+> **Note:** the payment step still calls the old client.
+>
+> > Nested: it is replaced in the next PR.
+
+### Code
+
+```python
+# Create a checkout session for the cart.
+def create(cart: Cart) -> Session:
+    total = sum(item.price for item in cart.items)  # in cents
+    return Session(total=total, currency="EUR")
+```
+
+```ts
+// The board's call, typed.
+export async function checkout(cart: Cart): Promise<Session> {
+  const res = await fetch("/api/checkout", { method: "POST", body: JSON.stringify(cart) });
+  return res.json() as Promise<Session>; /* never cached */
+}
+```
+
+```bash
+# run the checkout tests only
+uv run pytest tests/test_checkout.py -q   # about 2 s
+```
+
+```json
+{ "id": "chk_42", "total": 1999, "currency": "EUR", "paid": false }
+```
+
+```diff
+- client = OldPayments()
++ client = Payments(timeout=10)
+```
+
+```
+plain block with no language
+```
+
+| Step | Owner | Time | Done |
+|:-----|:-----:|-----:|:----:|
+| Route | app | 2 h | yes |
+| Migration | app | 30 min | no |
+
+---
+
+<!-- a hidden note the reader should not see -->
+
+هذه فقرة عربية فيها أمر `uv run pytest` ومسار `/api/checkout` يبقيان من اليسار إلى اليمين.
+
+[^1]: The PR description has the full plan."""
 # 004 US4 (research P4): two files this stand-in made in its own folder at start, one path
 # outside the folder and one that does not exist; only the first two become file chips.
 FILES = (
@@ -69,7 +163,13 @@ TOOL_GAP = 0.5
 def reply_for(member: str, line: str) -> str:
     if member != "lead":
         opening = f"(Demo {member}) A real {member} session would work on this now: “{line}”."
-        return f"{opening} {DEMO}" + MARKDOWN + FILES
+        asked = line.lower()
+        body = MARKDOWN + FILES
+        if "show wide" in asked:
+            body = WIDE
+        elif "show formats" in asked:
+            body = FORMATS
+        return f"{opening} {DEMO}{body}"
     names = MENTION.findall(line)
     if "all" in names:
         return (
