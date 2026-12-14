@@ -33,6 +33,20 @@ pub const MAX_FILE_BYTES: u64 = 300 * 1024 * 1024;
 pub const USER_AGENT: &str = "rubban";
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 pub const SUMS_FILE: &str = "SHA256SUMS";
+/// The most of a release's notes kept (018 FR-004); the rest is on the release page.
+pub const MAX_NOTES_BYTES: usize = 32 * 1024;
+
+/// `notes` cut to [`MAX_NOTES_BYTES`] at a character boundary, and whether it was cut.
+pub fn cut_notes(notes: &str) -> (String, bool) {
+    if notes.len() <= MAX_NOTES_BYTES {
+        return (notes.to_string(), false);
+    }
+    let mut end = MAX_NOTES_BYTES;
+    while !notes.is_char_boundary(end) {
+        end -= 1;
+    }
+    (notes[..end].to_string(), true)
+}
 
 // --- settings ----------------------------------------------------------------------------------
 
@@ -195,6 +209,11 @@ pub struct Offer {
     pub version: String,
     pub prerelease: bool,
     pub notes_url: String,
+    /// The release's own notes (Markdown, at most [`MAX_NOTES_BYTES`]); none from 0.1.6 files.
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub notes_cut: bool,
     pub file_name: Option<String>,
     pub file_url: Option<String>,
     pub file_size: Option<u64>,
@@ -210,7 +229,7 @@ pub struct Pending {
     pub signed_by_team: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct InstallResult {
     /// `downloading` or `installing` while the desktop app works, then `failed` or `rolled_back`.
     pub state: String,
@@ -219,6 +238,14 @@ pub struct InstallResult {
     /// the user chooses Install.
     #[serde(default)]
     pub version: Option<String>,
+    /// 018 FR-002: `download`, `verify`, `unpack`, `check`, `swap` or `restart` while busy.
+    #[serde(default)]
+    pub step: Option<String>,
+    /// Bytes received and expected while downloading (018 FR-001).
+    #[serde(default)]
+    pub done: Option<u64>,
+    #[serde(default)]
+    pub total: Option<u64>,
 }
 
 /// `<state>/updates.json`, written only by the desktop app (data-model.md).
@@ -435,6 +462,7 @@ pub struct Release {
     pub draft: bool,
     pub prerelease: bool,
     pub notes_url: String,
+    pub notes: Option<String>,
     pub assets: Vec<Asset>,
 }
 
@@ -460,6 +488,7 @@ impl Release {
             draft: v.get("draft")?.as_bool()?,
             prerelease: v.get("prerelease")?.as_bool()?,
             notes_url: s(v, "html_url")?,
+            notes: s(v, "body").filter(|b| !b.trim().is_empty()),
             assets,
         })
     }
@@ -495,10 +524,13 @@ pub fn choose(releases: &[Release], installed: &str, settings: &Settings, app: A
             },
             None => None,
         };
+        let notes = r.notes.as_deref().map(cut_notes);
         let offer = Offer {
             version: text,
             prerelease: r.prerelease,
             notes_url: r.notes_url.clone(),
+            notes: notes.as_ref().map(|n| n.0.clone()),
+            notes_cut: notes.as_ref().is_some_and(|n| n.1),
             file_name: own.map(|a| a.name.clone()),
             file_url: own.map(|a| a.url.clone()),
             file_size: own.map(|a| a.size),
@@ -662,7 +694,7 @@ pub fn fetch_text(url: &str, max: u64) -> Result<String, Failure> {
 /// A release file into `dest`, a new owner-only file; more than `max` bytes is refused, and so is
 /// a download still running after [`DOWNLOAD_TIMEOUT`] or once `keep_going` says no (the app is
 /// quitting, or checks were turned off). The caller deletes `dest` on any error.
-pub fn download_to(url: &str, dest: &Path, max: u64, keep_going: impl Fn() -> bool) -> Result<(), Failure> {
+pub fn download_to(url: &str, dest: &Path, max: u64, keep_going: impl Fn() -> bool, mut progress: impl FnMut(u64)) -> Result<(), Failure> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let deadline = std::time::Instant::now() + DOWNLOAD_TIMEOUT;
@@ -691,6 +723,7 @@ pub fn download_to(url: &str, dest: &Path, max: u64, keep_going: impl Fn() -> bo
             return Err(Failure::BadAnswer);
         }
         out.write_all(&buf[..got]).map_err(|_| Failure::Network)?;
+        progress(n);
     }
     out.sync_all().map_err(|_| Failure::Network)
 }
@@ -760,11 +793,26 @@ mod tests {
             draft: false,
             prerelease: pre,
             notes_url: format!("{RELEASES_PAGE}tag/{tag}"),
+            notes: None,
             assets: names
                 .iter()
                 .map(|n| Asset { name: n.replace("{v}", v), url: format!("{RELEASES_PAGE}download/{tag}/{}", n.replace("{v}", v)), size: 1000, digest: None })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn notes_are_kept_cut_and_optional() {
+        let mut r = rel("v0.1.6", false, ALL);
+        r.notes = Some(format!("{}é", "a".repeat(MAX_NOTES_BYTES - 1))); // é straddles the limit
+        let o = choose(&[r], "0.1.5", &Settings::default(), AppKind::RustMacos).unwrap();
+        assert_eq!((o.notes.as_ref().map(String::len), o.notes_cut), (Some(MAX_NOTES_BYTES - 1), true));
+        // A state file written before 018 still reads.
+        let old = r#"{"installed":"0.1.6","app":"rust-macos","can_install":true,"checked_at":null,"result":null,"failure":null,
+            "offered":{"version":"0.1.7","prerelease":false,"notes_url":"u","file_name":null,"file_url":null,"file_size":null,"digest":null,"sums_url":null},
+            "pending":null,"install":{"state":"failed","reason":"download","version":"0.1.7"},"app_pid":null}"#;
+        let st: State = serde_json::from_str(old).unwrap();
+        assert_eq!((st.offered.unwrap().notes, st.install.unwrap().step), (None, None));
     }
 
     const ALL: &[&str] = &["Rubban-{v}-macos-arm64.zip", "Rubban-Rust-{v}-macos-arm64.zip", "rubban_{v}_amd64.deb", "SHA256SUMS"];

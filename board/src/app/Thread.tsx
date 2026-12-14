@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, type ConversationItem, type TicketDetail } from "../api";
+import { Divider } from "../components/Divider";
 import { PermissionCard } from "../components/PermissionCard";
 import { ProgressLine } from "../components/ProgressLine";
 import { Composer } from "./Composer";
@@ -11,7 +12,8 @@ import { errorText } from "./ConversationList";
 import { cardFor, ROOM, shownFor, useLive } from "./live";
 import { Messages } from "./Messages";
 import { keyboardOpen } from "./keyboard";
-import { useLayout } from "./layout";
+import { BOTH_MIN, BOTH_SIDE_COLUMN, BOTH_SIDE_ROW, bothSplit, clampBoth, useWindowRem, type BothSplit } from "./deviceLook";
+import { useFoldedHead, useLayout } from "./layout";
 import { closeTerminal, currentRoute, openTerminal, openTicketTerminal, closeTicketTerminal, projectHref } from "./router";
 import { rosterShown } from "./Roster";
 import { SessionHead } from "./SessionHead";
@@ -51,7 +53,7 @@ export function Thread({
   /** A launch the address names: that exact one, never the first by name (005 research R2). */
   terminalCard?: string | null;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { cards, workspace, threads, threadMeta, project, online } = useLive();
   // The result of an action outlives its card: the card goes away once the session moves on.
   const [notice, setNotice] = useState<string | null>(null);
@@ -95,6 +97,41 @@ export function Thread({
   // conversation (TerminalHost). The terminal attaches only once asked for (each attach is a viewer
   // of the real session, research R7), then stays until closed or its page is left.
   const inMain = terminal && variant === "full" && (layout === "phone" || place === "docked");
+  // 019 US4: Both, the conversation beside (or above) the terminal area, one divider between. Only
+  // with the terminal Docked, never where the sidebar is a drawer (a phone, a short window), and only
+  // while this session's own area holds both sides' minimums (research R8); otherwise the switch's
+  // one-at-a-time places stand and the split is kept for later (FR-012, FR-013).
+  const windowRem = useWindowRem(); // re-measured on resize and on a new text size
+  const drawer = useFoldedHead();
+  const bothStore = bothSplit(user, project ?? "");
+  const split = bothStore.use();
+  const [liveRatio, setLiveRatio] = useState<number | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
+  const holdBody = useCallback((el: HTMLDivElement | null) => {
+    bodyRef.current = el;
+    setBodyEl(el);
+  }, []);
+  const [area, setArea] = useState<HTMLElement | null>(null);
+  const size = useBoxSize(area);
+  const remPx = window.innerWidth / windowRem || 16; // the root font size, in pixels
+  const headPx = HEAD_REM() * remPx; // the session head over the body
+  const sideMin = (dir: BothSplit["dir"]) => (dir === "row" ? BOTH_SIDE_ROW : BOTH_SIDE_COLUMN) * remPx;
+  // Each side's least share of a span: 1 (does not fit) when the span is unknown or too small.
+  const lowOf = (dir: BothSplit["dir"], span: number) => (span > 0 ? Math.max(BOTH_MIN, sideMin(dir) / span) : 1);
+  const fits = (dir: BothSplit["dir"]) => lowOf(dir, dir === "row" ? size.w : size.h - headPx) < 0.5;
+  // The remembered direction, or the other one while only that one fits (the remembered one waits).
+  const other = split.dir === "row" ? "column" : "row";
+  const dir = fits(split.dir) || !fits(other) ? split.dir : other;
+  const canBoth = variant === "full" && !drawer && place === "docked" && !!project && fits(dir);
+  const showBoth = canBoth && inMain && split.on;
+  // Shown, its limits come from the body itself (what sits over it, a card or a notice, is not
+  // counted twice), never tighter than an even split, so it does not flip off and on.
+  const body = useBoxSize(showBoth ? bodyEl : null);
+  const lowNeeded = lowOf(dir, dir === "row" ? body.w || size.w : body.h || size.h - headPx);
+  const low = Math.min(0.5, lowNeeded);
+  const locked = lowNeeded >= 0.5; // no room to move it: nothing a key or a press does is stored
+  const shownRatio = Math.min(1 - low, Math.max(low, liveRatio ?? split.ratio)); // clamped, never stored
   const [opened, setOpened] = useState(inMain);
   const [closing, setClosing] = useState(false); // closed from the menu: the address follows a moment later
   if (inMain && !opened && !closing) setOpened(true);
@@ -111,12 +148,17 @@ export function Thread({
     wasInMain.current = inMain;
   }, [inMain]);
 
+  // The switch's other places turn Both off only where Both could be chosen: in a fallback (too
+  // narrow) it is kept for when there is room again (US4 scenario 4).
   const showTerminal = () => {
+    if (split.on && canBoth) bothStore.set({ ...split, on: false });
+    if (terminal) return; // already the terminal's address (leaving Both): no second history entry
     const here = currentRoute();
     if (here.name === "ticket") openTicketTerminal(here);
     else openTerminal(project, thread, sessionCard?.id ?? null);
   };
   const showConversation = () => {
+    if (split.on && canBoth) bothStore.set({ ...split, on: false });
     const here = currentRoute();
     if (here.name === "ticket") closeTicketTerminal(here);
     else closeTerminal(project, thread);
@@ -171,7 +213,7 @@ export function Thread({
     );
 
   return (
-    <section className={`thread thread-${variant}`} data-view={inMain ? "terminal" : "conversation"} aria-labelledby="thread-title">
+    <section ref={setArea} className={`thread thread-${variant}`} data-view={showBoth ? "both" : inMain ? "terminal" : "conversation"} aria-labelledby="thread-title">
       <SessionHead
         thread={thread}
         name={name}
@@ -185,6 +227,23 @@ export function Thread({
         terminalInMain={inMain}
         onShowTerminal={showTerminal}
         onShowConversation={showConversation}
+        both={
+          canBoth
+            ? {
+                on: split.on,
+                dir,
+                onBoth: () => {
+                  bothStore.set({ ...split, on: true });
+                  if (!inMain) {
+                    const here = currentRoute();
+                    if (here.name === "ticket") openTicketTerminal(here);
+                    else openTerminal(project, thread, sessionCard?.id ?? null);
+                  }
+                },
+                onDir: fits(dir === "row" ? "column" : "row") ? (next) => bothStore.set({ ...split, dir: next }) : null,
+              }
+            : null
+        }
         onCloseTerminal={opened ? closeIt : null}
         onNotice={say}
         onClearFailed={setClearFailed}
@@ -205,7 +264,7 @@ export function Thread({
           card={card}
           messages={messages}
           onDone={setNotice}
-          onTerminal={showTerminal}
+          onTerminal={() => (terminal && live ? focusTerminal(live.key) : showTerminal())} /* in Both: already on screen, so focus it */
         />
       )}
       {clearFailed && (
@@ -225,7 +284,14 @@ export function Thread({
           {t("thread.roster_changed")}
         </p>
       )}
-      <div className="thread-conversation" hidden={inMain}>
+      {/* Always this one box, so switching to Both never remounts the conversation or the terminal. */}
+      <div
+        ref={holdBody}
+        className="thread-body"
+        data-both={showBoth ? dir : undefined}
+        style={showBoth ? ({ "--both": String(shownRatio) } as CSSProperties) : undefined}
+      >
+      <div className="thread-conversation" hidden={inMain && !showBoth}>
         {messages.length === 0 ? (
           // Never a blank pane: empty is said, with the way to start that is open now. Only an
           // invitation the box below will take; a box that waits on you or is off says why itself.
@@ -265,6 +331,28 @@ export function Thread({
           <Composer thread={thread} card={card} members={members} />
         </Fragment>
       </div>
+      {showBoth && (
+        <Divider
+          className="both-divider"
+          axis={dir === "row" ? "inline" : "block"}
+          value={shownRatio}
+          min={low}
+          max={1 - low}
+          step={0.05}
+          bigStep={0.15}
+          reset={0.5}
+          label={t("session.both_divider")}
+          valueText={(v) => t("session.both_value", { share: new Intl.NumberFormat(i18n.language, { style: "percent" }).format(v) })}
+          fromPointer={(e, rtl) => {
+            const r = bodyRef.current?.getBoundingClientRect();
+            if (!r) return split.ratio;
+            if (dir === "column") return (e.clientY - r.top) / r.height;
+            return (rtl ? r.right - e.clientX : e.clientX - r.left) / r.width;
+          }}
+          onLive={setLiveRatio}
+          onChange={(v) => !locked && bothStore.set({ ...split, ratio: clampBoth(v) })}
+        />
+      )}
       {/* Floating, the window holds it: one surface at a time. */}
       {opened && variant === "full" && (layout === "phone" || place === "docked") && (
         <div className="thread-terminal" hidden={!inMain}>
@@ -285,6 +373,7 @@ export function Thread({
           )}
         </div>
       )}
+      </div>
     </section>
   );
 }
@@ -376,4 +465,33 @@ function StoppedThread({ id }: { id: string }) {
       <ConversationActions conversation={conversation} onChanged={setConversation} />
     </div>
   );
+}
+
+/** An element's border-box size in pixels, kept current by a ResizeObserver; 0 × 0 without the element
+ *  (or an observer), so a size measured before never outlives what it measured. */
+function useBoxSize(el: HTMLElement | null): { w: number; h: number } {
+  const [seen, setSeen] = useState<{ of: HTMLElement | null; w: number; h: number }>({ of: null, w: 0, h: 0 });
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(([entry]) => {
+      const box = entry?.borderBoxSize[0];
+      const w = box ? box.inlineSize : (entry?.contentRect.width ?? 0);
+      const h = box ? box.blockSize : (entry?.contentRect.height ?? 0);
+      setSeen((was) => (was.of === el && Math.abs(was.w - w) < 1 && Math.abs(was.h - h) < 1 ? was : { of: el, w, h }));
+    });
+    watch.observe(el);
+    return () => {
+      watch.disconnect();
+      setSeen({ of: null, w: 0, h: 0 }); // measured again when it is back
+    };
+  }, [el]);
+  return el && seen.of === el ? { w: seen.w, h: seen.h } : { w: 0, h: 0 };
+}
+
+/** The session head's height in rem, from its token (--head-h), read once: it is in rem, so a new text
+ *  size does not change it. */
+let headRem: number | null = null;
+function HEAD_REM(): number {
+  headRem ??= parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--head-h")) || 2.75;
+  return headRem;
 }

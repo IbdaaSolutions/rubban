@@ -76,6 +76,14 @@ pub fn run(cmd: ServerCmd) {
             let on = a.value == "on";
             save(&locs(), |doc| service_file::set_access(doc, vec![("require_https", on.into())]));
         }
+        ServerCmd::LeadMayAddAgents(a) => {
+            // the default for every project that does not set its own
+            if a.value != "on" && a.value != "off" {
+                fail!(Exit::Usage, "cli:server.on_or_off");
+            }
+            let on = a.value == "on";
+            save(&locs(), |doc| service_file::set_tickets(doc, on));
+        }
         ServerCmd::Access(a) => {
             let mode = match a.value.as_str() {
                 "any" => cfg::ACCESS_ANY,
@@ -107,6 +115,7 @@ fn show(as_json: bool) {
             "running_at": now,
             "trusted_proxies": svc.trusted_proxies,
             "access": serde_json::to_value(&svc.access).unwrap_or_default(),
+            "tickets": serde_json::to_value(&svc.tickets).unwrap_or_default(),
         });
         echo(&dumps_indent(&view, true));
         return;
@@ -128,6 +137,8 @@ fn show(as_json: bool) {
     let public = if svc.access.public_url.is_empty() { none() } else { svc.access.public_url.clone() };
     let https = m!(if svc.access.require_https { "cli:server.on" } else { "cli:server.off" });
     say!("cli:server.show_access", mode = &svc.access.mode, public_url = public, https = https);
+    let lead_add = m!(if svc.tickets.lead_may_add_agents { "cli:server.on" } else { "cli:server.off" });
+    say!("cli:server.show_lead_may_add", value = lead_add);
 }
 
 fn listen(a: ServerListen) {

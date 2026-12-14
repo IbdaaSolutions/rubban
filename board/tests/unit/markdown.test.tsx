@@ -14,7 +14,8 @@ import type { Shown } from "../../src/components/displayState";
 import { ProgressLine } from "../../src/components/ProgressLine";
 import { Messages, titleProposal } from "../../src/app/Messages";
 import { Report } from "../../src/app/Usage";
-import { Markdown, safeUrl } from "../../src/components/Markdown";
+import { Markdown, replyDirection, safeUrl } from "../../src/components/Markdown";
+import { ReleaseNotes } from "../../src/app/ReleaseNotes";
 import { INTERPOLATION } from "../../src/i18n";
 
 // 004: agent replies read as written (US5; research P2, P5.6, P5.9), progress while an agent
@@ -215,7 +216,7 @@ test("Copy copies exactly the stored reply text", async () => {
 
 // Over plain http from another device there is no clipboard API: Copy selects the stored text
 // in an off-screen box and copies that, and says so only when that fails too.
-test("Copy works without the clipboard API, and says so when it cannot copy", () => {
+test("Copy works without the clipboard API, and says so when it cannot copy", async () => {
   vi.stubGlobal("navigator", { ...navigator, clipboard: undefined });
   const stored = "line one\n**two**";
   let selected = "";
@@ -226,14 +227,20 @@ test("Copy works without the clipboard API, and says so when it cannot copy", ()
   Object.defineProperty(document, "execCommand", { value: execCommand, configurable: true });
   render(<Messages thread="app" messages={[message({ text: stored })]} />);
   const button = screen.getByRole("button", { name: i18next.t("message.copy") });
-  fireEvent.click(button);
+  await act(async () => {
+    fireEvent.click(button);
+    await Promise.resolve();
+  });
   expect(execCommand).toHaveBeenCalledWith("copy");
   expect(selected).toBe(stored);
   expect(screen.getByRole("status").textContent).toBe(i18next.t("message.copied"));
   expect(document.querySelector(".copy-scratch")).toBeNull(); // the box is gone again
   expect(document.activeElement).toBe(button); // focus goes back to Copy
   execCommand.mockReturnValue(false);
-  fireEvent.click(button);
+  await act(async () => {
+    fireEvent.click(button);
+    await Promise.resolve();
+  });
   expect(screen.getByRole("status").textContent).toBe(i18next.t("message.copy_failed"));
 });
 
@@ -485,4 +492,60 @@ test("Open on this computer only when the service says this browser is local", a
   await waitFor(() => expect(screen.getByText("Opened on this computer.")).toBeTruthy());
   const open = (fetchMock.mock.calls as unknown as [string, RequestInit][]).find(([u]) => u === "/api/v1/files/open");
   expect(JSON.parse(String(open?.[1].body))).toEqual({ conversation: "c1", path: "content/reel/final.mp4" });
+});
+
+// 018 US2: an offered release's notes in the overlay, through the same renderer, with the link to
+// its release page; none, and cut, say so.
+test("release notes show rendered, with the release page link", () => {
+  const page = "https://github.com/IbdaaSolutions/rubban/releases/tag/v0.1.7";
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+  const notes = "## Features\n\n* **Progress** <script>alert(1)</script> ![x](https://example.invalid/x.png)";
+  const { unmount } = render(<ReleaseNotes offer={{ version: "0.1.7", notes_url: page, notes, notes_cut: true }} onClose={() => {}} />);
+  const dialog = screen.getByRole("dialog", { name: "Release notes for Rubban 0.1.7" });
+  expect(dialog.querySelector("h2.bottom-sheet-title")).not.toBeNull();
+  expect(screen.getByRole("heading", { name: "Features" })).toBeTruthy();
+  expect(dialog.querySelector("script, img")).toBeNull(); // HTML stays text, images never load
+  expect(screen.getByText(en_("updates.notes_cut"))).toBeTruthy();
+  expect(screen.getByRole("link", { name: en_("updates.notes_open_github") }).getAttribute("href")).toBe(page);
+  unmount();
+  render(<ReleaseNotes offer={{ version: "0.1.7", notes_url: "https://example.invalid/", notes: null }} onClose={() => {}} />);
+  expect(screen.getByText(en_("updates.notes_none"))).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull(); // not the project's release page: no link out
+});
+
+function en_(key: string): string {
+  return key.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], en) as string;
+}
+
+// 019: a reply reads in the direction of its own first letter outside code, so an English reply in
+// an Arabic board lines up left to right (and the other way round); code alone leaves the board's.
+test("a reply's direction comes from its own words, not its code", () => {
+  expect(replyDirection("`كود` Run the tests first.\n\nهذا سطر")).toBe("ltr");
+  expect(replyDirection("```python\n# Create it\n```\nسأشغّل الاختبارات")).toBe("rtl");
+  expect(replyDirection("```\nuv sync\n```")).toBeUndefined();
+  expect(replyDirection("<!-- note -->\nهذا سطر")).toBe("rtl");
+  expect(replyDirection("`<!--` هذا سطر")).toBe("rtl");
+});
+
+// 019 (D-47): a named language is coloured as elements (no HTML parsed), Copy still takes the code
+// as written, and a diff or an unknown language stays plain.
+test("code is coloured by its fence's language and copied as written", async () => {
+  const writeText = vi.fn(() => Promise.resolve());
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  const src = 'def f(x):\n    # "<b>not html</b>"\n    return 1\n';
+  const { container } = render(
+    <Markdown text={"```py\n" + src + "```\n\n```diff\n+a\n```\n\n```klingon\nqapla'\n```"} />,
+  );
+  const [py, diff, odd] = [...container.querySelectorAll("pre code")];
+  expect(py?.querySelector(".hljs-keyword")?.textContent).toBe("def");
+  expect(py?.querySelector(".hljs-comment")?.textContent).toBe('# "<b>not html</b>"');
+  expect(container.querySelector("b")).toBeNull();
+  expect(diff?.querySelector(".hljs-addition")).toBeNull();
+  expect(diff?.querySelector(".md-diff-add")).not.toBeNull();
+  expect(odd?.querySelector("span")).toBeNull();
+  const [copy] = screen.getAllByRole("button", { name: en_("markdown.copy_code") });
+  if (copy) fireEvent.click(copy);
+  await act(async () => Promise.resolve());
+  expect(writeText).toHaveBeenCalledWith(src.replace(/\n$/, ""));
+  vi.unstubAllGlobals();
 });

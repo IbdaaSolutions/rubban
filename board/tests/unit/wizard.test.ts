@@ -229,7 +229,7 @@ describe("validation says the CLI's codes (FR-012)", () => {
       prefix: "A",
       lead: { enabled: true, overlap_confirmed: [{ subject: "a", subject_path: "/t/code/a", project: "p", agent: "lead", path: "/t" }] },
       members: [{ name: "a", path: "/t/code/a", role: "", model: null, start_commands: [{ name: "dev", command: "npm run dev" }], inherit: [], detected: ["git"] }],
-      tickets: { folder_limit: 3, lead_may_add_agents: false },
+      tickets: { folder_limit: 3, lead_may_add_agents: null },
       remote_control: false,
     });
     expect(requestBody(d).lead).toEqual({ enabled: true });
@@ -792,7 +792,7 @@ describe("012 Settings → Readiness and the danger zone (US6, US8)", () => {
     const peer = { peer: "192.0.2.9", requests: 3, refused: 0, first_seen: 1, last_seen: 2, forwarded: true, claimed_host: null, claimed_proto: null, claimed_for: null, trusted: false, blocked: false, local: false, outcome: "served" };
     const you = { peer: "192.0.2.2", via_proxy: true, local: false };
     expect(peerFlags(peer, you)).toEqual(["untrusted_forwarded"]);
-    const view: ServerView = { version: "0.1.0", started_at: 1762171200.5, peer_limit: 100, listen: { now: [], saved: { host: "127.0.0.1", port: 8420 }, missing: [], restart_needed: false, candidates }, access: { mode: "any", public_url: "", require_https: false }, trusted_proxies: ["192.0.2.2"], blocked: [], you, peers: [peer] };
+    const view: ServerView = { version: "0.1.0", started_at: 1762171200.5, peer_limit: 100, listen: { now: [], saved: { host: "127.0.0.1", port: 8420 }, missing: [], restart_needed: false, candidates }, access: { mode: "any", public_url: "", require_https: false }, trusted_proxies: ["192.0.2.2"], blocked: [], tickets: { lead_may_add_agents: false }, you, peers: [peer] };
     expect(blockWarning("192.0.2.2", view)).toBe("proxy");
     expect(blockWarning("192.0.2.9", view)).toBeNull();
     expect(blockWarning("192.0.2.2", { ...view, trusted_proxies: [] })).toBeNull();

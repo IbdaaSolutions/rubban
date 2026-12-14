@@ -93,6 +93,10 @@ def set_access(doc: Document, **values: object) -> None:
         access[key] = value
 
 
+def set_tickets(doc: Document, lead_may_add_agents: bool) -> None:
+    table(doc, "tickets")["lead_may_add_agents"] = lead_may_add_agents
+
+
 def edit_list(
     doc: Document, key: str, value: str, *, add: bool, section: str | None = None
 ) -> None:

@@ -35,7 +35,9 @@ Written only by the desktop app, atomically (temp file + rename). Read by the se
 | `app` | `"rust-macos"` / `"python-macos"` / `"python-deb"` / `"python-clone"` | Which next step the board shows (U9). |
 | `can_install` | bool | True only for the Rust Mac app when its folder is writable (FR-013). |
 
-Release notes are not stored. The board links to `notes_url` and shows nothing from the release body.
+Release notes were not stored in 017. Since 018 the offer keeps the release's notes (`notes`, at
+most 32 KB, `notes_cut` when shortened), and `install` carries `step`, `done` and `total` while the
+desktop app works: see [018's plan](../018-update-progress-notes/plan.md).
 
 ## Request: `<state>/updates-request`
 

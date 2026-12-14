@@ -28,7 +28,7 @@ function Revision({ brief }: { brief: Brief }) {
   );
 }
 
-export function BriefEditor({ project }: { project: string }) {
+export function BriefEditor({ project, anchor }: { project: string; anchor?: string }) {
   const { t, i18n } = useTranslation();
   const id = useId();
   const [brief, setBrief] = useState<Brief | null>(null);
@@ -85,7 +85,7 @@ export function BriefEditor({ project }: { project: string }) {
   const save = (over: Brief | null = null) => void act(() => api.saveBrief(project, text, over ? over.revision : base));
 
   return (
-    <section className="panel panel-wide settings-section brief" aria-labelledby={`${id}-h`}>
+    <section id={anchor} tabIndex={anchor ? -1 : undefined} className="panel panel-wide settings-section frame-card brief" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`} className="sheet-title">
         {t("brief.title")}
       </h2>

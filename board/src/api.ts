@@ -435,11 +435,12 @@ export interface ProjectDetail extends WorkspaceInfo {
   show_cost?: boolean; // 008: show Claude Code's cost estimate for this project (default off)
   tools?: Tools; // 007: the workbench switches (research W1, W9.12)
   tickets: TicketSettings; // 011: the project's conversation settings
+  server_lead_may_add_agents?: boolean; // what a project that follows the server gets
 }
 
 /** 011: the project's conversation settings the board may change (the prefix is the CLI's). */
 export interface TicketSettings {
-  lead_may_add_agents: boolean;
+  lead_may_add_agents: boolean | null; // null: as the server says
   folder_limit: number; // running threads one folder may hold, 1-8
   prefix?: string | null;
   // 013 FR-020: close conversations left without activity this many days (1-365); null: off.
@@ -785,6 +786,8 @@ export interface TicketThread {
 export interface TicketDetail extends TicketItem {
   lead_may_add: boolean | null;
   lead_may_add_effective: boolean;
+  /** Which setting decided it: the most specific one that is set. */
+  lead_may_add_source: "conversation" | "project" | "server";
   threads: TicketThread[];
 }
 
@@ -955,6 +958,7 @@ export interface ServerView {
   access: ServerAccess;
   trusted_proxies: string[];
   blocked: string[];
+  tickets: { lead_may_add_agents: boolean }; // the default for projects that set none
   you: { peer: string; via_proxy: boolean; local: boolean };
   peers: ServerPeer[];
 }
@@ -962,8 +966,8 @@ export interface ServerView {
 export type PeerAction = "trust" | "untrust" | "block" | "unblock";
 
 // 017 app updates (contracts/updates-api.md): settings in updates.toml, the desktop app's last
-// check in updates.json, and a request the desktop app picks up on its next poll. Only version
-// strings and the notes link come from the release host; nothing of the release body.
+// check in updates.json, and a request the desktop app picks up on its next poll. From the release
+// host: version strings, the notes link and (018) the release's notes, shown only in ReleaseNotes.
 export type UpdateWhenFound = "notify" | "download" | "install_next_start";
 export type UpdateChannel = "stable" | "prerelease";
 export type UpdateApp = "rust-macos" | "python-macos" | "python-deb" | "python-clone";
@@ -982,10 +986,21 @@ export interface UpdateState {
   installed: string | null;
   app: UpdateApp | null;
   can_install: boolean;
-  offered: { version: string; prerelease: boolean; notes_url: string; file_name: string | null } | null;
+  /** 018: ``notes`` is the release's own Markdown (at most 32 KB; ``notes_cut`` when shortened). */
+  offered: { version: string; prerelease: boolean; notes_url: string; file_name: string | null; notes?: string | null; notes_cut?: boolean } | null;
   pending: { version: string; verified: boolean; signed_by_team: boolean } | null;
-  install: { state: "failed" | "rolled_back" | "downloading" | "installing"; reason?: string | null; version?: string | null } | null;
+  /** 018: ``step`` while busy, and ``done``/``total`` bytes while downloading. */
+  install: {
+    state: "failed" | "rolled_back" | "downloading" | "installing";
+    reason?: string | null;
+    version?: string | null;
+    step?: UpdateStep | null;
+    done?: number | null;
+    total?: number | null;
+  } | null;
 }
+export type UpdateStep = "download" | "verify" | "unpack" | "check" | "swap" | "restart";
+
 export interface UpdatesView {
   managed: boolean;
   settings: UpdateSettings;
@@ -1022,7 +1037,7 @@ export interface NewProjectBody {
   prefix: string | null;
   lead: { enabled: boolean; folder?: string | null; inherit?: string[]; overlap_confirmed?: OverlapItem[] };
   members: NewAgentBody[];
-  tickets: { folder_limit: number; lead_may_add_agents: boolean };
+  tickets: { folder_limit: number; lead_may_add_agents: boolean | null };
   remote_control: boolean;
 }
 
@@ -1715,6 +1730,8 @@ export const api = {
     }),
   setServerListen: (password: string, host: ListenHost, port: number, confirm = false) =>
     call<ServerView>("PUT", "/api/v1/server/listen", { password, host, port, ...(confirm ? { confirm: true } : {}) }),
+  setServerTickets: (password: string, leadMayAddAgents: boolean) =>
+    call<ServerView>("PUT", "/api/v1/server/tickets", { password, lead_may_add_agents: leadMayAddAgents }),
   restartServer: (password: string) => call<{ restarting: boolean }>("POST", "/api/v1/server/restart", { password }),
   // 017: app updates. Reading is for anyone signed in; changes need the Server settings rights.
   updates: () => call<UpdatesView>("GET", "/api/v1/updates"),

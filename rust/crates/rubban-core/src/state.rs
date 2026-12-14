@@ -103,6 +103,12 @@ pub struct Card {
 }
 
 impl Card {
+    /// The lane actions go by: a stale session is taken as still working, so a message can
+    /// still be sent to it (as to a working one) instead of no way to reach it.
+    pub fn acting_lane(&self) -> Lane {
+        if self.lane == Lane::Unknown && self.reason.as_deref() == Some("stale") { Lane::Working } else { self.lane }
+    }
+
     pub fn age_seconds(&self, now: DateTime<FixedOffset>) -> Option<i64> {
         self.observed_at.map(|at| (now - at).num_seconds().max(0))
     }
@@ -222,10 +228,17 @@ pub fn derive(
         }
     };
 
+    // A subagent's event under a prompt never submitted here (a background subagent of a turn
+    // that already ended) opens no turn (MEASURED: SubagentStop 2 s after Stop, its prompt_id
+    // seen nowhere else, left a finished lead "working", then stale).
+    let counts = |o: &Obs| -> bool {
+        let unasked = o.prompt_id.as_deref().is_some_and(|p| !p.is_empty() && !asked_at.contains_key(p));
+        !(o.kind.starts_with("subagent_") && unasked)
+    };
     let open_acts: Vec<&Obs> = activity
         .iter()
         .copied()
-        .filter(|o| TURN_ACTIVITY.contains(&o.kind.as_str()) && is_open(o))
+        .filter(|o| TURN_ACTIVITY.contains(&o.kind.as_str()) && is_open(o) && counts(o))
         .collect();
     let last_prompt = activity.iter().rev().find(|o| o.kind == "prompt_submitted");
     let origin = last_prompt.and_then(|o| o.origin.clone());
@@ -301,5 +314,19 @@ mod tests {
         end.prompt_id = Some("a".into());
         let c = derive(&[p, end], t(0), None, None, t(6));
         assert_eq!(c.lane, Lane::ReadyToReview);
+    }
+
+    #[test]
+    fn a_late_background_subagent_stop_leaves_a_finished_turn_finished() {
+        let with = |kind: &str, s: i64, pid: &str| {
+            let mut o = Obs::new(kind, "hook", t(s));
+            o.prompt_id = Some(pid.into());
+            o
+        };
+        let start = Obs::new("session_started", "hook", t(1));
+        let obs = [start.clone(), with("prompt_submitted", 3, "a"), with("turn_ended", 10, "a"), with("subagent_stopped", 12, "bg")];
+        assert_eq!(derive(&obs, t(0), None, None, t(4000)).lane, Lane::ReadyToReview);
+        let stale = derive(&[start, with("prompt_submitted", 3, "a"), with("tool_completed", 4, "a")], t(0), None, None, t(4000));
+        assert_eq!((stale.lane, stale.reason.as_deref(), stale.acting_lane()), (Lane::Unknown, Some("stale"), Lane::Working));
     }
 }

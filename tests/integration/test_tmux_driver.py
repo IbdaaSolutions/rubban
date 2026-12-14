@@ -291,9 +291,16 @@ def test_console_server_has_no_way_to_a_shell(tmux_socket: str, tmp_path: Path) 
     assert tmux.console_socket() not in (tmux_socket, tmux.partner_socket())
     pane = tmux.console_pane("rubcon_a")
     assert pane is not None and pane[1] > 1_700_000_000  # wall-clock seconds (C16)
-    ps = subprocess.run(["ps", "-o", "ppid=,command=", "-p", str(pane[0])],
-                        capture_output=True, text=True, check=True)  # fmt: skip
-    parent = ps.stdout.split(None, 1)
+    # Right after the fork the pane's process may still be the server's copy, not yet "sleep"
+    # (MEASURED on CI, Linux tmux 3.6): read it until it has become the program.
+    parent: list[str] = []
+    for _ in range(50):
+        ps = subprocess.run(["ps", "-o", "ppid=,command=", "-p", str(pane[0])],
+                            capture_output=True, text=True, check=True)  # fmt: skip
+        parent = ps.stdout.split(None, 1)
+        if parent[1].strip() == "sleep 30":
+            break
+        time.sleep(0.05)
     assert parent[1].strip() == "sleep 30"
     shown = subprocess.run(["ps", "-o", "command=", "-p", parent[0]],
                            capture_output=True, text=True, check=True).stdout  # fmt: skip

@@ -434,7 +434,11 @@ def ticket_request_agent(
     if address is not None:
         _line("joined", address)
         return
-    may = ws.tickets.lead_may_add_agents if t.lead_may_add is None else t.lead_may_add
+    try:
+        server = cfg.load_service(locs.service_config).tickets.lead_may_add_agents
+    except cfg.ConfigError as exc:
+        fail(Exit.PRECONDITION, "cli:errors.config_invalid", code=exc.code, detail=exc.detail)
+    may, _source = cfg.lead_may_add(server, ws.tickets.lead_may_add_agents, t.lead_may_add)
     busy = [c for c in repo.running_threads(conn, ws.name, member)
             if c.ticket_id != t.id and c.worktree is None]  # fmt: skip
     if may and not busy:  # the owner let the lead add agents; busy ones still need the user

@@ -25,21 +25,22 @@ Files: `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `release-ple
    published. A failure leaves a draft, never a partial release.
 3. Nothing else is needed. The release pull request edits only version numbers
    (`pyproject.toml` through the Python release type, `board/package.json`,
-   `board/package-lock.json`, `rust/Cargo.toml`) and the changelog, so it needs no review of code.
-   The same job then commits the matching `rust/Cargo.lock` to that branch. `uv.lock` keeps the
+   `board/package-lock.json`, `rust/Cargo.toml`, the workspace crates in `rust/Cargo.lock`) and
+   the changelog, in one commit, so it needs no review of code. `uv.lock` keeps the
    old version of Rubban itself until the next `uv lock` (MEASURED on the first run: release-please's
    TOML updater changes nothing there); builds use `--frozen`, so this does not affect them.
 
-It is opened with the repository's default token, so GitHub does **not** run CI on it: it touches
-only versions, the changelog and `rust/Cargo.lock`. Check that the branch's last commit is
-"chore: refresh Cargo.lock for the release" before merging (it follows within seconds; a release
-that changes no Rust version needs none). The Rust app is built with `--locked`, so a release
-tagged with a stale lock fails its build and stays a draft. To recover: run
-`cd rust && cargo update --workspace` on `main`, commit it, build the apps from `main` and attach
-them by hand (below). **If `main` requires status checks**, that pull request can then
-only be merged by an admin override. To have CI run on it instead, add a repository secret
-**RELEASE_PLEASE_TOKEN**: a fine-grained personal access token for this repository with Contents
-and Pull requests set to read and write. The workflow uses it when it exists.
+The `rust/Cargo.lock` entries are listed one per crate in `release-please-config.json`; a crate
+added or renamed needs its entry there too. A missing entry only logs a warning in the release
+job, but CI on the release pull request (`cargo test --workspace --locked`) then fails, before
+anything is tagged. The Rust app is built with `--locked`, so a release tagged with a stale lock
+fails its build and stays a draft. To recover: run `cd rust && cargo update --workspace` on
+`main`, commit it, build the apps from `main` and attach them by hand (below).
+
+Opened with the repository's default token, the release pull request's CI waits for a maintainer
+to approve it in the Actions tab. With a repository secret **RELEASE_PLEASE_TOKEN** (a
+fine-grained personal access token for this repository with Contents and Pull requests set to
+read and write) it starts on its own; the workflow uses that secret when it exists.
 
 ## The first release
 

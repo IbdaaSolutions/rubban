@@ -70,9 +70,10 @@ export function TicketMenuItems({
 }
 
 /** What the switch is now, and whether it follows the project. */
-function leadAddState(ticket: Pick<TicketDetail, "lead_may_add" | "lead_may_add_effective">): string {
+function leadAddState(ticket: Pick<TicketDetail, "lead_may_add_effective" | "lead_may_add_source">): string {
   const on = ticket.lead_may_add_effective;
-  if (ticket.lead_may_add === null) return on ? "lead_add.state_project_on" : "lead_add.state_project_off";
+  if (ticket.lead_may_add_source === "server") return on ? "lead_add.state_server_on" : "lead_add.state_server_off";
+  if (ticket.lead_may_add_source === "project") return on ? "lead_add.state_project_on" : "lead_add.state_project_off";
   return on ? "lead_add.state_on" : "lead_add.state_off";
 }
 

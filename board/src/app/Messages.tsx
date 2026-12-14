@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import type { RoomMessage } from "../api";
+import { copyText } from "../components/copy";
 import { Icon } from "../components/Icon";
 import { Ltr } from "../components/Ltr";
 import { Markdown } from "../components/Markdown";
@@ -209,27 +210,6 @@ const ReplyText = memo(function ReplyText({ text }: { text: string }) {
   );
 });
 
-/** The clipboard API exists only in a secure context (https or localhost), so a board opened
- *  over plain http from another device copies through a selected, off-screen text box. */
-function copyBySelection(text: string, back: HTMLElement): boolean {
-  const box = document.createElement("textarea");
-  box.value = text;
-  box.setAttribute("readonly", "");
-  box.className = "copy-scratch";
-  document.body.append(box);
-  box.select();
-  box.setSelectionRange(0, text.length); // iOS Safari selects nothing with select() alone
-  let done: boolean;
-  try {
-    done = document.execCommand("copy");
-  } catch {
-    done = false;
-  }
-  box.remove();
-  back.focus();
-  return done;
-}
-
 /** Copies the reply exactly as stored (004 US5): never the rendered text. */
 const CopyReply = memo(function CopyReply({ text }: { text: string }) {
   const { t } = useTranslation();
@@ -240,14 +220,7 @@ const CopyReply = memo(function CopyReply({ text }: { text: string }) {
     return () => clearTimeout(timer);
   }, [state]);
   const copy = (e: MouseEvent<HTMLButtonElement>) => {
-    const button = e.currentTarget;
-    const fallback = () => setState(copyBySelection(text, button) ? "copied" : "failed");
-    const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
-    if (!clipboard) {
-      fallback();
-      return;
-    }
-    clipboard.writeText(text).then(() => setState("copied"), fallback);
+    void copyText(text, e.currentTarget).then((done) => setState(done ? "copied" : "failed"));
   };
   return (
     <p className="message-actions">

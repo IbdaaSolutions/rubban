@@ -104,7 +104,43 @@
     "menu_workspace": "Workspace",
     "terminal_window": "Terminal window",
     "terminal_opacity": "Opacity",
-    "terminal_opacity_note": "For the Overlay and Floating terminal, on this device. Lower lets the board show through."
+    "terminal_opacity_note": "For the Overlay and Floating terminal, on this device. Lower lets the board show through.",
+    "nav_label": "Sections of this page",
+    "appearance_lede": "How the board looks for you. Theme, colours, style and effects follow your account; the rest is kept on this device. Every choice applies at once.",
+    "conversation_width": "Conversation width",
+    "conversation_centred": "Centred",
+    "conversation_centred_note": "Messages and the message box in one column in the middle of a wide window. Kept on this device.",
+    "conversation_full": "Full width",
+    "conversation_full_note": "Messages reach the window's edges: yours on one side, the agents' on the other. Kept on this device.",
+    "message_style": "Message style",
+    "messages_bubbles": "Bubbles",
+    "messages_bubbles_note": "Each reply in its own card, as your messages are. Kept on this device.",
+    "messages_plain": "Plain text",
+    "messages_plain_note": "Replies as text on the page; yours keep a light background. Kept on this device.",
+    "text_size": "Text size",
+    "text_size_note": "The whole board's text, larger or smaller; the terminal keeps its own size. Kept on this device.",
+    "text_small": "Small",
+    "text_default": "Default",
+    "text_large": "Large",
+    "text_larger": "Larger",
+    "density": "Density",
+    "density_comfortable": "Comfortable",
+    "density_comfortable_note": "Spacing as it is today.",
+    "density_compact": "Compact",
+    "density_compact_note": "Tighter rows, lists and messages, so more fits on screen. Kept on this device.",
+    "column_width": "Column width",
+    "column_narrow": "Narrow",
+    "column_default": "Default",
+    "column_wide": "Wide",
+    "motion": "Motion",
+    "motion_system": "Follow the system",
+    "motion_system_note": "The board moves unless your system asks for less motion.",
+    "motion_reduce": "Always reduce",
+    "motion_reduce_note": "No transitions or moving effects, whatever the system says. Kept on this device.",
+    "layout": "Layout",
+    "layout_reset": "Reset layout",
+    "layout_reset_note": "Puts the sidebar's width and the split between conversation and terminal back to their defaults on this device.",
+    "layout_reset_done": "Layout reset."
   },
   "users": {
     "title": "Users",
@@ -1130,7 +1166,7 @@
     },
     "conversations": "Conversations",
     "lead_may_add": "Lead may add agents without asking",
-    "lead_may_add_note": "Off: each time the Lead asks for an agent, the request waits for you in Needs you. Each conversation may say otherwise. It only starts agents and never answers their prompts.",
+    "lead_may_add_note": "As the server says: the default chosen in Server settings. Each conversation may say otherwise. It only starts agents and never answers their prompts.",
     "folder_limit": "Running threads per folder (1–8)",
     "folder_limit_note": "How many threads may run in one folder at once, across conversations. A start beyond it is refused, naming the threads that hold the folder.",
     "change_from": "From",
@@ -1314,7 +1350,13 @@
     "not_running": "The session isn't running.",
     "claude_app": "Claude app",
     "view": "Show this session as",
-    "conversation": "Conversation"
+    "conversation": "Conversation",
+    "both": "Both",
+    "both_note": "The conversation and the terminal at once",
+    "both_stack": "Stack them: the conversation above the terminal",
+    "both_side": "Side by side: the conversation beside the terminal",
+    "both_divider": "Resize the conversation and the terminal",
+    "both_value": "Conversation {{share}}"
   },
   "perm": {
     "in_folder": "in {{folder}}",
@@ -1622,7 +1664,9 @@
     "footnotes": "Footnotes",
     "back_to_reference": "Back to reference {{n}}",
     "task_done": "Done",
-    "task_open": "Not done"
+    "task_open": "Not done",
+    "copy_code": "Copy code",
+    "code_copied": "Code copied"
   },
   "workbench": {
     "files": {
@@ -1912,7 +1956,13 @@
     "state_project_on": "Now: the Lead may add agents (the project's setting)",
     "state_project_off": "Now: the Lead asks you first (the project's setting)",
     "state_on": "Now: the Lead may add agents (set for this conversation)",
-    "state_off": "Now: the Lead asks you first (set for this conversation)"
+    "state_off": "Now: the Lead asks you first (set for this conversation)",
+    "legend": "When the Lead asks for another agent",
+    "follow_server": "As the server says",
+    "server_now_on": "The server's setting is on now: the Lead adds agents without asking.",
+    "server_now_off": "The server's setting is off now: the Lead asks you first.",
+    "state_server_on": "Now: the Lead may add agents (the server's setting)",
+    "state_server_off": "Now: the Lead asks you first (the server's setting)"
   },
   "pane": {
     "open_conversations": "Open conversations",
@@ -2162,6 +2212,12 @@
       "save": "Save access",
       "would_lock_out": "With these settings the server would stop answering this page at once: your connection would no longer pass its checks (Proxied only, Require HTTPS from proxies, or Public address). You can still open the board directly on this computer and change it back there; for Proxied only, {{command}} on this computer undoes it too."
     },
+    "agents": {
+      "title": "Bringing in agents",
+      "note": "The default for every project that does not choose its own. A project's own setting, and then a conversation's, come first. A change applies at once.",
+      "lead_may_add_hint": "When the Lead asks for another agent, it joins at once instead of waiting for you in Needs you. An agent busy in another conversation still waits for you.",
+      "save": "Save"
+    },
     "peers": {
       "title": "Connections",
       "note": "Every address that has connected since the server last started, up to {{max}}. Kept in memory only.",
@@ -2300,7 +2356,9 @@
     "close": "Close the sidebar",
     "collapse": "Collapse the sidebar",
     "spaces": "Spaces",
-    "overview": "Overview"
+    "overview": "Overview",
+    "resize": "Resize the sidebar",
+    "resize_value": "{{width}} pixels wide"
   },
   "state": {
     "press_label": "{{state}}, {{age}}",
@@ -2352,8 +2410,6 @@
     "unsigned": "Checked against the release's checksums, but not signed",
     "downloaded": "Rubban {{version}} is downloaded and checked; it installs when the app next starts",
     "downloaded_ready": "Rubban {{version}} is downloaded and checked. Choose Install update to install it.",
-    "downloading": "Downloading the update…",
-    "installing": "Installing the update; the app will restart",
     "install_failed": "The update could not be installed",
     "not_verified": "The download could not be verified, so nothing was changed",
     "rolled_back": "The new version did not start, so the previous one was put back",
@@ -2382,6 +2438,24 @@
       "forbidden": "You can't change update settings",
       "invalid_value": "That value isn't allowed",
       "not_saved": "Couldn't save the update settings"
-    }
+    },
+    "progress_label": "Update progress",
+    "notes_title": "Release notes for Rubban {{version}}",
+    "notes_none": "This release has no notes. The release page may say more.",
+    "notes_cut": "These notes are long, so only the first part is shown. The rest is on the release page.",
+    "notes_open_github": "Open on GitHub",
+    "notice_downloading": "Downloading Rubban {{version}}…",
+    "notice_installing": "Installing Rubban {{version}}…",
+    "step": {
+      "download": "Downloading the update…",
+      "verify": "Checking the download against the release's checksums…",
+      "unpack": "Unpacking the new version…",
+      "check": "Checking the new app's signature…",
+      "swap": "Putting the new version in place…",
+      "restart": "Restarting the app; your agents keep running",
+      "working": "Updating…"
+    },
+    "notice_preparing": "Getting Rubban {{version}} ready…",
+    "progress_line": "{{done}} of {{total}} · {{percent}}"
   }
 }

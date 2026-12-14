@@ -7,8 +7,9 @@
 //! Installing (Rust Mac app only): the offered file is downloaded into `<state>/updates/`,
 //! checked against `SHA256SUMS` and the API digest, unpacked into a hidden folder beside the app,
 //! and checked again (bundle id, version, signature). Then the app is swapped in place, the new
-//! copy is started, and the old one waits up to 60 s for it to say it started; if it doesn't, the
-//! old app is put back. Nothing is ever killed by name or pattern: only the child this app started.
+//! copy is started through LaunchServices (as Finder starts it: one Dock tile, an active app), and
+//! the old one waits up to 60 s for it to say it started; if it doesn't, the old app is put back.
+//! Nothing is ever killed by name or pattern: only the pid the new app wrote into the marker.
 //!
 //! It runs on a thread of its own, never on the event loop or in the start path, so a release
 //! page that can't be reached delays nothing (SC-004).
@@ -16,11 +17,12 @@
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use rubban_core::autostart::{self, AutostartError};
 use rubban_core::paths::{self, Locations};
 use rubban_core::store::db;
 use rubban_core::updates::{self, AppKind, Channel, InstallResult, Offer, Pending, Request, Settings, State, WhenFound};
@@ -41,6 +43,10 @@ const PREVIOUS: &str = ".Rubban Rust.app.previous";
 const ASIDE: &str = ".Rubban Rust.app.failed";
 /// How long the old app waits for the new one to say it started (research U6).
 const WAIT: Duration = Duration::from_secs(60);
+/// How much longer a just-installed server may take to start after a restart's own wait.
+const FIRST_START_WAIT: Duration = Duration::from_secs(45);
+/// The steps of finishing an update in the new version, as the window shows them.
+pub const FINISH_STEPS: [&str; 3] = ["desktop.updating_step_quit", "desktop.updating_step_server", "desktop.updating_step_board"];
 /// Files in the work folder that clearing downloads must leave alone.
 pub const INSTALL_MARKER: &str = "installing.json";
 
@@ -153,7 +159,7 @@ fn run(ctx: &Arc<Ctx>) {
                     && !failed_before(&st, &o.version, true)
                 {
                     // Only right after a check, so a network failure is tried again at the next one.
-                    fetch_and_record(ctx, &mut st, &o);
+                    fetch_and_record(ctx, &mut st, &o, false);
                 }
             }
             other => {
@@ -270,10 +276,13 @@ fn failed_before(st: &State, version: &str, downloads: bool) -> bool {
     })
 }
 
-fn working(locs: &Locations, st: &mut State, what: &str, version: &str) {
-    st.install = Some(InstallResult { state: what.into(), reason: None, version: Some(version.into()) });
+fn working(locs: &Locations, st: &mut State, what: &str, step: &str, version: &str) {
+    st.install = Some(InstallResult { state: what.into(), step: Some(step.into()), version: Some(version.into()), ..Default::default() });
     save(locs, st);
 }
+
+/// How often download progress is written (018 FR-001): the board polls every 3 s.
+const PROGRESS_EVERY: Duration = Duration::from_millis(500);
 
 /// A pending download is usable while its unpacked app is still there (and, given `version`,
 /// for that version).
@@ -283,31 +292,58 @@ fn pending_usable(st: &State, version: Option<&str>) -> bool {
 
 fn fail(locs: &Locations, st: &mut State, reason: &str, version: Option<&str>) {
     st.pending = None;
-    st.install = Some(InstallResult { state: "failed".into(), reason: Some(reason.into()), version: version.map(String::from) });
+    st.install = Some(InstallResult { state: "failed".into(), reason: Some(reason.into()), version: version.map(String::from), ..Default::default() });
     clear_stage();
     save(locs, st);
 }
 
 /// Download and check `offer`, then record the result: `pending` on success, `install: failed`
-/// otherwise. Returns whether it is ready to install.
-fn fetch_and_record(ctx: &Ctx, st: &mut State, offer: &Offer) -> bool {
-    working(&ctx.locs, st, "downloading", &offer.version);
+/// otherwise. Returns whether it is ready to install. `installing_next`: Install follows at once,
+/// so the working record stays (the board shows no gap before the swap).
+fn fetch_and_record(ctx: &Ctx, st: &mut State, offer: &Offer, installing_next: bool) -> bool {
+    working(&ctx.locs, st, "downloading", "download", &offer.version);
     let keep_going = || !ctx.stop.load(Ordering::SeqCst) && updates::load_settings(&ctx.locs).is_ok_and(|s| s.checks_on());
-    let got = fetch(&ctx.locs, offer, &keep_going);
+    let total = offer.file_size;
+    let mut last: Option<Instant> = None;
+    // The step, and the bytes so far while downloading; never written once quitting.
+    let mut report = |step: &str, done: Option<u64>| {
+        if ctx.stop.load(Ordering::SeqCst) {
+            return;
+        }
+        let same_step = st.install.as_ref().is_some_and(|i| i.step.as_deref() == Some(step));
+        if same_step && done.is_some() && done != total && last.is_some_and(|t| t.elapsed() < PROGRESS_EVERY) {
+            return;
+        }
+        last = Some(Instant::now());
+        if let Some(i) = st.install.as_mut() {
+            i.step = Some(step.into());
+            i.done = done;
+            i.total = done.and(total);
+        }
+        save(&ctx.locs, st);
+        if ctx.stop.load(Ordering::SeqCst) {
+            forget_pid(&ctx.locs); // quit came in while this was writing: its clear stands
+        }
+    };
+    let got = fetch(&ctx.locs, offer, &keep_going, &mut report);
     if !keep_going() {
         // Quitting or turned off: not a failed install, and the file is no longer ours to write
         // when quitting.
         st.install = None;
         st.pending = None;
-        if !ctx.stop.load(Ordering::SeqCst) {
+        if ctx.stop.load(Ordering::SeqCst) {
+            forget_pid(&ctx.locs); // the "downloading" write may have landed after quit's clear
+        } else {
             save(&ctx.locs, st);
         }
         return false;
     }
-    match got {
+    let ready = match got {
         Ok(p) => {
             st.pending = Some(p);
-            st.install = None;
+            if !installing_next {
+                st.install = None;
+            }
             save(&ctx.locs, st);
             true
         }
@@ -315,12 +351,16 @@ fn fetch_and_record(ctx: &Ctx, st: &mut State, offer: &Offer) -> bool {
             fail(&ctx.locs, st, reason, Some(&offer.version));
             false
         }
+    };
+    if ctx.stop.load(Ordering::SeqCst) {
+        forget_pid(&ctx.locs); // quit came in while this was writing: its clear stands
     }
+    ready
 }
 
 /// Steps 1–3 of research U6: download into the work folder, verify, unpack beside the app and
 /// check the unpacked app. Any failure leaves nothing behind.
-fn fetch(locs: &Locations, offer: &Offer, keep_going: &dyn Fn() -> bool) -> Result<Pending, &'static str> {
+fn fetch(locs: &Locations, offer: &Offer, keep_going: &dyn Fn() -> bool, report: &mut dyn FnMut(&str, Option<u64>)) -> Result<Pending, &'static str> {
     let (Some(name), Some(url), Some(sums_url)) = (&offer.file_name, &offer.file_url, &offer.sums_url) else {
         return Err("no_file");
     };
@@ -337,11 +377,15 @@ fn fetch(locs: &Locations, offer: &Offer, keep_going: &dyn Fn() -> bool) -> Resu
     let done = (|| {
         let sums = updates::fetch_text(sums_url, updates::MAX_SUMS_BYTES).map_err(|_| "download")?;
         let max = offer.file_size.unwrap_or(updates::MAX_FILE_BYTES).min(updates::MAX_FILE_BYTES);
-        updates::download_to(url, &part, max, keep_going).map_err(|_| "download")?;
+        report("download", Some(0));
+        updates::download_to(url, &part, max, keep_going, |n| report("download", Some(n))).map_err(|_| "download")?;
+        report("verify", None);
         updates::verify_sha256(&part, &sums, name, offer.digest.as_deref()).map_err(|_| "not_verified")?;
+        report("unpack", None);
         let _ = std::fs::remove_dir_all(&stage);
         std::fs::create_dir(&stage).map_err(|_| "cannot_install")?;
         tool("/usr/bin/ditto", &["-x".as_ref(), "-k".as_ref(), part.as_os_str(), stage.as_os_str()]).ok_or("unpack")?;
+        report("check", None);
         let new_app = check_staged(&stage, &offer.version)?;
         let signed_by_team = same_team(&app, &new_app)?;
         Ok(Pending { version: offer.version.clone(), path: new_app.to_string_lossy().into_owned(), verified: true, signed_by_team })
@@ -446,9 +490,9 @@ enum Outcome {
     Failed(&'static str),
 }
 
-/// Research U6 steps 4–8. `launch` starts the new app (a child we own); `release` gives up the
-/// single-instance lock first so the new app can take it.
-fn swap(p: &Swap, release: impl FnOnce(), launch: impl FnOnce(&Path) -> std::io::Result<Child>, wait: Duration) -> Outcome {
+/// Research U6 steps 4–8. `launch` starts the new app, which writes its pid into the marker
+/// (`announce`); `release` gives up the single-instance lock first so the new app can take it.
+fn swap(p: &Swap, release: impl FnOnce(), launch: impl FnOnce(&Path) -> std::io::Result<()>, wait: Duration) -> Outcome {
     let _ = std::fs::remove_dir_all(&p.previous); // a stale one from a crash
     if std::fs::rename(&p.app, &p.previous).is_err() {
         return Outcome::Failed("cannot_install");
@@ -462,30 +506,66 @@ fn swap(p: &Swap, release: impl FnOnce(), launch: impl FnOnce(&Path) -> std::io:
         return if put_back(p) { Outcome::Failed("not_saved") } else { Outcome::Failed("restore") };
     }
     release();
-    let mut child = match launch(&p.app) {
-        Ok(c) => c,
-        Err(_) => {
-            let back = put_back(p);
-            let _ = std::fs::remove_file(&p.marker);
-            return if back { Outcome::RolledBack } else { Outcome::Failed("restore") };
-        }
-    };
+    if launch(&p.app).is_err() {
+        let back = put_back(p);
+        let _ = std::fs::remove_file(&p.marker);
+        return if back { Outcome::RolledBack } else { Outcome::Failed("restore") };
+    }
     let until = Instant::now() + wait;
     while Instant::now() < until {
-        if read_marker(&p.marker).is_some_and(|m| m["started"] == true) {
+        let m = read_marker(&p.marker);
+        if m.as_ref().is_some_and(|m| m["started"] == true) {
             return Outcome::Started;
         }
-        if matches!(child.try_wait(), Ok(Some(_))) {
+        if m.as_ref().and_then(new_pid).is_some_and(|pid| !pid_alive(pid)) {
             break; // it exited without starting
         }
         std::thread::sleep(Duration::from_millis(250));
     }
-    // Only the pid this app started; wait for it so its lock is gone too.
-    let _ = child.kill();
-    let _ = child.wait();
+    // Only the pid the new app wrote; wait for it to go so its lock is gone too.
+    if let Some(pid) = read_marker(&p.marker).as_ref().and_then(new_pid) {
+        stop_pid(pid);
+    }
     let back = put_back(p);
     let _ = std::fs::remove_file(&p.marker);
     if back { Outcome::RolledBack } else { Outcome::Failed("restore") }
+}
+
+/// The pid the new app wrote into the marker, when it is a live process other than this one.
+fn new_pid(m: &Value) -> Option<u64> {
+    m["new_pid"].as_u64().filter(|&pid| pid > 1 && pid != u64::from(std::process::id()))
+}
+
+/// Stop the new app that never said it started: SIGKILL to its own pid, then wait (up to 5 s)
+/// for it to be gone.
+fn stop_pid(pid: u64) {
+    // SAFETY: a pid the new app wrote for itself into our private marker, checked above.
+    unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+    let until = Instant::now() + Duration::from_secs(5);
+    while pid_alive(pid) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// At the very start of a new app an update launched: write its pid into the marker, so the old
+/// app can tell it exited and stop exactly it on a rollback (it is not the old app's child).
+pub fn announce(locs: &Locations) {
+    let path = marker_path(locs);
+    let Some(mut m) = read_marker(&path) else { return };
+    if m["to"].as_str() == Some(installed()) && m["started"] != true && m["new_pid"].is_null() {
+        m["new_pid"] = json!(std::process::id());
+        write_marker(&path, &m);
+    }
+}
+
+/// Start `app` the way Finder does, through LaunchServices, after telling it about the app now
+/// at that path (it holds another version's record there). `-n`: a new instance, though the old
+/// version of the same app still runs.
+fn launch_app(app: &Path) -> std::io::Result<()> {
+    const LSREGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+    let _ = Command::new(LSREGISTER).arg("-f").arg(app).output();
+    let out = Command::new("/usr/bin/open").arg("-n").arg(app).output()?;
+    if out.status.success() { Ok(()) } else { Err(std::io::Error::other("open failed")) }
 }
 
 /// The old app back in place: the new one is moved aside first (two renames in one folder), and
@@ -522,8 +602,8 @@ fn install(ctx: &Ctx, st: &mut State) -> bool {
             fail(locs, st, "nothing_to_install", None);
             return false;
         };
-        if !fetch_and_record(ctx, st, &offer) {
-            return false;
+        if !fetch_and_record(ctx, st, &offer, true) || ctx.stop.load(Ordering::SeqCst) {
+            return false; // failed, or the user quit meanwhile: no swap
         }
     }
     let (Some(app), Some(p)) = (bundle(), st.pending.clone()) else {
@@ -548,7 +628,7 @@ fn install(ctx: &Ctx, st: &mut State) -> bool {
         ctx.notify("desktop.updates.install_failed", &[]);
         return false;
     }
-    working(locs, st, "installing", &p.version);
+    working(locs, st, "installing", "swap", &p.version);
     let plan = Swap {
         previous: folder.join(PREVIOUS),
         aside: folder.join(ASIDE),
@@ -558,15 +638,18 @@ fn install(ctx: &Ctx, st: &mut State) -> bool {
         to: p.version.clone(),
         app,
     };
-    let exe = |app: &Path| crate::detached(&mut Command::new(app.join("Contents/MacOS/rubban-desktop")));
     let released = std::cell::Cell::new(false);
     let outcome = swap(
         &plan,
         || {
+            if let Some(i) = st.install.as_mut() {
+                i.step = Some("restart".into()); // the new app is about to start
+            }
+            save(locs, st);
             single::release();
             released.set(true);
         },
-        exe,
+        launch_app,
         WAIT,
     );
     // This app goes on running (a rollback or a failed restore): it takes its lock back.
@@ -583,7 +666,7 @@ fn install(ctx: &Ctx, st: &mut State) -> bool {
         Outcome::RolledBack => {
             // The old app (this one) is back in place and keeps running.
             st.pending = None;
-            st.install = Some(InstallResult { state: "rolled_back".into(), reason: None, version: Some(p.version) });
+            st.install = Some(InstallResult { state: "rolled_back".into(), version: Some(p.version), ..Default::default() });
             clear_stage();
             save(locs, st);
             ctx.notify("desktop.updates.rolled_back", &[]);
@@ -614,6 +697,7 @@ pub fn finish_update(ctx: Arc<Ctx>) {
         }
         // Before the board is first shown (same Init handler, next line there): it waits on this.
         ctx.finishing.store(true, Ordering::SeqCst);
+        ctx.send(UserEvent::Updating(0));
         std::thread::spawn(move || {
             let until = Instant::now() + Duration::from_secs(30);
             while pid_alive(old_pid) && Instant::now() < until {
@@ -623,20 +707,40 @@ pub fn finish_update(ctx: Arc<Ctx>) {
                 ctx.finishing.store(false, Ordering::SeqCst);
                 return; // still there: leave the copy and the marker for the next start
             }
+            // The old version of this app's own server (the user chose Install) is stopped before
+            // the previous copy goes: it runs from inside that copy, and deleting its files under
+            // it gets it killed (MEASURED: launchd "last exit reason = OS_REASON_CODESIGNING").
+            ctx.send(UserEvent::Updating(1));
+            if server::ours_at_version(&ctx.locs, &from) {
+                restart_new_server(&ctx);
+            }
+            ctx.send(UserEvent::Updating(2)); // the board follows once `finishing` is cleared
             if let Some(app) = bundle()
                 && let Some(folder) = app.parent()
             {
                 let _ = std::fs::remove_dir_all(folder.join(PREVIOUS));
             }
             let _ = std::fs::remove_file(&path);
-            if server::ours_at_version(&ctx.locs, &from) {
-                ctx.restart(); // the old version of this app's own server; the user chose Install
-            }
             ctx.finishing.store(false, Ordering::SeqCst);
         });
     } else if from != installed() || !pid_alive(old_pid) {
         // From another install, or the old app stopped mid-install and the swap was undone.
         let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// The first run of a just-installed program can take longer than a start's own wait (macOS
+/// checks it first): "did not start" is said only once it has had `FIRST_START_WAIT` to (MEASURED
+/// after 0.1.9: said for a server that came up moments later).
+fn restart_new_server(ctx: &Ctx) {
+    match autostart::restart(&ctx.locs, &server::Runner) {
+        Ok(Some(_)) => {}
+        Err(AutostartError::StillRunning) => ctx.notify("server.not_stopped", &[]),
+        Ok(None) | Err(_) => {
+            if server::wait_running(&ctx.locs, FIRST_START_WAIT).is_none() {
+                ctx.notify("desktop.start_failed", &[]);
+            }
+        }
     }
 }
 
@@ -665,9 +769,21 @@ mod tests {
             from: "0.1.5".into(),
             to: "0.1.6".into(),
         };
-        // A "new app" that runs but never writes `started`.
-        let never = |_: &Path| Command::new("/bin/sleep").arg("30").spawn();
+        // A "new app" that runs and writes its pid, but never `started`: it is stopped. Started
+        // through a shell that leaves at once, so the system reaps it, as an app LaunchServices
+        // started (never this test's child).
+        let marker = plan.marker.clone();
+        let pid = std::cell::Cell::new(0u64);
+        let never = |_: &Path| {
+            let out = Command::new("/bin/sh").args(["-c", "/bin/sleep 30 >/dev/null 2>&1 & echo $!"]).output()?;
+            pid.set(String::from_utf8_lossy(&out.stdout).trim().parse().unwrap());
+            let mut m = read_marker(&marker).unwrap();
+            m["new_pid"] = json!(pid.get());
+            assert!(write_marker(&marker, &m));
+            Ok(())
+        };
         assert_eq!(swap(&plan, || {}, never, Duration::from_millis(600)), Outcome::RolledBack);
+        assert!(!pid_alive(pid.get()), "the new app was stopped");
         assert!(app.join("Contents/old").is_file(), "the old app is back in place");
         assert!(!app.join("Contents/new").exists());
         assert!(!plan.previous.exists() && !plan.marker.exists() && !plan.aside.exists());

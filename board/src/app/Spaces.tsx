@@ -1,5 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SettingsFrame } from "../components/SettingsFrame";
+import { BackLink } from "../components/BackLink";
 
 import { api, type Space } from "../api";
 import { Ltr } from "../components/Ltr";
@@ -75,64 +77,61 @@ export function Spaces() {
   const all = (projects ?? []).map((p) => p.project);
 
   return (
-    <section className="thread spaces" aria-labelledby="spaces-title">
-      <header className="thread-head">
-        <div className="thread-title-block">
-          <h1 id="spaces-title" className="thread-title">
-            {t("spaces.title")}
-          </h1>
-        </div>
-      </header>
-      <div className="history-body settings-body">
-        <p className="thread-record-note">{t("spaces.note")}</p>
-        {failed && (
+    <SettingsFrame
+      titleId="spaces-title"
+      title={t("spaces.title")}
+      lede={t("spaces.note")}
+      back={<BackLink />}
+      head={
+        failed && (
           <p className="thread-result" role="alert">
             {failed}
           </p>
-        )}
-        <NewSpace busy={busy} act={act} />
-        {spaces === null ? (
-          <p className="empty">{t("board.loading")}</p>
-        ) : (
-          <>
-            {spaces.spaces.length === 0 && <p className="empty">{t("spaces.empty")}</p>}
-            {spaces.spaces.map((s, i) => (
-              <SpaceItem
-                key={s.name}
-                space={s}
-                position={i}
-                count={spaces.spaces.length}
-                spaces={spaces}
-                all={all}
-                busy={busy}
-                act={act}
-              />
-            ))}
-            <section className="panel panel-wide settings-section" aria-labelledby="spaces-unassigned">
-              <h2 id="spaces-unassigned" className="sheet-title">
-                {t("spaces.none")}
-              </h2>
-              {spaces.unassigned.length === 0 ? (
-                <p className="empty">{t("spaces.none_empty")}</p>
-              ) : (
-                <ul className="space-projects">
-                  {spaces.unassigned.map((p) => (
-                    <li key={p}>
-                      <Ltr value={p} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </>
-        )}
-        {busy && (
-          <p className="thread-record-note" role="status">
-            {t("brief.saving")}
-          </p>
-        )}
-      </div>
-    </section>
+        )
+      }
+    >
+      <NewSpace busy={busy} act={act} />
+      {spaces === null ? (
+        <p className="empty">{t("board.loading")}</p>
+      ) : (
+        <>
+          {spaces.spaces.length === 0 && <p className="empty">{t("spaces.empty")}</p>}
+          {spaces.spaces.map((s, i) => (
+            <SpaceItem
+              key={s.name}
+              space={s}
+              position={i}
+              count={spaces.spaces.length}
+              spaces={spaces}
+              all={all}
+              busy={busy}
+              act={act}
+            />
+          ))}
+          <section className="panel panel-wide settings-section frame-card" aria-labelledby="spaces-unassigned">
+            <h2 id="spaces-unassigned" className="sheet-title">
+              {t("spaces.none")}
+            </h2>
+            {spaces.unassigned.length === 0 ? (
+              <p className="empty">{t("spaces.none_empty")}</p>
+            ) : (
+              <ul className="space-projects">
+                {spaces.unassigned.map((p) => (
+                  <li key={p}>
+                    <Ltr value={p} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </>
+      )}
+      {busy && (
+        <p className="thread-record-note" role="status">
+          {t("brief.saving")}
+        </p>
+      )}
+    </SettingsFrame>
   );
 }
 
@@ -143,7 +142,7 @@ function NewSpace({ busy, act }: { busy: boolean; act: (fn: () => Promise<unknow
   const [title, setTitle] = useState("");
   return (
     <form
-      className="panel panel-wide settings-section"
+      className="panel panel-wide settings-section frame-card"
       aria-labelledby={`${ids.name}-h`}
       onSubmit={(e) => {
         e.preventDefault();
@@ -232,7 +231,7 @@ function SpaceItem({
   const put = (projects: string[]) => act(() => api.setSpaceProjects(space.name, projects));
 
   return (
-    <section className="panel panel-wide settings-section space-item" aria-labelledby={`${id}-h`}>
+    <section className="panel panel-wide settings-section frame-card space-item" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`} className="sheet-title">
         <bdi dir="auto">{label}</bdi>
       </h2>

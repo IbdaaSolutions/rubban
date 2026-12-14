@@ -830,17 +830,43 @@
   padding-inline-start: var(--space-4);
 }
 
-/* Settings → Server settings (015 US3, US4). Mobile first: one column on a phone, "now" and
-   "after restart" side by side when there is room. A flagged peer says so in words and a mark;
-   its border only repeats it (XII). */
-.server-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+/* Every settings page (Server settings, Danger zone, Users, Project settings, Agents, Spaces,
+   Checks): one frame. A title and a soft lede, then the page's cards, with a list of its
+   sections beside them (above them on a narrow screen) when it has several. Each card has one
+   rhythm: heading, note, controls, its action at the end. The column is centred and capped, so
+   lines stay readable on a wide screen. */
+.frame-scroll {
+  align-items: stretch;
 }
 
-.server-page > h1,
-.server-page > p,
+.frame-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  inline-size: min(82rem, 100%);
+  margin-inline: auto;
+}
+
+/* A page without a section list reads as one narrower column. */
+.frame-page.frame-solo {
+  inline-size: min(64rem, 100%);
+}
+
+/* Back sits at the column's start, above the title, as wide as its words. */
+.frame-page > .back-link {
+  align-self: flex-start;
+  margin-block-end: calc(-1 * var(--space-3));
+}
+
+.frame-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-inline-size: 60rem;
+}
+
+.frame-head > h1,
+.frame-head > p,
 .server-live > p {
   margin: 0;
 }
@@ -849,17 +875,260 @@
   display: none;
 }
 
-.server-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding-block-start: var(--space-4);
-  border-block-start: 1px solid var(--line);
+/* Notes and results borrowed from the conversation record: plain lines here, aligned with the
+   text around them, without the record's padding and rules. */
+.frame-page :is(.thread-record-note, .thread-result) {
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
-.server-section > p {
+.frame-page div[role="status"]:empty {
+  display: none;
+}
+
+.frame-lede {
+  color: var(--ink-soft);
+}
+
+.frame-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.frame-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-inline-size: 0;
+}
+
+/* The section list: a strip of links above the sections on a narrow screen, kept in view. */
+.frame-nav {
+  position: sticky;
+  inset-block-start: calc(-1 * var(--space-4));
+  z-index: 1;
+  margin-inline: calc(-1 * var(--space-4));
+  padding: var(--space-2) var(--space-4);
+  background: var(--bg);
+  border-block-end: 1px solid var(--line);
+}
+
+.frame-nav ul {
+  display: flex;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+}
+
+.frame-nav a {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--touch);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.frame-nav a:hover {
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.frame-nav a[aria-current] {
+  color: var(--ink);
+  background: var(--surface);
+  font-weight: 600;
+  box-shadow: inset 0 calc(-1 * var(--rule)) 0 var(--accent);
+}
+
+/* Beside the sections when there is room: a column that stays put while the page scrolls. */
+@media (min-width: 60rem) {
+  .frame-layout {
+    grid-template-columns: 12rem minmax(0, 1fr);
+    gap: var(--space-6);
+    align-items: start;
+  }
+
+  .frame-nav {
+    inset-block-start: 0;
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+  }
+
+  .frame-nav ul {
+    flex-direction: column;
+    overflow: visible;
+  }
+
+  .frame-nav a {
+    min-block-size: 2.25rem;
+    white-space: normal;
+  }
+
+  .frame-nav a[aria-current] {
+    box-shadow: inset var(--rule) 0 0 var(--accent);
+  }
+
+  .frame-nav a[aria-current]:dir(rtl) {
+    box-shadow: inset calc(-1 * var(--rule)) 0 0 var(--accent);
+  }
+}
+
+/* A card: one block of the page. (Updates keeps its own class until branch 018 lands.) */
+.frame-card,
+.frame-page .server-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  inline-size: 100%;
+  max-inline-size: none;
+  margin: 0;
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  scroll-margin-block-start: 4.5rem;
+}
+
+.frame-card:focus,
+.frame-page .server-section:focus {
+  outline: none;
+}
+
+.frame-card:focus-visible,
+.frame-page .server-section:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.frame-card > :is(h2, h3:first-child),
+.frame-page .server-section > h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+/* The note sits under its heading, closer than the controls below it. */
+.frame-card > h2 + p,
+.frame-page .server-section > h2 + p {
+  margin-block-start: calc(-1 * var(--space-3));
+}
+
+.frame-card > p,
+.frame-page .server-section > p {
   margin: 0;
   padding-inline: 0;
+}
+
+.server-password {
+  gap: var(--space-2);
+}
+
+.server-password input {
+  max-inline-size: 22rem;
+}
+
+@media (min-width: 60rem) {
+  .frame-card,
+  .frame-page .server-section {
+    scroll-margin-block-start: var(--space-4);
+  }
+}
+
+/* One heading size for every card, whatever class the page gave its heading. */
+.frame-page .frame-card > h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+/* A checkbox row: its note sits under the label, closer than the next control. */
+.frame-card .filter-toggle {
+  display: flex;
+  gap: var(--space-3);
+  align-self: flex-start;
+}
+
+.frame-card > .filter-toggle + :is(.thread-record-note, p),
+.frame-card .tool-switch > .filter-toggle ~ p {
+  margin-block-start: calc(-1 * var(--space-3));
+  padding-inline-start: calc(1.1rem + var(--space-3));
+}
+
+/* A small form of one field and its button: side by side, the button at the field's foot. */
+.frame-card form:has(> .field:first-child + .action-buttons:last-child > :only-child) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.frame-page .field input[type="number"] {
+  max-inline-size: 9rem;
+}
+
+/* Choice lists on a settings page are rows too, not a box per option. */
+.frame-page .choices {
+  gap: 0;
+}
+
+.frame-page .choice {
+  min-block-size: var(--touch);
+  padding: var(--space-2) 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.frame-page .choice:has(input:checked) {
+  border-color: transparent;
+  box-shadow: none;
+  background: none;
+}
+
+.frame-page .choice > span {
+  gap: 2px;
+}
+
+/* Checks: each line is a row of its card's list, not a box inside the card. */
+.frame-page .readiness-list {
+  gap: 0;
+}
+
+.frame-page .readiness-line {
+  padding: var(--space-3) 0;
+  border: 0;
+  border-block-start: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+
+.frame-page .readiness-line:is([data-result="missing"], [data-result="too_old"]) {
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--rule) solid var(--attention);
+}
+
+/* A card whose action cannot be undone keeps its warning rule at the start edge. */
+.frame-card.danger-action {
+  gap: var(--space-3);
+  border-inline-start: var(--rule) solid var(--attention);
+}
+
+.frame-card.danger-action > .danger-sub {
+  margin-block-start: var(--space-1);
+  color: var(--ink-soft);
+}
+
+.frame-card.danger-action > .danger-sub + p {
+  margin-block-start: calc(-1 * var(--space-2));
 }
 
 .server-compare {
@@ -1042,4 +1311,97 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface);
+}
+
+/* Choices on a settings page are plain rows (the control, its label, a hint under it), not boxes:
+   one box per option made the page a wall of boxes. The control lines up with the label's first
+   line; the hint with the label. */
+.frame-page .danger-form {
+  gap: var(--space-5);
+}
+
+.frame-page .wizard-roots {
+  gap: 0;
+}
+
+.frame-page .wizard-roots > legend {
+  margin-block-end: var(--space-1);
+}
+
+.frame-page .wizard-root {
+  gap: var(--space-3);
+  min-block-size: var(--touch);
+  padding: var(--space-2) 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: var(--text-sm);
+}
+
+.frame-page .wizard-root:has(input:checked) {
+  border-color: transparent;
+}
+
+.frame-page .server-option {
+  gap: 2px;
+}
+
+.frame-page .field input {
+  max-inline-size: 30rem;
+}
+
+.server-page .server-port input {
+  max-inline-size: 9rem;
+}
+
+/* A form's action closes its section: at the end of the row, under a rule. */
+.frame-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.frame-page :is(.danger-form, .frame-form) > .action-buttons {
+  justify-content: flex-end;
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--line);
+}
+
+.frame-page form.server-group > .action-buttons {
+  justify-content: flex-start;
+  padding-block-start: 0;
+  border: 0;
+}
+
+/* Connections: each address is a row of the list, not a card inside the card. */
+.server-page .server-peers {
+  gap: 0;
+}
+
+.server-page .server-peer {
+  gap: var(--space-3);
+  padding: var(--space-4) 0;
+  border: 0;
+  border-block-start: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+
+.server-page .server-peer[data-flagged="true"] {
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--rule) solid var(--attention);
+}
+
+.server-page .server-facts {
+  grid-template-columns: repeat(auto-fill, minmax(min(7.5rem, 100%), 1fr));
+}
+
+.server-page .server-group {
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--line);
+}
+
+.server-page .server-compare-side,
+.server-page .server-list-item {
+  background: var(--bg);
 }

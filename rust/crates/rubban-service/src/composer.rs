@@ -609,7 +609,7 @@ impl Composer {
     }
 
     fn lane_of(&self, launch: &Launch) -> Result<Lane, StoreError> {
-        Ok(self.card_of(launch)?.lane)
+        Ok(self.card_of(launch)?.acting_lane())
     }
 
     pub fn lock_key(&self, launch_id: &str) -> Result<String, StoreError> {

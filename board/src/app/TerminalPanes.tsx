@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type CardData, type TicketItem } from "../api";
 import { displayState, type Shown } from "../components/displayState";
+import { Divider } from "../components/Divider";
 import { Icon } from "../components/Icon";
 import { Ltr, slot, withIslands } from "../components/Ltr";
 import { Menu } from "../components/Menu";
@@ -546,6 +547,7 @@ function Border({
   label: string;
   onDone: (ratio: number) => void;
 }) {
+  const { i18n } = useTranslation();
   const row = split.dir === "row";
   const [ghost, setGhost] = useState<number | null>(null);
 
@@ -560,75 +562,45 @@ function Border({
   const apply = (ratio: number) => {
     if (Math.abs(ratio - split.ratio) > 0.0001) onDone(ratio);
   };
-  const rtl = () => (area.current ? getComputedStyle(area.current).direction === "rtl" : false);
 
-  const fromPointer = (x: number, y: number): number | null => {
+  const fromPointer = (x: number, y: number): number => {
     const r = area.current?.getBoundingClientRect();
-    if (!r) return null;
+    if (!r) return split.ratio;
+    const rtl = getComputedStyle(area.current as HTMLElement).direction === "rtl";
     if (row) {
-      const start = rtl() ? r.right - rect.x * r.width : r.left + rect.x * r.width;
-      const offset = rtl() ? start - x : x - start;
-      return clamp(offset / (rect.w * r.width));
+      const start = rtl ? r.right - rect.x * r.width : r.left + rect.x * r.width;
+      return (rtl ? start - x : x - start) / (rect.w * r.width);
     }
-    return clamp((y - (r.top + rect.y * r.height)) / (rect.h * r.height));
+    return (y - (r.top + rect.y * r.height)) / (rect.h * r.height);
   };
 
   const at = row ? rect.x + rect.w * (ghost ?? split.ratio) : rect.y + rect.h * (ghost ?? split.ratio);
   const style: CSSProperties = row
-    ? { insetInlineStart: `calc(${pct(at)} - 3px)`, insetBlockStart: pct(rect.y), blockSize: pct(rect.h), inlineSize: "6px" }
-    : { insetBlockStart: `calc(${pct(at)} - 3px)`, insetInlineStart: pct(rect.x), inlineSize: pct(rect.w), blockSize: "6px" };
+    ? { insetInlineStart: `calc(${pct(at)} - var(--handle) / 2)`, insetBlockStart: pct(rect.y), blockSize: pct(rect.h), inlineSize: "var(--handle)" }
+    : { insetBlockStart: `calc(${pct(at)} - var(--handle) / 2)`, insetInlineStart: pct(rect.x), inlineSize: pct(rect.w), blockSize: "var(--handle)" };
   const [low, high] = range ?? [split.ratio, split.ratio];
+  const percent = new Intl.NumberFormat(i18n.language, { style: "percent" });
 
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    let next: number | null = null;
-    const back = row ? (rtl() ? "ArrowRight" : "ArrowLeft") : "ArrowUp";
-    const on = row ? (rtl() ? "ArrowLeft" : "ArrowRight") : "ArrowDown";
-    if (e.key === back) next = split.ratio - STEP;
-    else if (e.key === on) next = split.ratio + STEP;
-    else if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = 1;
-    else if (e.key === "Enter") next = 0.5;
-    if (next === null) return;
-    e.preventDefault();
-    apply(clamp(next));
-  };
-  const letGo = () => {
-    if (ghost !== null) apply(ghost);
-    setGhost(null);
-  };
-
+  // 019 R6: the shared handle (Divider) moves it, in percent of the split: arrows step (Shift more),
+  // Home and End reach the limits, Enter and a double-click split it evenly. This border keeps its
+  // place over the hairline and its terminal look (.term-border).
   return (
-    <div
+    <Divider
+      bare
       className="term-border"
-      data-dir={split.dir}
-      data-dragging={ghost !== null || undefined}
+      axis={row ? "inline" : "block"}
       style={style}
-      role="separator"
-      tabIndex={0}
-      aria-label={label}
-      aria-orientation={row ? "vertical" : "horizontal"}
-      aria-valuemin={Math.round(low * 100)}
-      aria-valuemax={Math.round(high * 100)}
-      aria-valuenow={Math.round(split.ratio * 100)}
-      onPointerDown={(e) => {
-        if (e.button !== 0) return;
-        e.preventDefault();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        setGhost(split.ratio);
-      }}
-      onPointerMove={(e) => {
-        if (ghost === null) return;
-        const ratio = fromPointer(e.clientX, e.clientY);
-        if (ratio !== null) setGhost(ratio);
-      }}
-      onPointerUp={(e) => {
-        if (ghost === null) return;
-        e.currentTarget.releasePointerCapture(e.pointerId);
-        letGo();
-      }}
-      onPointerCancel={letGo}
-      onDoubleClick={() => apply(clamp(0.5))}
-      onKeyDown={onKeyDown}
+      value={split.ratio * 100}
+      min={low * 100}
+      max={high * 100}
+      step={STEP * 100}
+      bigStep={STEP * 300}
+      reset={50}
+      label={label}
+      valueText={(v) => percent.format(v / 100)}
+      fromPointer={(e) => fromPointer(e.clientX, e.clientY) * 100}
+      onLive={(v) => setGhost(v === null ? null : v / 100)}
+      onChange={(v) => apply(clamp(v / 100))}
     />
   );
 }

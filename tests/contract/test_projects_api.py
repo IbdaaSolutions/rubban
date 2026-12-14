@@ -2466,7 +2466,7 @@ def test_ticket_settings_from_the_board(client) -> None:  # type: ignore[no-unty
 def test_a_project_says_its_ticket_settings(client) -> None:  # type: ignore[no-untyped-def]
     c, _board = client
     assert c.get("/api/v1/projects/demo").json()["tickets"] == {
-        "prefix": None, "lead_may_add_agents": False, "folder_limit": 3,
+        "prefix": None, "lead_may_add_agents": None, "folder_limit": 3,
         "auto_close_days": None}  # fmt: skip
 
 
@@ -2518,7 +2518,7 @@ def _project_body(name: str, scan, **over: object) -> dict[str, object]:  # type
                      "model": None, "start_commands": [], "inherit": [], "detected": ["git"],
                      "brief": False, "worktrees": False, "remote_control": None,
                      "bypass_permissions": False}],
-        "tickets": {"folder_limit": 3, "lead_may_add_agents": False}, "remote_control": False,
+        "tickets": {"folder_limit": 3, "lead_may_add_agents": None}, "remote_control": False,
     }  # fmt: skip
     return body | over
 

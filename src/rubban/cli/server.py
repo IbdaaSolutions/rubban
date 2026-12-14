@@ -68,6 +68,7 @@ def show(as_json: bool = JSON_OPTION) -> None:
         "running_at": now,
         "trusted_proxies": list(svc.trusted_proxies),
         "access": svc.access.model_dump(mode="json"),
+        "tickets": svc.tickets.model_dump(mode="json"),
     }
     if as_json:
         typer.echo(json.dumps(view, indent=2))
@@ -84,6 +85,10 @@ def show(as_json: bool = JSON_OPTION) -> None:
     say("cli:server.show_access", mode=svc.access.mode,
         public_url=svc.access.public_url or msg("cli:server.none"),
         https=msg("cli:server.on" if svc.access.require_https else "cli:server.off"))  # fmt: skip
+    say(
+        "cli:server.show_lead_may_add",
+        value=msg("cli:server.on" if svc.tickets.lead_may_add_agents else "cli:server.off"),
+    )
 
 
 @server_app.command("listen", help=msg("cli:help.server_listen"))
@@ -155,6 +160,16 @@ def require_https(value: str = typer.Argument(..., metavar="on|off")) -> None:
         fail(Exit.USAGE, "cli:server.on_or_off")
     locs = _locs()
     _save(locs, lambda doc: service_file.set_access(doc, require_https=value == "on"))
+
+
+@server_app.command("lead-may-add-agents", help=msg("cli:help.server_lead_may_add_agents"))
+def lead_may_add_agents(value: str = typer.Argument(..., metavar="on|off")) -> None:
+    """The default for every project that does not set its own (a project's or a
+    conversation's own setting wins)."""
+    if value not in ("on", "off"):
+        fail(Exit.USAGE, "cli:server.on_or_off")
+    locs = _locs()
+    _save(locs, lambda doc: service_file.set_tickets(doc, value == "on"))
 
 
 @server_app.command("access", help=msg("cli:help.server_access"))

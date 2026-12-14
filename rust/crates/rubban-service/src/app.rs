@@ -610,7 +610,8 @@ pub fn ticket_settings(value: &Value) -> bool {
     if v.keys().any(|k| !["lead_may_add_agents", "folder_limit", "auto_close_days"].contains(&k.as_str())) {
         return false;
     }
-    let switch_ok = v.get("lead_may_add_agents").is_none_or(Value::is_boolean);
+    // null: as the server says
+    let switch_ok = v.get("lead_may_add_agents").is_none_or(|s| s.is_null() || s.is_boolean());
     let limit_ok = v.get("folder_limit").is_none_or(|l| l.is_i64() || l.is_u64());
     let days_ok = v.get("auto_close_days").is_none_or(|d| d.is_null() || d.is_i64() || d.is_u64());
     switch_ok && days_ok && limit_ok

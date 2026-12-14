@@ -543,7 +543,9 @@ class TmuxViewer:
         return f"select-window -t {self._window_id}"
 
     def _report_size(self) -> None:
-        if self._real is None:
+        # Before the image (or while one is rebuilt) the image's own size frame, sent after its
+        # reset, carries the latest size: a frame now would reach the viewer ahead of that reset.
+        if self._real is None or self._mode is not _Mode.LIVE:
             return
         mine = self._sizes.holds(self) and self.size_is_mine()
         frame = (*self._real, mine)

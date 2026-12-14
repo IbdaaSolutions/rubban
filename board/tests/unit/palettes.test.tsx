@@ -7,7 +7,8 @@ import { useState } from "react";
 import { initReactI18next } from "react-i18next";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
-import { Appearance, PaletteSwatches, StyleChoice } from "../../src/app/Appearance";
+import { AppearanceView, PaletteSwatches, StyleChoice } from "../../src/app/Appearance";
+import { bothSplit, sidebarWidth } from "../../src/app/deviceLook";
 import { prefWriter } from "../../src/app/prefs";
 import { OPACITY_MIN } from "../../src/app/terminalOpacity";
 import { applyComic, applyHalo, applyPalette, knownPalette, type Palette } from "../../src/app/theme";
@@ -30,6 +31,7 @@ afterEach(() => {
   delete document.documentElement.dataset.palette;
   delete document.documentElement.dataset.comic;
   delete document.documentElement.dataset.halo;
+  for (const name of ["text", "density", "column", "motion"]) document.documentElement.removeAttribute(`data-${name}`);
 });
 
 // 010 FR-001..FR-003, XII: every palette, light and dark, read straight from tokens.css. The check
@@ -185,6 +187,8 @@ function rules(): Rule[] {
   for (const plane of TEXT_PLANES) r.push(["text", "ink", plane, 4.5], ["text", "ink-soft", plane, 4.5]);
   for (const plane of ["chrome", "bg", "rail", "surface", "raised", "sunk", "strip", "panel", "accent-soft"])
     r.push(["text", "accent", plane, 4.5]); // links, active navigation, selected labels
+  // 019 (D-47): the colours code borrows stay AA on a code block's ground
+  for (const fg of ["lane-ready", "lane-working", "attention"]) r.push(["text", fg, "sunk", 4.5]);
   r.push(["text", "accent-ink", "accent-fill", 4.5]); // the primary action, the selected segment
   // 014: the Floating terminal's palette ground keeps the terminal's text and its dim text AA
   r.push(["text", "terminal-ink", "terminal-ground", 4.5], ["text", "terminal-dim", "terminal-ground", 4.5]);
@@ -421,7 +425,7 @@ test("the halo uses palette tokens only, and is off when turned off, more contra
   expect(document.documentElement.dataset.halo).toBeUndefined();
 });
 
-// --- the Appearance dialog (014 US2) ---------------------------------------------------------------
+// --- the Appearance page (014 US2, 019 US1) -------------------------------------------------------
 
 test("Appearance: Theme, Colours, Style, Effects and the terminal window; what was not saved", () => {
   const onHalo = vi.fn();
@@ -436,11 +440,9 @@ test("Appearance: Theme, Colours, Style, Effects and the terminal window; what w
     onComic: () => {},
     onHalo,
     onRetry,
-    onClose: () => {},
   };
-  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
-  const { rerender } = render(<Appearance {...props} failed={new Set()} />);
-  const dialog = screen.getByRole("dialog", { name: "Appearance" });
+  const { rerender } = render(<AppearanceView {...props} user="owner" failed={new Set()} />);
+  const dialog = screen.getByRole("region", { name: "Appearance" });
   expect(within(dialog).getByRole("group", { name: "Theme" })).toBeTruthy();
   const colours = within(dialog).getByRole("group", { name: "Colours" });
   expect(within(colours).getAllByRole("button")).toHaveLength(6);
@@ -461,12 +463,46 @@ test("Appearance: Theme, Colours, Style, Effects and the terminal window; what w
   expect(document.documentElement.style.getPropertyValue("--terminal-window-opacity")).toBe("0.8");
   expect(within(dialog).queryByRole("button", { name: "Try again" })).toBeNull();
   // a palette not saved: the note names its group, and Try again asks for it again
-  rerender(<Appearance {...props} failed={new Set(["palette"])} />);
-  expect(within(dialog).getByRole("status").textContent?.replace(/[\u2066-\u2069]/g, "")).toContain("Not saved: Colours.");
+  rerender(<AppearanceView {...props} user="owner" failed={new Set(["palette"])} />);
+  expect(within(dialog).getAllByRole("status")[0]?.textContent?.replace(/[\u2066-\u2069]/g, "")).toContain("Not saved: Colours.");
   fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
   expect(onRetry).toHaveBeenCalledTimes(1);
   // Comic style is the board's Style: a failed comic save names that group
-  rerender(<Appearance {...props} failed={new Set(["comic"])} />);
-  expect(within(dialog).getByRole("status").textContent?.replace(/[\u2066-\u2069]/g, "")).toContain("Not saved: Style.");
+  rerender(<AppearanceView {...props} user="owner" failed={new Set(["comic"])} />);
+  expect(within(dialog).getAllByRole("status")[0]?.textContent?.replace(/[\u2066-\u2069]/g, "")).toContain("Not saved: Style.");
+  localStorage.clear();
+});
+
+// 019 US6: this device's choices draw at once and are remembered; Reset layout puts the sidebar and
+// every Both split back (even, side by side), a project not opened this visit too, and keeps Both's
+// switch.
+test("Appearance: text size, density and column width apply and stay; Reset layout says what it did", () => {
+  const props = {
+    theme: "system" as const,
+    palette: "ember" as const,
+    comic: false,
+    halo: false,
+    onTheme: () => {},
+    onPalette: () => {},
+    onComic: () => {},
+    onHalo: () => {},
+    onRetry: () => {},
+  };
+  localStorage.setItem("rubban.both.owner:far", JSON.stringify({ on: true, dir: "column", ratio: 0.7 }));
+  sidebarWidth("owner").set(22);
+  render(<AppearanceView {...props} user="owner" failed={new Set()} />);
+  const page = screen.getByRole("region", { name: "Appearance" });
+  fireEvent.click(within(within(page).getByRole("group", { name: "Text size" })).getByRole("radio", { name: "Large" }));
+  fireEvent.click(within(page).getByRole("radio", { name: /^Compact/ }));
+  fireEvent.click(within(within(page).getByRole("group", { name: "Column width" })).getByRole("radio", { name: "Wide" }));
+  const html = document.documentElement;
+  expect([html.dataset.text, html.dataset.density, html.dataset.column]).toEqual(["large", "compact", "wide"]);
+  expect(["text", "density", "column"].map((k) => localStorage.getItem(`rubban.look.${k}`))).toEqual(['"large"', '"compact"', '"wide"']);
+
+  fireEvent.click(within(page).getByRole("button", { name: "Reset layout" }));
+  expect(sidebarWidth("owner").get()).toBe(15);
+  expect(JSON.parse(localStorage.getItem("rubban.both.owner:far") ?? "null")).toEqual({ on: true, dir: "row", ratio: 0.5 });
+  expect(bothSplit("owner", "far").get()).toEqual({ on: true, dir: "row", ratio: 0.5 }); // opened later this visit: reset too
+  expect(within(page).getByText("Layout reset.")).toBeTruthy();
   localStorage.clear();
 });

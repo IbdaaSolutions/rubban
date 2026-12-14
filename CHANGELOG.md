@@ -1,5 +1,74 @@
 # Changelog
 
+## [0.1.14](https://github.com/IbdaaSolutions/rubban/compare/v0.1.13...v0.1.14) (2026-12-07)
+
+
+### Features
+
+* Appearance settings page, resizable panes and Both, wide conten… ([956aa98](https://github.com/IbdaaSolutions/rubban/commit/956aa98590d46442663794ffdc7f5b50b8e83e4e))
+* Appearance settings page, resizable panes and Both, wide content and code colouring (019) ([ac514d4](https://github.com/IbdaaSolutions/rubban/commit/ac514d4136162d87277571fe3ce47d4075a1b27a))
+
+## [0.1.13](https://github.com/IbdaaSolutions/rubban/compare/v0.1.12...v0.1.13) (2026-12-05)
+
+
+### Features
+
+* **board:** one layout for every settings page, and a server-wide lead-may-add default ([8a4e6d9](https://github.com/IbdaaSolutions/rubban/commit/8a4e6d9c1b8c2826b82be70c2015229954646e41))
+* **board:** one layout for every settings page, and a server-wide lead-may-add default ([9879304](https://github.com/IbdaaSolutions/rubban/commit/98793043870c5c963b730963a4363c9a1cdd46f8))
+
+
+### Bug fixes
+
+* send a terminal's size only after its image, and make the release PR one commit ([4b09238](https://github.com/IbdaaSolutions/rubban/commit/4b092381fb4a6b51a3b17edc6ed7b2f91fd47a5e))
+* send a terminal's size only after its image, and make the release PR one commit ([a1aeb14](https://github.com/IbdaaSolutions/rubban/commit/a1aeb147008b6c8ffdf40d8fbaebc187b6a7f2c4))
+
+## [0.1.12](https://github.com/IbdaaSolutions/rubban/compare/v0.1.11...v0.1.12) (2026-12-05)
+
+
+### Bug fixes
+
+* **desktop:** start the updated app through LaunchServices ([38228f2](https://github.com/IbdaaSolutions/rubban/commit/38228f273a34e83a6f0cd9e93386980106dfdb16))
+* **desktop:** start the updated app through LaunchServices ([a579d5d](https://github.com/IbdaaSolutions/rubban/commit/a579d5d21a58325abfc76c2fe38061d4cdcae45e))
+
+## [0.1.11](https://github.com/IbdaaSolutions/rubban/compare/v0.1.10...v0.1.11) (2026-12-05)
+
+
+### Features
+
+* **desktop:** show progress while an update finishes ([aa003e8](https://github.com/IbdaaSolutions/rubban/commit/aa003e84cd0484ccb9208946131cda7260ca1ef1))
+* **desktop:** show progress while an update finishes ([3208466](https://github.com/IbdaaSolutions/rubban/commit/32084668f3f4767c67b1e6ce46324b7fdc99a19e))
+
+## [0.1.10](https://github.com/IbdaaSolutions/rubban/compare/v0.1.9...v0.1.10) (2026-12-05)
+
+
+### Bug fixes
+
+* **desktop:** stop the old server before removing the old app after an update ([9081ed8](https://github.com/IbdaaSolutions/rubban/commit/9081ed8c1abc12ba327c4085dbedc2849172273a))
+* **desktop:** wait for an update's server restart before showing the board ([7bbbc2a](https://github.com/IbdaaSolutions/rubban/commit/7bbbc2a118809b56b3a5bcec6085a9dc3c5b59bc))
+
+## [0.1.9](https://github.com/IbdaaSolutions/rubban/compare/v0.1.8...v0.1.9) (2026-12-05)
+
+
+### Bug fixes
+
+* a late background subagent no longer leaves a finished lead stuck ([3099c6e](https://github.com/IbdaaSolutions/rubban/commit/3099c6ec1b348d9c2e3dc9c8d838fa3de4e5a3e9))
+* a late background subagent no longer leaves a finished lead stuck ([de27c23](https://github.com/IbdaaSolutions/rubban/commit/de27c23aa77e4a0927fd8f1f271b8997de7e5b6d))
+
+## [0.1.8](https://github.com/IbdaaSolutions/rubban/compare/v0.1.7...v0.1.8) (2026-12-05)
+
+
+### Features
+
+* update progress and release notes ([3804581](https://github.com/IbdaaSolutions/rubban/commit/380458171a29c00a155cf75e6c5244b482bc0b73))
+
+## [0.1.7](https://github.com/IbdaaSolutions/rubban/compare/v0.1.6...v0.1.7) (2026-12-05)
+
+
+### Bug fixes
+
+* pause a viewer's pane before its client leaves, so tmux 3.6 survives ([b2fedec](https://github.com/IbdaaSolutions/rubban/commit/b2fedec59fa5f6bf1af88df1f613184e3561b966))
+* pause a viewer's pane before its client leaves, so tmux 3.6 survives ([f6676f2](https://github.com/IbdaaSolutions/rubban/commit/f6676f26830d322b7e2adfef0e7033707e54101d))
+
 ## [0.1.6](https://github.com/IbdaaSolutions/rubban/compare/v0.1.5...v0.1.6) (2026-12-03)
 
 

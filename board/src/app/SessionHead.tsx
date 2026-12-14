@@ -64,6 +64,7 @@ export function SessionHead({
   terminalInMain,
   onShowTerminal,
   onShowConversation,
+  both = null,
   onCloseTerminal,
   onNotice,
   onClearFailed,
@@ -82,6 +83,9 @@ export function SessionHead({
   terminalInMain: boolean;
   onShowTerminal: () => void;
   onShowConversation: () => void;
+  /** 019 US4: the third place, the conversation and the terminal area together; null where it
+   *  cannot be (a phone, a narrow window, a terminal set to Overlay or Floating). */
+  both?: BothControl | null;
   /** Close its connection, not just its view; null while none is open here. */
   onCloseTerminal: (() => void) | null;
   onNotice: (text: string | null) => void;
@@ -583,6 +587,7 @@ export function SessionHead({
               iconsOnly={folded}
               onTerminal={onShowTerminal}
               onConversation={onShowConversation}
+              both={both}
             />
           )}
           {folded ? (
@@ -681,13 +686,23 @@ function rosterWord(t: (key: string) => string, agent: RosterAgent | null): stri
 
 /** FR-027, US3: conversation or terminal, one action. Two toggles, the pressed one marked by more
  *  than colour; a terminal that cannot open says why on a press (010 FR-011). */
+export interface BothControl {
+  on: boolean;
+  dir: "row" | "column";
+  onBoth: () => void;
+  /** Only while the other direction fits too: otherwise there is nothing to switch to. */
+  onDir: ((dir: "row" | "column") => void) | null;
+}
+
 function ViewSwitch({
   terminal,
   terminalWhy,
   iconsOnly,
   onTerminal,
   onConversation,
+  both,
 }: {
+  both: BothControl | null;
   terminal: boolean;
   terminalWhy: string | null;
   iconsOnly: boolean;
@@ -713,7 +728,7 @@ function ViewSwitch({
         id="open-terminal"
         type="button"
         className="view-switch-part touch-target"
-        aria-pressed={terminal}
+        aria-pressed={terminal && !both?.on}
         aria-disabled={terminalWhy !== null || undefined}
         aria-describedby={terminalWhy ? id : undefined}
         aria-label={iconsOnly ? t("thread.terminal") : undefined}
@@ -723,12 +738,36 @@ function ViewSwitch({
             showWhy(terminalWhy, e.currentTarget);
             return;
           }
-          if (!terminal) onTerminal();
+          if (!terminal || both?.on) onTerminal();
         }}
       >
         <Icon name="terminal" size={18} />
         {!iconsOnly && <span>{t("thread.terminal")}</span>}
       </button>
+      {both && terminalWhy === null && (
+        <button
+          type="button"
+          className="view-switch-part touch-target"
+          aria-pressed={terminal && both.on}
+          aria-label={iconsOnly ? t("session.both") : undefined}
+          title={iconsOnly ? t("session.both") : t("session.both_note")}
+          onClick={() => !(terminal && both.on) && both.onBoth()}
+        >
+          <Icon name={both.dir === "row" ? "panel" : "panel_below"} size={18} />
+          {!iconsOnly && <span>{t("session.both")}</span>}
+        </button>
+      )}
+      {both?.onDir && terminal && both.on && (
+        <button
+          type="button"
+          className="view-switch-part view-switch-dir touch-target"
+          aria-label={t(both.dir === "row" ? "session.both_stack" : "session.both_side")}
+          title={t(both.dir === "row" ? "session.both_stack" : "session.both_side")}
+          onClick={() => both.onDir?.(both.dir === "row" ? "column" : "row")}
+        >
+          <Icon name={both.dir === "row" ? "panel_below" : "panel"} size={18} />
+        </button>
+      )}
       {terminalWhy && (
         <span id={id} className="visually-hidden">
           {terminalWhy}

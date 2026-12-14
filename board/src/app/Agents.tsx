@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiError, type AgentSettings, type AgentsView, type FolderObservation, type LeadSettings, type LiveThread, type OverlapItem } from "../api";
+import { SettingsFrame } from "../components/SettingsFrame";
 import { BackLink } from "../components/BackLink";
 import { Ltr } from "../components/Ltr";
 import { countOptions } from "../components/numbers";
@@ -99,72 +100,73 @@ export function Agents({ project, owner }: { project: string; owner: boolean }) 
   const archived = view?.agents.filter((a) => a.archived_at !== null) ?? [];
   const ctx: Ctx | null = view ? { project, owner, view, onStale, onDone, reload } : null;
   return (
-    <section className="thread settings agents-page" aria-labelledby="agents-title">
-      <header className="thread-head">
+    <SettingsFrame
+      titleId="agents-title"
+      title={t("agents.title")}
+      lede={owner ? undefined : t("agents.read_only")}
+      className="agents-page"
+      back={
         <BackLink href={owner ? href({ name: "settings", project }) : projectHref(project)}>
           <Ltr value={project} />
         </BackLink>
-        <div className="thread-title-block">
-          <h1 id="agents-title" className="thread-title">
-            {t("agents.title")}
-          </h1>
-        </div>
-      </header>
-      <div className="history-body settings-body">
-        {!owner && <p className="thread-record-note">{t("agents.read_only")}</p>}
-        {stale && (
-          <p className="thread-notice notice-block" role="alert">
-            {t("agents.stale")}
-          </p>
-        )}
-        {failed && (
-          <p className="thread-result" role="alert">
-            {failed}
-          </p>
-        )}
-        {ctx === null ? (
-          !failed && <p className="empty">{t("board.loading")}</p>
-        ) : (
-          <>
-            <LeadSection ctx={ctx} lead={ctx.view.lead} />
-            <section className="panel panel-wide settings-section" aria-labelledby="agents-list-h">
-              <h2 id="agents-list-h" className="sheet-title">
-                {t("agents.list")}
+      }
+      head={
+        <>
+          {stale && (
+            <p className="thread-notice notice-block" role="alert">
+              {t("agents.stale")}
+            </p>
+          )}
+          {failed && (
+            <p className="thread-result" role="alert">
+              {failed}
+            </p>
+          )}
+        </>
+      }
+    >
+      {ctx === null ? (
+        !failed && <p className="empty">{t("board.loading")}</p>
+      ) : (
+        <>
+          <LeadSection ctx={ctx} lead={ctx.view.lead} />
+          <section className="panel panel-wide settings-section frame-card" aria-labelledby="agents-list-h">
+            <h2 id="agents-list-h" className="sheet-title">
+              {t("agents.list")}
+            </h2>
+            {active.length === 0 ? (
+              <p className="empty">{t("agents.none")}</p>
+            ) : (
+              <ul className="agent-cards">
+                {active.map((a) => (
+                  <AgentCard key={a.id} ctx={ctx} agent={a} />
+                ))}
+              </ul>
+            )}
+            {owner && <AddAgent ctx={ctx} />}
+          </section>
+          {archived.length > 0 && (
+            <section className="panel panel-wide settings-section frame-card" aria-labelledby="agents-archived-h">
+              <h2 id="agents-archived-h" className="sheet-title">
+                {t("agents.archived")}
               </h2>
-              {active.length === 0 ? (
-                <p className="empty">{t("agents.none")}</p>
-              ) : (
-                <ul className="agent-cards">
-                  {active.map((a) => (
-                    <AgentCard key={a.id} ctx={ctx} agent={a} />
-                  ))}
-                </ul>
-              )}
-              {owner && <AddAgent ctx={ctx} />}
+              <ul className="agent-cards">
+                {archived.map((a) => (
+                  <ArchivedCard key={a.id} ctx={ctx} agent={a} />
+                ))}
+              </ul>
             </section>
-            {archived.length > 0 && (
-              <section className="panel panel-wide settings-section" aria-labelledby="agents-archived-h">
-                <h2 id="agents-archived-h" className="sheet-title">
-                  {t("agents.archived")}
-                </h2>
-                <ul className="agent-cards">
-                  {archived.map((a) => (
-                    <ArchivedCard key={a.id} ctx={ctx} agent={a} />
-                  ))}
-                </ul>
-              </section>
-            )}
-            {owner && (
-              <p className="thread-record-note">
-                <a className="touch-link" href={href({ name: "settings", project })}>
-                  {t("agents.changes_link")}
-                </a>
-              </p>
-            )}
-          </>
-        )}
-      </div>
-    </section>
+          )}
+          {owner && (
+            <p className="thread-record-note">
+              <a className="touch-link" href={href({ name: "settings", project })}>
+                {t("agents.changes_link")}
+              </a>
+            </p>
+          )}
+        </>
+      )}
+    </SettingsFrame>
   );
 }
 
@@ -695,7 +697,7 @@ function LeadSection({ ctx, lead }: { ctx: Ctx; lead: LeadSettings }) {
     });
   };
   return (
-    <section className="panel panel-wide settings-section" aria-labelledby={`${id}-h`}>
+    <section className="panel panel-wide settings-section frame-card" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`} className="sheet-title">
         {t("room.lead")}
       </h2>

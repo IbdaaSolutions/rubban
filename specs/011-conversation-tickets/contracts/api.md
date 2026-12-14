@@ -35,6 +35,7 @@ SharedFolder = { level: 'info'|'caution',
                  others: { ref, agent, address, write_state:
                            'read_only'|'changing_now'|'may_change'|'unknown', since: string }[] }
 TicketDetail = TicketItem & { lead_may_add: boolean|null, lead_may_add_effective: boolean,
+                 lead_may_add_source: 'server'|'project'|'conversation',
                  requests: AgentRequest[], events: TicketEvent[] }
 AgentRequest = { id, ticket, ref, agent, requested_at, state, holders: { ref, agent }[] }
 NeedsYouItem = CardNeedsYou | { kind: 'agent_request', request: AgentRequest }   // discriminated

@@ -2998,7 +2998,7 @@ test("not in this conversation: the Lead under its own name and without Add, a m
   const ticket = {
     id: "t1", project: "harbour", number: 3, ref: "HA-3", title: "", title_source: "first_message", title_settled: false,
     state: "open", started_agent: "app", roster: [], created_at: "2026-10-22T10:00:00Z", last_activity_at: "2026-10-22T10:00:00Z",
-    lead_may_add: null, lead_may_add_effective: false, threads: [],
+    lead_may_add: null, lead_may_add_effective: false, lead_may_add_source: "server", threads: [],
   } as unknown as TicketDetail;
   const shown = (thread: string) =>
     render(
@@ -3022,7 +3022,7 @@ test("close: off until an outcome is chosen; a suggestion fills it in and is sen
   const ticket = {
     id: "t1", project: "harbour", number: 3, ref: "HA-3", title: "", title_source: "first_message", title_settled: false,
     state: "open", started_agent: "app", roster: [], created_at: "2026-10-22T10:00:00Z", last_activity_at: "2026-10-22T10:00:00Z",
-    lead_may_add: null, lead_may_add_effective: false, threads: [],
+    lead_may_add: null, lead_may_add_effective: false, lead_may_add_source: "server", threads: [],
     suggestion: { outcome: "dropped", note: "Not needed after all", replaced_by: null, at: "2026-10-22T11:00:00Z" },
   } as unknown as TicketDetail;
   sheetStub();

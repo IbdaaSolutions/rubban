@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, type Readiness as Report, type ReadinessFolder } from "../api";
+import { SettingsFrame } from "../components/SettingsFrame";
 import { BackLink } from "../components/BackLink";
 import { Ltr } from "../components/Ltr";
 import { relativeAge } from "../components/time";
@@ -38,60 +39,65 @@ export function Readiness() {
   };
   const projects = report ? foldersByProject(report.folders ?? []) : [];
   return (
-    <section className="page" aria-labelledby="readiness-title">
-      <BackLink />
-      <div className="panel panel-wide readiness-page">
-        <h1 id="readiness-title">{t("readiness.title")}</h1>
-        <p>{t("readiness.note")}</p>
-        {failed && (
-          <p className="thread-result" role="alert">
-            {failed}
-          </p>
-        )}
-        {report === null && !failed && (
-          <p className="thread-record-note" role="status">
-            {t("wizard.readiness.checking")}
-          </p>
-        )}
-        {report?.groups.map((g) => (
-          <section key={g.group} className="readiness-group" aria-labelledby={`readiness-${g.group}`}>
-            <h2 id={`readiness-${g.group}`} className="wizard-subtitle">
-              {t(`wizard.readiness.group.${g.group}`, { defaultValue: t("display.unknown") })}
-            </h2>
-            <ul className="readiness-list">
-              {g.checks.map((c) => (
-                <ReadinessLine key={c.id} check={c} age={age(c.checked_at ?? report.checked_at)} />
-              ))}
-            </ul>
-          </section>
-        ))}
-        {report && (
-          <section className="readiness-group" aria-labelledby="readiness-folders">
-            <h2 id="readiness-folders" className="wizard-subtitle">
-              {t("readiness.folders_title")}
-            </h2>
-            {projects.length === 0 && <p className="thread-record-note">{t("readiness.folders_empty")}</p>}
-            {projects.map(([project, folders]) => (
-              <section key={project} className="readiness-project" aria-label={t("readiness.folders_of", { project })}>
-                <h3 className="readiness-project-name">
-                  <Ltr value={project} />
-                </h3>
-                <ul className="readiness-list">
-                  {folders.map((f) => (
-                    <FolderLine key={`${f.project}/${f.agent}`} folder={f} age={age(f.checked_at ?? f.observed_at ?? report.checked_at)} />
-                  ))}
-                </ul>
-              </section>
+    <SettingsFrame
+      titleId="readiness-title"
+      title={t("readiness.title")}
+      lede={t("readiness.note")}
+      back={<BackLink />}
+      className="readiness-page"
+      head={
+        <>
+          {failed && (
+            <p className="thread-result" role="alert">
+              {failed}
+            </p>
+          )}
+          {report === null && !failed && (
+            <p className="thread-record-note" role="status">
+              {t("wizard.readiness.checking")}
+            </p>
+          )}
+          <div className="action-buttons">
+            <button type="button" className="button" disabled={report === null && !failed} onClick={() => setAsked((n) => n + 1)}>
+              {t("wizard.readiness.again")}
+            </button>
+          </div>
+        </>
+      }
+    >
+      {report?.groups.map((g) => (
+        <section key={g.group} className="readiness-group frame-card" aria-labelledby={`readiness-${g.group}`}>
+          <h2 id={`readiness-${g.group}`} className="wizard-subtitle">
+            {t(`wizard.readiness.group.${g.group}`, { defaultValue: t("display.unknown") })}
+          </h2>
+          <ul className="readiness-list">
+            {g.checks.map((c) => (
+              <ReadinessLine key={c.id} check={c} age={age(c.checked_at ?? report.checked_at)} />
             ))}
-          </section>
-        )}
-        <div className="action-buttons">
-          <button type="button" className="button" disabled={report === null && !failed} onClick={() => setAsked((n) => n + 1)}>
-            {t("wizard.readiness.again")}
-          </button>
-        </div>
-      </div>
-    </section>
+          </ul>
+        </section>
+      ))}
+      {report && (
+        <section className="readiness-group frame-card" aria-labelledby="readiness-folders">
+          <h2 id="readiness-folders" className="wizard-subtitle">
+            {t("readiness.folders_title")}
+          </h2>
+          {projects.length === 0 && <p className="thread-record-note">{t("readiness.folders_empty")}</p>}
+          {projects.map(([project, folders]) => (
+            <section key={project} className="readiness-project" aria-label={t("readiness.folders_of", { project })}>
+              <h3 className="readiness-project-name">
+                <Ltr value={project} />
+              </h3>
+              <ul className="readiness-list">
+                {folders.map((f) => (
+                  <FolderLine key={`${f.project}/${f.agent}`} folder={f} age={age(f.checked_at ?? f.observed_at ?? report.checked_at)} />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </section>
+      )}
+    </SettingsFrame>
   );
 }
 

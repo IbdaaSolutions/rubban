@@ -442,6 +442,8 @@ fn main() {
             std::process::exit(1);
         }
     };
+    // After an in-app update: the old app waits for this pid (and stops only it on a rollback).
+    updater::announce(&locs);
     let lang = locale::current();
     if args.no_tray {
         std::process::exit(open_board_only(&locs, &lang, false));
@@ -711,6 +713,7 @@ fn on_window_event(w: &window::AppWindow, ev: UserEvent, lang: &str) {
         UserEvent::ShowWindow => w.show(),
         UserEvent::Hide => w.hide(),
         UserEvent::Page(key) => w.show_page(key),
+        UserEvent::Updating(step) => w.show_updating(step),
         UserEvent::Board { url, path } => w.show_board(&url, &path),
         UserEvent::Tell(text) => w.sheet(&text, false, |_| {}),
         UserEvent::Ask(text, reply) => w.sheet(&text, true, move |yes| {

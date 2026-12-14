@@ -591,18 +591,19 @@ impl Tools {
     }
 }
 
-/// Conversations as tickets (011, 013).
+/// Conversations as tickets (011, 013). `lead_may_add_agents` None (the default): as the
+/// server's `[tickets]` says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TicketsCfg {
     pub prefix: Option<String>,
-    pub lead_may_add_agents: bool,
+    pub lead_may_add_agents: Option<bool>,
     pub folder_limit: i64,
     pub auto_close_days: Option<i64>,
 }
 
 impl Default for TicketsCfg {
     fn default() -> Self {
-        TicketsCfg { prefix: None, lead_may_add_agents: false, folder_limit: 3, auto_close_days: None }
+        TicketsCfg { prefix: None, lead_may_add_agents: None, folder_limit: 3, auto_close_days: None }
     }
 }
 
@@ -619,7 +620,7 @@ impl TicketsCfg {
                 Ok(s.to_uppercase())
             })
         })?;
-        let lead_may_add_agents = o.opt("lead_may_add_agents", false, p_bool)?;
+        let lead_may_add_agents = o.opt("lead_may_add_agents", None, |v, l| p_opt(v, l, p_bool))?;
         let folder_limit = o.opt("folder_limit", 3, |v, l| p_int(v, l, 1, 8))?;
         let auto_close_days = o.opt("auto_close_days", None, |v, l| p_opt(v, l, |v, l| p_int(v, l, 1, 365)))?;
         o.finish()?;
@@ -1263,6 +1264,32 @@ impl AccessCfg {
     }
 }
 
+/// The server-wide default for every project that does not set its own: whether the lead may
+/// bring agents in without the user confirming (off unless the owner turns it on).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ServiceTicketsCfg {
+    pub lead_may_add_agents: bool,
+}
+
+impl ServiceTicketsCfg {
+    pub fn validate(v: &Value, loc: &[LocPart]) -> R<Self> {
+        let mut o = Obj::new(v, loc)?;
+        let lead_may_add_agents = o.opt("lead_may_add_agents", false, p_bool)?;
+        o.finish()?;
+        Ok(ServiceTicketsCfg { lead_may_add_agents })
+    }
+}
+
+/// Whether the lead may add agents, and which setting decided it ("conversation", "project" or
+/// "server"): the most specific one that is set.
+pub fn lead_may_add(server: bool, project: Option<bool>, conversation: Option<bool>) -> (bool, &'static str) {
+    match (conversation, project) {
+        (Some(c), _) => (c, "conversation"),
+        (None, Some(p)) => (p, "project"),
+        (None, None) => (server, "server"),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Service {
     #[serde(rename = "schema")]
@@ -1277,6 +1304,7 @@ pub struct Service {
     pub composer: ComposerCfg,
     pub board: ServiceBoardCfg,
     pub access: AccessCfg,
+    pub tickets: ServiceTicketsCfg,
 }
 
 impl Default for Service {
@@ -1293,6 +1321,7 @@ impl Default for Service {
             composer: ComposerCfg::default(),
             board: ServiceBoardCfg::default(),
             access: AccessCfg::default(),
+            tickets: ServiceTicketsCfg::default(),
         }
     }
 }
@@ -1321,8 +1350,9 @@ impl Service {
         let composer = o.opt("composer", ComposerCfg::default(), ComposerCfg::validate)?;
         let board = o.opt("board", ServiceBoardCfg::default(), ServiceBoardCfg::validate)?;
         let access = o.opt("access", AccessCfg::default(), AccessCfg::validate)?;
+        let tickets = o.opt("tickets", ServiceTicketsCfg::default(), ServiceTicketsCfg::validate)?;
         o.finish()?;
-        Ok(Service { schema_, trusted_proxies, allowed_origins, listen, session, auth, terminal, console, composer, board, access })
+        Ok(Service { schema_, trusted_proxies, allowed_origins, listen, session, auth, terminal, console, composer, board, access, tickets })
     }
 
     /// Extra origins for live connections and terminals: `allowed_origins` and the public
@@ -1703,5 +1733,13 @@ command = "npm run dev"
         assert_eq!(normpath("/ws/x/../api/"), "/ws/api");
         assert_eq!(derive_prefix("my-web-app"), "MWA");
         assert_eq!(derive_prefix("rubban"), "RU");
+    }
+
+    #[test]
+    fn lead_may_add_most_specific_setting_wins() {
+        let s = Service::validate(&json!({"tickets": {"lead_may_add_agents": true}})).unwrap();
+        assert_eq!(lead_may_add(s.tickets.lead_may_add_agents, None, None), (true, "server"));
+        assert_eq!(lead_may_add(true, Some(false), None), (false, "project"));
+        assert_eq!(lead_may_add(false, Some(false), Some(true)), (true, "conversation"));
     }
 }

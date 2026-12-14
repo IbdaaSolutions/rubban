@@ -136,7 +136,7 @@ export interface ProjectDraft {
   lead_inherit: string[];
   lead_kept: string[];
   folder_limit: number;
-  lead_may_add_agents: boolean;
+  lead_may_add_agents: boolean | null; // null: as the server says
   remote_control: boolean;
 }
 
@@ -171,7 +171,7 @@ export function emptyDraft(): WizardDraft {
       lead_inherit: [],
       lead_kept: [],
       folder_limit: FOLDER_LIMIT.default,
-      lead_may_add_agents: false,
+      lead_may_add_agents: null,
       remote_control: false,
     },
   };
@@ -638,7 +638,7 @@ export function toStored(draft: WizardDraft): string {
       lead_inherit: strings(p.lead_inherit),
       lead_kept: strings(p.lead_kept),
       folder_limit: typeof p.folder_limit === "number" ? p.folder_limit : FOLDER_LIMIT.default,
-      lead_may_add_agents: bool(p.lead_may_add_agents, false),
+      lead_may_add_agents: typeof p.lead_may_add_agents === "boolean" ? p.lead_may_add_agents : null,
       remote_control: bool(p.remote_control, false),
     },
   };

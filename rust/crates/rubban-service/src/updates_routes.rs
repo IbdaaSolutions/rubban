@@ -37,6 +37,7 @@ fn public_state(st: &updates::State) -> Value {
         "can_install": st.can_install,
         "offered": st.offered.as_ref().map(|o| json!({
             "version": o.version, "prerelease": o.prerelease, "notes_url": o.notes_url, "file_name": o.file_name,
+            "notes": o.notes, "notes_cut": o.notes_cut,
         })),
         "pending": st.pending.as_ref().map(|p| json!({
             "version": p.version, "verified": p.verified, "signed_by_team": p.signed_by_team,

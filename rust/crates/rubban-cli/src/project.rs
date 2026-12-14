@@ -146,9 +146,14 @@ fn set(a: ProjectSet) {
     if a.auto_close_days.is_some_and(|d| !(1..=365).contains(&d)) {
         fail!(Exit::Usage, "cli:project.auto_close_range");
     }
-    for v in [&a.board_start, &a.remote_control, &a.lead_may_add_agents].into_iter().flatten() {
+    for v in [&a.board_start, &a.remote_control].into_iter().flatten() {
         if v != "on" && v != "off" {
             fail!(Exit::Usage, "cli:project.bad_on_off", value = v);
+        }
+    }
+    if let Some(v) = &a.lead_may_add_agents {
+        if !["on", "off", "server"].contains(&v.as_str()) {
+            fail!(Exit::Usage, "cli:project.bad_on_off_server", value = v);
         }
     }
     if let Some(v) = &a.lead_remote_control {
@@ -185,7 +190,12 @@ fn set(a: ProjectSet) {
             t.insert("prefix".into(), json!(v));
         }
         if let Some(v) = &a.lead_may_add_agents {
-            t.insert("lead_may_add_agents".into(), json!(v == "on"));
+            let follow = match v.as_str() {
+                "on" => json!(true),
+                "off" => json!(false),
+                _ => Value::Null, // server: as the server says
+            };
+            t.insert("lead_may_add_agents".into(), follow);
         }
         if let Some(v) = a.folder_limit {
             t.insert("folder_limit".into(), json!(v));

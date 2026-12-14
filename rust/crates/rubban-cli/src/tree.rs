@@ -997,6 +997,12 @@ pub struct ServerRequireHttps {
 }
 
 #[derive(Args, Debug)]
+pub struct ServerLeadMayAddAgents {
+    #[arg(value_name = "on|off")]
+    pub value: String,
+}
+
+#[derive(Args, Debug)]
 pub struct ServerAccess {
     #[arg(value_name = "any|proxy-only")]
     pub value: String,
@@ -1028,6 +1034,8 @@ pub enum ServerCmd {
     PublicUrl(ServerPublicUrl),
     #[command(name = "require-https", about = h("cli:help.server_require_https"))]
     RequireHttps(ServerRequireHttps),
+    #[command(name = "lead-may-add-agents", about = h("cli:help.server_lead_may_add_agents"))]
+    LeadMayAddAgents(ServerLeadMayAddAgents),
     #[command(name = "access", about = h("cli:help.server_access"))]
     Access(ServerAccess),
     #[command(name = "restart", about = h("cli:help.server_restart"))]

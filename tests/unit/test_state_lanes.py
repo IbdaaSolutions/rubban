@@ -116,6 +116,15 @@ def test_liveness_never_refreshes_activity() -> None:
     assert (c.lane, c.reason) == (Lane.UNKNOWN, "stale")
 
 
+def test_a_late_background_subagent_stop_leaves_a_finished_turn_finished() -> None:
+    # MEASURED shape: Stop, then 2 s later SubagentStop under a prompt id seen nowhere else.
+    turn = [*START, o("prompt_submitted", 3, "a"), o("turn_ended", 10, "a")]
+    obs = [*turn, o("subagent_stopped", 12, "bg")]
+    assert card(obs, now=4000).lane is Lane.READY_TO_REVIEW
+    stale = card([*START, o("prompt_submitted", 3, "a"), o("tool_completed", 4, "a")], now=4000)
+    assert (stale.lane, stale.reason, stale.acting_lane()) == (Lane.UNKNOWN, "stale", Lane.WORKING)
+
+
 def test_idle_does_not_go_stale() -> None:
     obs = [*START, o("prompt_submitted", 10, "p1"), o("turn_ended", 11, "p1")]
     assert card(obs, now=10 * 3600, opened=12).lane is Lane.IDLE

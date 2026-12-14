@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::{DateTime, FixedOffset, Utc};
-use rubban_core::config::models::Workspace;
+use rubban_core::config::models::{self as cfg, Workspace};
 use rubban_core::config::spaces;
 use rubban_core::launch::resumable;
 use rubban_core::state::{Card, Lane, Obs, TURN_END, derive};
@@ -335,7 +335,7 @@ pub fn card_json(board: &Board, conn: &Connection, launch: &repo::Launch, card: 
     let conversation_id = repo::launch_conversation_of(conn, &launch.id)?;
     let lock = session_lock_json(conn, conversation_id.as_deref(), None)?;
     let locked = !lock.is_null();
-    let blocked = composer::block_reason(enabled, card.lane, locked);
+    let blocked = composer::block_reason(enabled, card.acting_lane(), locked);
     let asking = pending.is_some() || (!waiting && repo::pending_request(conn, &launch.id)?.is_some());
     let version = board.claude_version();
     let terminal_ok = deps::terminal_on(board);
@@ -383,7 +383,7 @@ pub fn card_json(board: &Board, conn: &Connection, launch: &repo::Launch, card: 
     let more = json!({
         "composer_available": blocked.is_none(),
         "composer_block_reason": blocked,
-        "interrupt_block_reason": composer::interrupt_block(enabled, card.lane, locked),
+        "interrupt_block_reason": composer::interrupt_block(enabled, card.acting_lane(), locked),
         "remote_control_on_block_reason": composer::remote_control_block(enabled, card.lane, rc.state, pending.is_some(), true, asked.is_some(), launch.remote_control(), locked),
         "remote_control_off_block_reason": composer::remote_control_block(enabled, card.lane, rc.state, pending.is_some(), false, asked.is_some(), false, locked),
         "session_lock": lock,
@@ -899,7 +899,8 @@ fn ticket_json_in(board: &Board, conn: &Connection, t: &repo::Ticket, ws: &Works
         m.extend(o);
     }
     if detail {
-        let effective = t.lead_may_add.unwrap_or(ws.tickets.lead_may_add_agents);
+        let server = board.service().tickets.lead_may_add_agents;
+        let (effective, source) = cfg::lead_may_add(server, ws.tickets.lead_may_add_agents, t.lead_may_add);
         let threads: Vec<Value> = repo::ticket_conversations(conn, &t.id)?
             .iter()
             .map(|c| json!({
@@ -909,6 +910,7 @@ fn ticket_json_in(board: &Board, conn: &Connection, t: &repo::Ticket, ws: &Works
             .collect();
         out["lead_may_add"] = json!(t.lead_may_add);
         out["lead_may_add_effective"] = json!(effective);
+        out["lead_may_add_source"] = json!(source);
         out["threads"] = json!(threads);
     }
     Ok(out)

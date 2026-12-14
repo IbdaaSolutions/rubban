@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiError, setCsrf, type Me } from "../api";
@@ -10,6 +10,8 @@ import { AccountProvider } from "./Account";
 import { Banners } from "./Banners";
 import { Modal } from "../components/Modal";
 import { Sidebar, SidebarButton } from "./Sidebar";
+import { SidebarEdge } from "./SidebarEdge";
+import { MAIN_MIN, SIDEBAR_MIN, sidebarWidth, useWindowRem } from "./deviceLook";
 import { TabStrip } from "./TabStrip";
 import { jumpTarget } from "../components/keys";
 import { ConversationList } from "./ConversationList";
@@ -28,6 +30,7 @@ import { ProjectSettings } from "./ProjectSettings";
 import { Readiness } from "./Readiness";
 import { DangerZone } from "./DangerZone";
 import { ServerSettings } from "./ServerSettings";
+import { Appearance } from "./Appearance";
 import { UpdateNotice } from "./UpdateNotice";
 import {
   announceReset,
@@ -208,7 +211,8 @@ function Shell({ me }: { me: Me }) {
     route.name === "home" ||
     route.name === "readiness" ||
     route.name === "danger" ||
-    route.name === "server";
+    route.name === "server" ||
+    route.name === "appearance";
   useEffect(() => {
     if (wanted) writeLastProject(user, wanted);
   }, [wanted, user]);
@@ -310,6 +314,7 @@ function Shell({ me }: { me: Me }) {
     if (route.name === "readiness" && me.is_owner) return <Readiness />;
     if (route.name === "danger" && me.is_owner) return <DangerZone />;
     if (route.name === "server" && me.is_owner) return <ServerSettings />;
+    if (route.name === "appearance") return <Appearance user={user} />;
     if (route.name === "settings" && me.is_owner && !unknownProject)
       return <ProjectSettings key={route.project} project={route.project} />;
     if (route.name === "manage_agents" && !unknownProject)
@@ -449,6 +454,13 @@ function Shell({ me }: { me: Me }) {
   // A terminal over the conversation (Overlay, Floating): Docked and a phone's are in Thread.
   const place = useTerminalPlace();
   const floatingTerminal = terminalOpen && !phone && place !== "docked";
+  // 019 US3: the sidebar's width, this device's, dragged live from its edge; never more than leaves
+  // the main area its minimum (the stored width is kept for a wider window).
+  const storedSidebar = sidebarWidth(user).use();
+  const [liveSidebar, setLiveSidebar] = useState<number | null>(null);
+  const windowRem = useWindowRem();
+  const sidebarW = Math.max(SIDEBAR_MIN, Math.min(liveSidebar ?? storedSidebar, windowRem - MAIN_MIN));
+  const sidebarStyle = !drawer && !collapsed ? ({ "--sidebar-w": `${sidebarW}rem` } as CSSProperties) : undefined;
   const sidebar = (inDrawer: boolean) => (
     <Sidebar
       route={route}
@@ -464,6 +476,7 @@ function Shell({ me }: { me: Me }) {
       data-layout={layout}
       data-view={home ? "home" : "main"}
       data-sidebar={drawer ? "drawer" : collapsed ? "collapsed" : "column"}
+      style={sidebarStyle}
     >
       <a
         className="skip-link"
@@ -485,6 +498,7 @@ function Shell({ me }: { me: Me }) {
       <AccountProvider me={me}>
         <CommandPalette owner={me.is_owner} />
         {!drawer && !collapsed && sidebar(false)}
+        {!drawer && !collapsed && <SidebarEdge user={user} width={sidebarW} onLive={setLiveSidebar} />}
         {drawer && drawerOpen && (
           <Modal className="sidebar-drawer" label={t("sidebar.label")} onClose={() => setDrawerOpen(false)} backdropClose>
             {sidebar(true)}

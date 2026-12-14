@@ -12928,6 +12928,30 @@
         "note": "Disabled status line while a menu action runs. New (015). Unconfirmed."
       },
       {
+        "key": "cli:desktop.updating_title",
+        "ar": "يُكمل ربّان التحديث إلى الإصدار {{version}}",
+        "en": "Finishing the update to {{version}}",
+        "note": "Window page title while the new version finishes an in-app update. New. Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updating_step_quit",
+        "ar": "بانتظار أن يُغلق الإصدار السابق",
+        "en": "Waiting for the previous version to close",
+        "note": "Update finishing, step 1 of 3. New. Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updating_step_server",
+        "ar": "يُعاد تشغيل الخادم",
+        "en": "Restarting the server",
+        "note": "Update finishing, step 2 of 3. New. Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updating_step_board",
+        "ar": "تُفتح اللوحة",
+        "en": "Opening the board",
+        "note": "Update finishing, step 3 of 3. New. Unconfirmed."
+      },
+      {
         "key": "cli:desktop.status_unknown",
         "ar": "الخادم يعمل، وعنوانه غير معروف",
         "en": "Server running, address unknown",
@@ -13722,18 +13746,6 @@
         "note": "New (017 review). Unconfirmed. Shown instead of board:updates.downloaded unless installs wait for the next start; quotes the button board:updates.install."
       },
       {
-        "key": "board:updates.downloading",
-        "ar": "جارٍ تنزيل التحديث…",
-        "en": "Downloading the update…",
-        "note": "New (017 review). Unconfirmed. Progress line while the desktop app downloads."
-      },
-      {
-        "key": "board:updates.installing",
-        "ar": "جارٍ تثبيت التحديث، وسيُعاد تشغيل التطبيق",
-        "en": "Installing the update; the app will restart",
-        "note": "New (017 review). Unconfirmed. Progress line while the desktop app installs."
-      },
-      {
         "key": "board:updates.install_failed",
         "ar": "تعذّر تثبيت التحديث",
         "en": "The update could not be installed",
@@ -13936,6 +13948,492 @@
         "ar": "لا يوجد تحديث متاح",
         "en": "No update available",
         "note": "New (017). Unconfirmed."
+      }
+    ],
+    "update_progress_notes_018": [
+      {
+        "key": "board:updates.progress_label",
+        "ar": "تقدّم التحديث",
+        "en": "Update progress",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.notes_title",
+        "ar": "ملاحظات إصدار ربّان {{version}}",
+        "en": "Release notes for Rubban {{version}}",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.notes_none",
+        "ar": "لا ملاحظات مرفقة بهذا الإصدار، وقد تجد تفاصيل أكثر في صفحته.",
+        "en": "This release has no notes. The release page may say more.",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.notes_cut",
+        "ar": "الملاحظات طويلة، فعُرض أوّلها فقط، وتجد بقيّتها في صفحة الإصدار.",
+        "en": "These notes are long, so only the first part is shown. The rest is on the release page.",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.notes_open_github",
+        "ar": "افتحها على GitHub",
+        "en": "Open on GitHub",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.notice_downloading",
+        "ar": "جارٍ تنزيل ربّان {{version}}…",
+        "en": "Downloading Rubban {{version}}…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.notice_installing",
+        "ar": "جارٍ تثبيت ربّان {{version}}…",
+        "en": "Installing Rubban {{version}}…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.step.download",
+        "ar": "جارٍ تنزيل التحديث…",
+        "en": "Downloading the update…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.step.verify",
+        "ar": "جارٍ مطابقة الملف مع البصمات المنشورة في الإصدار…",
+        "en": "Checking the download against the release's checksums…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.step.unpack",
+        "ar": "جارٍ فكّ ضغط الإصدار الجديد…",
+        "en": "Unpacking the new version…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.step.check",
+        "ar": "جارٍ التحقّق من توقيع التطبيق الجديد…",
+        "en": "Checking the new app's signature…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.step.swap",
+        "ar": "جارٍ وضع الإصدار الجديد مكان القديم…",
+        "en": "Putting the new version in place…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.step.restart",
+        "ar": "يُعاد تشغيل التطبيق الآن، ويواصل وكلاؤك عملهم",
+        "en": "Restarting the app; your agents keep running",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "board:updates.step.working",
+        "ar": "جارٍ التحديث…",
+        "en": "Updating…",
+        "note": "New (018). Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.downloading",
+        "ar": "جارٍ تنزيل ربّان {{version}}… {{percent}}٪",
+        "en": "Downloading Rubban {{version}}… {{percent}}%",
+        "note": "New (018), tray. Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.installing_now",
+        "ar": "جارٍ تثبيت ربّان {{version}}…",
+        "en": "Installing Rubban {{version}}…",
+        "note": "New (018), tray. Unconfirmed."
+      },
+      {
+        "key": "cli:desktop.updates.preparing",
+        "ar": "جارٍ تجهيز ربّان {{version}}…",
+        "en": "Getting Rubban {{version}} ready…",
+        "note": "New (018), tray: checking and unpacking the download. Unconfirmed."
+      },
+      {
+        "key": "board:updates.notice_preparing",
+        "ar": "جارٍ تجهيز ربّان {{version}}…",
+        "en": "Getting Rubban {{version}} ready…",
+        "note": "New (018): checking and unpacking the download. Unconfirmed."
+      },
+      {
+        "key": "board:updates.progress_line",
+        "ar": "{{done}} من {{total}} · {{percent}}",
+        "en": "{{done}} of {{total}} · {{percent}}",
+        "note": "New (018): size so far, total size and percent of the download. Unconfirmed."
+      }
+    ],
+    "server_settings_layout": [
+      {
+        "key": "board:settings.nav_label",
+        "ar": "أقسام هذه الصفحة",
+        "en": "Sections of this page",
+        "note": "New (settings pages layout): the screen-reader name of the section list on every settings page. Unconfirmed."
+      },
+      {
+        "key": "board:lead_add.legend",
+        "ar": "حين تطلب القائدة وكيلًا آخر",
+        "en": "When the Lead asks for another agent",
+        "note": "New (server default for \"Lead may add agents\"). Unconfirmed."
+      },
+      {
+        "key": "board:lead_add.follow_server",
+        "ar": "كما يحدّد الخادم",
+        "en": "As the server says",
+        "note": "New (server default for \"Lead may add agents\"). Unconfirmed."
+      },
+      {
+        "key": "board:lead_add.server_now_on",
+        "ar": "إعداد الخادم الآن مفعّل: تُشرك القائدة الوكلاء دون أن تسأل.",
+        "en": "The server's setting is on now: the Lead adds agents without asking.",
+        "note": "New (server default for \"Lead may add agents\"). Unconfirmed."
+      },
+      {
+        "key": "board:lead_add.server_now_off",
+        "ar": "إعداد الخادم الآن متوقف: تسألك القائدة أولًا.",
+        "en": "The server's setting is off now: the Lead asks you first.",
+        "note": "New (server default for \"Lead may add agents\"). Unconfirmed."
+      },
+      {
+        "key": "board:lead_add.state_server_on",
+        "ar": "الآن: للقائدة أن تُشرك الوكلاء (إعداد الخادم)",
+        "en": "Now: the Lead may add agents (the server's setting)",
+        "note": "New (server default for \"Lead may add agents\"). Unconfirmed."
+      },
+      {
+        "key": "board:lead_add.state_server_off",
+        "ar": "الآن: تسألك القائدة أولًا (إعداد الخادم)",
+        "en": "Now: the Lead asks you first (the server's setting)",
+        "note": "New (server default for \"Lead may add agents\"). Unconfirmed."
+      },
+      {
+        "key": "board:settings_project.lead_may_add_note",
+        "ar": "«كما يحدّد الخادم» يعني الإعداد الافتراضي المختار في إعدادات الخادم. ولكل محادثة أن تحدّد غير ذلك. هذا يبدأ الوكلاء فقط ولا يجيب عن أسئلتهم أبدًا.",
+        "en": "As the server says: the default chosen in Server settings. Each conversation may say otherwise. It only starts agents and never answers their prompts.",
+        "note": "Changed: the project setting now has a third choice, \"As the server says\". Unconfirmed."
+      },
+      {
+        "key": "board:server.agents.title",
+        "ar": "إشراك الوكلاء",
+        "en": "Bringing in agents",
+        "note": "New (Server settings: Bringing in agents). Unconfirmed."
+      },
+      {
+        "key": "board:server.agents.note",
+        "ar": "الإعداد الافتراضي لكل مشروع لم يختر إعداده الخاص. ويتقدّم عليه إعداد المشروع نفسه، ثم إعداد المحادثة. يسري التغيير فورًا.",
+        "en": "The default for every project that does not choose its own. A project's own setting, and then a conversation's, come first. A change applies at once.",
+        "note": "New (Server settings: Bringing in agents). Unconfirmed."
+      },
+      {
+        "key": "board:server.agents.lead_may_add_hint",
+        "ar": "حين تطلب القائدة وكيلًا آخر، ينضم فورًا بدل أن ينتظرك في «بانتظارك». أما الوكيل المشغول في محادثة أخرى فيبقى بانتظار قرارك.",
+        "en": "When the Lead asks for another agent, it joins at once instead of waiting for you in Needs you. An agent busy in another conversation still waits for you.",
+        "note": "New (Server settings: Bringing in agents). Unconfirmed."
+      },
+      {
+        "key": "board:server.agents.save",
+        "ar": "احفظ",
+        "en": "Save",
+        "note": "New (Server settings: Bringing in agents). Unconfirmed."
+      },
+      {
+        "key": "cli:help.server_lead_may_add_agents",
+        "ar": "الإعداد الافتراضي لكل مشروع لم يحدّد إعداده الخاص: on تتيح للجلسة القائدة أن تُشرك الأعضاء في المحادثة دون أن تسألك أولًا؛ off (الافتراضي): تسألك.",
+        "en": "The default for every project that does not set its own: on lets the lead bring members into a conversation without asking you first; off (default): it asks.",
+        "note": "New (rub server lead-may-add-agents). Unconfirmed."
+      },
+      {
+        "key": "cli:server.show_lead_may_add",
+        "ar": "إشراك القائدة للوكلاء دون سؤالك (افتراضي المشاريع): {{value}}",
+        "en": "Lead may add agents without asking (default for projects): {{value}}",
+        "note": "New (rub server show). Unconfirmed."
+      },
+      {
+        "key": "cli:project.bad_on_off_server",
+        "ar": "استخدم on أو off أو server، لا {{value}}.",
+        "en": "Use on, off or server, not {{value}}.",
+        "note": "New. Unconfirmed."
+      },
+      {
+        "key": "cli:help.option_lead_may_add_agents",
+        "ar": "on: تُشرك الجلسة القائدة الأعضاء في المحادثة دون أن تسألك أولًا (ويبقى العضو المشغول في محادثة أخرى بانتظار قرارك). off: تسألك. server: اتّبع إعداد الخادم (الافتراضي).",
+        "en": "on: the lead brings members into a conversation without asking you first (a member busy elsewhere still waits for you). off: it asks. server: follow the server's setting (the default).",
+        "note": "Changed: adds the \"server\" value. Unconfirmed."
+      }
+    ],
+    "appearance_panes_019": [
+      {
+        "key": "board:settings.appearance_lede",
+        "ar": "كيف تبدو اللوحة لك. المظهر والألوان والأسلوب والمؤثرات تتبع حسابك، وما سواها يُحفظ على هذا الجهاز. يسري كل اختيار فورًا.",
+        "en": "How the board looks for you. Theme, colours, style and effects follow your account; the rest is kept on this device. Every choice applies at once.",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:settings.conversation_width",
+        "ar": "عرض المحادثة",
+        "en": "Conversation width",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:settings.conversation_centred",
+        "ar": "في الوسط",
+        "en": "Centred",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:settings.conversation_centred_note",
+        "ar": "الرسائل ومربع الكتابة في عمود واحد وسط النافذة العريضة. يُحفظ على هذا الجهاز.",
+        "en": "Messages and the message box in one column in the middle of a wide window. Kept on this device.",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:settings.conversation_full",
+        "ar": "بكامل العرض",
+        "en": "Full width",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:settings.conversation_full_note",
+        "ar": "تمتد الرسائل حتى حافتَي النافذة: رسائلك في جهة ورسائل الوكلاء في الجهة الأخرى. يُحفظ على هذا الجهاز.",
+        "en": "Messages reach the window's edges: yours on one side, the agents' on the other. Kept on this device.",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:sidebar.resize",
+        "ar": "غيّر عرض الشريط الجانبي",
+        "en": "Resize the sidebar",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:sidebar.resize_value",
+        "ar": "عرضه {{width}} بكسل",
+        "en": "{{width}} pixels wide",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:session.both",
+        "ar": "معًا",
+        "en": "Both",
+        "note": "New (019): the third place of the session head's switch (المحادثة · الطرفية · معًا). 'Together' rather than كلاهما, which reads oddly on a button. Unconfirmed."
+      },
+      {
+        "key": "board:session.both_note",
+        "ar": "المحادثة والطرفية في آنٍ واحد",
+        "en": "The conversation and the terminal at once",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:session.both_stack",
+        "ar": "اجعل إحداهما فوق الأخرى: المحادثة فوق الطرفية",
+        "en": "Stack them: the conversation above the terminal",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:session.both_side",
+        "ar": "اجعلهما متجاورتين: المحادثة بجانب الطرفية",
+        "en": "Side by side: the conversation beside the terminal",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:session.both_divider",
+        "ar": "غيّر حجمَي المحادثة والطرفية",
+        "en": "Resize the conversation and the terminal",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:session.both_value",
+        "ar": "المحادثة {{share}}",
+        "en": "Conversation {{share}}",
+        "note": "New (019 appearance page and resizable panes). Unconfirmed."
+      },
+      {
+        "key": "board:settings.message_style",
+        "ar": "شكل الرسائل",
+        "en": "Message style",
+        "note": "New (019 Message style). Unconfirmed."
+      },
+      {
+        "key": "board:settings.messages_bubbles",
+        "ar": "فقاعات",
+        "en": "Bubbles",
+        "note": "New (019 Message style). Unconfirmed."
+      },
+      {
+        "key": "board:settings.messages_bubbles_note",
+        "ar": "كل ردّ في بطاقة خاصة به، كما هي رسائلك. يُحفظ على هذا الجهاز.",
+        "en": "Each reply in its own card, as your messages are. Kept on this device.",
+        "note": "New (019 Message style). Unconfirmed."
+      },
+      {
+        "key": "board:settings.messages_plain",
+        "ar": "نص عادي",
+        "en": "Plain text",
+        "note": "New (019 Message style). Unconfirmed."
+      },
+      {
+        "key": "board:settings.messages_plain_note",
+        "ar": "تظهر الردود نصًّا على الصفحة، وتبقى رسائلك على خلفية خفيفة. يُحفظ على هذا الجهاز.",
+        "en": "Replies as text on the page; yours keep a light background. Kept on this device.",
+        "note": "New (019 Message style). Unconfirmed."
+      },
+      {
+        "key": "board:markdown.copy_code",
+        "ar": "انسخ الشيفرة",
+        "en": "Copy code",
+        "note": "New (019 code blocks): the Copy button's name on a code block in a reply. الشيفرة rather than الكود; the catalogue had no term for code yet. Unconfirmed."
+      },
+      {
+        "key": "board:settings.text_size",
+        "ar": "حجم النص",
+        "en": "Text size",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.text_size_note",
+        "ar": "يكبر نص اللوحة كلّها أو يصغر، ويبقى للطرفية حجمها الخاص. يُحفظ على هذا الجهاز.",
+        "en": "The whole board's text, larger or smaller; the terminal keeps its own size. Kept on this device.",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.text_small",
+        "ar": "صغير",
+        "en": "Small",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.text_default",
+        "ar": "عادي",
+        "en": "Default",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.text_large",
+        "ar": "كبير",
+        "en": "Large",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.text_larger",
+        "ar": "أكبر",
+        "en": "Larger",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.density",
+        "ar": "الكثافة",
+        "en": "Density",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.density_comfortable",
+        "ar": "مريحة",
+        "en": "Comfortable",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.density_comfortable_note",
+        "ar": "المسافات كما هي اليوم.",
+        "en": "Spacing as it is today.",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.density_compact",
+        "ar": "متراصّة",
+        "en": "Compact",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.density_compact_note",
+        "ar": "صفوف وقوائم ورسائل أقرب بعضها إلى بعض، فيتّسع المكان لما هو أكثر. يُحفظ على هذا الجهاز.",
+        "en": "Tighter rows, lists and messages, so more fits on screen. Kept on this device.",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.column_width",
+        "ar": "عرض العمود",
+        "en": "Column width",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.column_narrow",
+        "ar": "ضيّق",
+        "en": "Narrow",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.column_default",
+        "ar": "عادي",
+        "en": "Default",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.column_wide",
+        "ar": "واسع",
+        "en": "Wide",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.motion",
+        "ar": "الحركة",
+        "en": "Motion",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.motion_system",
+        "ar": "كما يريد النظام",
+        "en": "Follow the system",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.motion_system_note",
+        "ar": "تتحرّك اللوحة ما لم يطلب نظامك حركة أقل.",
+        "en": "The board moves unless your system asks for less motion.",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.motion_reduce",
+        "ar": "قلّل الحركة دائمًا",
+        "en": "Always reduce",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.motion_reduce_note",
+        "ar": "بلا انتقالات ولا تأثيرات متحرّكة، أيًّا كان إعداد النظام. يُحفظ على هذا الجهاز.",
+        "en": "No transitions or moving effects, whatever the system says. Kept on this device.",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.layout",
+        "ar": "التخطيط",
+        "en": "Layout",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.layout_reset",
+        "ar": "أعِد التخطيط إلى أصله",
+        "en": "Reset layout",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.layout_reset_note",
+        "ar": "يُرجع عرض الشريط الجانبي والفاصل بين المحادثة والطرفية إلى وضعهما الأصلي على هذا الجهاز.",
+        "en": "Puts the sidebar's width and the split between conversation and terminal back to their defaults on this device.",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:settings.layout_reset_done",
+        "ar": "أُعيد التخطيط إلى أصله.",
+        "en": "Layout reset.",
+        "note": "New (019 US6: text size, density, column width, motion, reset layout). Composed in Arabic. Unconfirmed."
+      },
+      {
+        "key": "board:markdown.code_copied",
+        "ar": "نُسخت الشيفرة",
+        "en": "Code copied",
+        "note": "New (019 FR-015a): the status after a code block's Copy, apart from message.copied (which says the reply was copied). Composed in Arabic. Unconfirmed."
       }
     ]
   },

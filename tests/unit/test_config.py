@@ -311,7 +311,7 @@ def test_console_is_off_by_default_and_keep_days_is_bounded(tmp_path: Path) -> N
 
 def test_011_tickets_defaults_and_derived_prefix(tmp_path: Path) -> None:
     ws = _load(tmp_path, _ws_toml())
-    assert ws.tickets.lead_may_add_agents is False
+    assert ws.tickets.lead_may_add_agents is None  # as the server says
     assert ws.tickets.folder_limit == 3
     assert ws.ticket_prefix == cfg.derive_prefix(ws.name)
     assert "[tickets]" not in cfg.dump_workspace(ws)
