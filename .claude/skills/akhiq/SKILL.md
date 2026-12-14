@@ -1,161 +1,59 @@
 ---
 name: akhiq
-description: Claude Code-native spec-driven development with automatic quality enforcement, constitution compliance, and phase-gated implementation
+description: Rubban's thin layer over stock spec-kit — the Project profile (domains, paths, check commands and their trust status, the constitution map), plus /akhiq.gate for deterministic checks and /akhiq.review for one review of a finished branch. Read the profile before running checks, gating a phase or reviewing.
 ---
 
-# Akhiq Development Suite
+# akhiq
 
-Spec-driven development workflow combining upstream SpecKit commands (shared workflow) with Akhiq-unique
-commands (quality enforcement, context establishment, parallel execution). Built specifically for Claude
-Code's capabilities.
+Stock spec-kit drives the work: `/speckit-specify` → `/speckit-clarify` → `/speckit-plan` →
+`/speckit-tasks` → `/speckit-analyze` → `/speckit-implement`. The `speckit-*` skills are overwritten on every
+spec-kit upgrade, so nothing akhiq-specific lives in them. akhiq adds three things:
 
-Everything repo-specific — domains, paths, checks, the constitution map — lives in **one place**: the
-[Project profile](#project-profile) below. The `akhiq.*` commands read it and never hard-code a path,
-a tool or a check. To reuse this suite in another repo, copy the commands and agents unchanged and
-rewrite only the profile rows.
+- **This profile**, the one place for repo-specific facts: domains, paths, check commands, which
+  checks are proven, and which principles apply to which files.
+- **`/akhiq.gate [phase N | full]`**: the profile's deterministic checks, at each `[G]` marker.
+- **`/akhiq.review [quick]`**: one review of the finished branch: constitution, spec traceability,
+  wiring and completeness, every finding with a concrete failure.
 
-## When to Use This Skill
+The user-level orchestrators `/akhiq.speckit-prepare` (plan → tasks → analyze, plus an outside
+read of the docs) and `/akhiq.speckit-branch-delivered` (implement to the end, gating each phase) call
+these when installed. Without them, run the same steps by hand.
 
-- Starting new features (specify -> clarify -> plan -> tasks -> implement)
-- Running quality gates between implementation phases
-- Reviewing code for constitution compliance before PRs
-- Detecting spec drift after implementation
-- Establishing context at session start
+**Review cadence.** Deterministic checks at every `[G]` gate; one review over the finished branch;
+after fixes, review only the delta of the fixes. A review at every boundary is an opt-in for unusually
+risky branches, not the default.
 
-## Commands
-
-### Workflow Commands (SpecKit — in order)
-- `/speckit-specify` — Create feature specification from natural language description
-- `/speckit-clarify` — Ask targeted clarification questions about the spec
-- `/speckit-plan` — Generate implementation plan with research, data model, contracts
-- `/speckit-tasks` — Generate the task list (stock: `[P]` markers only; `[V]`/`[G]` are added by the akhiq wrapper)
-- `/speckit-implement` — Execute tasks in order (stock SpecKit; gates and reviews come from the akhiq wrappers)
-- `/speckit-analyze` — Cross-artifact consistency check (spec ↔ plan ↔ tasks), read-only
-
-### Akhiq Orchestrators (global, optional — installed per user in `~/.claude/commands/`)
-- `/akhiq.speckit-prepare` — plan → tasks → analyze in one pass, fixes the findings, ensures the task
-  markers below are present, then an external second opinion on the docs
-- `/akhiq.speckit-branch-delivered` — the whole branch autonomously: `/speckit-implement` up to each
-  boundary, then `/akhiq.gate` + `/akhiq.review` + external review, all findings fixed before crossing
-
-If they are not installed, run the same steps by hand: the project commands below are self-contained.
-
-### Akhiq-Unique Commands (project — `.claude/commands/`)
-- `/akhiq.bearings` — Context establishment ritual (progress, next task, profile readiness, suggested action)
-- `/akhiq.gate` — Programmatic quality gate: every profile check for the changed domains plus every
-  repo-wide check; `full` adds the full-tier checks (tests, build, end-to-end)
-- `/akhiq.ralph` — **Single refinement sweep** — run after `/speckit-implement` to catch completeness gaps
-  (TODOs, placeholders) and integration wiring (commands, routers, auth dependencies, entry points, keys).
-  Solo by default; `swarm` fans out one agent per changed domain
-- `/akhiq.review` — Constitution-aware code review with severity levels (BLOCKER/ERROR/WARNING/INFO)
-- `/akhiq.swarm` — **Team-based parallel implementation** across domain agents (alternative to implement)
-
-### Management Commands (SpecKit)
-- `/speckit-checklist` — Generate requirements quality checklists
-- `/speckit-constitution` — Manage project constitution principles
-- `/speckit-taskstoissues` — Convert tasks to issues
-
-## Typical Workflow
-
-```
-1. /speckit-specify "Add a stale-state badge to board cards"
-   -> Creates spec.md with user stories, requirements, success criteria
-
-2. /speckit-clarify
-   -> Asks targeted questions, updates spec
-
-3-4. /akhiq.speckit-prepare  (or /speckit-plan, /speckit-tasks, /speckit-analyze by hand)
-   -> plan.md, research.md, data-model.md, contracts/, tasks.md, analyze + fixes
-   -> Ensures tasks.md carries the [P]/[V]/[G] markers (stock /speckit-tasks does not add [V]/[G])
-   -> The lead then fills in the Project profile below from plan.md (see "Filling the profile")
-
-5. /akhiq.speckit-branch-delivered  OR  /speckit-implement  OR  /akhiq.swarm
-   -> /akhiq.speckit-branch-delivered (default for multi-phase work): /speckit-implement up to each
-      boundary, then /akhiq.gate + /akhiq.review + external review, fixed before crossing
-   -> /speckit-implement alone: stock SpecKit — executes tasks in order. It does NOT run micro-reviews,
-      [V] checks or [G] gates itself; YOU run the [V] checks and /akhiq.gate at those markers
-   -> /akhiq.swarm: Parallel team-based execution with:
-     - Specialized domain agents (one per profile domain)
-     - One agent per domain — never two on the same domain
-     - Quality-advocate reviews once per [G] phase gate, over the whole phase diff
-     - Same gates and validation, run by team lead
-     - Best for multi-domain features (service + board + catalogue)
-
-6. /akhiq.ralph  (one sweep)
-   -> Two checks only, over the branch diff:
-     - Completeness: TODOs, placeholder returns, empty bodies, user-visible literals
-     - Integration: CLI command registration, routers and their auth dependency, entry points,
-       board routes, catalogue keys that resolve
-   -> Swarm mode (`/akhiq.ralph swarm`): one agent per changed domain, hard file fences.
-      Only worth it at roughly 40+ files across 3+ domains — below that, solo is cheaper.
-   -> Then validation: quick-tier profile checks for changed domains + ALL repo-wide checks
-
-7. /akhiq.review
-   -> Final review before PR: constitution compliance, spec traceability, severity-ranked issues
-```
-
-### When to Use Which
-
-| Scenario | Use |
-|----------|-----|
-| Small feature, single domain | `/speckit-implement` |
-| Feature spanning service + board + catalogue | `/akhiq.swarm` |
-| Pure Python or pure board feature | `/speckit-implement` |
-| Large feature with 10+ tasks across domains | `/akhiq.swarm` |
-| After implement/swarm, catch gaps & wiring | `/akhiq.ralph` (one sweep, then review) |
-| AFK quality improvement on implemented code | `/akhiq.ralph` (run multiple passes) |
+**Delegation.** Your call. A subagent pays off for broad searches, independent work in separate files,
+or a read with fresh context (`quality-advocate` for the end-of-branch review). Work that must stay
+consistent across a few files is faster done in one context.
 
 ---
 
 ## Project profile
 
-The single source of repo-specific facts. **Every `akhiq.*` command reads its domains, paths and
-checks from here.** Nothing below this heading is duplicated in a command file.
-
-Paths and commands marked **TBD** are fixed by `/speckit-plan`. Until a row is filled in and its check
-is wired, every command reports that check as `NOT RUN — <reason>`, never as PASS.
+The single source of repo-specific facts. The `akhiq.*` commands read domains, paths and checks from
+here and never hard-code them. A check without a wired command is reported as `NOT RUN — <reason>`,
+never as PASS.
 
 ### Domains
 
-| Domain | Paths (globs) | Owner agent | Checks |
-|--------|---------------|-------------|--------|
-| python | `src/rubban/**`, `tests/**`, `scripts/**`, `pyproject.toml`, `uv.lock` | `python-engineer` | P1–P4 |
-| board | `board/**` (except `board/node_modules/`) | `board-engineer` | B1–B5 |
-| i18n | `i18n/**` — one folder per locale; `_`-prefixed files are metadata | `i18n-specialist` | R2 |
-| rust | `rust/**` (except `rust/target/`): the Rust port, D-44 | lead only | X1 |
-| docs | `docs/**`, `README*`, `CHANGELOG*` (if adopted), `examples/**` | `docs-engineer` | R4 |
-| specs | `specs/**`, `.specify/**` | lead only | — |
-| tooling | `.claude/**`, `.gitleaks.toml`, `.pre-commit-config.yaml`, `.gitignore` | lead only | R1 |
+| Domain | Paths (globs) | Checks |
+|--------|---------------|--------|
+| python | `src/rubban/**`, `tests/**`, `scripts/**`, `pyproject.toml`, `uv.lock` | P1–P5 |
+| board | `board/**` (except `board/node_modules/`) | B1–B5 |
+| i18n | `i18n/**` — one folder per locale; `_`-prefixed files are metadata | R2 |
+| rust | `rust/**` (except `rust/target/`): the Rust port, D-44. New features land here | X1 |
+| docs | `docs/**`, `README*`, `CHANGELOG*`, `examples/**` | R4 |
+| specs | `specs/**`, `.specify/**` | — |
+| tooling | `.claude/**`, `.gitleaks.toml`, `.pre-commit-config.yaml`, `.gitignore` | R1 |
 
-Unmatched files fall to the lead. A domain with no row in `git diff` is skipped, and the report says so.
-
-Files added by 002 (spaces and history), all inside the globs above. Listed so reviews find them:
-
-| Domain | 002 paths |
-|--------|-----------|
-| python | `src/rubban/config/{brief,spaces}.py`, `src/rubban/service/{plans,live,summary}.py`, `src/rubban/cli/{brief,space,member,conversation,project}.py`, `src/rubban/launch/{conversation,project,resumable,agents_probe}.py`, `src/rubban/launch/lead_{plan,brief}_template.md`, `src/rubban/store/search.py`, `tests/unit/test_{plans,brief,spaces}.py`, `tests/integration/test_scale.py` (`perf`) |
-| board | `board/src/app/{Home,Search,Spaces,spaceList,BriefEditor,PlanPanel,NewConversation,CommandPalette,Conversation,ConversationActions,ConversationList,DateGroups,Organise,ProjectSettings,ProjectSwitcher,Timeline}.tsx`/`.ts`, `board/src/app/refresh.ts`, `board/src/components/ConversationState.tsx`, `board/tests/e2e/{history,home,organise,plan}.spec.ts` (and the later phase specs), `board/tests/unit/*.test.ts(x)` |
-| docs | `examples/spaces.example.toml` |
-
-Files added by 009 (the rub console):
-
-| Domain | 009 paths |
-|--------|-----------|
-| python | `src/rubban/cli/{console,consoleline,__main__}.py`, `src/rubban/service/console.py`, `src/rubban/launch/console.tmux.conf`, `tests/unit/test_console.py`, `tests/contract/test_console_api.py` |
-| board | `board/src/app/{ConsoleHost,TerminalSheet}.tsx`, `board/src/app/consoleStore.ts`, `board/tests/e2e/console.spec.ts` |
-
-Files added by 016 (quiet board, solid terminals):
-
-| Domain | 016 paths |
-|--------|-----------|
-| python | `src/rubban/service/termbridge.py` |
-| board | `board/src/app/terminal/**`, `board/src/app/{Sidebar,AgentRow,SessionHead,SessionDetails,Banners,Account,BoardFacts,TerminalControls}.tsx`, `board/src/app/{terminalPlace,sessionCommands}.ts`, `board/src/components/StatePress.tsx`, `board/src/theme/quiet.css` |
+A domain with no file in the diff is skipped, and the report says so.
 
 ### Language writer
 
 | Setting | Value | Notes |
 |---------|-------|-------|
-| `language_writer` | `claude` | Who composes non-English catalogue entries. `claude` is the `i18n-specialist` agent (opus). Set it to an external CLI such as `gemini` to delegate composition (decision D-16). |
+| `language_writer` | `claude` | Who composes non-English catalogue entries. `claude` is the session itself, following the `rubban-catalogue` skill. Set it to an external CLI such as `gemini` to delegate composition (decision D-16, amended by D-49). |
 
 ### Checks
 
@@ -197,7 +95,7 @@ the final phase gate and the default review. `Scope`: a domain name (runs when t
 
 #### Check status and the trust rule
 
-Profile status (column above) — changes only when the lead edits this table:
+Profile status (column above) — changes only by a deliberate edit of this table, with the known-bad run recorded:
 
 | Status | Meaning |
 |--------|---------|
@@ -205,7 +103,7 @@ Profile status (column above) — changes only when the lead edits this table:
 | `WIRED` | Command exists, but has **not** been shown to fail on its known-bad input. |
 | `PROVEN` | Command exists **and** was run against its known-bad input and failed. Only now is a pass trusted. |
 
-Result of one run — what gate, review, ralph and swarm report:
+Result of one run — what the gate and the review report:
 
 | Result | When |
 |--------|------|
@@ -221,7 +119,7 @@ or an empty file set into a pass; and if a check scans zero files, say `NOT RUN 
 
 ### Constitution map
 
-Which principles to check for which changed files. `/akhiq.review` Phase 2 and `/akhiq.gate` use it.
+Which principles to check for which changed files. `/akhiq.review` uses it for every changed file; `/akhiq.gate` uses it where no proven check covers a domain.
 
 | Changed files | Principles | What to look for |
 |---------------|-----------|------------------|
@@ -242,108 +140,27 @@ Which principles to check for which changed files. `/akhiq.review` Phase 2 and `
 
 ### Not review targets
 
-Lockfiles (`uv.lock`, `package-lock.json`), `node_modules/`, virtualenvs, built board assets (path TBD),
+Lockfiles (`uv.lock`, `package-lock.json`), `node_modules/`, virtualenvs, built board assets (`src/rubban/service/static/`),
 coverage and test-report output. Flag one only if it changed *without* its source — that means
-someone hand-edited generated output.
+someone hand-edited generated output. Exception: lockfiles are still read for the map's dependency
+row (a transitively pulled Claude API or SDK package breaks Principle I).
 
-### Filling the profile
+### Adding a check
 
-`/speckit-plan` and `/speckit-tasks` are stock and never edit this file. After planning, the lead:
+A new check gets a row here, a known-bad input, and a run against that input that fails. Only then
+does its status move from `WIRED` to `PROVEN`. A feature that adds a check carries a task to wire it
+and a task to prove it in `tasks.md`. Known-bad inputs that contain fake secrets or fake
+private data are allow-listed for R1/R4 by path, never by disabling the rule, and are themselves
+placeholders (Principle X).
 
-1. Replaces every TBD path and command with what `plan.md` decided.
-2. Makes sure Phase 1 of `tasks.md` has, for each check, a task to **wire** it and a task to **prove**
-   it (run it against its known-bad input, watch it fail, record the input in the table).
-3. Moves each check's status to `WIRED`, then `PROVEN`, as those tasks land.
-
-Known-bad inputs that contain fake secrets or fake private data must be allow-listed for R1/R4 by
-path, never by disabling the rule — and must themselves be placeholders (Principle X).
-
-**Reusing this profile in another repo:** keep the four tables and their columns; replace the rows.
-Keep the trust rule as is.
-
----
-
-## Key Concepts
-
-### The SpecKit skills are stock — akhiq never edits them
-`speckit-*` skills are overwritten on every SpecKit upgrade, so no akhiq behaviour lives in them.
-Everything akhiq adds sits in the `akhiq.*` commands, which call the SpecKit skills and wrap them.
-If a doc anywhere claims `/speckit-implement` or `/speckit-tasks` does something akhiq-specific
-(micro-reviews, gates, context manifests), the doc is stale.
-
-### Quality Gates [G]
-Written into `tasks.md` at phase boundaries by `/akhiq.speckit-prepare` (stock `/speckit-tasks`
-does not add them). At each one, `/akhiq.gate` runs the profile checks for the changed domains, every
-`always` check and the constitution map; `full` adds the full tier. Blocks the next phase.
-
-### Boundary Reviews (instead of per-task micro-reviews)
-Review happens per boundary, not per task: `/akhiq.speckit-branch-delivered` runs `/akhiq.gate`,
-`/akhiq.review` and an external review at each `[G]` / user-story boundary and fixes everything
-before crossing. For in-flight checks between boundaries use `/akhiq.review quick`.
-
-### Constitution Compliance
-The project constitution (`.specify/memory/constitution.md`) contains non-negotiable principles.
-`/akhiq.review` and `/akhiq.gate` check every changed file against the principles the constitution
-map assigns to it.
-
-### Drift Detection
-`/speckit-analyze` checks the docs against each other, not against code. After implementation,
-spec-vs-code drift is covered by `/akhiq.review` (spec traceability section).
-
-## Swarm Agents
-
-`/akhiq.swarm` uses specialized agents defined in `.claude/agents/`. Their domains and paths come from
-the profile's Domains table.
-
-| Agent | Model | Domain | Role |
-|-------|-------|--------|------|
-| `python-engineer` | `opus` | python | Typer CLI, FastAPI service, sqlite3 store, launch and session logic |
-| `board-engineer` | `opus` | board | React board: pages, components, state views, terminal embedding |
-| `i18n-specialist` | `opus` | i18n | Parity across every active locale, composed per language (XI, XI-b) |
-| `docs-engineer` | `sonnet` | docs | Documentation updates (spawned only when needed) |
-| `quality-advocate` | `fable` | all (READ-ONLY) | Devil's advocate reviewer, constitution enforcer |
-
-Agents are only spawned when they have tasks assigned. The quality-advocate is spawned once per
-`[G]` phase gate — it reviews the whole phase's diff and exits, rather than sitting idle to
-answer per-task review requests. One agent per domain, at most one per profile domain plus the
-advocate, and never a second agent on the same domain.
-
-Models are declared as bare aliases (`fable` / `opus` / `sonnet`), not dated IDs — the harness resolves
-them to the current generation, so these definitions do not go stale on each model release.
-Override per-invocation only when a specific task genuinely warrants a different tier.
-
-## Supporting Infrastructure
-
-- **Project quality tooling** — the commands in the profile's Checks table, defined by `/speckit-plan`
-- `.specify/memory/constitution.md` — Non-negotiable development principles
-- `.specify/templates/` — Templates for spec, plan, tasks, checklists
-- `specs/{NNN-feature}/` — Feature-specific design artifacts
-- `docs/decisions.md` — Decisions the plan must honour
-- `.claude/agents/` — Specialized agent definitions for swarm execution
-
-## Task Markers
+### Task markers
 
 | Marker | Meaning |
 |--------|---------|
-| `[P]` | Parallelizable — can run with other [P] tasks |
-| `[V]` | Validation checkpoint — run the quick-tier profile checks for the task's domain |
-| `[G]` | Quality gate — run `/akhiq.gate` |
-| `[US1]`-`[USN]` | User story association |
+| `[P]` | Can run in parallel: different files, nothing unfinished it depends on |
+| `[V]` | Run the quick-tier checks for the task's domain after it |
+| `[G]` | Phase gate: run `/akhiq.gate` |
+| `[US1]`… | The user story the task belongs to |
 
-## Repo Conventions
-
-- **Never `git commit` or `git push`** unless the maintainer explicitly says so. Work finishes with
-  "ready to commit" and a paste-ready Conventional Commits message (`type(scope): description`).
-- `main` is protected; feature work happens on spec-kit branches (`NNN-short-name`).
-- The repo is written to be published: no names, home paths, emails, hostnames, IPs or private project
-  names in code, docs, specs, fixtures or commit messages (Principle X).
-- Arabic or any other non-Latin text written to files is real Unicode in logical order.
-
-## Best Practices
-
-1. Always start sessions with `/akhiq.bearings` to establish context
-2. Prefer `/akhiq.speckit-branch-delivered` over bare `/speckit-implement` — it is where the reviews live
-3. For multi-domain features, use `/akhiq.swarm` instead of `/speckit-implement` for parallel execution
-4. Run `/akhiq.review` before creating PRs
-5. Use `/akhiq.review` spec traceability to catch spec divergence after implementation
-6. Prove a check fails before you trust it passing — a green gate made of `UNPROVEN` checks is not green
+Stock `/speckit-tasks` adds only `[P]` and `[USn]`. `/akhiq.speckit-prepare` adds `[G]` at each phase
+end and `[V]` where useful; without it, add them to `tasks.md` by hand.
