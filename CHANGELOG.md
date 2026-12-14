@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.15](https://github.com/IbdaaSolutions/rubban/compare/v0.1.14...v0.1.15) (2026-12-14)
+
+
+### Bug fixes
+
+* **macos:** sign released apps with a Developer ID and notarise them ([bae3ac4](https://github.com/IbdaaSolutions/rubban/commit/bae3ac48cc71d0fb9f0a2fd8d06f407d8f1232f2))
+
 ## [0.1.14](https://github.com/IbdaaSolutions/rubban/compare/v0.1.13...v0.1.14) (2026-12-07)
 
 
