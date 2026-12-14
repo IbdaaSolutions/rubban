@@ -29,7 +29,7 @@ cargo build --release && cargo test --workspace
 target/release/rub serve --detach        # or: rub up, rub down --board, rub server restart …
 target/release/rubban-desktop            # the app window + menu-bar icon
 target/release/rubban-desktop --remote https://board.example   # only the window, on another computer's board
-scripts/make-app.sh                      # target/dist/Rubban Rust.app (ad hoc signed), with rub and the board inside
+scripts/make-app.sh                      # target/dist/Rubban Rust.app (ad hoc signed; releases re-sign it, ../scripts/macos-sign.sh), with rub and the board inside
 ```
 
 The board, catalogue and templates are the ones in this checkout, so a change to any of them
@@ -108,8 +108,9 @@ survives `rub server restart`, and stops cleanly with `rub down --all`.
 
 ## Known gaps / not verified
 
-- Packaging: `scripts/make-app.sh` assembles an ad-hoc signed `.app`; no Developer ID signing
-  or notarisation yet. The repository's release workflow builds and attaches it. In the app, "Connect to another computer…" (app menu)
+- Packaging: `scripts/make-app.sh` assembles an ad-hoc signed `.app`. The repository's release
+  workflow builds it, signs it with a Developer ID, has it notarised (`../scripts/macos-sign.sh`,
+  D-45) and attaches it. In the app, "Connect to another computer…" (app menu)
   asks for a board address and remembers it; "Use this computer's server" goes back.
 - Desktop checked by running it and watching its connections, not visually: right-click menu,
   ⌘W/Dock reopen, tray clicks and sign-in persistence still need a person. Linux desktop was not
