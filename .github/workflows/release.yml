@@ -50,6 +50,7 @@ jobs:
     if: needs.release-please.outputs.created == 'true'
     runs-on: macos-15  # Apple silicon
     timeout-minutes: 50
+    environment: release  # the signing secrets live there, usable from main only
     defaults:
       run:
         working-directory: rust
@@ -110,6 +111,7 @@ jobs:
             pattern: rubban_*_amd64.deb
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    environment: release  # the signing secrets live there, usable from main only
     steps:
       - uses: actions/checkout@v7
         with:

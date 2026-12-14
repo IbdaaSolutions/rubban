@@ -83,8 +83,9 @@ build: it signs every program and library inside the app (hardened runtime, no e
 then the app, sends the zip to Apple, staples the ticket and writes the zip again. A release
 whose signing or notarisation fails stays a draft.
 
-The workflow reads five repository secrets (Settings → Secrets and variables → Actions). No
-identity, team or key identifier is written in this repository.
+The workflow reads five secrets of the **release** environment (Settings → Environments →
+release), which only the `main` branch may use, so a workflow pushed on any other branch cannot
+reach them. No identity, team or key identifier is written in this repository.
 
 | Secret | Holds |
 |---|---|
