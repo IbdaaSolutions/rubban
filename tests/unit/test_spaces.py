@@ -182,6 +182,11 @@ def test_cli_manages_spaces(locs: paths.Locations, two_projects: sqlite3.Connect
     assert [(p["project"], p["space"]) for p in json.loads(out)["projects"]] == [
         ("harbour", "work"), ("atlas", None)]  # grouped by space, unassigned last  # fmt: skip
     assert _cli("space", "move", "harbour", "--none")[0] == 0
+    spaces.move(locs, "gone", "work")  # a removed project's name, left in its space
+    assert _cli("space", "move", "gone", "work")[0] == 2  # never placed as a project
+    assert _cli("space", "move", "gone", "--none")[0] == 0  # but it can be taken out
+    assert spaces.load(locs)[0].projects == []
+    assert _cli("space", "move", "gone", "--none")[0] == 2  # once out, it is unknown again
     assert _cli("space", "rm", "work")[0] == 0
     assert _cli("space", "rm", "work")[0] == 2
     code, out = _cli("space", "list")

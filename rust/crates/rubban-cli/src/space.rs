@@ -53,7 +53,10 @@ pub fn run(cmd: SpaceCmd) {
                 fail!(Exit::Usage, "cli:space.choose_space");
             }
             run_change(|l| {
-                if !cfg::list_workspaces(l, false).contains(&a.project) {
+                // A removed project's name stays in its space (shown as missing); --none takes it out.
+                let listed = a.space.is_none()
+                    && spaces::space_of(&spaces::load(l)?, &a.project).is_some();
+                if !listed && !cfg::list_workspaces(l, false).contains(&a.project) {
                     fail!(Exit::Usage, "cli:space.unknown_project", project = &a.project);
                 }
                 spaces::move_project(l, &a.project, a.space.as_deref())

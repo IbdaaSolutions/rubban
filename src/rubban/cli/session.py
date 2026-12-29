@@ -651,15 +651,23 @@ def _down_all(keep_service: bool) -> None:
             warn("cli:down.tmux_failed_project", name=name)
             worst = Exit.PARTIAL if worst is Exit.OK else worst
     service_stopped = False
+    left: list[str] = []  # projects still running when the board would stop, read under its lock
     if not keep_service:
         with lock.service(locs):
-            if not lock.running(locs):
+            left = lock.running(locs)
+            if not left:
                 service_stopped = runner.stop(locs)
     _say_stopped(killed, copies)
     if service_stopped:
         say("cli:down.service_stopped")
     elif not keep_service and runner.running_pid(locs) is not None:
-        warn("cli:down.service_still_running")
+        # The board was not asked to stop while a project still runs: no timeout to report. The
+        # projects are named, since one may have been started meanwhile rather than failed to stop.
+        if left:
+            warn("cli:down.board_kept_for_projects",
+                 names=msg("cli:manage.list_separator").join(left))  # fmt: skip
+        else:
+            warn("cli:down.service_still_running")
     if worst is not Exit.OK:
         raise typer.Exit(int(worst))
 

@@ -449,6 +449,7 @@
     "service_stopped": "Rubban service stopped.",
     "tmux_failed": "tmux reported an error while stopping sessions; some may still be running. Check with: rub status",
     "service_still_running": "The Rubban service did not stop in time and is still running.",
+    "board_kept_for_projects": "The board keeps running, because these projects are still running: {{names}}",
     "all_or_workspace": "Use --all or --workspace, not both.",
     "nothing_running": "No project is running.",
     "tmux_failed_project": "tmux reported an error while stopping {{name}}; some of its sessions may still be running. Check with: rub status --all",

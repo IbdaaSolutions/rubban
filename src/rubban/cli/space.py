@@ -96,7 +96,9 @@ def space_move(
         fail(Exit.USAGE, "cli:space.choose_space")
 
     def move(lc: Locations) -> None:
-        if project not in cfg.list_workspaces(lc):
+        # A removed project's name stays in its space (shown as missing); --none takes it out.
+        listed = space is None and spaces.space_of(spaces.load(lc), project) is not None
+        if project not in cfg.list_workspaces(lc) and not listed:
             fail(Exit.USAGE, "cli:space.unknown_project", project=project)
         spaces.move(lc, project, space)
 

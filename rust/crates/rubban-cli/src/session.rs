@@ -670,9 +670,12 @@ fn down_all(keep_service: bool) {
         }
     }
     let mut service_stopped = false;
+    // Projects still running when the board would stop, read under its lock.
+    let mut left: Vec<String> = Vec::new();
     if !keep_service {
         let _s = ok(lock::service(&locs));
-        if lock::running(&locs).is_empty() {
+        left = lock::running(&locs);
+        if left.is_empty() {
             service_stopped = runner::stop(&locs, rubban_core::autostart::STOP_WAIT);
         }
     }
@@ -680,7 +683,13 @@ fn down_all(keep_service: bool) {
     if service_stopped {
         say!("cli:down.service_stopped");
     } else if !keep_service && runner::running_pid(&locs).is_some() {
-        warn!("cli:down.service_still_running");
+        // The board was not asked to stop while a project still runs: no timeout to report. The
+        // projects are named, since one may have been started meanwhile rather than failed to stop.
+        if !left.is_empty() {
+            warn!("cli:down.board_kept_for_projects", names = left.join(&list_sep()));
+        } else {
+            warn!("cli:down.service_still_running");
+        }
     }
     if worst != Exit::Ok {
         worst.exit();

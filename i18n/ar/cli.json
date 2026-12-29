@@ -453,6 +453,7 @@
     "service_stopped": "توقفت خدمة ربّان.",
     "tmux_failed": "أبلغ tmux عن خطأ أثناء إيقاف الجلسات؛ ربما ما زال بعضها يعمل. تحقّق بالأمر: rub status",
     "service_still_running": "لم تتوقف خدمة ربّان في الوقت المحدد وما زالت تعمل.",
+    "board_kept_for_projects": "تبقى اللوحة عاملة، لأن هذه المشاريع ما زالت تعمل: {{names}}",
     "all_or_workspace": "استخدم --all أو --workspace، لا كليهما.",
     "nothing_running": "لا يعمل أي مشروع.",
     "tmux_failed_project": "أبلغ tmux عن خطأ أثناء إيقاف {{name}}؛ ربما ما زالت بعض جلساته تعمل. تحقّق بالأمر: rub status --all",
